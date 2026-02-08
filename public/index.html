@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LarpScan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="header-content">
+      <h1>LarpScan</h1>
+    </div>
+  </header>
+  <main class="check-page">
+    <div class="check-hero">
+      <h2>Check a Token</h2>
+      <p class="check-subtitle">Paste a pump.fun token contract address to check if it has a real website</p>
+    </div>
+    <form id="check-form" class="check-form">
+      <input
+        type="text"
+        id="mint-input"
+        placeholder="Enter token mint address..."
+        autocomplete="off"
+        spellcheck="false"
+        required
+      >
+      <button type="submit" id="check-btn">Check</button>
+    </form>
+    <div id="check-error" class="check-error hidden"></div>
+    <div id="check-loading" class="check-loading hidden">
+      <div class="spinner"></div>
+      <p>Fetching token data...</p>
+    </div>
+    <div id="check-result" class="check-result hidden"></div>
+  </main>
+  <script src="check.js"></script>
+</body>
+</html>
