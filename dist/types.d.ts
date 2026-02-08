@@ -1,12 +1,27 @@
 export interface Token {
-    mint: string;
+    address: string;
+    chain: string;
     name: string;
     symbol: string;
-    description: string;
     image: string;
     website: string;
+    websites: {
+        url: string;
+        label: string;
+    }[];
     twitter?: string;
     telegram?: string;
-    creator: string;
-    marketCapSol: number;
+    marketCap: number;
+    liquidity: number;
+    dexUrl: string;
+}
+export interface TwitterAnalysis {
+    handle: string;
+    bio: string;
+    followers: number;
+    verdict: "legit" | "suspicious" | "meme";
+    confidence: number;
+    claims: string[];
+    redFlags: string[];
+    summary: string;
 }

@@ -193,12 +193,6 @@ h1 {
   font-weight: 500;
 }
 
-.result-description {
-  font-size: 13px;
-  color: #666;
-  margin-bottom: 10px;
-}
-
 .result-links {
   display: flex;
   flex-wrap: wrap;

@@ -1,15 +1,16 @@
 # LarpScan
 
-On-demand larp detector for [pump.fun](https://pump.fun) tokens. Paste a contract address, get token data and a domain quality check — instantly see if the project has a real website or just links to social media / free builders.
+On-demand larp detector for Solana & Base tokens. Paste a contract address, get token data, a domain quality check, and AI-powered X/Twitter analysis — instantly see if the project has a real website or just links to social media / free builders.
 
 ## How it works
 
-1. You enter a token mint (contract address)
-2. LarpScan fetches token metadata from the pump.fun API
+1. You enter a token contract address (Solana or Base)
+2. LarpScan detects the chain and fetches token metadata from the DexScreener API
 3. The linked website URL is checked against domain classification rules:
    - **Custom Domain** — owns a real domain (e.g. `myproject.com`)
    - **Dev Platform** — hosted on Vercel, Netlify, GitHub Pages, etc.
    - **Rejected** — social links, link aggregators (Linktree), or free web builders (Wix, Carrd) posing as a "website"
+4. If the token has a linked X/Twitter account, the bio and recent tweets are analyzed by Claude Haiku to classify the project as **legit**, **suspicious**, or **meme**
 
 ## Domain classification
 
@@ -21,11 +22,25 @@ On-demand larp detector for [pump.fun](https://pump.fun) tokens. Paste a contrac
 | Link aggregator | `linktr.ee`, `bio.link`, `beacons.ai` | Reject |
 | Free web builder | `.wixsite.com`, `.carrd.co`, `.wordpress.com` | Reject |
 
+## X/Twitter analysis
+
+When a token has a linked X account, LarpScan fetches the profile and recent tweets via SocialData, then sends them to Claude Haiku for classification:
+
+| Verdict | Meaning |
+|---|---|
+| **Legit** | Makes specific, credible technical claims (SDK, protocol, audits, real product) |
+| **Suspicious** | Some tech claims but vague, unverifiable, or mixed with excessive hype |
+| **Meme** | Pure meme, hype, engagement farming, no real utility claims |
+
+The analysis also extracts specific **claims** and **red flags** from the account.
+
 ## Tech stack
 
 - **Backend:** Node.js + Express + TypeScript
 - **Frontend:** Vanilla HTML/CSS/JS
-- **Data source:** [pump.fun API](https://frontend-api-v3.pump.fun)
+- **Data source:** [DexScreener API](https://docs.dexscreener.com)
+- **X/Twitter data:** [SocialData.tools](https://socialdata.tools)
+- **AI analysis:** [Anthropic Claude Haiku](https://docs.anthropic.com)
 
 ## Setup
 
@@ -34,6 +49,15 @@ git clone https://github.com/yourusername/larpscan.git
 cd larpscan
 npm install
 ```
+
+Create a `.env` file:
+
+```env
+SOCIALDATA_API_KEY=your_socialdata_key
+ANTHROPIC_API_KEY=your_anthropic_key
+```
+
+Both keys are optional — without them, X analysis is skipped and the tool still works for domain checks.
 
 ## Usage
 
@@ -46,13 +70,13 @@ npm run build
 npm start
 ```
 
-Open `http://localhost:3000` and paste a token mint address.
+Open `http://localhost:3000` and paste a token contract address.
 
 ## API
 
-### `GET /api/check/:mint`
+### `GET /api/check/:address`
 
-Returns token metadata and domain check result.
+Returns token metadata, domain check result, and X/Twitter analysis.
 
 **Example:**
 
@@ -63,20 +87,32 @@ GET /api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump
 ```json
 {
   "token": {
-    "mint": "2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump",
+    "address": "2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump",
+    "chain": "solana",
     "name": "streamdotfun",
     "symbol": "STREAM",
-    "description": "Powering pump.fun livestreams...",
-    "image": "https://ipfs.io/ipfs/...",
+    "image": "https://...",
     "website": "https://streamdotfun.com/",
+    "websites": [{ "url": "https://streamdotfun.com/", "label": "Website" }],
     "twitter": "https://x.com/streamdotfun",
     "telegram": "https://t.me/streamdotfun_entry",
-    "creator": "5NAdJ...jUtK6",
-    "marketCapSol": 137.54
+    "marketCap": 45000,
+    "liquidity": 12000,
+    "dexUrl": "https://dexscreener.com/solana/..."
   },
   "tier1": {
     "passed": true,
     "domainType": "custom"
+  },
+  "twitter": {
+    "handle": "streamdotfun",
+    "bio": "Powering pump.fun livestreams...",
+    "followers": 1200,
+    "verdict": "legit",
+    "confidence": 78,
+    "claims": ["Livestream infrastructure for pump.fun"],
+    "redFlags": [],
+    "summary": "Project makes specific technical claims about livestream infrastructure."
   }
 }
 ```
@@ -89,9 +125,10 @@ public/
   check.js        # Frontend logic
   style.css       # Styles
 src/
-  index.ts        # Express server + /api/check endpoint
+  index.ts        # Express server + /api/check endpoint + DexScreener fetch
   filter.ts       # Domain classification logic
-  types.ts        # TypeScript interfaces
+  twitter.ts      # SocialData API + Claude Haiku analysis
+  types.ts        # TypeScript interfaces (Token, TwitterAnalysis)
 ```
 
 ## License
