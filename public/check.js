@@ -12,15 +12,6 @@
     return div.innerHTML;
   }
 
-  function resolveImageUrl(image) {
-    if (!image) return null;
-    if (image.startsWith("http")) return image;
-    if (image.startsWith("ipfs://")) {
-      return "https://cf-ipfs.com/ipfs/" + image.slice(7);
-    }
-    return image;
-  }
-
   function cleanUrl(url) {
     try {
       const u = new URL(url.startsWith("http") ? url : "https://" + url);
@@ -32,7 +23,14 @@
 
   function shortenAddress(addr) {
     if (!addr) return "";
-    return addr.slice(0, 4) + "..." + addr.slice(-4);
+    return addr.slice(0, 6) + "..." + addr.slice(-4);
+  }
+
+  function formatUsd(value) {
+    if (!value) return "\u2014";
+    if (value >= 1_000_000) return "$" + (value / 1_000_000).toFixed(2) + "M";
+    if (value >= 1_000) return "$" + (value / 1_000).toFixed(1) + "K";
+    return "$" + value.toFixed(2);
   }
 
   function showError(message) {
@@ -59,36 +57,93 @@
   function renderResult(data) {
     const token = data.token;
     const tier1 = data.tier1;
+    const noWebsite = !tier1;
 
-    const imageUrl = resolveImageUrl(token.image);
-    const imageHtml = imageUrl
-      ? `<img class="result-image" src="${escapeHtml(imageUrl)}" alt="" onerror="this.outerHTML='<div class=\\'result-image placeholder\\'>?</div>'">`
+    // Image
+    const imageHtml = token.image
+      ? `<img class="result-image" src="${escapeHtml(token.image)}" alt="" onerror="this.outerHTML='<div class=\\'result-image placeholder\\'>?</div>'">`
       : `<div class="result-image placeholder">?</div>`;
+
+    // Chain badge
+    const chainLabel = token.chain === "base" ? "Base" : "Solana";
+    const chainBadgeHtml = `<span class="chain-badge chain-${escapeHtml(token.chain)}">${chainLabel}</span>`;
 
     // Links
     let linksHtml = "";
-    if (token.website) {
-      const href = token.website.startsWith("http") ? token.website : "https://" + token.website;
-      linksHtml += `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(cleanUrl(token.website))}</a>`;
+    if (token.websites && token.websites.length > 0) {
+      for (const w of token.websites) {
+        const href = w.url.startsWith("http") ? w.url : "https://" + w.url;
+        const label = w.label || cleanUrl(w.url);
+        linksHtml += `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>`;
+      }
     }
-    linksHtml += `<a href="https://pump.fun/coin/${escapeHtml(token.mint)}" target="_blank" rel="noopener">pump.fun</a>`;
+    if (token.dexUrl) {
+      linksHtml += `<a href="${escapeHtml(token.dexUrl)}" target="_blank" rel="noopener">DexScreener</a>`;
+    }
     if (token.twitter) {
       const handle = token.twitter.replace(/^https?:\/\/(x|twitter)\.com\//, "").replace(/^@/, "");
-      linksHtml += `<a href="https://x.com/${escapeHtml(handle)}" target="_blank" rel="noopener">@${escapeHtml(handle)}</a>`;
+      linksHtml += `<a href="${escapeHtml(token.twitter)}" target="_blank" rel="noopener">@${escapeHtml(handle)}</a>`;
     }
     if (token.telegram) {
-      const tg = token.telegram.replace(/^https?:\/\/t\.me\//, "");
-      linksHtml += `<a href="https://t.me/${escapeHtml(tg)}" target="_blank" rel="noopener">Telegram</a>`;
+      linksHtml += `<a href="${escapeHtml(token.telegram)}" target="_blank" rel="noopener">Telegram</a>`;
     }
 
     // Domain badge
     let domainBadge = "";
-    if (tier1.passed) {
+    if (noWebsite) {
+      domainBadge = `<span class="domain-badge domain-rejected">No Website</span>`;
+    } else if (tier1.passed) {
       const badgeClass = tier1.domainType === "custom" ? "domain-custom" : "domain-dev";
       const label = tier1.domainType === "custom" ? "Custom Domain" : "Dev Platform";
       domainBadge = `<span class="domain-badge ${badgeClass}">${label}</span>`;
     } else {
       domainBadge = `<span class="domain-badge domain-rejected">${escapeHtml(tier1.reason || "Rejected")}</span>`;
+    }
+
+    // Twitter analysis section
+    let twitterHtml = "";
+    const tw = data.twitter;
+    if (tw) {
+      const verdictClass = "verdict-" + tw.verdict;
+      const verdictLabel = tw.verdict.charAt(0).toUpperCase() + tw.verdict.slice(1);
+
+      let claimsHtml = "";
+      if (tw.claims && tw.claims.length > 0) {
+        claimsHtml = '<div class="tw-tags"><span class="tw-tags-label">Claims:</span>';
+        for (const c of tw.claims) {
+          claimsHtml += `<span class="tw-tag tw-claim">${escapeHtml(c)}</span>`;
+        }
+        claimsHtml += "</div>";
+      }
+
+      let flagsHtml = "";
+      if (tw.redFlags && tw.redFlags.length > 0) {
+        flagsHtml = '<div class="tw-tags"><span class="tw-tags-label">Red flags:</span>';
+        for (const f of tw.redFlags) {
+          flagsHtml += `<span class="tw-tag tw-flag">${escapeHtml(f)}</span>`;
+        }
+        flagsHtml += "</div>";
+      }
+
+      const followersStr = tw.followers >= 1000
+        ? (tw.followers / 1000).toFixed(1) + "K"
+        : String(tw.followers);
+
+      twitterHtml = `
+        <div class="tw-analysis">
+          <div class="tw-header">
+            <span class="tw-title">X Analysis</span>
+            <span class="tw-handle">@${escapeHtml(tw.handle)}</span>
+            <span class="tw-followers">${followersStr} followers</span>
+            <span class="tw-verdict ${verdictClass}">${verdictLabel}</span>
+            <span class="tw-confidence">${tw.confidence}%</span>
+          </div>
+          <div class="tw-bio">${escapeHtml(tw.bio)}</div>
+          <div class="tw-summary">${escapeHtml(tw.summary)}</div>
+          ${claimsHtml}
+          ${flagsHtml}
+        </div>
+      `;
     }
 
     const html = `
@@ -99,18 +154,19 @@
             <div class="result-header">
               <span class="result-name">${escapeHtml(token.name)}</span>
               <span class="result-symbol">$${escapeHtml(token.symbol)}</span>
+              ${chainBadgeHtml}
               ${domainBadge}
             </div>
-            <div class="result-description">${escapeHtml(token.description || "")}</div>
             <div class="result-links">${linksHtml}</div>
           </div>
         </div>
         <div class="result-meta">
-          <span>Mint: ${escapeHtml(shortenAddress(token.mint))}</span>
-          <span>Creator: ${escapeHtml(shortenAddress(token.creator))}</span>
-          <span>MCap: ${token.marketCapSol ? token.marketCapSol.toFixed(2) + " SOL" : "\u2014"}</span>
+          <span>Address: ${escapeHtml(shortenAddress(token.address))}</span>
+          <span>MCap: ${formatUsd(token.marketCap)}</span>
+          <span>Liq: ${formatUsd(token.liquidity)}</span>
         </div>
       </div>
+      ${twitterHtml}
     `;
 
     resultEl.innerHTML = html;
@@ -121,18 +177,18 @@
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const mint = mintInput.value.trim();
-    if (!mint) return;
+    const address = mintInput.value.trim();
+    if (!address) return;
 
     showLoading();
 
     try {
-      const res = await fetch(`/api/check/${encodeURIComponent(mint)}`);
+      const res = await fetch(`/api/check/${encodeURIComponent(address)}`);
       const data = await res.json();
 
       hideLoading();
 
-      if (data.error) {
+      if (data.error && !data.token) {
         showError(data.error);
         return;
       }

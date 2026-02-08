@@ -261,3 +261,137 @@ h1 {
   color: #f87171;
   border: 1px solid #ef444433;
 }
+
+/* Chain badges */
+.chain-badge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 3px;
+  margin-left: 2px;
+}
+
+.chain-solana {
+  background: #1a1a2e;
+  color: #9945ff;
+  border: 1px solid #9945ff33;
+}
+
+.chain-base {
+  background: #0d1a2e;
+  color: #0052ff;
+  border: 1px solid #0052ff33;
+}
+
+/* Twitter analysis */
+.tw-analysis {
+  background: #14141e;
+  border: 1px solid #1e1e2e;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-top: 12px;
+}
+
+.tw-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.tw-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: #f0f0f0;
+}
+
+.tw-handle {
+  font-size: 13px;
+  color: #7c9cfc;
+}
+
+.tw-followers {
+  font-size: 11px;
+  color: #555;
+}
+
+.tw-verdict {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-left: auto;
+}
+
+.verdict-legit {
+  background: #0f2a1a;
+  color: #4ade80;
+  border: 1px solid #22c55e33;
+}
+
+.verdict-suspicious {
+  background: #2a2a0f;
+  color: #fbbf24;
+  border: 1px solid #f59e0b33;
+}
+
+.verdict-meme {
+  background: #2a1515;
+  color: #f87171;
+  border: 1px solid #ef444433;
+}
+
+.tw-confidence {
+  font-size: 11px;
+  color: #888;
+  font-weight: 500;
+}
+
+.tw-bio {
+  font-size: 12px;
+  color: #666;
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.tw-summary {
+  font-size: 13px;
+  color: #c0c0c0;
+  margin-bottom: 10px;
+  line-height: 1.4;
+}
+
+.tw-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.tw-tags-label {
+  font-size: 11px;
+  color: #555;
+  margin-right: 2px;
+}
+
+.tw-tag {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.tw-claim {
+  background: #1a2a1a;
+  color: #4ade80;
+  border: 1px solid #22c55e33;
+}
+
+.tw-flag {
+  background: #2a1515;
+  color: #f87171;
+  border: 1px solid #ef444433;
+}
