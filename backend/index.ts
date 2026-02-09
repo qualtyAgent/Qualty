@@ -3,7 +3,7 @@
 // ============================================
 // This is the file that runs when you do `npm run dev`. It:
 // 1. Starts an Express web server
-// 2. Serves the React frontend from client/dist/ (production build)
+// 2. Serves the React frontend from dist/client/ (production build)
 // 3. Provides a single API endpoint: GET /api/check/:address
 //
 // When a user checks a token, this file:
@@ -24,7 +24,7 @@ import "dotenv/config";
 import express from "express";
 
 // path is a built-in Node.js module for working with file paths.
-// We use it to construct the absolute path to the client/dist/ folder.
+// We use it to construct the absolute path to the dist/client/ folder.
 import path from "path";
 
 // Import our domain classification function from filter.ts
@@ -143,20 +143,20 @@ async function fetchFromDexScreener(
 // express() creates a new Express application instance
 const app = express();
 
-// Serve static files from the client/dist/ folder (Vite's build output).
-// In production, `npm run build` compiles the React app into client/dist/.
+// Serve static files from the dist/client/ folder (Vite's build output).
+// In production, `npm run build` compiles the React app into dist/client/.
 // Express serves these files so the React frontend loads when you visit /.
 //
-// path.join(__dirname, "../client/dist") constructs the absolute path.
-// __dirname is the directory where THIS file lives (src/ or dist/),
-// so "../client/dist" goes up one level and into client/dist/.
+// path.join(__dirname, "client") constructs the absolute path.
+// __dirname is the directory where THIS compiled file lives (dist/),
+// so "client" points to the dist/client/ subfolder next to it.
 //
 // The second argument configures caching behavior:
 //   etag: false — disable entity tags (a caching mechanism)
 //   maxAge: 0 — tell browsers not to cache files
 //   Cache-Control header — explicitly tell browsers to always re-fetch
 // We do this to ensure users always get the latest frontend build.
-app.use(express.static(path.join(__dirname, "../client/dist"), {
+app.use(express.static(path.join(__dirname, "client"), {
   etag: false,
   maxAge: 0,
   setHeaders: (res) => {

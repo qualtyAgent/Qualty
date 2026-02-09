@@ -120,23 +120,21 @@ GET /api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump
 ## Project structure
 
 ```
-client/                    # React frontend (Vite + Tailwind v4)
-  index.html               # HTML shell — React mounts into #root
-  vite.config.ts           # Vite config with API proxy + Tailwind plugin
-  tsconfig.json            # TypeScript config for React/JSX
-  src/
-    main.tsx               # Entry point — renders <App />
-    App.tsx                 # Page layout, form, state, pulsating bg spheres
-    index.css              # Tailwind @import + @theme (brand colors, animations)
-    utils.ts               # Display helpers (cleanUrl, shortenAddress, formatUsd)
-    api/
-      client.ts            # Typed API client — checkToken()
-    components/
-      TokenCard.tsx         # Token info card (image, name, badges, links, meta)
-      TwitterClaims.tsx     # X claims bullet list section
-      ChainBadge.tsx        # Solana / Base chain pill badge
-      DomainBadge.tsx       # Domain quality pill badge
-src/                       # Express backend
+src/                       # React frontend (Vite + Tailwind v4)
+  main.tsx                 # Entry point — renders <App />
+  App.tsx                  # Page layout, form, state, pulsating bg spheres
+  index.css                # Tailwind @import + @theme (brand colors, animations)
+  utils.ts                 # Display helpers (cleanUrl, shortenAddress, formatUsd)
+  api/
+    client.ts              # Typed API client — checkToken()
+  constants/
+    api.ts                 # API URL constants
+  components/
+    TokenCard.tsx           # Token info card (image, name, badges, links, meta)
+    TwitterClaims.tsx       # X claims bullet list section
+    ChainBadge.tsx          # Solana / Base chain pill badge
+    DomainBadge.tsx         # Domain quality pill badge
+backend/                   # Express backend
   index.ts                 # Express server + /api/check endpoint + DexScreener fetch
   filter.ts                # Domain classification logic
   twitter.ts               # SocialData API + Claude Haiku analysis

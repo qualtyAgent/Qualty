@@ -11,13 +11,15 @@
 // The badge uses a subtle translucent background + matching text color +
 // a faint border, following the stream-dot-fun badge pattern.
 
+import React from "react";
+
 // Define the component's props (inputs) as a TypeScript interface.
 // This tells TypeScript exactly what data ChainBadge expects.
 interface ChainBadgeProps {
   chain: string; // "solana" or "base"
 }
 
-export function ChainBadge({ chain }: ChainBadgeProps) {
+export const ChainBadge: React.FC<ChainBadgeProps> = ({ chain }) => {
   // Determine the display label and Tailwind classes based on the chain.
   // Solana uses purple (#9945FF) and Base uses blue (#0052FF) — their official colors.
   //
@@ -33,11 +35,9 @@ export function ChainBadge({ chain }: ChainBadgeProps) {
     : "bg-blue-500/10 text-blue-400 border-blue-500/20";
 
   return (
-    <span
-      className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${colorClasses}`}
-    >
+    <span className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${colorClasses}`}>
       {/* Show "Solana" or "Base" as the badge text */}
       {isSolana ? "Solana" : "Base"}
     </span>
   );
-}
+};

@@ -13,17 +13,18 @@
 // Follows the stream-dot-fun card pattern:
 //   rounded-2xl border border-white/20 bg-black p-5 shadow-lg
 
+import React from "react";
 import { ChainBadge } from "./ChainBadge";
 import { DomainBadge } from "./DomainBadge";
 import { cleanUrl, shortenAddress, formatUsd } from "../utils";
-import type { Token, Tier1Result } from "../api/client";
+import { Token, Tier1Result } from "../api/client";
 
 interface TokenCardProps {
   token: Token;
   tier1: Tier1Result | null; // null = no website linked
 }
 
-export function TokenCard({ token, tier1 }: TokenCardProps) {
+export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
   // --- Build the list of external links ---
   // We show clickable pills for each link the token has: websites,
   // DexScreener, Twitter, and Telegram. Each link opens in a new tab.
@@ -49,9 +50,7 @@ export function TokenCard({ token, tier1 }: TokenCardProps) {
   if (token.twitter) {
     // Remove the URL prefix to get just the handle:
     // "https://x.com/streamdotfun" → "streamdotfun" → displayed as "@streamdotfun"
-    const handle = token.twitter
-      .replace(/^https?:\/\/(x|twitter)\.com\//, "")
-      .replace(/^@/, "");
+    const handle = token.twitter.replace(/^https?:\/\/(x|twitter)\.com\//, "").replace(/^@/, "");
     links.push({ href: token.twitter, label: `@${handle}` });
   }
 
@@ -64,7 +63,6 @@ export function TokenCard({ token, tier1 }: TokenCardProps) {
     // Card container — matches stream-dot-fun's card style:
     // rounded corners, translucent white border, black bg, shadow
     <div className="rounded-2xl border border-white/20 bg-black p-5 shadow-lg">
-
       {/* === Top row: image + info === */}
       <div className="mb-3 flex gap-4">
         {/* Token logo image */}
@@ -76,7 +74,7 @@ export function TokenCard({ token, tier1 }: TokenCardProps) {
           <img
             src={token.image}
             alt=""
-            className="h-[72px] w-[72px] flex-shrink-0 rounded-xl bg-surface-3 object-cover"
+            className="bg-surface-3 h-[72px] w-[72px] flex-shrink-0 rounded-xl object-cover"
             onError={(e) => {
               // Replace the broken image with a placeholder div.
               // We use the DOM to swap the element directly.
@@ -89,7 +87,10 @@ export function TokenCard({ token, tier1 }: TokenCardProps) {
           />
         ) : (
           // No image — show a "?" placeholder box
-          <div className="flex h-[72px] w-[72px] flex-shrink-0 items-center justify-center rounded-xl bg-surface-3 text-2xl text-gray-600">
+          <div
+            className="bg-surface-3 flex h-[72px] w-[72px] flex-shrink-0 items-center justify-center rounded-xl text-2xl
+              text-gray-600"
+          >
             ?
           </div>
         )}
@@ -99,13 +100,9 @@ export function TokenCard({ token, tier1 }: TokenCardProps) {
           {/* Header row with name, symbol, and badge pills */}
           <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
             {/* Token name — truncated with ellipsis if too long */}
-            <span className="truncate text-base font-semibold text-white">
-              {token.name}
-            </span>
+            <span className="truncate text-base font-semibold text-white">{token.name}</span>
             {/* Token symbol with $ prefix — brand colored */}
-            <span className="text-sm font-medium text-brand">
-              ${token.symbol}
-            </span>
+            <span className="text-brand text-sm font-medium">${token.symbol}</span>
             {/* Chain badge (Solana/Base) and domain quality badge */}
             <ChainBadge chain={token.chain} />
             <DomainBadge tier1={tier1} />
@@ -120,7 +117,8 @@ export function TokenCard({ token, tier1 }: TokenCardProps) {
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded bg-white/5 px-2 py-0.5 text-xs text-blue-300 transition-colors duration-200 hover:bg-white/10 hover:text-blue-200"
+                className="rounded bg-white/5 px-2 py-0.5 text-xs text-blue-300 transition-colors duration-200
+                  hover:bg-white/10 hover:text-blue-200"
               >
                 {link.label}
               </a>
@@ -138,4 +136,4 @@ export function TokenCard({ token, tier1 }: TokenCardProps) {
       </div>
     </div>
   );
-}
+};

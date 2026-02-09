@@ -8,18 +8,14 @@
 // 3. Making the API call when the user submits a token address
 // 4. Conditionally rendering the right UI (loading spinner / error / results)
 //
-// The background uses pulsating gradient spheres inspired by stream-dot-fun's
-// WithPulsatingSpheres.tsx — two fixed-position radial gradients that slowly
-// scale and fade, creating an ambient purple glow effect.
+// Uses a simple black background with white text.
 
-import { useState } from "react";
-import type { FormEvent } from "react";
-import { checkToken } from "./api/client";
-import type { CheckResult } from "./api/client";
+import React, { useState, FormEvent } from "react";
+import { checkToken, CheckResult } from "./api/client";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
 
-export default function App() {
+const App: React.FC = () => {
   // ============================================
   // State management with React hooks
   // ============================================
@@ -32,9 +28,9 @@ export default function App() {
   //   - error: error message string, or null if no error
   //   - result: the API response data, or null if no result yet
 
-  const [address, setAddress] = useState("");          // Input field value
-  const [loading, setLoading] = useState(false);       // Is the API call in progress?
-  const [error, setError] = useState<string | null>(null);     // Error message (or null)
+  const [address, setAddress] = useState(""); // Input field value
+  const [loading, setLoading] = useState(false); // Is the API call in progress?
+  const [error, setError] = useState<string | null>(null); // Error message (or null)
   const [result, setResult] = useState<CheckResult | null>(null); // API response (or null)
 
   // ============================================
@@ -42,7 +38,7 @@ export default function App() {
   // ============================================
   // Called when the user clicks "Check" or presses Enter.
   // Makes the API call and updates state based on the response.
-  async function handleSubmit(e: FormEvent) {
+  const handleSubmit = async (e: FormEvent) => {
     // Prevent the default form behavior (which would refresh the page).
     // We want to handle the submission with JavaScript/React instead.
     e.preventDefault();
@@ -74,64 +70,30 @@ export default function App() {
       // Always stop the loading spinner when the request completes.
       setLoading(false);
     }
-  }
+  };
 
   // ============================================
   // Render the page
   // ============================================
   return (
     // Full-page container: black background, white text, full viewport height.
-    // "relative" creates a positioning context for the fixed background spheres.
-    // "overflow-hidden" prevents the spheres from creating horizontal scrollbars.
-    <div className="relative min-h-screen overflow-hidden bg-black font-sans text-white">
-
-      {/* ============================================
-          Pulsating background spheres
-          ============================================
-          Two large radial gradient circles that slowly pulse (scale + fade).
-          Inspired by stream-dot-fun's WithPulsatingSpheres.tsx.
-
-          How it works:
-          - Each sphere is a fixed-position div with a radial gradient background
-          - The gradient goes from our brand purple (at the center) to transparent
-          - animate-pulse-glow applies our custom keyframes (scale 0.85→1.1, opacity 0.35→0.6)
-          - The second sphere has a negative animation delay (-2.5s) so they pulse
-            out of sync, creating a breathing effect
-          - z-0 places them behind all content (which uses z-10) */}
-      <div
-        className="fixed left-0 top-0 z-0 h-[33vw] w-[33vw] origin-top-left animate-pulse-glow
-          bg-[radial-gradient(circle_at_0%_0%,#7c5cfc_30%,transparent_70%)]"
-      />
-      <div
-        className="fixed bottom-0 right-0 z-0 h-[33vw] w-[33vw] origin-bottom-right animate-pulse-glow
-          bg-[radial-gradient(circle_at_100%_100%,#7c5cfc_30%,transparent_70%)]
-          [animation-delay:-2.5s]"
-      />
-
-      {/* ============================================
-          Page content (sits above the background spheres)
-          ============================================
-          z-10 ensures all content renders above the z-0 background spheres. */}
-      <div className="relative z-10">
-
+    <div className="min-h-screen bg-black font-sans text-white">
+      <div>
         {/* === Header bar === */}
         {/* Simple header with just the LarpScan logo/name.
             border-b creates a subtle bottom border for visual separation. */}
         <header className="border-b border-white/10 px-6 py-4">
-          <h1 className="text-xl font-bold text-brand">LarpScan</h1>
+          <h1 className="text-brand text-xl font-bold">LarpScan</h1>
         </header>
 
         {/* === Main content area === */}
         {/* Centered column with max-width for readability on wide screens.
             mx-auto = auto left/right margins = horizontal centering. */}
-        <main className="mx-auto max-w-[640px] px-4 pb-10 pt-16">
-
+        <main className="mx-auto max-w-[640px] px-4 pt-16 pb-10">
           {/* === Hero section === */}
           {/* Centered title + subtitle explaining what to do */}
           <div className="mb-8 text-center">
-            <h2 className="mb-2 text-[28px] font-bold text-white">
-              Check a Token
-            </h2>
+            <h2 className="mb-2 text-[28px] font-bold text-white">Check a Token</h2>
             <p className="text-sm text-gray-500">
               Paste a token contract address (Solana or Base) to check if it has a real website
             </p>
@@ -156,9 +118,8 @@ export default function App() {
               autoComplete="off"
               spellCheck={false}
               required
-              className="flex-1 rounded-lg border border-white/20 bg-white/5 px-4 py-3 font-mono text-sm
-                text-white placeholder-white/40 transition-colors duration-200
-                focus:border-brand/70 focus:outline-none"
+              className="focus:border-brand/70 flex-1 rounded-lg border border-white/20 bg-white/5 px-4 py-3 font-mono
+                text-sm text-white placeholder-white/40 transition-colors duration-200 focus:outline-none"
             />
 
             {/* Submit button.
@@ -169,9 +130,8 @@ export default function App() {
             <button
               type="submit"
               disabled={loading}
-              className="rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white
-                transition-colors duration-200 hover:bg-brand/75
-                disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/40"
+              className="bg-brand hover:bg-brand/75 rounded-lg px-6 py-3 text-sm font-semibold text-white
+                transition-colors duration-200 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/40"
             >
               {/* Change button text while loading to give the user feedback */}
               {loading ? "Checking..." : "Check"}
@@ -205,7 +165,10 @@ export default function App() {
                   animate-[spin_0.8s_linear_infinite] uses our @keyframes spin
                   from index.css to rotate it continuously.
                   border-t-brand makes just the top border segment purple. */}
-              <div className="mx-auto mb-3 h-8 w-8 rounded-full border-[3px] border-surface-3 border-t-brand animate-[spin_0.8s_linear_infinite]" />
+              <div
+                className="border-surface-3 border-t-brand mx-auto mb-3 h-8 w-8 animate-[spin_0.8s_linear_infinite]
+                  rounded-full border-[3px]"
+              />
               <p>Fetching token data...</p>
             </div>
           )}
@@ -227,4 +190,6 @@ export default function App() {
       </div>
     </div>
   );
-}
+};
+
+export default App;

@@ -35,27 +35,6 @@
   --color-surface-2: #14141e;  /* Card backgrounds */
   --color-surface-3: #1e1e2e;  /* Borders, dividers, input backgrounds */
 
-  /* Custom animation for the pulsating background glow spheres.
-     Creates a slow breathing effect where spheres scale up/down and fade.
-     "5s infinite alternate" means:
-       5s = each cycle takes 5 seconds
-       infinite = loops forever
-       alternate = plays forward then backward (smooth in-out) */
-  --animate-pulse-glow: pulse-glow 5s infinite alternate;
-}
-
-/* Keyframes for the pulse-glow animation.
-   Scales the element from 85% to 110% while fading opacity 35% → 60%.
-   Combined with "alternate", this creates a smooth breathing effect. */
-@keyframes pulse-glow {
-  0% {
-    transform: scale(0.85);
-    opacity: 0.35;
-  }
-  100% {
-    transform: scale(1.1);
-    opacity: 0.6;
-  }
 }
 
 /* Keyframes for the loading spinner rotation.

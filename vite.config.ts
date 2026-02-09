@@ -20,11 +20,6 @@ export default defineConfig({
   // - tailwindcss() processes Tailwind utility classes (replaces the old PostCSS setup)
   plugins: [react(), tailwindcss()],
 
-  // Tell Vite where to find the index.html entry point.
-  // By default Vite looks in the project root, but our index.html
-  // is inside the client/ folder.
-  root: __dirname,
-
   // During development, proxy API requests to the Express backend.
   // Without this, fetch("/api/check/...") would hit Vite (port 5173)
   // instead of Express (port 3000) and return a 404.
@@ -43,8 +38,8 @@ export default defineConfig({
 
   // Production build settings
   build: {
-    // Output the built files to client/dist/
-    // Express will serve these in production
-    outDir: "dist",
+    // Output the built files to dist/client/ so they sit alongside
+    // the compiled backend JS in dist/. Express serves from dist/client/.
+    outDir: "dist/client",
   },
 });

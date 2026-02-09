@@ -12,6 +12,8 @@
 // Pattern borrowed from stream-dot-fun's api/client.ts, but simplified
 // since we only have one endpoint and don't need axios or auth headers.
 
+import { API_BASE } from "../constants/api";
+
 // ============================================
 // Response types
 // ============================================
@@ -37,25 +39,25 @@ export interface Token {
 
 // Domain quality check result from filter.ts
 export interface Tier1Result {
-  passed: boolean;       // true = domain is acceptable
-  domainType?: string;   // "custom" or "developer" (only if passed)
-  reason?: string;       // Why it was rejected (only if !passed)
+  passed: boolean; // true = domain is acceptable
+  domainType?: string; // "custom" or "developer" (only if passed)
+  reason?: string; // Why it was rejected (only if !passed)
 }
 
 // X/Twitter analysis from twitter.ts → Claude Haiku
 export interface TwitterAnalysis {
-  handle: string;     // The @handle
-  bio: string;        // Account bio text
-  followers: number;  // Follower count
-  claims: string[];   // What the project claims to do/build
+  handle: string; // The @handle
+  bio: string; // Account bio text
+  followers: number; // Follower count
+  claims: string[]; // What the project claims to do/build
 }
 
 // The complete API response shape — what GET /api/check/:address returns
 export interface CheckResult {
   token: Token;
-  tier1: Tier1Result | null;        // null if no website
-  twitter: TwitterAnalysis | null;  // null if no twitter or API keys missing
-  error?: string;                   // Optional error message (e.g. "No website linked")
+  tier1: Tier1Result | null; // null if no website
+  twitter: TwitterAnalysis | null; // null if no twitter or API keys missing
+  error?: string; // Optional error message (e.g. "No website linked")
 }
 
 // ============================================
@@ -66,14 +68,14 @@ export interface CheckResult {
 //
 // This is the ONLY API call in the entire frontend — the backend
 // handles all the complexity (DexScreener, SocialData, Claude Haiku).
-export async function checkToken(address: string): Promise<CheckResult> {
+export const checkToken = async (address: string): Promise<CheckResult> => {
   // fetch() is the browser's built-in function for making HTTP requests.
   // encodeURIComponent() makes the address URL-safe (escapes special chars).
   //
   // In development, Vite's proxy forwards /api/* to Express on port 3000.
   // In production, Express serves both the static files AND the API,
   // so the relative URL /api/... works in both environments.
-  const res = await fetch(`/api/check/${encodeURIComponent(address)}`);
+  const res = await fetch(`${API_BASE}/check/${encodeURIComponent(address)}`);
 
   // Parse the JSON response body into a JavaScript object.
   // We cast it to `any` first because the response might be an error object
@@ -93,4 +95,4 @@ export async function checkToken(address: string): Promise<CheckResult> {
 
   // Return the typed result
   return data as CheckResult;
-}
+};
