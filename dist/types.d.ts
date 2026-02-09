@@ -19,9 +19,5 @@ export interface TwitterAnalysis {
     handle: string;
     bio: string;
     followers: number;
-    verdict: "legit" | "suspicious" | "meme";
-    confidence: number;
     claims: string[];
-    redFlags: string[];
-    summary: string;
 }

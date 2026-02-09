@@ -4,18 +4,29 @@
   "description": "On-demand larp detector for Solana & Base tokens — domain quality check + X/Twitter AI analysis",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "tsx src/index.ts",
-    "build": "tsc",
+    "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
+    "server:dev": "tsx src/index.ts",
+    "client:dev": "vite --config client/vite.config.ts",
+    "build": "tsc && vite build --config client/vite.config.ts",
     "start": "node dist/index.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.74.0",
     "dotenv": "^17.2.4",
-    "express": "^4.21.0"
+    "express": "^4.21.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
     "@types/express": "^5.0.0",
+    "@types/react": "^19.2.13",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.3",
+    "concurrently": "^9.2.1",
+    "tailwindcss": "^4.1.18",
     "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "vite": "^7.3.1"
   }
 }
