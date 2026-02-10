@@ -14,6 +14,7 @@ import React, { useState, FormEvent } from "react";
 import { checkToken, CheckResult } from "./api/client";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
+import { ClaimVerification } from "./components/ClaimVerification";
 
 const App: React.FC = () => {
   // ============================================
@@ -184,6 +185,11 @@ const App: React.FC = () => {
                   The && short-circuit means: if result.twitter is null/undefined,
                   don't render TwitterClaims at all. */}
               {result.twitter && <TwitterClaims twitter={result.twitter} />}
+
+              {/* Claim verification section — shows results of the AI browser agent
+                  visiting the project's website to verify X/Twitter claims.
+                  Only rendered if the backend ran verification (needs claims + passing website). */}
+              {result.verification && <ClaimVerification verification={result.verification} />}
             </div>
           )}
         </main>

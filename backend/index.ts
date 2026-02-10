@@ -28,10 +28,19 @@ import express from "express";
 import path from "path";
 
 // Import our domain classification function from filter.ts
-import { runTier1 } from "./filter";
+import { runTier1 } from "./domainCheck";
 
 // Import our X/Twitter analysis function from twitter.ts
-import { analyzeTwitter } from "./twitter";
+import { analyzeTwitter } from "./xCheck";
+
+// Import our claim verification function from verify.ts.
+// This uses an AI browser agent to visit the project's website
+// and check whether the claims from X/Twitter are actually true.
+import { verifyClaims } from "./verify";
+
+// Import the browser cleanup function — called on server shutdown
+// to properly close the Chromium process and free system resources.
+import { closeBrowser } from "./browser";
 
 // Import the Token type for TypeScript type checking
 import { Token } from "./types";
@@ -208,7 +217,37 @@ app.get("/api/check/:address", async (req, res) => {
       ? await analyzeTwitter(token.twitter)
       : null;
 
-    // Step 4: Send the complete response back to the browser as JSON.
+    // Step 4: Verify claims by visiting the project's website with an AI browser agent.
+    // We only run verification when ALL three conditions are met:
+    //   1. There are claims to verify (twitter analysis found concrete claims)
+    //   2. The token has a website we can visit
+    //   3. The website passed the tier1 check (no point visiting a social link or linktree)
+    //
+    // If any condition is false, verification is null and the card won't show.
+    // The ?. (optional chaining) safely handles cases where twitterAnalysis is null.
+    // Log each condition so we can debug why verification might be skipped
+    console.log(`[Verify] Conditions check:`, {
+      hasClaims: !!(twitterAnalysis?.claims?.length),
+      claimsCount: twitterAnalysis?.claims?.length ?? 0,
+      hasWebsite: !!token.website,
+      website: token.website,
+      tier1Passed: !!tier1?.passed,
+    });
+
+    const shouldVerify =
+      twitterAnalysis?.claims?.length &&  // Has claims?
+      twitterAnalysis.claims.length > 0 &&
+      token.website &&                    // Has a website?
+      tier1?.passed;                      // Website passed domain check?
+
+    // Run the browser agent if conditions are met, otherwise null.
+    // verifyClaims() launches a headless browser, navigates the site,
+    // and uses Claude Haiku (vision + tool_use) to check each claim.
+    const verification = shouldVerify
+      ? await verifyClaims(twitterAnalysis.claims, token.website)
+      : null;
+
+    // Step 5: Send the complete response back to the browser as JSON.
     // The spread operator (...) conditionally adds the error field:
     //   - If token has no website: adds { error: "No website linked" }
     //   - If token has a website: adds nothing (spreading false is a no-op)
@@ -216,6 +255,7 @@ app.get("/api/check/:address", async (req, res) => {
       token, // All the token metadata
       tier1, // Domain check result (or null if no website)
       twitter: twitterAnalysis, // X analysis (or null if no twitter/API key)
+      verification, // Claim verification results (or null if conditions not met)
       ...((!token.website) && { error: "No website linked" }),
     });
   } catch (err: any) {
@@ -235,3 +275,24 @@ app.get("/api/check/:address", async (req, res) => {
 app.listen(PORT, () => {
   console.log(`[Server] Running on http://localhost:${PORT}`);
 });
+
+// ============================================
+// Graceful shutdown — clean up Chromium on exit
+// ============================================
+// When the server stops (Ctrl+C in terminal or process kill), we need
+// to properly close the Chromium browser process. Without this, zombie
+// Chromium processes would linger and consume memory.
+//
+// SIGINT = Ctrl+C in terminal
+// SIGTERM = process kill (e.g. from Docker, systemd, or process manager)
+//
+// process.on() registers an event handler for these OS signals.
+// We close the browser, then call process.exit() to actually stop Node.
+const shutdown = async () => {
+  console.log("[Server] Shutting down...");
+  await closeBrowser(); // Close the Chromium browser if it's running
+  process.exit(0); // Exit with code 0 (success)
+};
+
+process.on("SIGINT", shutdown); // Handle Ctrl+C
+process.on("SIGTERM", shutdown); // Handle process kill

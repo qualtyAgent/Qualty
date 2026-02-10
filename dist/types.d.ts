@@ -21,3 +21,15 @@ export interface TwitterAnalysis {
     followers: number;
     claims: string[];
 }
+export type ClaimStatus = "verified" | "unverified" | "inconclusive";
+export interface ClaimVerification {
+    claim: string;
+    status: ClaimStatus;
+    evidence: string;
+}
+export interface VerificationResult {
+    verified: ClaimVerification[];
+    stepsUsed: number;
+    totalTimeMs: number;
+    error?: string;
+}
