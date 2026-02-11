@@ -24,9 +24,9 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
   const timeStr = (verification.totalTimeMs / 1000).toFixed(1) + "s";
 
   return (
-    <div className="mt-3 rounded-2xl border border-white/20 bg-black p-5 shadow-lg">
+    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/[0.08] p-5">
       {verification.error && (
-        <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-2.5 text-[12px] text-amber-400">
+        <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/[0.08] p-2.5 text-[12px] text-amber-400">
           {verification.error}
         </div>
       )}
@@ -34,7 +34,8 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-white">Claim Verification</span>
         <span className="text-[11px] text-gray-500">{verification.stepsUsed} steps</span>
-        <span className="text-[11px] text-gray-500">· {timeStr}</span>
+        <span className="text-[11px] text-gray-600">·</span>
+        <span className="text-[11px] text-gray-500">{timeStr}</span>
       </div>
 
       <div className="flex flex-col gap-2.5">

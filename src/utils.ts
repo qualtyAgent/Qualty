@@ -62,9 +62,11 @@ export function shortenAddress(addr: string): string {
 // Why: Raw numbers like "1500000" are hard to read. Financial UIs
 // always abbreviate large numbers with M/K suffixes.
 export function formatUsd(value: number | undefined | null): string {
-  // If the value is missing, zero, or falsy, show an em-dash (—).
+  // If the value is null or undefined, show an em-dash (—).
   // This is a common UI pattern for "no data available".
-  if (!value) return "\u2014";
+  // We use == null (loose equality) to catch both null and undefined,
+  // but NOT zero — a token can legitimately have $0 market cap.
+  if (value == null) return "\u2014";
 
   // The underscore in 1_000_000 is a numeric separator — it's identical
   // to 1000000 but MUCH easier to read for humans. JavaScript ignores it.

@@ -1,10 +1,4 @@
-export type DomainType =
-  | "custom"
-  | "developer"
-  | "social"
-  | "aggregator"
-  | "free-builder"
-  | "unknown";
+export type DomainType = "custom" | "developer" | "social" | "aggregator" | "free-builder" | "unknown";
 
 export interface Tier1Result {
   passed: boolean;

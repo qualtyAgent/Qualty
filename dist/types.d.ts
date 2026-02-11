@@ -15,11 +15,25 @@ export interface Token {
     liquidity: number;
     dexUrl: string;
 }
+export interface CostBreakdown {
+    socialData: number;
+    sonnet: number;
+    total: number;
+}
+export interface ExtractedClaim {
+    claim: string;
+    mentions: number;
+    verify: string;
+    details?: string[];
+}
 export interface TwitterAnalysis {
     handle: string;
     bio: string;
     followers: number;
-    claims: string[];
+    claims: ExtractedClaim[];
+    tweetsUsed?: string[];
+    pinnedTweet?: string | null;
+    cost?: CostBreakdown;
 }
 export type ClaimStatus = "verified" | "unverified" | "inconclusive";
 export interface ClaimVerification {

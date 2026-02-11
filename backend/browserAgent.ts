@@ -114,7 +114,8 @@ const TOOLS: Anthropic.Messages.Tool[] = [
         status: {
           type: "string",
           enum: ["verified", "unverified", "inconclusive"],
-          description: "verified = found evidence supporting the claim, unverified = found evidence contradicting it or feature clearly missing, inconclusive = couldn't determine",
+          description:
+            "verified = found evidence supporting the claim, unverified = found evidence contradicting it or feature clearly missing, inconclusive = couldn't determine",
         },
         // Human-readable explanation of what the agent saw
         evidence: {
@@ -296,7 +297,7 @@ async function executeTool(
   toolName: string,
   toolInput: Record<string, unknown>,
   results: ClaimVerification[],
-  claims: string[]
+  claims: string[],
 ): Promise<{ text: string; done: boolean }> {
   switch (toolName) {
     // ---- click_element: click a button/link by its visible text ----
@@ -407,10 +408,7 @@ async function executeTool(
 //   websiteUrl — The project's website URL to visit and verify against
 //
 // Returns a VerificationResult with per-claim verdicts and metadata.
-export async function verifyClaims(
-  claims: string[],
-  websiteUrl: string
-): Promise<VerificationResult> {
+export async function verifyClaims(claims: string[], websiteUrl: string): Promise<VerificationResult> {
   // Track when we started for the totalTimeMs calculation
   const startTime = Date.now();
 
@@ -432,7 +430,11 @@ export async function verifyClaims(
     const parsed = new URL(websiteUrl.startsWith("http") ? websiteUrl : "https://" + websiteUrl);
     if (!["http:", "https:"].includes(parsed.protocol)) {
       return {
-        verified: claims.map((c) => ({ claim: c, status: "inconclusive" as ClaimStatus, evidence: "Invalid URL scheme" })),
+        verified: claims.map((c) => ({
+          claim: c,
+          status: "inconclusive" as ClaimStatus,
+          evidence: "Invalid URL scheme",
+        })),
         stepsUsed: 0,
         totalTimeMs: Date.now() - startTime,
         error: "Invalid URL scheme — only http/https allowed",
@@ -504,10 +506,7 @@ export async function verifyClaims(
       // ---- Capture current page state ----
       // Take a screenshot and extract DOM elements in parallel
       // for efficiency (they don't depend on each other).
-      const [screenshot, domSummary] = await Promise.all([
-        takeScreenshot(page),
-        extractDOM(page),
-      ]);
+      const [screenshot, domSummary] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
       // Build the list of claims that haven't been verified yet.
       // This shrinks as the agent verifies claims, so the AI knows
@@ -564,7 +563,7 @@ export async function verifyClaims(
         // This prevents a slow API call from holding up the entire loop.
         // Promise.race() returns whichever promise resolves/rejects first.
         const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Haiku timeout")), HAIKU_TIMEOUT)
+          setTimeout(() => reject(new Error("Haiku timeout")), HAIKU_TIMEOUT),
         );
 
         response = await Promise.race([
@@ -595,7 +594,7 @@ export async function verifyClaims(
 
       // Find the tool_use block in the response (if any)
       const toolUse = response.content.find(
-        (block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use"
+        (block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use",
       );
 
       // If the AI didn't call any tool, it might have just sent text.
@@ -619,7 +618,7 @@ export async function verifyClaims(
         toolUse.name,
         toolUse.input as Record<string, unknown>,
         results,
-        claims
+        claims,
       );
 
       // Add the tool result to the conversation as a user message.
@@ -686,9 +685,7 @@ export async function verifyClaims(
     }
   }
 
-  console.log(
-    `[Verify] Done: ${stepsUsed} steps, ${Date.now() - startTime}ms, ${results.length} claims checked`
-  );
+  console.log(`[Verify] Done: ${stepsUsed} steps, ${Date.now() - startTime}ms, ${results.length} claims checked`);
 
   return {
     verified: results,

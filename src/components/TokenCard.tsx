@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { ChainBadge } from "./ChainBadge";
 import { DomainBadge } from "./DomainBadge";
 import { cleanUrl, shortenAddress, formatUsd } from "../utils";
@@ -10,6 +10,11 @@ interface TokenCardProps {
 }
 
 export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
+  // Track whether the token image failed to load.
+  // When true, we show a symbol placeholder instead of a broken <img>.
+  const [imgError, setImgError] = useState(false);
+
+  // Build the list of external links to display on the card
   const links: { href: string; label: string }[] = [];
 
   if (token.websites && token.websites.length > 0) {
@@ -33,38 +38,36 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
   }
 
   return (
-    <div className="rounded-2xl border border-white/20 bg-black p-5 shadow-lg">
-      <div className="mb-3 flex gap-4">
-        {token.image ? (
+    <div className="bg-surface-2 rounded-2xl border border-white/[0.08] p-5">
+      <div className="mb-4 flex gap-4">
+        {/* Token image with rounded corners and a surface-3 fallback background.
+            If the image fails to load, show the token symbol as a text fallback. */}
+        {token.image && !imgError ? (
           <img
             src={token.image}
             alt=""
-            className="bg-surface-3 h-[72px] w-[72px] flex-shrink-0 rounded-xl object-cover"
-            onError={(e) => {
-              const placeholder = document.createElement("div");
-              placeholder.className =
-                "h-[72px] w-[72px] flex-shrink-0 rounded-xl bg-surface-3 flex items-center justify-center text-2xl text-gray-600";
-              placeholder.textContent = "?";
-              (e.target as HTMLElement).replaceWith(placeholder);
-            }}
+            className="bg-surface-3 h-16 w-16 flex-shrink-0 rounded-xl object-cover"
+            onError={() => setImgError(true)}
           />
         ) : (
           <div
-            className="bg-surface-3 flex h-[72px] w-[72px] flex-shrink-0 items-center justify-center rounded-xl text-2xl
-              text-gray-600"
+            className="bg-surface-3 flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-xl text-lg
+              font-semibold text-gray-500"
           >
-            ?
+            {token.symbol.slice(0, 2)}
           </div>
         )}
 
         <div className="min-w-0 flex-1">
-          <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
+          {/* Token name, symbol, and badges */}
+          <div className="mb-2 flex flex-wrap items-baseline gap-2">
             <span className="truncate text-base font-semibold text-white">{token.name}</span>
             <span className="text-brand text-sm font-medium">${token.symbol}</span>
             <ChainBadge chain={token.chain} />
             <DomainBadge tier1={tier1} />
           </div>
 
+          {/* External link pills — each link is a small clickable tag */}
           <div className="flex flex-wrap items-center gap-1.5">
             {links.map((link) => (
               <a
@@ -72,8 +75,8 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded bg-white/5 px-2 py-0.5 text-xs text-blue-300 transition-colors duration-200
-                  hover:bg-white/10 hover:text-blue-200"
+                className="bg-surface-3/60 rounded-md px-2 py-0.5 text-[11px] text-gray-400 transition-colors
+                  duration-150 hover:bg-white/[0.08] hover:text-gray-200"
               >
                 {link.label}
               </a>
@@ -82,10 +85,11 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
         </div>
       </div>
 
-      <div className="flex gap-4 text-[11px] text-gray-500">
-        <span>Address: {shortenAddress(token.address)}</span>
-        <span>MCap: {formatUsd(token.marketCap)}</span>
-        <span>Liq: {formatUsd(token.liquidity)}</span>
+      {/* Token metadata row — address, market cap, liquidity */}
+      <div className="flex gap-4 border-t border-white/[0.06] pt-3 text-[11px] text-gray-500">
+        <span>{shortenAddress(token.address)}</span>
+        <span>MCap {formatUsd(token.marketCap)}</span>
+        <span>Liq {formatUsd(token.liquidity)}</span>
       </div>
     </div>
   );

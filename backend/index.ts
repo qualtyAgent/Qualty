@@ -33,10 +33,11 @@ import { runTier1 } from "./domainCheck";
 // Import our X/Twitter analysis function from twitter.ts
 import { analyzeTwitter } from "./xCheck";
 
-// Import our claim verification function from verify.ts.
+// Import our claim verification function from browserAgent.ts.
 // This uses an AI browser agent to visit the project's website
 // and check whether the claims from X/Twitter are actually true.
-import { verifyClaims } from "./verify";
+// Currently disabled (verification hardcoded to null) — see line ~266.
+import { verifyClaims } from "./browserAgent";
 
 // Import the browser cleanup function — called on server shutdown
 // to properly close the Chromium process and free system resources.
@@ -76,16 +77,11 @@ function detectChain(address: string): string {
 // A single token can have multiple trading pairs (e.g. TOKEN/SOL, TOKEN/USDC).
 // We pick the pair with the highest liquidity since it's the most relevant.
 // Returns null if the token isn't found or the API call fails.
-async function fetchFromDexScreener(
-  chain: string,
-  address: string
-): Promise<Token | null> {
+async function fetchFromDexScreener(chain: string, address: string): Promise<Token | null> {
   // Make an HTTP GET request to the DexScreener API.
   // encodeURIComponent() makes the address URL-safe (handles special chars).
   // Template literals (`backtick strings`) let us embed variables with ${}.
-  const res = await fetch(
-    `${DEXSCREENER_API}/${chain}/${encodeURIComponent(address)}`
-  );
+  const res = await fetch(`${DEXSCREENER_API}/${chain}/${encodeURIComponent(address)}`);
 
   // If the API returned an error (e.g. 404 not found), return null
   if (!res.ok) return null;
@@ -102,9 +98,12 @@ async function fetchFromDexScreener(
   // .reduce() iterates through the array, keeping track of the "best" item.
   // For each pair `p`, we compare its liquidity to the current best.
   // The || 0 fallback handles cases where liquidity data is missing.
-  const pair = pairs.reduce((best, p) =>
-    (p.liquidity?.usd || 0) > (best.liquidity?.usd || 0) ? p : best
-  );
+  const pair = pairs.reduce((best, p) => ((p.liquidity?.usd || 0) > (best.liquidity?.usd || 0) ? p : best));
+
+  // Guard against malformed DexScreener responses — some pairs may be missing
+  // the baseToken field entirely. Without this check, accessing pair.baseToken.address
+  // below would throw a TypeError and crash the request handler.
+  if (!pair.baseToken) return null;
 
   // Extract social/website info from the pair data.
   // DexScreener puts this in pair.info which may or may not exist.
@@ -165,13 +164,15 @@ const app = express();
 //   maxAge: 0 — tell browsers not to cache files
 //   Cache-Control header — explicitly tell browsers to always re-fetch
 // We do this to ensure users always get the latest frontend build.
-app.use(express.static(path.join(__dirname, "client"), {
-  etag: false,
-  maxAge: 0,
-  setHeaders: (res) => {
-    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  },
-}));
+app.use(
+  express.static(path.join(__dirname, "client"), {
+    etag: false,
+    maxAge: 0,
+    setHeaders: (res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    },
+  }),
+);
 
 // ============================================
 // API endpoint: GET /api/check/:address
@@ -191,79 +192,93 @@ app.get("/api/check/:address", async (req, res) => {
   // Detect which chain based on address format
   const chain = detectChain(address);
 
-  // Wrap everything in try/catch so server errors return a clean JSON error
-  // instead of crashing the entire server.
+  // ============================================
+  // SSE (Server-Sent Events) setup
+  // ============================================
+  // Instead of returning one big JSON response at the end, we stream progress
+  // events to the frontend as each step completes. This lets the UI show a
+  // live log of what's happening (profile fetch, tweet fetch, LLM calls, etc.)
+  //
+  // SSE format: each message is "data: {json}\n\n" — the browser's EventSource
+  // or a fetch reader can parse these as they arrive.
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+  });
+
+  // Track whether the response has been closed. Once sendResult is called
+  // or the client disconnects, we must not write to the stream anymore —
+  // doing so would throw ERR_STREAM_WRITE_AFTER_END and crash the handler.
+  let closed = false;
+  res.on("close", () => {
+    closed = true;
+  });
+
+  // Helper to send a log event to the frontend.
+  // Each log is a JSON object with type:"log" and the message string.
+  // Silently skips if the connection is already closed (client navigated away).
+  const sendLog = (message: string) => {
+    if (closed) return;
+    res.write(`data: ${JSON.stringify({ type: "log", message })}\n\n`);
+  };
+
+  // Helper to send the final result and close the connection.
+  const sendResult = (data: any) => {
+    if (closed) return;
+    res.write(`data: ${JSON.stringify({ type: "result", data })}\n\n`);
+    res.end();
+    closed = true;
+  };
+
+  // Wrap everything in try/catch so server errors return a clean error event
+  // instead of leaving the SSE connection hanging.
   try {
     // Step 1: Fetch token metadata from DexScreener
+    sendLog(`Detecting chain: ${chain}`);
+    sendLog("Fetching token from DexScreener...");
     const token = await fetchFromDexScreener(chain, address);
 
-    // If DexScreener doesn't know this token, return an error.
-    // res.json() sends a JSON response back to the browser.
+    // If DexScreener doesn't know this token, send error and close.
     if (!token) {
-      res.json({ error: "Token not found" });
-      return; // Stop here — don't continue to tier1/twitter checks
+      sendResult({ error: "Token not found" });
+      return;
     }
+    sendLog(`Found: ${token.name} ($${token.symbol})`);
 
     // Step 2: Run domain quality check on the token's website.
-    // Only run if the token actually has a website linked.
-    // The ternary (? :) returns null if there's no website.
     const tier1 = token.website ? runTier1(token.website) : null;
+    if (tier1) {
+      sendLog(`Domain check: ${tier1.passed ? tier1.domainType : tier1.reason}`);
+    } else {
+      sendLog("No website linked — skipping domain check");
+    }
 
     // Step 3: Run X/Twitter analysis if the token has a linked twitter account.
-    // token.twitter is an empty string "" if not set, which is falsy in JavaScript,
-    // so this correctly skips analysis when there's no twitter.
-    // await means we wait for the full analysis (API calls + AI) to complete.
-    const twitterAnalysis = token.twitter
-      ? await analyzeTwitter(token.twitter)
-      : null;
+    // Pass sendLog so analyzeTwitter can stream progress updates to the frontend.
+    let twitterAnalysis = null;
+    if (token.twitter) {
+      twitterAnalysis = await analyzeTwitter(token.twitter, sendLog);
+    } else {
+      sendLog("No X/Twitter linked — skipping claim extraction");
+    }
 
-    // Step 4: Verify claims by visiting the project's website with an AI browser agent.
-    // We only run verification when ALL three conditions are met:
-    //   1. There are claims to verify (twitter analysis found concrete claims)
-    //   2. The token has a website we can visit
-    //   3. The website passed the tier1 check (no point visiting a social link or linktree)
-    //
-    // If any condition is false, verification is null and the card won't show.
-    // The ?. (optional chaining) safely handles cases where twitterAnalysis is null.
-    // Log each condition so we can debug why verification might be skipped
-    console.log(`[Verify] Conditions check:`, {
-      hasClaims: !!(twitterAnalysis?.claims?.length),
-      claimsCount: twitterAnalysis?.claims?.length ?? 0,
-      hasWebsite: !!token.website,
-      website: token.website,
-      tier1Passed: !!tier1?.passed,
-    });
+    // Step 4: Browser agent disabled while working on X claim extraction
+    const verification = null;
 
-    const shouldVerify =
-      twitterAnalysis?.claims?.length &&  // Has claims?
-      twitterAnalysis.claims.length > 0 &&
-      token.website &&                    // Has a website?
-      tier1?.passed;                      // Website passed domain check?
-
-    // Run the browser agent if conditions are met, otherwise null.
-    // verifyClaims() launches a headless browser, navigates the site,
-    // and uses Claude Haiku (vision + tool_use) to check each claim.
-    const verification = shouldVerify
-      ? await verifyClaims(twitterAnalysis.claims, token.website)
-      : null;
-
-    // Step 5: Send the complete response back to the browser as JSON.
-    // The spread operator (...) conditionally adds the error field:
-    //   - If token has no website: adds { error: "No website linked" }
-    //   - If token has a website: adds nothing (spreading false is a no-op)
-    res.json({
-      token, // All the token metadata
-      tier1, // Domain check result (or null if no website)
-      twitter: twitterAnalysis, // X analysis (or null if no twitter/API key)
-      verification, // Claim verification results (or null if conditions not met)
-      ...((!token.website) && { error: "No website linked" }),
+    // Step 5: Send the complete result as the final SSE event.
+    sendLog("Done!");
+    sendResult({
+      token,
+      tier1,
+      twitter: twitterAnalysis,
+      verification,
+      ...(!token.website && { error: "No website linked" }),
     });
   } catch (err: any) {
-    // If anything throws an unexpected error, log it and return a generic error.
-    // This prevents the server from crashing on unexpected API failures.
     console.error(`[API] Check error for ${address}:`, err.message);
-    res.status(500).json({ error: "Failed to check token" });
-    // res.status(500) sets the HTTP status code to 500 (Internal Server Error)
+    sendLog(`Error: ${err.message}`);
+    sendResult({ error: "Failed to check token" });
   }
 });
 

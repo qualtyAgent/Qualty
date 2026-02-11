@@ -7,10 +7,8 @@
 // 2. Application state (address input, loading, error, results)
 // 3. Making the API call when the user submits a token address
 // 4. Conditionally rendering the right UI (loading spinner / error / results)
-//
-// Uses a simple black background with white text.
 
-import React, { useState, FormEvent } from "react";
+import React, { useState, useRef, useEffect, FormEvent } from "react";
 import { checkToken, CheckResult } from "./api/client";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
@@ -20,55 +18,43 @@ const App: React.FC = () => {
   // ============================================
   // State management with React hooks
   // ============================================
-  // useState creates a piece of reactive state — when it changes, React
-  // automatically re-renders the component to reflect the new value.
-  //
-  // Each useState returns [currentValue, setterFunction]:
-  //   - address: the text in the input field
-  //   - loading: true while the API call is in progress
-  //   - error: error message string, or null if no error
-  //   - result: the API response data, or null if no result yet
-
   const [address, setAddress] = useState(""); // Input field value
   const [loading, setLoading] = useState(false); // Is the API call in progress?
   const [error, setError] = useState<string | null>(null); // Error message (or null)
   const [result, setResult] = useState<CheckResult | null>(null); // API response (or null)
+  const [logs, setLogs] = useState<string[]>([]); // Live progress log lines from SSE
+
+  // Ref to the log container so we can auto-scroll to the bottom as new logs arrive
+  const logEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll the log container to the bottom when new log lines arrive.
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [logs]);
 
   // ============================================
   // Form submission handler
   // ============================================
-  // Called when the user clicks "Check" or presses Enter.
-  // Makes the API call and updates state based on the response.
   const handleSubmit = async (e: FormEvent) => {
-    // Prevent the default form behavior (which would refresh the page).
-    // We want to handle the submission with JavaScript/React instead.
     e.preventDefault();
 
-    // Don't submit if the input is empty (after trimming whitespace)
     const trimmed = address.trim();
     if (!trimmed) return;
 
-    // Reset state for a new search:
-    // - Clear any previous error and result
-    // - Set loading to true (shows the spinner, disables the button)
+    // Reset state for a new search
     setError(null);
     setResult(null);
+    setLogs([]);
     setLoading(true);
 
     try {
-      // Call our API client function — it makes the fetch request,
-      // parses the response, and throws if there's a real error.
-      const data = await checkToken(trimmed);
-      // Success! Store the result (this triggers a re-render showing the card)
+      const data = await checkToken(trimmed, (message) => {
+        setLogs((prev) => [...prev, message]);
+      });
       setResult(data);
     } catch (err: any) {
-      // Something went wrong — show the error message.
-      // err.message comes from either our API (e.g. "Token not found")
-      // or a network error (e.g. "Failed to fetch").
       setError(err.message || "Failed to check token. Please try again.");
     } finally {
-      // "finally" runs whether the try succeeded or failed.
-      // Always stop the loading spinner when the request completes.
       setLoading(false);
     }
   };
@@ -77,123 +63,106 @@ const App: React.FC = () => {
   // Render the page
   // ============================================
   return (
-    // Full-page container: black background, white text, full viewport height.
-    <div className="min-h-screen bg-black font-sans text-white">
-      <div>
-        {/* === Header bar === */}
-        {/* Simple header with just the LarpScan logo/name.
-            border-b creates a subtle bottom border for visual separation. */}
-        <header className="border-b border-white/10 px-6 py-4">
-          <h1 className="text-brand text-xl font-bold">LarpScan</h1>
-        </header>
+    // Full-page container: surface-0 (darkest layer) as the page background.
+    // Using the surface color system creates visual depth when cards use surface-2.
+    <div className="bg-surface-0 min-h-screen font-sans text-white">
+      {/* === Header bar === */}
+      {/* Surface-1 background with a subtle border gives the header its own layer,
+          creating visual separation from the page content. */}
+      <header className="bg-surface-1/80 border-b border-white/[0.06] px-6 py-4 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[640px] items-center gap-2">
+          <h1 className="text-brand text-lg font-bold tracking-tight">LarpScan</h1>
+          <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-gray-500">beta</span>
+        </div>
+      </header>
 
-        {/* === Main content area === */}
-        {/* Centered column with max-width for readability on wide screens.
-            mx-auto = auto left/right margins = horizontal centering. */}
-        <main className="mx-auto max-w-[640px] px-4 pt-16 pb-10">
-          {/* === Hero section === */}
-          {/* Centered title + subtitle explaining what to do */}
-          <div className="mb-8 text-center">
-            <h2 className="mb-2 text-[28px] font-bold text-white">Check a Token</h2>
-            <p className="text-sm text-gray-500">
-              Paste a token contract address (Solana or Base) to check if it has a real website
-            </p>
+      {/* === Main content area === */}
+      <main className="mx-auto max-w-[640px] px-4 pt-14 pb-16">
+        {/* === Hero section === */}
+        <div className="mb-10 text-center">
+          <h2 className="mb-3 text-[32px] font-bold tracking-tight text-white">Check a Token</h2>
+          <p className="text-[15px] leading-relaxed text-gray-400">Paste a contract address to scan for real utility</p>
+        </div>
+
+        {/* === Search form === */}
+        <form onSubmit={handleSubmit} className="mb-8 flex gap-2">
+          {/* Contract address input — uses surface-2 background to sit on the surface-0 page.
+              The custom input-glow class adds a subtle brand-colored box-shadow on focus. */}
+          <input
+            type="text"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="Token address (Solana or 0x...)"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            className="input-glow bg-surface-2 focus:border-brand/40 flex-1 rounded-xl border border-white/[0.08] px-4
+              py-3 font-mono text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
+          />
+
+          {/* Submit button — btn-glow adds a subtle purple shadow on hover for depth. */}
+          <button
+            type="submit"
+            disabled={loading}
+            className="btn-glow bg-brand rounded-xl px-6 py-3 text-sm font-semibold text-white transition-all
+              duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
+              disabled:text-gray-500 disabled:shadow-none"
+          >
+            {loading ? "Checking..." : "Check"}
+          </button>
+        </form>
+
+        {/* === Error message === */}
+        {error && (
+          <div
+            className="animate-fade-in mb-4 rounded-xl border border-red-500/20 bg-red-500/[0.08] p-4 text-center
+              text-sm text-red-400"
+          >
+            {error}
           </div>
+        )}
 
-          {/* === Search form === */}
-          {/* Horizontal flex layout: text input takes most space, button on the right.
-              gap-2 adds a small space between the input and button. */}
-          <form onSubmit={handleSubmit} className="mb-6 flex gap-2">
-            {/* Contract address input field.
-                - flex-1 makes it fill all available horizontal space
-                - bg-white/5 gives a very subtle light background on black
-                - border-white/20 creates a faint white border
-                - focus:border-brand/70 highlights the border with purple on focus
-                - focus:outline-none removes the default browser blue outline
-                - transition-colors adds smooth animation to border color changes */}
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Enter token address (Solana or 0x...)"
-              autoComplete="off"
-              spellCheck={false}
-              required
-              className="focus:border-brand/70 flex-1 rounded-lg border border-white/20 bg-white/5 px-4 py-3 font-mono
-                text-sm text-white placeholder-white/40 transition-colors duration-200 focus:outline-none"
-            />
-
-            {/* Submit button.
-                - disabled={loading} grays it out and prevents double-clicks during API calls
-                - bg-brand is our purple, hover:bg-brand/75 lightens it slightly on hover
-                - disabled:bg-white/10 makes it look inactive when loading
-                - disabled:cursor-not-allowed shows the "no" cursor */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="bg-brand hover:bg-brand/75 rounded-lg px-6 py-3 text-sm font-semibold text-white
-                transition-colors duration-200 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/40"
-            >
-              {/* Change button text while loading to give the user feedback */}
-              {loading ? "Checking..." : "Check"}
-            </button>
-          </form>
-
-          {/* ============================================
-              Conditional rendering: error / loading / result
-              ============================================
-              React renders different UI based on state. Only ONE of these
-              three sections shows at a time (they're mutually exclusive
-              because we clear error/result when starting a new search).
-
-              The && pattern is a React idiom:
-                {condition && <JSX />}
-              If condition is truthy, render the JSX. If falsy, render nothing. */}
-
-          {/* === Error message === */}
-          {/* Red-tinted box with error text. Only shows when error state is set. */}
-          {error && (
-            <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-center text-sm text-red-400">
-              {error}
+        {/* === Live progress log === */}
+        {/* Stays visible after the check completes so the user can review
+            the full pipeline. Only hidden when a NEW search starts. */}
+        {logs.length > 0 && (
+          <div className="bg-surface-2 mb-4 rounded-xl border border-white/[0.06] p-4">
+            {/* Spinner + status header */}
+            <div className="mb-3 flex items-center gap-2">
+              {loading ? (
+                <>
+                  <div
+                    className="border-surface-3 border-t-brand h-3.5 w-3.5 animate-[spin_0.8s_linear_infinite]
+                      rounded-full border-2"
+                  />
+                  <span className="text-[11px] font-medium text-gray-400">Processing...</span>
+                </>
+              ) : (
+                <span className="text-[11px] text-gray-500">Log ({logs.length} lines)</span>
+              )}
             </div>
-          )}
-
-          {/* === Loading spinner === */}
-          {/* Centered spinner + text. Only shows during API call. */}
-          {loading && (
-            <div className="py-10 text-center text-gray-500">
-              {/* The spinner is a circle with one purple border segment.
-                  animate-[spin_0.8s_linear_infinite] uses our @keyframes spin
-                  from index.css to rotate it continuously.
-                  border-t-brand makes just the top border segment purple. */}
-              <div
-                className="border-surface-3 border-t-brand mx-auto mb-3 h-8 w-8 animate-[spin_0.8s_linear_infinite]
-                  rounded-full border-[3px]"
-              />
-              <p>Fetching token data...</p>
+            {/* Scrollable log container with custom scrollbar styling */}
+            <div className="custom-scrollbar max-h-[220px] overflow-y-auto">
+              {logs.map((line, i) => (
+                <div key={i} className="font-mono text-[11px] leading-5 text-gray-500">
+                  <span className="mr-2 text-gray-600/60 select-none">{String(i + 1).padStart(2, "0")}</span>
+                  {line}
+                </div>
+              ))}
+              <div ref={logEndRef} />
             </div>
-          )}
+          </div>
+        )}
 
-          {/* === Result: token card + optional twitter claims === */}
-          {/* Only shows when we have a result from the API. */}
-          {result && (
-            <div>
-              {/* Main token info card (image, name, badges, links, meta) */}
-              <TokenCard token={result.token} tier1={result.tier1} />
-
-              {/* X/Twitter claims section — only rendered if we got twitter data.
-                  The && short-circuit means: if result.twitter is null/undefined,
-                  don't render TwitterClaims at all. */}
-              {result.twitter && <TwitterClaims twitter={result.twitter} />}
-
-              {/* Claim verification section — shows results of the AI browser agent
-                  visiting the project's website to verify X/Twitter claims.
-                  Only rendered if the backend ran verification (needs claims + passing website). */}
-              {result.verification && <ClaimVerification verification={result.verification} />}
-            </div>
-          )}
-        </main>
-      </div>
+        {/* === Result: token card + optional twitter claims === */}
+        {result && (
+          <div className="animate-fade-in">
+            <TokenCard token={result.token} tier1={result.tier1} />
+            {result.twitter && <TwitterClaims twitter={result.twitter} />}
+            {result.verification && <ClaimVerification verification={result.verification} />}
+          </div>
+        )}
+      </main>
     </div>
   );
 };

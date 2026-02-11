@@ -35,6 +35,8 @@
   --color-surface-2: #14141e;  /* Card backgrounds */
   --color-surface-3: #1e1e2e;  /* Borders, dividers, input backgrounds */
 
+  /* Fade-in animation for results appearing after a search */
+  --animate-fade-in: fade-in 0.3s ease-out;
 }
 
 /* Keyframes for the loading spinner rotation.
@@ -44,4 +46,44 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Fade-in keyframes — used when results appear after a check completes.
+   Starts invisible and slightly shifted down, ends fully visible in place. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Subtle glow effect for the input field on focus.
+   Uses a brand-colored box-shadow to draw attention without being harsh. */
+.input-glow:focus {
+  box-shadow: 0 0 0 1px rgba(124, 92, 252, 0.3), 0 0 16px -4px rgba(124, 92, 252, 0.15);
+}
+
+/* Subtle shadow for primary action button — adds depth on hover */
+.btn-glow:hover {
+  box-shadow: 0 0 20px -4px rgba(124, 92, 252, 0.4);
+}
+
+/* Scrollbar styling for log panels and tweet lists — keeps the dark theme
+   consistent instead of showing bright OS-default scrollbars */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
