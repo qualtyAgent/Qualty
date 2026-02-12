@@ -38,6 +38,7 @@ import { analyzeTwitter } from "./xCheck";
 // and check whether the claims from X/Twitter are actually true.
 // Currently disabled (verification hardcoded to null) — see line ~266.
 import { verifyClaims } from "./browserAgent";
+import { verifyClaims as verifyClaimsV2 } from "./browserAgent2";
 
 // Import the browser cleanup function — called on server shutdown
 // to properly close the Chromium process and free system resources.
@@ -185,12 +186,14 @@ app.use(express.json());
 // then runs verifyClaims() directly — bypassing the full token check pipeline.
 // Streams SSE progress logs just like /api/check.
 app.post("/api/test-verify", async (req, res) => {
-  const { url, claims } = req.body;
+  const { url, claims, version } = req.body;
 
   if (!url || !Array.isArray(claims) || claims.length === 0) {
     res.status(400).json({ error: "url and claims[] required" });
     return;
   }
+
+  const agentVersion: string = version || "v1";
 
   // SSE setup (same pattern as /api/check)
   res.writeHead(200, {
@@ -217,15 +220,37 @@ app.post("/api/test-verify", async (req, res) => {
   };
 
   try {
-    // Wrap plain string claims into VerifyClaim objects.
-    // In test mode, the same text serves as both claim label and verify hint.
     const structured: VerifyClaim[] = claims.map((c: string) => ({ claim: c, verify: c }));
-    sendLog(`Testing ${claims.length} claim(s) against ${url}`);
-    const verification = await verifyClaims(structured, url);
-    sendLog(
-      `Done: ${verification.verified.length} claims checked in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s)`,
-    );
-    sendResult({ verification });
+    sendLog(`Testing ${claims.length} claim(s) against ${url} [${agentVersion}]`);
+
+    if (agentVersion === "both") {
+      sendLog("Running v1 and v2 in parallel...");
+      const [s1, s2] = await Promise.allSettled([verifyClaims(structured, url), verifyClaimsV2(structured, url)]);
+
+      const r1 = s1.status === "fulfilled" ? s1.value : null;
+      const r2 = s2.status === "fulfilled" ? s2.value : null;
+
+      if (r1)
+        sendLog(`v1: ${r1.stepsUsed} steps, ${(r1.totalTimeMs / 1000).toFixed(1)}s, $${(r1.apiCost || 0).toFixed(4)}`);
+      else sendLog(`v1 failed: ${s1.status === "rejected" ? s1.reason?.message || "unknown error" : "unknown"}`);
+
+      if (r2)
+        sendLog(`v2: ${r2.stepsUsed} steps, ${(r2.totalTimeMs / 1000).toFixed(1)}s, $${(r2.apiCost || 0).toFixed(4)}`);
+      else sendLog(`v2 failed: ${s2.status === "rejected" ? s2.reason?.message || "unknown error" : "unknown"}`);
+
+      sendResult({
+        ...(r1 && { v1: { verification: r1 } }),
+        ...(r2 && { v2: { verification: r2 } }),
+        ...(!r1 && !r2 && { error: "Both versions failed" }),
+      });
+    } else {
+      const fn = agentVersion === "v2" ? verifyClaimsV2 : verifyClaims;
+      const verification = await fn(structured, url);
+      sendLog(
+        `Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`,
+      );
+      sendResult({ verification });
+    }
   } catch (err: any) {
     console.error("[API] Test verify error:", err.message);
     sendLog(`Error: ${err.message}`);

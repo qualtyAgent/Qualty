@@ -29,6 +29,7 @@ const App: React.FC = () => {
   const [testUrl, setTestUrl] = useState("");
   const [testClaims, setTestClaims] = useState("");
   const [testResult, setTestResult] = useState<TestVerifyResult | null>(null);
+  const [agentVersion, setAgentVersion] = useState<"v1" | "v2" | "both">("v1");
 
   // Ref to the log container so we can auto-scroll to the bottom as new logs arrive
   const logEndRef = useRef<HTMLDivElement>(null);
@@ -85,9 +86,14 @@ const App: React.FC = () => {
     setLoading(true);
 
     try {
-      const data = await testVerify(trimmedUrl, claims, (message) => {
-        setLogs((prev) => [...prev, message]);
-      });
+      const data = await testVerify(
+        trimmedUrl,
+        claims,
+        (message) => {
+          setLogs((prev) => [...prev, message]);
+        },
+        agentVersion,
+      );
       setTestResult(data);
     } catch (err: any) {
       setError(err.message || "Test verification failed");
@@ -133,8 +139,8 @@ const App: React.FC = () => {
               setTestResult(null);
               setLogs([]);
             }}
-            className="mt-3 text-[12px] text-gray-500 underline decoration-gray-700 underline-offset-2
-              transition-colors hover:text-gray-400"
+            className="mt-3 text-[12px] text-gray-500 underline decoration-gray-700 underline-offset-2 transition-colors
+              hover:text-gray-400"
           >
             {testMode ? "Back to token check" : "Test Browser Agent"}
           </button>
@@ -169,6 +175,23 @@ const App: React.FC = () => {
         {/* === Test form (test mode) === */}
         {testMode && (
           <form onSubmit={handleTestSubmit} className="mb-8 flex flex-col gap-3">
+            {/* Version selector pills */}
+            <div className="flex items-center gap-1.5 self-center">
+              {(["v1", "v2", "both"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setAgentVersion(v)}
+                  className={`rounded-lg px-3 py-1 text-[11px] font-medium transition-all duration-150 ${
+                  agentVersion === v
+                      ? "bg-brand text-white"
+                      : "bg-surface-2 border border-white/[0.08] text-gray-500 hover:text-gray-400"
+                  }`}
+                >
+                  {v === "both" ? "Both" : v.toUpperCase()}
+                </button>
+              ))}
+            </div>
             <input
               type="url"
               value={testUrl}
@@ -177,13 +200,15 @@ const App: React.FC = () => {
               autoComplete="off"
               spellCheck={false}
               required
-              className="input-glow bg-surface-2 focus:border-brand/40 rounded-xl border border-white/[0.08] px-4
-                py-3 text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
+              className="input-glow bg-surface-2 focus:border-brand/40 rounded-xl border border-white/[0.08] px-4 py-3
+                text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
             />
             <textarea
               value={testClaims}
               onChange={(e) => setTestClaims(e.target.value)}
-              placeholder={"One claim per line, e.g.:\nLook for a swap interface where users can trade tokens\nCheck if there is a staking or yield farming feature\nVerify the site has a working bridge between chains"}
+              placeholder={
+                "One claim per line, e.g.:\nLook for a swap interface where users can trade tokens\nCheck if there is a staking or yield farming feature\nVerify the site has a working bridge between chains"
+              }
               rows={5}
               required
               className="input-glow bg-surface-2 focus:border-brand/40 resize-none rounded-xl border border-white/[0.08]
@@ -193,8 +218,8 @@ const App: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="btn-glow bg-brand self-end rounded-xl px-6 py-3 text-sm font-semibold text-white
-                transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
+              className="btn-glow bg-brand self-end rounded-xl px-6 py-3 text-sm font-semibold text-white transition-all
+                duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
                 disabled:text-gray-500 disabled:shadow-none"
             >
               {loading ? "Testing..." : "Test"}
@@ -253,10 +278,18 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {/* === Test result: verification only (test mode) === */}
-        {testMode && testResult?.verification && (
+        {/* === Test result: single version === */}
+        {testMode && testResult?.verification && !testResult.v1 && !testResult.v2 && (
           <div className="animate-fade-in">
-            <ClaimVerification verification={testResult.verification} />
+            <ClaimVerification verification={testResult.verification} label={agentVersion.toUpperCase()} />
+          </div>
+        )}
+
+        {/* === Test result: both versions (renders whichever succeeded) === */}
+        {testMode && (testResult?.v1 || testResult?.v2) && (
+          <div className="animate-fade-in flex flex-col gap-3">
+            {testResult.v1 && <ClaimVerification verification={testResult.v1.verification} label="V1" />}
+            {testResult.v2 && <ClaimVerification verification={testResult.v2.verification} label="V2" />}
           </div>
         )}
       </main>

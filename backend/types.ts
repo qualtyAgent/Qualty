@@ -58,5 +58,7 @@ export interface VerificationResult {
   verified: ClaimVerification[];
   stepsUsed: number;
   totalTimeMs: number;
+  apiCost?: number; // Total LLM API cost in dollars
+  llmCalls?: number; // Number of LLM roundtrips
   error?: string;
 }

@@ -120,7 +120,9 @@ class VerifyLogger {
     }
   }
 
-  getPath() { return this.file; }
+  getPath() {
+    return this.file;
+  }
 }
 
 // ============================================
@@ -298,8 +300,7 @@ const TOOLS: Anthropic.Messages.Tool[] = [
               },
               text: {
                 type: "string",
-                description:
-                  "For click: element text. For type: text to enter. For read: optional 'near' scope.",
+                description: "For click: element text. For type: text to enter. For read: optional 'near' scope.",
               },
               field: {
                 type: "string",
@@ -617,9 +618,7 @@ async function executeTool(
         }
         if ((await locator.count()) === 0) {
           // Last resort: try to find any visible input near text matching the field
-          locator = page
-            .locator(`input[placeholder*="${field}" i], textarea[placeholder*="${field}" i]`)
-            .first();
+          locator = page.locator(`input[placeholder*="${field}" i], textarea[placeholder*="${field}" i]`).first();
         }
 
         // fill() clears existing value and types the new text, dispatches input/change events
@@ -660,7 +659,7 @@ async function executeTool(
       try {
         // Escape the near string for safe injection into the evaluate script
         const escapedNear = near ? JSON.stringify(near) : "null";
-        const text = await page.evaluate(`
+        const text = (await page.evaluate(`
           (() => {
             const near = ${escapedNear};
             if (!near) {
@@ -676,7 +675,7 @@ async function executeTool(
             }
             return "Could not find text containing " + JSON.stringify(near) + " on the page.";
           })()
-        `) as string;
+        `)) as string;
 
         return { text: text, done: false };
       } catch (err: any) {
@@ -844,6 +843,11 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   // Track how many agent steps we've used
   let stepsUsed = 0;
 
+  // Cost tracking — accumulate tokens across all Sonnet calls
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let llmCalls = 0;
+
   // Variables for the browser page and context — declared outside
   // try/catch so we can clean up in the finally block.
   let page: Page | null = null;
@@ -883,7 +887,10 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     let blockedCount = 0;
     await page.route("**/*", (route) => {
       const type = route.request().resourceType();
-      if (type === "font" || type === "media") { blockedCount++; return route.abort(); }
+      if (type === "font" || type === "media") {
+        blockedCount++;
+        return route.abort();
+      }
       if (type === "image") {
         try {
           const imgHost = new URL(route.request().url()).hostname;
@@ -891,7 +898,9 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
             blockedCount++;
             return route.abort();
           }
-        } catch { /* keep on parse failure */ }
+        } catch {
+          /* keep on parse failure */
+        }
       }
       return route.continue();
     });
@@ -907,7 +916,8 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
     // Freeze animations/transitions so screenshots are stable and fast
     await page.addStyleTag({
-      content: "*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }",
+      content:
+        "*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }",
     });
 
     // Brief wait for SPA frameworks (React, Vue, Next.js, etc.)
@@ -1053,7 +1063,12 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       }
 
       const tApi = Date.now() - tApiStart;
-      vlog.log(`Sonnet responded (${tApi}ms, stop_reason: ${response.stop_reason}, input_tokens: ${response.usage?.input_tokens}, output_tokens: ${response.usage?.output_tokens})`);
+      llmCalls++;
+      totalInputTokens += response.usage?.input_tokens || 0;
+      totalOutputTokens += response.usage?.output_tokens || 0;
+      vlog.log(
+        `Sonnet responded (${tApi}ms, stop_reason: ${response.stop_reason}, input_tokens: ${response.usage?.input_tokens}, output_tokens: ${response.usage?.output_tokens})`,
+      );
 
       // Log full Sonnet response
       vlog.log(`--- SONNET RESPONSE ---`);
@@ -1122,7 +1137,9 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       const tStep = Date.now() - tStepStart;
       vlog.log(`--- STEP ${stepsUsed} TIMING ---`);
       vlog.log(`  Screenshot: ${tScreenshot}ms | API: ${tApi}ms | Tools: ${tTool}ms | Total: ${tStep}ms`);
-      console.log(`[Verify] Step ${stepsUsed}/${MAX_STEPS} timing: screenshot=${tScreenshot}ms api=${tApi}ms tools=${tTool}ms total=${tStep}ms`);
+      console.log(
+        `[Verify] Step ${stepsUsed}/${MAX_STEPS} timing: screenshot=${tScreenshot}ms api=${tApi}ms tools=${tTool}ms total=${tStep}ms`,
+      );
 
       // Send all tool results back
       messages.push({ role: "user", content: toolResults });
@@ -1153,14 +1170,21 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       }
     }
 
+    const apiCost = (totalInputTokens / 1_000_000) * 3 + (totalOutputTokens / 1_000_000) * 15;
+
     vlog.section("FINAL RESULTS (error path)");
     results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
+    vlog.log(
+      `\nCost: ${llmCalls} LLM calls, ${totalInputTokens} input + ${totalOutputTokens} output tokens, $${apiCost.toFixed(4)}`,
+    );
     vlog.flush();
 
     return {
       verified: results,
       stepsUsed,
       totalTimeMs: Date.now() - startTime,
+      apiCost,
+      llmCalls,
       error: err.message,
     };
   } finally {
@@ -1188,17 +1212,24 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   }
 
   const totalMs = Date.now() - startTime;
-  console.log(`[Verify] Done: ${stepsUsed} steps, ${totalMs}ms, ${results.length} claims checked`);
+  const apiCost = (totalInputTokens / 1_000_000) * 3 + (totalOutputTokens / 1_000_000) * 15;
+  console.log(
+    `[Verify] Done: ${stepsUsed} steps, ${totalMs}ms, ${results.length} claims, ${llmCalls} LLM calls, $${apiCost.toFixed(4)}`,
+  );
 
   vlog.section("FINAL RESULTS");
   results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
   vlog.log(`\nTotal: ${stepsUsed} steps, ${totalMs}ms, ${results.length} claims`);
-  vlog.log(`System prompt:\n${SYSTEM_PROMPT}`);
+  vlog.log(
+    `Cost: ${llmCalls} LLM calls, ${totalInputTokens} input + ${totalOutputTokens} output tokens, $${apiCost.toFixed(4)}`,
+  );
   vlog.flush();
 
   return {
     verified: results,
     stepsUsed,
     totalTimeMs: totalMs,
+    apiCost,
+    llmCalls,
   };
 }

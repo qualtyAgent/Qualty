@@ -3,6 +3,7 @@ import { VerificationResult, ClaimStatus } from "../api/client";
 
 interface ClaimVerificationProps {
   verification: VerificationResult;
+  label?: string;
 }
 
 const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
@@ -20,8 +21,9 @@ const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
   },
 };
 
-export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification }) => {
+export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, label }) => {
   const timeStr = (verification.totalTimeMs / 1000).toFixed(1) + "s";
+  const costStr = verification.apiCost != null ? `$${verification.apiCost.toFixed(4)}` : null;
 
   return (
     <div className="bg-surface-2 mt-3 rounded-2xl border border-white/[0.08] p-5">
@@ -32,10 +34,27 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
       )}
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
+        {label && (
+          <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-gray-400">
+            {label}
+          </span>
+        )}
         <span className="text-sm font-semibold text-white">Claim Verification</span>
         <span className="text-[11px] text-gray-500">{verification.stepsUsed} steps</span>
-        <span className="text-[11px] text-gray-600">·</span>
+        <span className="text-[11px] text-gray-600">&middot;</span>
         <span className="text-[11px] text-gray-500">{timeStr}</span>
+        {verification.llmCalls != null && (
+          <>
+            <span className="text-[11px] text-gray-600">&middot;</span>
+            <span className="text-[11px] text-gray-500">{verification.llmCalls} LLM calls</span>
+          </>
+        )}
+        {costStr && (
+          <>
+            <span className="text-[11px] text-gray-600">&middot;</span>
+            <span className="text-[11px] text-gray-500">{costStr}</span>
+          </>
+        )}
       </div>
 
       <div className="flex flex-col gap-2.5">

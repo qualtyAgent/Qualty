@@ -84,6 +84,7 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
     deviceScaleFactor: 1, // Force 1x — prevents Retina 2x screenshots (4× pixels)
     userAgent: USER_AGENT, // Use our realistic user-agent string
     ignoreHTTPSErrors: true, // Don't fail on self-signed SSL certificates
+    permissions: ["clipboard-read", "clipboard-write"], // Allow clipboard access for v2 output extraction
   });
 
   // Open a new page (tab) inside this context
