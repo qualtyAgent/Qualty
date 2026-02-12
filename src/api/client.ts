@@ -44,7 +44,6 @@ export interface TwitterAnalysis {
   followers: number;
   claims: ExtractedClaim[]; // Sonnet-extracted claims with verification instructions
   tweetsUsed?: string[]; // The top-ranked tweets that were sent to the LLM (up to 50)
-  pinnedTweet?: string | null; // The pinned tweet, if one was detected
   cost?: CostBreakdown; // Per-check cost breakdown (present when APIs were called)
 }
 
@@ -70,6 +69,56 @@ export interface CheckResult {
   verification: VerificationResult | null;
   error?: string;
 }
+
+// Result type for the browser agent test endpoint.
+export interface TestVerifyResult {
+  verification?: VerificationResult;
+  error?: string;
+}
+
+// Test the browser agent directly by passing a website URL and claim instructions.
+// Bypasses the full token check pipeline — useful for isolated agent testing.
+export const testVerify = async (
+  url: string,
+  claims: string[],
+  onLog?: (message: string) => void,
+): Promise<TestVerifyResult> => {
+  const res = await fetch(`${API_BASE}/test-verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, claims }),
+  });
+
+  if (!res.ok || !res.body) {
+    const data = await res.json();
+    throw new Error(data.error || "Test verify failed");
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: TestVerifyResult | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    for (const line of lines) {
+      if (!line.startsWith("data: ")) continue;
+      try {
+        const event = JSON.parse(line.slice(6));
+        if (event.type === "log" && onLog) onLog(event.message);
+        else if (event.type === "result") result = event.data;
+      } catch {}
+    }
+  }
+
+  if (!result) throw new Error("No result received");
+  return result;
+};
 
 // Check a token by streaming SSE events from the backend.
 // The backend sends "log" events (progress updates) and a final "result" event.

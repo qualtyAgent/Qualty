@@ -36,8 +36,14 @@ export interface TwitterAnalysis {
   followers: number;
   claims: ExtractedClaim[]; // Sonnet-extracted claims with verification instructions
   tweetsUsed?: string[]; // The top-ranked tweets that were sent to the LLM (up to 50)
-  pinnedTweet?: string | null; // The pinned tweet, if one was detected
   cost?: CostBreakdown; // Per-check cost breakdown (only present when APIs were called)
+}
+
+// Input to the browser verification agent — pairs a short claim label
+// with a navigation hint so the agent knows WHAT to look for and WHERE.
+export interface VerifyClaim {
+  claim: string; // Short label, e.g. "Token swap aggregator"
+  verify: string; // Navigation hint, e.g. "Click Swap in nav, check for token input fields"
 }
 
 export type ClaimStatus = "verified" | "unverified" | "inconclusive";

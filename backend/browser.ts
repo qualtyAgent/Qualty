@@ -81,9 +81,8 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
   // cookies, localStorage, and session — completely isolated.
   const context = await browser.newContext({
     viewport: { width: 1280, height: 720 }, // Standard desktop viewport size
+    deviceScaleFactor: 1, // Force 1x — prevents Retina 2x screenshots (4× pixels)
     userAgent: USER_AGENT, // Use our realistic user-agent string
-    // Disable JavaScript dialog boxes (alert, confirm, prompt)
-    // so they don't block the agent from navigating.
     ignoreHTTPSErrors: true, // Don't fail on self-signed SSL certificates
   });
 

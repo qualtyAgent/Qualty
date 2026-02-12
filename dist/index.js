@@ -32,6 +32,11 @@ const path_1 = __importDefault(require("path"));
 const domainCheck_1 = require("./domainCheck");
 // Import our X/Twitter analysis function from twitter.ts
 const xCheck_1 = require("./xCheck");
+// Import our claim verification function from browserAgent.ts.
+// This uses an AI browser agent to visit the project's website
+// and check whether the claims from X/Twitter are actually true.
+// Currently disabled (verification hardcoded to null) — see line ~266.
+const browserAgent_1 = require("./browserAgent");
 // Import the browser cleanup function — called on server shutdown
 // to properly close the Chromium process and free system resources.
 const browser_1 = require("./browser");
@@ -146,6 +151,58 @@ app.use(express_1.default.static(path_1.default.join(__dirname, "client"), {
         res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     },
 }));
+// Parse JSON request bodies (needed for POST /api/test-verify)
+app.use(express_1.default.json());
+// ============================================
+// API endpoint: POST /api/test-verify
+// ============================================
+// Temporary testing endpoint for the browser verification agent.
+// Accepts a website URL and an array of claim verification instructions,
+// then runs verifyClaims() directly — bypassing the full token check pipeline.
+// Streams SSE progress logs just like /api/check.
+app.post("/api/test-verify", async (req, res) => {
+    const { url, claims } = req.body;
+    if (!url || !Array.isArray(claims) || claims.length === 0) {
+        res.status(400).json({ error: "url and claims[] required" });
+        return;
+    }
+    // SSE setup (same pattern as /api/check)
+    res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+    });
+    let closed = false;
+    res.on("close", () => {
+        closed = true;
+    });
+    const sendLog = (message) => {
+        if (closed)
+            return;
+        res.write(`data: ${JSON.stringify({ type: "log", message })}\n\n`);
+    };
+    const sendResult = (data) => {
+        if (closed)
+            return;
+        res.write(`data: ${JSON.stringify({ type: "result", data })}\n\n`);
+        res.end();
+        closed = true;
+    };
+    try {
+        // Wrap plain string claims into VerifyClaim objects.
+        // In test mode, the same text serves as both claim label and verify hint.
+        const structured = claims.map((c) => ({ claim: c, verify: c }));
+        sendLog(`Testing ${claims.length} claim(s) against ${url}`);
+        const verification = await (0, browserAgent_1.verifyClaims)(structured, url);
+        sendLog(`Done: ${verification.verified.length} claims checked in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s)`);
+        sendResult({ verification });
+    }
+    catch (err) {
+        console.error("[API] Test verify error:", err.message);
+        sendLog(`Error: ${err.message}`);
+        sendResult({ error: err.message });
+    }
+});
 // ============================================
 // API endpoint: GET /api/check/:address
 // ============================================
@@ -229,8 +286,17 @@ app.get("/api/check/:address", async (req, res) => {
         else {
             sendLog("No X/Twitter linked — skipping claim extraction");
         }
-        // Step 4: Browser agent disabled while working on X claim extraction
-        const verification = null;
+        // Step 4: Browser verification — functionally test website claims
+        let verification = null;
+        if (twitterAnalysis && twitterAnalysis.claims.length > 0 && token.website) {
+            sendLog("Starting browser verification...");
+            const verifyClaims_ = twitterAnalysis.claims.map((c) => ({
+                claim: c.claim,
+                verify: c.verify,
+            }));
+            verification = await (0, browserAgent_1.verifyClaims)(verifyClaims_, token.website);
+            sendLog(`Verification: ${verification.stepsUsed} steps, ${(verification.totalTimeMs / 1000).toFixed(1)}s`);
+        }
         // Step 5: Send the complete result as the final SSE event.
         sendLog("Done!");
         sendResult({

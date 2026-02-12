@@ -9,7 +9,7 @@
 // 4. Conditionally rendering the right UI (loading spinner / error / results)
 
 import React, { useState, useRef, useEffect, FormEvent } from "react";
-import { checkToken, CheckResult } from "./api/client";
+import { checkToken, CheckResult, testVerify, TestVerifyResult } from "./api/client";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
 import { ClaimVerification } from "./components/ClaimVerification";
@@ -23,6 +23,12 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null); // Error message (or null)
   const [result, setResult] = useState<CheckResult | null>(null); // API response (or null)
   const [logs, setLogs] = useState<string[]>([]); // Live progress log lines from SSE
+
+  // Browser agent test mode state
+  const [testMode, setTestMode] = useState(false);
+  const [testUrl, setTestUrl] = useState("");
+  const [testClaims, setTestClaims] = useState("");
+  const [testResult, setTestResult] = useState<TestVerifyResult | null>(null);
 
   // Ref to the log container so we can auto-scroll to the bottom as new logs arrive
   const logEndRef = useRef<HTMLDivElement>(null);
@@ -60,6 +66,37 @@ const App: React.FC = () => {
   };
 
   // ============================================
+  // Test mode submission handler
+  // ============================================
+  const handleTestSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+
+    const trimmedUrl = testUrl.trim();
+    const claims = testClaims
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+
+    if (!trimmedUrl || claims.length === 0) return;
+
+    setError(null);
+    setTestResult(null);
+    setLogs([]);
+    setLoading(true);
+
+    try {
+      const data = await testVerify(trimmedUrl, claims, (message) => {
+        setLogs((prev) => [...prev, message]);
+      });
+      setTestResult(data);
+    } catch (err: any) {
+      setError(err.message || "Test verification failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ============================================
   // Render the page
   // ============================================
   return (
@@ -80,37 +117,90 @@ const App: React.FC = () => {
       <main className="mx-auto max-w-[640px] px-4 pt-14 pb-16">
         {/* === Hero section === */}
         <div className="mb-10 text-center">
-          <h2 className="mb-3 text-[32px] font-bold tracking-tight text-white">Check a Token</h2>
-          <p className="text-[15px] leading-relaxed text-gray-400">Paste a contract address to scan for real utility</p>
+          <h2 className="mb-3 text-[32px] font-bold tracking-tight text-white">
+            {testMode ? "Test Browser Agent" : "Check a Token"}
+          </h2>
+          <p className="text-[15px] leading-relaxed text-gray-400">
+            {testMode
+              ? "Paste a website URL and write claim verification instructions"
+              : "Paste a contract address to scan for real utility"}
+          </p>
+          <button
+            onClick={() => {
+              setTestMode(!testMode);
+              setError(null);
+              setResult(null);
+              setTestResult(null);
+              setLogs([]);
+            }}
+            className="mt-3 text-[12px] text-gray-500 underline decoration-gray-700 underline-offset-2
+              transition-colors hover:text-gray-400"
+          >
+            {testMode ? "Back to token check" : "Test Browser Agent"}
+          </button>
         </div>
 
-        {/* === Search form === */}
-        <form onSubmit={handleSubmit} className="mb-8 flex gap-2">
-          {/* Contract address input — uses surface-2 background to sit on the surface-0 page.
-              The custom input-glow class adds a subtle brand-colored box-shadow on focus. */}
-          <input
-            type="text"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="Token address (Solana or 0x...)"
-            autoComplete="off"
-            spellCheck={false}
-            required
-            className="input-glow bg-surface-2 focus:border-brand/40 flex-1 rounded-xl border border-white/[0.08] px-4
-              py-3 font-mono text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
-          />
+        {/* === Search form (normal mode) === */}
+        {!testMode && (
+          <form onSubmit={handleSubmit} className="mb-8 flex gap-2">
+            <input
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Token address (Solana or 0x...)"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              className="input-glow bg-surface-2 focus:border-brand/40 flex-1 rounded-xl border border-white/[0.08] px-4
+                py-3 font-mono text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn-glow bg-brand rounded-xl px-6 py-3 text-sm font-semibold text-white transition-all
+                duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
+                disabled:text-gray-500 disabled:shadow-none"
+            >
+              {loading ? "Checking..." : "Check"}
+            </button>
+          </form>
+        )}
 
-          {/* Submit button — btn-glow adds a subtle purple shadow on hover for depth. */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn-glow bg-brand rounded-xl px-6 py-3 text-sm font-semibold text-white transition-all
-              duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
-              disabled:text-gray-500 disabled:shadow-none"
-          >
-            {loading ? "Checking..." : "Check"}
-          </button>
-        </form>
+        {/* === Test form (test mode) === */}
+        {testMode && (
+          <form onSubmit={handleTestSubmit} className="mb-8 flex flex-col gap-3">
+            <input
+              type="url"
+              value={testUrl}
+              onChange={(e) => setTestUrl(e.target.value)}
+              placeholder="Website URL (e.g. https://uniswap.org)"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              className="input-glow bg-surface-2 focus:border-brand/40 rounded-xl border border-white/[0.08] px-4
+                py-3 text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
+            />
+            <textarea
+              value={testClaims}
+              onChange={(e) => setTestClaims(e.target.value)}
+              placeholder={"One claim per line, e.g.:\nLook for a swap interface where users can trade tokens\nCheck if there is a staking or yield farming feature\nVerify the site has a working bridge between chains"}
+              rows={5}
+              required
+              className="input-glow bg-surface-2 focus:border-brand/40 resize-none rounded-xl border border-white/[0.08]
+                px-4 py-3 text-sm leading-relaxed text-white placeholder-gray-500 transition-all duration-200
+                focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn-glow bg-brand self-end rounded-xl px-6 py-3 text-sm font-semibold text-white
+                transition-all duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
+                disabled:text-gray-500 disabled:shadow-none"
+            >
+              {loading ? "Testing..." : "Test"}
+            </button>
+          </form>
+        )}
 
         {/* === Error message === */}
         {error && (
@@ -154,12 +244,19 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {/* === Result: token card + optional twitter claims === */}
-        {result && (
+        {/* === Result: token card + optional twitter claims (normal mode) === */}
+        {!testMode && result && (
           <div className="animate-fade-in">
             <TokenCard token={result.token} tier1={result.tier1} />
             {result.twitter && <TwitterClaims twitter={result.twitter} />}
             {result.verification && <ClaimVerification verification={result.verification} />}
+          </div>
+        )}
+
+        {/* === Test result: verification only (test mode) === */}
+        {testMode && testResult?.verification && (
+          <div className="animate-fade-in">
+            <ClaimVerification verification={testResult.verification} />
           </div>
         )}
       </main>

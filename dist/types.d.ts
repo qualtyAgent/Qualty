@@ -32,8 +32,11 @@ export interface TwitterAnalysis {
     followers: number;
     claims: ExtractedClaim[];
     tweetsUsed?: string[];
-    pinnedTweet?: string | null;
     cost?: CostBreakdown;
+}
+export interface VerifyClaim {
+    claim: string;
+    verify: string;
 }
 export type ClaimStatus = "verified" | "unverified" | "inconclusive";
 export interface ClaimVerification {

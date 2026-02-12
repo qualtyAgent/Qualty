@@ -2,6 +2,51 @@ import Anthropic from "@anthropic-ai/sdk";
 import { TwitterAnalysis, ExtractedClaim, CostBreakdown } from "./types";
 
 // ============================
+// SocialData API response types
+// ============================
+// These interfaces match the subset of fields we use from SocialData's
+// Twitter API responses. SocialData returns many more fields, but we
+// only type the ones we access — keeping the types honest and minimal.
+
+// User profile from GET /twitter/user/:handle
+interface SocialDataUser {
+  id: number;
+  id_str: string;
+  description: string;
+  followers_count: number;
+  statuses_count: number;
+  created_at: string; // e.g. "Mon Jan 01 00:00:00 +0000 2024"
+}
+
+// Single tweet from search or timeline endpoints
+interface SocialDataTweet {
+  id: number;
+  id_str: string;
+  full_text?: string;
+  text?: string;
+  tweet_created_at: string;
+  retweeted_status?: object; // Only checked for truthiness (is this a RT?)
+  is_quote_status?: boolean;
+}
+
+// Paginated response from GET /twitter/search and GET /twitter/user/:id/tweets
+interface SocialDataPage {
+  tweets: SocialDataTweet[];
+  next_cursor?: string;
+}
+
+// Raw claim shape from the LLM before validation.
+// The LLM may return malformed objects, so every field is optional —
+// we validate required fields in extractClaimsWithModel before converting
+// to the stricter ExtractedClaim type.
+interface RawClaim {
+  claim?: string;
+  mentions?: number;
+  verify?: string;
+  details?: unknown[];
+}
+
+// ============================
 // Pricing constants (per-unit rates from each API provider)
 // ============================
 
@@ -28,9 +73,67 @@ const TWEETS_TO_LLM = 50;
 // "gm", "lfg", "we're so back", price reactions, emoji spam.
 const MIN_TWEET_LENGTH = 80;
 
+// Timeout for SocialData API calls (10 seconds).
+// Prevents a hung request from blocking the entire check.
+// Most SocialData calls return in 1-3s; 10s is a generous upper bound.
+const FETCH_TIMEOUT = 10_000;
+
+// Timeout for Claude Sonnet claim extraction (30 seconds).
+// Sonnet processes ~50 tweets in 3-8s typically; 30s handles outliers.
+const LLM_TIMEOUT = 30_000;
+
+// Retry configuration for transient failures (network errors, 5xx responses).
+// 3 attempts with exponential backoff: 0ms, 500ms, 1000ms between retries.
+const MAX_RETRIES = 3;
+const RETRY_BASE_DELAY = 500;
+
+// Retryable HTTP status codes — server errors that may resolve on retry.
+// 4xx errors (auth, not found, bad request) are NOT retried since they won't self-resolve.
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+
+// Generic retry wrapper with exponential backoff.
+// Only retries on transient errors (network failures, 5xx, 429 rate limits).
+// Non-retryable errors (4xx auth/validation) are thrown immediately.
+async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastError = err;
+
+      // Don't retry non-transient errors — only retry status codes in our retryable set.
+      // Network errors (no status) are always retried; 4xx auth/validation errors are not.
+      const status = err.status ?? err.statusCode;
+      if (typeof status === "number" && !RETRYABLE_STATUS_CODES.has(status)) {
+        throw err;
+      }
+
+      // Don't retry on last attempt
+      if (attempt === MAX_RETRIES - 1) break;
+
+      const delay = RETRY_BASE_DELAY * Math.pow(2, attempt);
+      console.log(`[X] ${label} attempt ${attempt + 1} failed: ${err.message} — retrying in ${delay}ms`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+
+  throw lastError!;
+}
+
+// Known Twitter path prefixes that are NOT user handles.
+// If the regex extracts one of these, the URL is a system page, not a profile.
+const NON_HANDLE_PATHS = new Set(["i", "intent", "search", "home", "explore", "notifications", "messages", "settings", "hashtag", "compose"]);
+
 function extractHandle(twitterUrl: string): string | null {
-  const match = twitterUrl.match(/(?:https?:\/\/)?(?:x|twitter)\.com\/(@?[\w]+)/i);
-  if (match) return match[1].replace(/^@/, "");
+  // Match twitter.com or x.com URLs, with optional www. prefix and protocol
+  const match = twitterUrl.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
+  if (match) {
+    const handle = match[1].replace(/^@/, "");
+    if (NON_HANDLE_PATHS.has(handle.toLowerCase())) return null;
+    return handle;
+  }
 
   const clean = twitterUrl.trim().replace(/^@/, "");
   if (/^[\w]{1,15}$/.test(clean)) return clean;
@@ -38,26 +141,42 @@ function extractHandle(twitterUrl: string): string | null {
   return null;
 }
 
-async function fetchSocialData(path: string): Promise<any> {
-  const res = await fetch(`${SOCIALDATA_API}${path}`, {
-    headers: {
-      Authorization: `Bearer ${SOCIALDATA_KEY}`,
-      Accept: "application/json",
-    },
-  });
+async function fetchSocialData<T>(path: string): Promise<T> {
+  return withRetry(async () => {
+    // AbortController provides a timeout mechanism for fetch().
+    // If the request takes longer than FETCH_TIMEOUT, the signal aborts it
+    // and fetch() throws an AbortError — caught by withRetry for retry.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
 
-  if (!res.ok) {
-    throw new Error(`SocialData ${res.status}: ${path}`);
-  }
+    try {
+      const res = await fetch(`${SOCIALDATA_API}${path}`, {
+        headers: {
+          Authorization: `Bearer ${SOCIALDATA_KEY}`,
+          Accept: "application/json",
+        },
+        signal: controller.signal,
+      });
 
-  return res.json();
+      if (!res.ok) {
+        // Attach status to the error so withRetry can check retryability
+        const err: any = new Error(`SocialData ${res.status}: ${path}`);
+        err.status = res.status;
+        throw err;
+      }
+
+      return res.json() as Promise<T>;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }, `SocialData ${path}`);
 }
 
 async function fetchProfile(
   handle: string,
 ): Promise<{ id: string; bio: string; followers: number; totalTweets: number; createdAt: string } | null> {
   try {
-    const user = await fetchSocialData(`/twitter/user/${encodeURIComponent(handle)}`);
+    const user = await fetchSocialData<SocialDataUser>(`/twitter/user/${encodeURIComponent(handle)}`);
     return {
       id: user.id_str || String(user.id),
       bio: user.description || "",
@@ -82,8 +201,8 @@ const PAGES_PER_CHUNK = 3;
 // Fetch one date-range chunk of tweets using the search endpoint.
 // Uses `from:handle since:start until:end` to scope results to a time window,
 // then paginates up to PAGES_PER_CHUNK within that window.
-async function fetchSearchChunk(handle: string, sinceDate: string, untilDate: string): Promise<any[]> {
-  const tweets: any[] = [];
+async function fetchSearchChunk(handle: string, sinceDate: string, untilDate: string): Promise<SocialDataTweet[]> {
+  const tweets: SocialDataTweet[] = [];
   let cursor: string | null = null;
 
   // Build the search query with Twitter search operators:
@@ -96,8 +215,8 @@ async function fetchSearchChunk(handle: string, sinceDate: string, untilDate: st
       const params = new URLSearchParams({ query, type: "Latest" });
       if (cursor) params.set("cursor", cursor);
 
-      const data = await fetchSocialData(`/twitter/search?${params.toString()}`);
-      const pageTweets: any[] = data.tweets || [];
+      const data = await fetchSocialData<SocialDataPage>(`/twitter/search?${params.toString()}`);
+      const pageTweets = data.tweets || [];
 
       if (pageTweets.length === 0) break;
       tweets.push(...pageTweets);
@@ -118,7 +237,7 @@ async function fetchSearchChunk(handle: string, sinceDate: string, untilDate: st
 // young accounts (e.g. 3 months old) get the same 4 parallel chunks as
 // old accounts — just with shorter time ranges per chunk.
 // Falls back to a 2-year max window if createdAt is missing or unparseable.
-async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn): Promise<any[]> {
+async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn): Promise<SocialDataTweet[]> {
   const now = new Date();
 
   // Parse the account creation date from SocialData (Twitter's date format).
@@ -132,6 +251,12 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
   // A 5-year-old account gets a 2-year window split into 4 chunks (~6 months each).
   const lookbackMs = Math.min(accountAgeMs, maxLookbackMs);
   const startTime = new Date(now.getTime() - lookbackMs);
+
+  // Log the window size so the user can see how wide the search is
+  const windowDays = Math.round(lookbackMs / (24 * 60 * 60 * 1000));
+  const windowStr =
+    lookbackMs >= maxLookbackMs ? "2yr cap" : windowDays >= 30 ? `${Math.round(windowDays / 30)}mo` : `${windowDays}d`;
+  log(`Fetching tweets in ${PARALLEL_CHUNKS} parallel chunks (${windowStr} window)...`);
 
   // Split the window into PARALLEL_CHUNKS equal date ranges.
   const chunkMs = lookbackMs / PARALLEL_CHUNKS;
@@ -152,15 +277,41 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
 
   // Fire all chunk fetches simultaneously — this is the key speedup.
   // 4 parallel requests complete in the time of 1 sequential request.
-  const results = await Promise.all(chunks.map((c) => fetchSearchChunk(handle, c.since, c.until)));
+  // Using allSettled so one failed chunk doesn't discard tweets from the others.
+  const settled = await Promise.allSettled(chunks.map((c) => fetchSearchChunk(handle, c.since, c.until)));
+
+  // Extract results from settled promises — failed chunks contribute 0 tweets
+  const results: SocialDataTweet[][] = settled.map((s) => (s.status === "fulfilled" ? s.value : []));
 
   // Log per-chunk results so the user can see which time periods had tweets
-  results.forEach((tweets, i) => {
-    log(`  Chunk ${i + 1}: ${tweets.length} tweets`);
+  settled.forEach((s, i) => {
+    if (s.status === "fulfilled") {
+      log(`  Chunk ${i + 1}: ${s.value.length} tweets`);
+    } else {
+      log(`  Chunk ${i + 1}: failed — ${s.reason?.message || "unknown error"}`);
+    }
   });
 
-  const allTweets = results.flat();
-  console.log(`[X] Parallel search fetched ${allTweets.length} tweets`);
+  // Deduplicate tweets that appear in multiple chunks.
+  // Tweets posted near a chunk date boundary can match both the "until" of one
+  // chunk and the "since" of the next (Twitter search uses day-level granularity).
+  // We deduplicate by tweet ID (id_str) to avoid inflating mention counts and
+  // wasting LLM tokens on duplicate content.
+  const merged = results.flat();
+  const seen = new Set<string>();
+  const allTweets: SocialDataTweet[] = [];
+  for (const t of merged) {
+    const id = t.id_str || String(t.id);
+    if (!seen.has(id)) {
+      seen.add(id);
+      allTweets.push(t);
+    }
+  }
+
+  const dupes = merged.length - allTweets.length;
+  if (dupes > 0) log(`  Deduplicated: removed ${dupes} duplicate tweet${dupes === 1 ? "" : "s"}`);
+
+  console.log(`[X] Parallel search fetched ${merged.length} tweets (${dupes} duplicates removed)`);
   return allTweets;
 }
 
@@ -170,20 +321,20 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
 // returns nothing but the timeline endpoint still works.
 const FALLBACK_MAX_PAGES = 15;
 
-async function fetchTweetsFallback(userId: string): Promise<any[]> {
-  const allTweets: any[] = [];
+async function fetchTweetsFallback(userId: string): Promise<SocialDataTweet[]> {
+  const allTweets: SocialDataTweet[] = [];
   let cursor: string | null = null;
 
   console.log(`[X] Falling back to sequential timeline fetch for user ${userId}`);
 
   for (let page = 0; page < FALLBACK_MAX_PAGES; page++) {
     try {
-      const path = cursor
+      const path: string = cursor
         ? `/twitter/user/${userId}/tweets?cursor=${encodeURIComponent(cursor)}`
         : `/twitter/user/${userId}/tweets`;
 
-      const data = await fetchSocialData(path);
-      const tweets: any[] = data.tweets || [];
+      const data = await fetchSocialData<SocialDataPage>(path);
+      const tweets = data.tweets || [];
 
       if (tweets.length === 0) break;
       allTweets.push(...tweets);
@@ -200,12 +351,8 @@ async function fetchTweetsFallback(userId: string): Promise<any[]> {
   return allTweets;
 }
 
-// Result from tweet fetching — includes a flag indicating whether the tweets
-// came from the timeline endpoint (where pinned tweet detection works) or
-// from the search endpoint (where tweets are unordered across date chunks).
 interface FetchResult {
-  tweets: any[];
-  fromTimeline: boolean; // true = sequential timeline, false = parallel search
+  tweets: SocialDataTweet[];
 }
 
 // Main fetch function: tries parallel search first, falls back to sequential
@@ -221,24 +368,20 @@ async function fetchAllTweets(
   const tweets = await fetchTweetsParallel(handle, createdAt, log);
 
   // If parallel search returned results, use them.
-  // fromTimeline=false because search results are merged from multiple date
-  // chunks and are NOT in timeline order — pinned tweet detection won't work.
-  if (tweets.length > 0) return { tweets, fromTimeline: false };
+  if (tweets.length > 0) return { tweets };
 
   // If the account has tweets but search returned nothing, fall back to timeline.
   // This covers shadow-banned accounts where from:handle search is empty.
-  // fromTimeline=true because the timeline endpoint returns tweets in order
-  // with the pinned tweet at position 0.
   if (totalTweets > 0) {
     console.log(
       `[X] @${handle} has ${totalTweets} tweets but search returned 0 — likely shadow-banned, using fallback`,
     );
     const fallbackTweets = await fetchTweetsFallback(userId);
-    return { tweets: fallbackTweets, fromTimeline: true };
+    return { tweets: fallbackTweets };
   }
 
   // Account genuinely has no tweets
-  return { tweets: [], fromTimeline: false };
+  return { tweets: [] };
 }
 
 // Noise words that indicate engagement farming, not feature descriptions.
@@ -301,11 +444,10 @@ const SIGNAL_PATTERNS = [
   /\bnew:/i,
 ];
 
-// Pre-compiled regexes used inside scoreTweet(). Hoisted to module level
-// so they're created once instead of on every call — scoreTweet() runs
+// Pre-compiled regex used inside scoreTweet(). Hoisted to module level
+// so it's created once instead of on every call — scoreTweet() runs
 // 200-500 times per check, so this avoids thousands of regex compilations.
 const URL_PATTERN = /https?:\/\/\S+/;
-const NEWLINE_PATTERN = /\n/g;
 
 // Score a tweet on how likely it is to contain feature/utility info.
 // Higher score = more likely to be relevant for claim extraction.
@@ -329,61 +471,35 @@ function scoreTweet(text: string): number {
   if (URL_PATTERN.test(text)) score += 1;
 
   // Boost tweets with line breaks — structured content, not one-liners
-  const lineBreaks = (text.match(NEWLINE_PATTERN) || []).length;
+  // Using split instead of a global regex to avoid stateful lastIndex issues
+  const lineBreaks = text.split("\n").length - 1;
   if (lineBreaks >= 2) score += 1.5;
 
   return score;
 }
 
-// Process raw tweets: filter out RTs/quotes, detect pinned tweet,
-// score remaining tweets, and return the best ones for the LLM.
-//
-// fromTimeline: when true, tweets came from the sequential timeline endpoint
-// where the pinned tweet is always at position 0 (older than the second tweet).
-// When false, tweets came from parallel search chunks and are unordered —
-// pinned detection would be unreliable, so we skip it.
-function processTweets(raw: any[], fromTimeline: boolean, log: LogFn): { pinned: string | null; best: string[] } {
+// Process raw tweets: filter out RTs/quotes, score remaining tweets,
+// and return the best ones for the LLM.
+function processTweets(raw: SocialDataTweet[], log: LogFn): string[] {
   // Filter out retweets and quote tweets
-  const originals = raw.filter((t: any) => !t.retweeted_status && !t.is_quote_status);
+  const originals = raw.filter((t) => !t.retweeted_status && !t.is_quote_status);
   const rtCount = raw.length - originals.length;
   log(`Processing: ${raw.length} raw → ${originals.length} originals (${rtCount} RTs/quotes removed)`);
 
-  // Detect pinned tweet — ONLY when data came from the timeline endpoint.
-  // The timeline endpoint returns the pinned tweet at position 0, out of
-  // chronological order (older than the second tweet). With parallel search,
-  // tweets from different date chunks are merged unordered, so this heuristic
-  // would produce false positives.
-  let pinned: string | null = null;
-  let timeline = originals;
-
-  if (fromTimeline && originals.length >= 2) {
-    const firstDate = new Date(originals[0].tweet_created_at).getTime();
-    const secondDate = new Date(originals[1].tweet_created_at).getTime();
-
-    if (firstDate < secondDate) {
-      pinned = originals[0].full_text || originals[0].text || null;
-      timeline = originals.slice(1);
-    }
-  }
-
   // Score and rank tweets by relevance to feature/utility content.
-  // Combined into a single loop (instead of .map().filter()) to avoid
-  // creating an intermediate array — saves memory when processing 500 tweets.
-  // Also filters out any tweet matching the pinned text — SocialData returns
-  // the pinned tweet at position 0 AND again at its chronological spot.
   const scored: { text: string; score: number }[] = [];
-  for (const t of timeline) {
+  for (const t of originals) {
     const text = (t.full_text || t.text || "").trim();
-    if (text.length >= MIN_TWEET_LENGTH && text !== pinned) {
+    if (text.length >= MIN_TWEET_LENGTH) {
       scored.push({ text, score: scoreTweet(text) });
     }
   }
   scored.sort((a, b) => b.score - a.score);
 
   // Count how many tweets were too short (under MIN_TWEET_LENGTH chars)
-  const tooShort = timeline.length - scored.length;
+  const tooShort = originals.length - scored.length;
   log(
-    `Scoring: ${timeline.length} tweets → ${scored.length} passed length filter (${tooShort} under ${MIN_TWEET_LENGTH} chars)`,
+    `Scoring: ${originals.length} tweets → ${scored.length} passed length filter (${tooShort} under ${MIN_TWEET_LENGTH} chars)`,
   );
 
   const best = scored.slice(0, TWEETS_TO_LLM).map((t) => t.text);
@@ -397,14 +513,14 @@ function processTweets(raw: any[], fromTimeline: boolean, log: LogFn): { pinned:
 
   console.log(`[X] ${originals.length} originals → ${scored.length} after length filter → ${best.length} sent to LLM`);
 
-  return { pinned, best };
+  return best;
 }
 
 // Prompt that extracts structured claims with browser-agent-friendly verification
 // instructions. Only extracts LIVE features (ignores roadmap/upcoming/teased).
 // Each claim includes a `verify` field describing how a bot should test the
 // feature on the project's website (click buttons, fill forms, check outputs).
-const SYSTEM_PROMPT = `You extract concrete utility claims from a crypto project's X/Twitter account. Given a bio, pinned tweet, and recent tweets, list ONLY features that are already live and usable — skip anything announced, teased, or roadmapped but not yet launched.
+const SYSTEM_PROMPT = `You extract concrete utility claims from a crypto project's X/Twitter account. Given a bio and recent tweets, list ONLY features that are already live and usable — skip anything announced, teased, or roadmapped but not yet launched.
 
 Respond with JSON only, no markdown fences:
 {
@@ -412,7 +528,7 @@ Respond with JSON only, no markdown fences:
     {
       "claim": "Buy bot widget",
       "mentions": 8,
-      "verify": "Go to the website, create a buy bot widget, add as OBS browser source, confirm it shows live transaction alerts",
+      "verify": "Click 'Buy Bot' or 'Widgets' in nav, look for widget builder UI",
       "details": ["Custom fonts and colors", "Blacklist filter for spam"]
     }
   ]
@@ -421,7 +537,7 @@ Respond with JSON only, no markdown fences:
 Rules:
 - "claim": short phrase (under 12 words) naming one distinct product, widget, tool, or feature that a user can independently access and use
 - "mentions": total count of tweets referencing this claim OR any of its details
-- "verify": a concrete test action a browser bot should perform on the project's website to confirm this feature exists and works. Describe what to click, what to input, and what result to expect. Keep it under 50 words
+- "verify": a short navigation hint for a browser bot — which nav link, button, or page section to check. Keep under 20 words. Example: "Click 'Swap' in nav, look for token input form"
 - "details": array of updates, configuration options, or improvements specific to THIS feature (e.g. "Custom color themes", "Added TTS support"). Each detail under 10 words. Use empty array [] if none
 - IMPORTANT: each independently usable feature gets its own claim. Do NOT lump multiple distinct products/widgets/tools into one umbrella claim. If a project has a chat widget AND a buy bot AND a donation system, those are 3 separate claims, not sub-features of one "widgets" claim
 - Only group things in "details" that are configuration options, updates, or improvements to that specific feature
@@ -429,13 +545,11 @@ Rules:
 - SKIP anything described as "coming soon", "in development", "roadmap", "planned", "announcing soon", or "stay tuned"
 - Max 10 top-level claims, ranked by mention count (most mentioned first)
 - Skip: price talk, memes, engagement farming, partnerships, roadmap promises
-- Pay special attention to the pinned tweet — projects pin their most important announcement
 - If there are no concrete live claims, return an empty claims array`;
 
-function buildUserMessage(bio: string, pinned: string | null, tweets: string[]): string {
+function buildUserMessage(bio: string, tweets: string[]): string {
   const parts: string[] = [];
   parts.push(`Bio: ${bio}`);
-  if (pinned) parts.push(`Pinned tweet: ${pinned}`);
   const tweetBlock = tweets.map((t, i) => `Tweet ${i + 1}: ${t}`).join("\n\n");
   if (tweetBlock) parts.push(`Tweets (ranked by relevance):\n${tweetBlock}`);
   return parts.join("\n\n");
@@ -453,12 +567,33 @@ interface ModelResult {
 // on every response, so we can calculate exact costs per call.
 async function extractClaimsWithModel(model: string, userMessage: string): Promise<ModelResult> {
   try {
-    const response = await anthropic.messages.create({
-      model,
-      max_tokens: 2048,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: userMessage }],
-    });
+    // Wrap the LLM call in withRetry — transient Anthropic API errors (overloaded,
+    // rate limited) will be retried with backoff. Non-retryable errors (auth, bad
+    // request) throw immediately.
+    const response = await withRetry(async () => {
+      // Race the API call against a timeout. If Sonnet takes longer than
+      // LLM_TIMEOUT, we abort and let withRetry handle the retry.
+      // The timer is cleared on success to avoid keeping a handle alive in
+      // the Node.js event loop for the full 30s after the call resolves.
+      let timer: ReturnType<typeof setTimeout>;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${model} timed out after ${LLM_TIMEOUT}ms`)), LLM_TIMEOUT);
+      });
+
+      try {
+        return await Promise.race([
+          anthropic.messages.create({
+            model,
+            max_tokens: 2048,
+            system: SYSTEM_PROMPT,
+            messages: [{ role: "user", content: userMessage }],
+          }),
+          timeoutPromise,
+        ]);
+      } finally {
+        clearTimeout(timer!);
+      }
+    }, `${model} extraction`);
 
     // Extract the text content from the response
     let text = response.content[0].type === "text" ? response.content[0].text : "";
@@ -469,21 +604,23 @@ async function extractClaimsWithModel(model: string, userMessage: string): Promi
       .replace(/\n?```\s*$/i, "")
       .trim();
 
-    const parsed = JSON.parse(text);
-    const rawClaims = Array.isArray(parsed.claims) ? parsed.claims : [];
+    const parsed = JSON.parse(text) as { claims?: RawClaim[] };
+    const rawClaims: RawClaim[] = Array.isArray(parsed.claims) ? parsed.claims : [];
 
     // Validate each claim object has the required fields.
     // If the LLM returns a malformed claim (missing fields), skip it
     // rather than crashing downstream code that expects the full shape.
     const claims: ExtractedClaim[] = rawClaims
-      .filter((c: any) => c && typeof c.claim === "string" && typeof c.verify === "string")
-      .map((c: any) => ({
+      .filter((c): c is RawClaim & { claim: string; verify: string } =>
+        !!c && typeof c.claim === "string" && typeof c.verify === "string",
+      )
+      .map((c) => ({
         claim: c.claim,
         mentions: typeof c.mentions === "number" ? c.mentions : 0,
         verify: c.verify,
         // Parse details array — filter to only valid strings, omit if empty
         ...(Array.isArray(c.details) && c.details.length > 0
-          ? { details: c.details.filter((d: any) => typeof d === "string" && d.trim().length > 0) }
+          ? { details: c.details.filter((d): d is string => typeof d === "string" && d.trim().length > 0) }
           : {}),
       }));
 
@@ -516,7 +653,10 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
   }
 
   const handle = extractHandle(twitterUrl);
-  if (!handle) return null;
+  if (!handle) {
+    log(`Could not extract handle from "${twitterUrl}"`);
+    return null;
+  }
 
   log(`Fetching @${handle} profile...`);
   const profile = await fetchProfile(handle);
@@ -531,34 +671,22 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
   // get tighter chunks so all 4 parallel fetches return useful data.
   // Falls back to sequential timeline pagination if search returns nothing
   // (shadow-banned accounts where from:handle search is empty).
-  // Calculate account age for the log message so the user can see
-  // how wide the search window is (e.g. "3mo" for a young account, "2yr cap" for old ones).
-  const maxLookbackMs = 2 * 365 * 24 * 60 * 60 * 1000;
-  const accountAgeMs =
-    new Date(profile.createdAt).getTime() > 0 ? Date.now() - new Date(profile.createdAt).getTime() : maxLookbackMs;
-  const windowMs = Math.min(accountAgeMs, maxLookbackMs);
-  const windowDays = Math.round(windowMs / (24 * 60 * 60 * 1000));
-  // Format as "Xmo" or "Xyr cap" for readability
-  const windowStr =
-    windowMs >= maxLookbackMs ? "2yr cap" : windowDays >= 30 ? `${Math.round(windowDays / 30)}mo` : `${windowDays}d`;
-  log(`Fetching tweets in ${PARALLEL_CHUNKS} parallel chunks (${windowStr} window)...`);
-  const { tweets: allTweets, fromTimeline } = await fetchAllTweets(
+  const { tweets: allTweets } = await fetchAllTweets(
     handle,
     profile.id,
     profile.totalTweets,
     profile.createdAt,
     log,
   );
-  log(`Fetched ${allTweets.length} raw tweets total${fromTimeline ? " (fallback timeline)" : ""}`);
-  const { pinned, best } = processTweets(allTweets, fromTimeline, log);
-  if (pinned) log(`Pinned tweet detected (${pinned.length} chars)`);
+  log(`Fetched ${allTweets.length} raw tweets total`);
+  const best = processTweets(allTweets, log);
 
-  if (best.length === 0 && !pinned && !profile.bio) {
+  if (best.length === 0 && !profile.bio) {
     log("No quality content found — skipping LLM analysis");
     return null;
   }
 
-  const userMessage = buildUserMessage(profile.bio, pinned, best);
+  const userMessage = buildUserMessage(profile.bio, best);
 
   // Run Sonnet to extract claims from the tweets
   log("Sending tweets to Sonnet 4.5...");
@@ -595,7 +723,6 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
     followers: profile.followers,
     claims: sonnetResult.claims,
     tweetsUsed: best, // The top-ranked tweets that were sent to the LLM
-    pinnedTweet: pinned, // The pinned tweet (null if none detected)
     cost,
   };
 }

@@ -91,8 +91,8 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
     twitter.followers >= 1000 ? (twitter.followers / 1000).toFixed(1) + "K" : String(twitter.followers);
 
   // Check if we have any tweets to show
-  const hasTweets = (twitter.tweetsUsed && twitter.tweetsUsed.length > 0) || twitter.pinnedTweet;
-  const tweetCount = (twitter.tweetsUsed?.length || 0) + (twitter.pinnedTweet ? 1 : 0);
+  const hasTweets = twitter.tweetsUsed && twitter.tweetsUsed.length > 0;
+  const tweetCount = twitter.tweetsUsed?.length || 0;
 
   return (
     <div className="bg-surface-2 mt-3 rounded-2xl border border-white/[0.08] p-5">
@@ -125,16 +125,6 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
 
           {showTweets && (
             <div className="custom-scrollbar mt-2 flex max-h-[400px] flex-col gap-1.5 overflow-y-auto">
-              {/* Pinned tweet with highlighted label */}
-              {twitter.pinnedTweet && (
-                <div className="bg-surface-3/50 rounded-lg px-3 py-2">
-                  <span className="mb-1 block text-[10px] font-semibold text-amber-400/80">Pinned</span>
-                  <p className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-gray-400">
-                    {twitter.pinnedTweet}
-                  </p>
-                </div>
-              )}
-
               {/* Numbered list of top-ranked tweets */}
               {twitter.tweetsUsed?.map((tweet, i) => (
                 <div key={i} className="bg-surface-3/30 rounded-lg px-3 py-2">

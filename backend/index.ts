@@ -43,8 +43,8 @@ import { verifyClaims } from "./browserAgent";
 // to properly close the Chromium process and free system resources.
 import { closeBrowser } from "./browser";
 
-// Import the Token type for TypeScript type checking
-import { Token } from "./types";
+// Import types for TypeScript type checking
+import { Token, VerifyClaim } from "./types";
 
 // Server port — read from environment variable or default to 3000.
 // parseInt() converts the string "3000" to the number 3000.
@@ -174,6 +174,65 @@ app.use(
   }),
 );
 
+// Parse JSON request bodies (needed for POST /api/test-verify)
+app.use(express.json());
+
+// ============================================
+// API endpoint: POST /api/test-verify
+// ============================================
+// Temporary testing endpoint for the browser verification agent.
+// Accepts a website URL and an array of claim verification instructions,
+// then runs verifyClaims() directly — bypassing the full token check pipeline.
+// Streams SSE progress logs just like /api/check.
+app.post("/api/test-verify", async (req, res) => {
+  const { url, claims } = req.body;
+
+  if (!url || !Array.isArray(claims) || claims.length === 0) {
+    res.status(400).json({ error: "url and claims[] required" });
+    return;
+  }
+
+  // SSE setup (same pattern as /api/check)
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+  });
+
+  let closed = false;
+  res.on("close", () => {
+    closed = true;
+  });
+
+  const sendLog = (message: string) => {
+    if (closed) return;
+    res.write(`data: ${JSON.stringify({ type: "log", message })}\n\n`);
+  };
+
+  const sendResult = (data: any) => {
+    if (closed) return;
+    res.write(`data: ${JSON.stringify({ type: "result", data })}\n\n`);
+    res.end();
+    closed = true;
+  };
+
+  try {
+    // Wrap plain string claims into VerifyClaim objects.
+    // In test mode, the same text serves as both claim label and verify hint.
+    const structured: VerifyClaim[] = claims.map((c: string) => ({ claim: c, verify: c }));
+    sendLog(`Testing ${claims.length} claim(s) against ${url}`);
+    const verification = await verifyClaims(structured, url);
+    sendLog(
+      `Done: ${verification.verified.length} claims checked in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s)`,
+    );
+    sendResult({ verification });
+  } catch (err: any) {
+    console.error("[API] Test verify error:", err.message);
+    sendLog(`Error: ${err.message}`);
+    sendResult({ error: err.message });
+  }
+});
+
 // ============================================
 // API endpoint: GET /api/check/:address
 // ============================================
@@ -263,8 +322,17 @@ app.get("/api/check/:address", async (req, res) => {
       sendLog("No X/Twitter linked — skipping claim extraction");
     }
 
-    // Step 4: Browser agent disabled while working on X claim extraction
-    const verification = null;
+    // Step 4: Browser verification — functionally test website claims
+    let verification = null;
+    if (twitterAnalysis && twitterAnalysis.claims.length > 0 && token.website) {
+      sendLog("Starting browser verification...");
+      const verifyClaims_: VerifyClaim[] = twitterAnalysis.claims.map((c) => ({
+        claim: c.claim,
+        verify: c.verify,
+      }));
+      verification = await verifyClaims(verifyClaims_, token.website);
+      sendLog(`Verification: ${verification.stepsUsed} steps, ${(verification.totalTimeMs / 1000).toFixed(1)}s`);
+    }
 
     // Step 5: Send the complete result as the final SSE event.
     sendLog("Done!");
