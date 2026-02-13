@@ -32,11 +32,13 @@ const path_1 = __importDefault(require("path"));
 const domainCheck_1 = require("./domainCheck");
 // Import our X/Twitter analysis function from twitter.ts
 const xCheck_1 = require("./xCheck");
-// Import our claim verification function from browserAgent.ts.
-// This uses an AI browser agent to visit the project's website
-// and check whether the claims from X/Twitter are actually true.
-// Currently disabled (verification hardcoded to null) — see line ~266.
+// Import browser agent verification functions.
+// These are used ONLY by the test-verify endpoint — the main check
+// endpoint no longer auto-runs browser verification.
 const browserAgent_1 = require("./browserAgent");
+const browserAgent2_1 = require("./browserAgent2");
+// v3: Multi-agent team with learning (Strategist → Investigator → Judge + Opus Advisor)
+const browserAgent3_1 = require("./browserAgent3");
 // Import the browser cleanup function — called on server shutdown
 // to properly close the Chromium process and free system resources.
 const browser_1 = require("./browser");
@@ -48,6 +50,22 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 // that provides token metadata, prices, liquidity data, and social links.
 // Their API is free and doesn't require an API key.
 const DEXSCREENER_API = "https://api.dexscreener.com/tokens/v1";
+// ============================================
+// X/Twitter URL detection
+// ============================================
+// Check if the user input is an X/Twitter URL instead of a token address.
+// Matches patterns like https://x.com/handle, twitter.com/handle, x.com/handle
+function isTwitterUrl(input) {
+    return /^(https?:\/\/)?(www\.)?(x|twitter)\.com\/[\w]+/i.test(input);
+}
+// Extract a display handle from an X URL (e.g. "https://x.com/zaaborofficial" → "@zaaborofficial").
+// Returns the raw input if it doesn't match a known pattern.
+function extractDisplayHandle(input) {
+    const match = input.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
+    if (match)
+        return "@" + match[1].replace(/^@/, "");
+    return input;
+}
 // ============================================
 // Chain detection
 // ============================================
@@ -161,11 +179,12 @@ app.use(express_1.default.json());
 // then runs verifyClaims() directly — bypassing the full token check pipeline.
 // Streams SSE progress logs just like /api/check.
 app.post("/api/test-verify", async (req, res) => {
-    const { url, claims } = req.body;
+    const { url, claims, version } = req.body;
     if (!url || !Array.isArray(claims) || claims.length === 0) {
         res.status(400).json({ error: "url and claims[] required" });
         return;
     }
+    const agentVersion = version || "v1";
     // SSE setup (same pattern as /api/check)
     res.writeHead(200, {
         "Content-Type": "text/event-stream",
@@ -189,13 +208,39 @@ app.post("/api/test-verify", async (req, res) => {
         closed = true;
     };
     try {
-        // Wrap plain string claims into VerifyClaim objects.
-        // In test mode, the same text serves as both claim label and verify hint.
-        const structured = claims.map((c) => ({ claim: c, verify: c }));
-        sendLog(`Testing ${claims.length} claim(s) against ${url}`);
-        const verification = await (0, browserAgent_1.verifyClaims)(structured, url);
-        sendLog(`Done: ${verification.verified.length} claims checked in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s)`);
-        sendResult({ verification });
+        // Accept claims in two formats:
+        // 1. Array of strings (manual entry): ["Buy bot widget", "Token swap"]
+        //    → both claim and verify are set to the same string
+        // 2. Array of objects (from X claims): [{ claim: "Buy bot", verify: "Click 'Buy Bot' in nav..." }]
+        //    → preserves the Sonnet-generated navigation hints for the browser agent
+        const structured = claims.map((c) => typeof c === "string" ? { claim: c, verify: c } : { claim: c.claim, verify: c.verify || c.claim });
+        sendLog(`Testing ${claims.length} claim(s) against ${url} [${agentVersion}]`);
+        if (agentVersion === "both") {
+            sendLog("Running v1 and v2 in parallel...");
+            const [s1, s2] = await Promise.allSettled([(0, browserAgent_1.verifyClaims)(structured, url), (0, browserAgent2_1.verifyClaims)(structured, url)]);
+            const r1 = s1.status === "fulfilled" ? s1.value : null;
+            const r2 = s2.status === "fulfilled" ? s2.value : null;
+            if (r1)
+                sendLog(`v1: ${r1.stepsUsed} steps, ${(r1.totalTimeMs / 1000).toFixed(1)}s, $${(r1.apiCost || 0).toFixed(4)}`);
+            else
+                sendLog(`v1 failed: ${s1.status === "rejected" ? s1.reason?.message || "unknown error" : "unknown"}`);
+            if (r2)
+                sendLog(`v2: ${r2.stepsUsed} steps, ${(r2.totalTimeMs / 1000).toFixed(1)}s, $${(r2.apiCost || 0).toFixed(4)}`);
+            else
+                sendLog(`v2 failed: ${s2.status === "rejected" ? s2.reason?.message || "unknown error" : "unknown"}`);
+            sendResult({
+                ...(r1 && { v1: { verification: r1 } }),
+                ...(r2 && { v2: { verification: r2 } }),
+                ...(!r1 && !r2 && { error: "Both versions failed" }),
+            });
+        }
+        else {
+            // Pick the right verification function based on version
+            const fn = agentVersion === "v3" ? browserAgent3_1.verifyClaims : agentVersion === "v2" ? browserAgent2_1.verifyClaims : browserAgent_1.verifyClaims;
+            const verification = await fn(structured, url);
+            sendLog(`Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`);
+            sendResult({ verification });
+        }
     }
     catch (err) {
         console.error("[API] Test verify error:", err.message);
@@ -259,6 +304,36 @@ app.get("/api/check/:address", async (req, res) => {
     // Wrap everything in try/catch so server errors return a clean error event
     // instead of leaving the SSE connection hanging.
     try {
+        // === X/Twitter URL shortcut ===
+        // If the user pasted an X link instead of a token address, skip DexScreener
+        // and go directly to claim extraction. Build a stub Token for the UI.
+        if (isTwitterUrl(address)) {
+            const handle = extractDisplayHandle(address);
+            sendLog(`Detected X link — extracting claims for ${handle}`);
+            const twitterAnalysis = await (0, xCheck_1.analyzeTwitter)(address, sendLog);
+            // Build a minimal stub token so the frontend can render without errors
+            const stubToken = {
+                address: handle,
+                chain: "x",
+                name: handle,
+                symbol: handle.replace("@", ""),
+                image: "",
+                website: "",
+                websites: [],
+                twitter: address.startsWith("http") ? address : `https://x.com/${handle.replace("@", "")}`,
+                telegram: "",
+                marketCap: 0,
+                liquidity: 0,
+                dexUrl: "",
+            };
+            sendLog("Done!");
+            sendResult({
+                token: stubToken,
+                tier1: null,
+                twitter: twitterAnalysis,
+            });
+            return;
+        }
         // Step 1: Fetch token metadata from DexScreener
         sendLog(`Detecting chain: ${chain}`);
         sendLog("Fetching token from DexScreener...");
@@ -286,24 +361,14 @@ app.get("/api/check/:address", async (req, res) => {
         else {
             sendLog("No X/Twitter linked — skipping claim extraction");
         }
-        // Step 4: Browser verification — functionally test website claims
-        let verification = null;
-        if (twitterAnalysis && twitterAnalysis.claims.length > 0 && token.website) {
-            sendLog("Starting browser verification...");
-            const verifyClaims_ = twitterAnalysis.claims.map((c) => ({
-                claim: c.claim,
-                verify: c.verify,
-            }));
-            verification = await (0, browserAgent_1.verifyClaims)(verifyClaims_, token.website);
-            sendLog(`Verification: ${verification.stepsUsed} steps, ${(verification.totalTimeMs / 1000).toFixed(1)}s`);
-        }
-        // Step 5: Send the complete result as the final SSE event.
+        // Step 4: Send the complete result as the final SSE event.
+        // Browser verification is NOT run here — use the separate
+        // "Test Browser Agent" UI to run browser agents independently.
         sendLog("Done!");
         sendResult({
             token,
             tier1,
             twitter: twitterAnalysis,
-            verification,
             ...(!token.website && { error: "No website linked" }),
         });
     }

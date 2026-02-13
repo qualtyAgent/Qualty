@@ -3,6 +3,11 @@ import { TwitterAnalysis, ExtractedClaim, CostBreakdown } from "../api/client";
 
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
+  // Optional: when provided, shows a "Send to Browser Agent" button that
+  // passes the structured claims (with verify hints) to the test-verify UI.
+  onSendToAgent?: (claims: { claim: string; verify: string }[], website: string) => void;
+  // The token's website URL — needed to pre-fill the browser agent test form.
+  website?: string;
 }
 
 // Renders a list of structured claims. Each claim shows the feature name,
@@ -83,8 +88,10 @@ const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
   </div>
 );
 
-export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
+export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToAgent, website }) => {
   const [showTweets, setShowTweets] = useState(false);
+  // Track which copy button was recently clicked (for visual feedback)
+  const [copied, setCopied] = useState<"json" | "text" | false>(false);
 
   // Format follower count as "12.3K" or raw number if under 1000
   const followersStr =
@@ -111,6 +118,53 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
       )}
 
       <ClaimList claims={twitter.claims} />
+
+      {/* Action buttons: copy claims (plain text or JSON) + send to browser agent test UI */}
+      {twitter.claims.length > 0 && (
+        <div className="mt-3 flex gap-2">
+          {/* Copy claims as plain text — one per line, paste-friendly for the test textarea */}
+          <button
+            onClick={() => {
+              const lines = twitter.claims.map((c) => c.verify);
+              navigator.clipboard.writeText(lines.join("\n"));
+              setCopied("text");
+              setTimeout(() => setCopied(false), 2000);
+            }}
+            className="bg-surface-2 rounded-lg border border-white/[0.08] px-3 py-1.5 text-[11px] text-gray-500
+              transition-colors hover:bg-white/[0.06] hover:text-gray-400"
+          >
+            {copied === "text" ? "Copied!" : "Copy Claims"}
+          </button>
+
+          {/* Copy the claims as JSON — formatted for the test-verify endpoint */}
+          <button
+            onClick={() => {
+              const claimsJson = twitter.claims.map((c) => ({ claim: c.claim, verify: c.verify }));
+              navigator.clipboard.writeText(JSON.stringify(claimsJson, null, 2));
+              setCopied("json");
+              setTimeout(() => setCopied(false), 2000);
+            }}
+            className="bg-surface-2 rounded-lg border border-white/[0.08] px-3 py-1.5 text-[11px] text-gray-500
+              transition-colors hover:bg-white/[0.06] hover:text-gray-400"
+          >
+            {copied === "json" ? "Copied!" : "Copy JSON"}
+          </button>
+
+          {/* Send claims + website URL to the browser agent test UI */}
+          {onSendToAgent && website && (
+            <button
+              onClick={() => {
+                const structured = twitter.claims.map((c) => ({ claim: c.claim, verify: c.verify }));
+                onSendToAgent(structured, website);
+              }}
+              className="bg-brand rounded-lg px-3 py-1.5 text-[11px] font-medium text-white transition-colors
+                hover:brightness-110"
+            >
+              Send to Browser Agent
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Collapsible section showing the actual tweets sent to the LLM */}
       {hasTweets && (

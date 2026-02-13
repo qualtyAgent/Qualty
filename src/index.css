@@ -30,10 +30,10 @@
 
   /* Surface colors — dark theme background layers (darkest → lightest).
      These create a visual hierarchy: page bg → headers → cards → borders */
-  --color-surface-0: #0a0a0f;  /* Darkest — page background */
-  --color-surface-1: #12121a;  /* Headers, footers */
-  --color-surface-2: #14141e;  /* Card backgrounds */
-  --color-surface-3: #1e1e2e;  /* Borders, dividers, input backgrounds */
+  --color-surface-0: #0a0a0f; /* Darkest — page background */
+  --color-surface-1: #12121a; /* Headers, footers */
+  --color-surface-2: #14141e; /* Card backgrounds */
+  --color-surface-3: #1e1e2e; /* Borders, dividers, input backgrounds */
 
   /* Fade-in animation for results appearing after a search */
   --animate-fade-in: fade-in 0.3s ease-out;
@@ -64,7 +64,9 @@
 /* Subtle glow effect for the input field on focus.
    Uses a brand-colored box-shadow to draw attention without being harsh. */
 .input-glow:focus {
-  box-shadow: 0 0 0 1px rgba(124, 92, 252, 0.3), 0 0 16px -4px rgba(124, 92, 252, 0.15);
+  box-shadow:
+    0 0 0 1px rgba(124, 92, 252, 0.3),
+    0 0 16px -4px rgba(124, 92, 252, 0.15);
 }
 
 /* Subtle shadow for primary action button — adds depth on hover */

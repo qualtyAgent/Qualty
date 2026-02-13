@@ -48,5 +48,7 @@ export interface VerificationResult {
     verified: ClaimVerification[];
     stepsUsed: number;
     totalTimeMs: number;
+    apiCost?: number;
+    llmCalls?: number;
     error?: string;
 }

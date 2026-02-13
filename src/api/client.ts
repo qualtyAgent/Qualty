@@ -68,7 +68,6 @@ export interface CheckResult {
   token: Token;
   tier1: Tier1Result | null;
   twitter: TwitterAnalysis | null;
-  verification: VerificationResult | null;
   error?: string;
 }
 
@@ -83,11 +82,16 @@ export interface TestVerifyResult {
 
 // Test the browser agent directly by passing a website URL and claim instructions.
 // Bypasses the full token check pipeline — useful for isolated agent testing.
+//
+// Claims can be:
+//   - Plain strings (manual entry): ["Buy bot widget", "Token swap"]
+//   - Structured objects (from X claims): [{ claim: "Buy bot", verify: "Click 'Buy Bot' in nav..." }]
+// The backend auto-detects the format and preserves verify hints when provided.
 export const testVerify = async (
   url: string,
-  claims: string[],
+  claims: (string | { claim: string; verify: string })[],
   onLog?: (message: string) => void,
-  version?: "v1" | "v2" | "both",
+  version?: "v1" | "v2" | "v3" | "both",
 ): Promise<TestVerifyResult> => {
   const res = await fetch(`${API_BASE}/test-verify`, {
     method: "POST",

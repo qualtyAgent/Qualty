@@ -29,7 +29,12 @@ const App: React.FC = () => {
   const [testUrl, setTestUrl] = useState("");
   const [testClaims, setTestClaims] = useState("");
   const [testResult, setTestResult] = useState<TestVerifyResult | null>(null);
-  const [agentVersion, setAgentVersion] = useState<"v1" | "v2" | "both">("v1");
+  const [agentVersion, setAgentVersion] = useState<"v1" | "v2" | "v3" | "both">("v3");
+
+  // Structured claims from the X claims output — when set, the test-verify form
+  // uses these objects (with proper verify hints) instead of parsing the textarea.
+  // Set by the "Send to Browser Agent" button in TwitterClaims.
+  const [structuredClaims, setStructuredClaims] = useState<{ claim: string; verify: string }[] | null>(null);
 
   // Ref to the log container so we can auto-scroll to the bottom as new logs arrive
   const logEndRef = useRef<HTMLDivElement>(null);
@@ -73,10 +78,16 @@ const App: React.FC = () => {
     e.preventDefault();
 
     const trimmedUrl = testUrl.trim();
-    const claims = testClaims
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
+
+    // Use structured claims (from "Send to Browser Agent") if available,
+    // otherwise parse the textarea into plain strings (manual entry).
+    // Structured claims preserve the Sonnet-generated verify hints.
+    const claims: (string | { claim: string; verify: string })[] = structuredClaims
+      ? structuredClaims
+      : testClaims
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0);
 
     if (!trimmedUrl || claims.length === 0) return;
 
@@ -137,6 +148,7 @@ const App: React.FC = () => {
               setError(null);
               setResult(null);
               setTestResult(null);
+              setStructuredClaims(null);
               setLogs([]);
             }}
             className="mt-3 text-[12px] text-gray-500 underline decoration-gray-700 underline-offset-2 transition-colors
@@ -153,7 +165,7 @@ const App: React.FC = () => {
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Token address (Solana or 0x...)"
+              placeholder="Token address or X link (x.com/...)"
               autoComplete="off"
               spellCheck={false}
               required
@@ -177,7 +189,7 @@ const App: React.FC = () => {
           <form onSubmit={handleTestSubmit} className="mb-8 flex flex-col gap-3">
             {/* Version selector pills */}
             <div className="flex items-center gap-1.5 self-center">
-              {(["v1", "v2", "both"] as const).map((v) => (
+              {(["v1", "v2", "v3", "both"] as const).map((v) => (
                 <button
                   key={v}
                   type="button"
@@ -203,18 +215,46 @@ const App: React.FC = () => {
               className="input-glow bg-surface-2 focus:border-brand/40 rounded-xl border border-white/[0.08] px-4 py-3
                 text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
             />
-            <textarea
-              value={testClaims}
-              onChange={(e) => setTestClaims(e.target.value)}
-              placeholder={
-                "One claim per line, e.g.:\nLook for a swap interface where users can trade tokens\nCheck if there is a staking or yield farming feature\nVerify the site has a working bridge between chains"
-              }
-              rows={5}
-              required
-              className="input-glow bg-surface-2 focus:border-brand/40 resize-none rounded-xl border border-white/[0.08]
-                px-4 py-3 text-sm leading-relaxed text-white placeholder-gray-500 transition-all duration-200
-                focus:outline-none"
-            />
+            {/* Structured claims (from "Send to Browser Agent") or manual textarea */}
+            {structuredClaims ? (
+              <div className="bg-surface-2 rounded-xl border border-white/[0.08] p-3">
+                {/* Header with count + clear button */}
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-gray-400">
+                    {structuredClaims.length} structured claim{structuredClaims.length !== 1 ? "s" : ""} loaded
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStructuredClaims(null)}
+                    className="text-[11px] text-gray-500 transition-colors hover:text-gray-400"
+                  >
+                    Clear
+                  </button>
+                </div>
+                {/* Read-only summary of each claim + its verify hint */}
+                <ul className="flex flex-col gap-1">
+                  {structuredClaims.map((c, i) => (
+                    <li key={i} className="text-[12px] text-gray-400">
+                      <span className="font-medium text-gray-300">{c.claim}</span>
+                      <span className="ml-1.5 text-gray-600">— {c.verify}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <textarea
+                value={testClaims}
+                onChange={(e) => setTestClaims(e.target.value)}
+                placeholder={
+                  "One claim per line, e.g.:\nLook for a swap interface where users can trade tokens\nCheck if there is a staking or yield farming feature\nVerify the site has a working bridge between chains"
+                }
+                rows={5}
+                required
+                className="input-glow bg-surface-2 focus:border-brand/40 resize-none rounded-xl border
+                  border-white/[0.08] px-4 py-3 text-sm leading-relaxed text-white placeholder-gray-500 transition-all
+                  duration-200 focus:outline-none"
+              />
+            )}
             <button
               type="submit"
               disabled={loading}
@@ -273,8 +313,22 @@ const App: React.FC = () => {
         {!testMode && result && (
           <div className="animate-fade-in">
             <TokenCard token={result.token} tier1={result.tier1} />
-            {result.twitter && <TwitterClaims twitter={result.twitter} />}
-            {result.verification && <ClaimVerification verification={result.verification} />}
+            {result.twitter && (
+              <TwitterClaims
+                twitter={result.twitter}
+                website={result.token.website}
+                onSendToAgent={(claims, website) => {
+                  // Pre-fill the browser agent test form with the structured claims
+                  // and the token's website URL, then switch to test mode.
+                  setTestUrl(website);
+                  setStructuredClaims(claims);
+                  setTestResult(null);
+                  setLogs([]);
+                  setError(null);
+                  setTestMode(true);
+                }}
+              />
+            )}
           </div>
         )}
 

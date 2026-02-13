@@ -1,0 +1,77 @@
+// ============================================
+// config.ts — Constants, model IDs, pricing, and shared singletons
+// ============================================
+// All tunable parameters for the v3 multi-agent verification system.
+// Imported by every other module in browserAgent3/.
+
+// Anthropic SDK for calling Claude Sonnet (investigation) and Opus (advisory)
+import Anthropic from "@anthropic-ai/sdk";
+
+// Node.js path for computing the learnings file location
+import path from "path";
+
+// --- Step budgets ---
+// Base steps every claim gets. The Investigator starts with this many turns.
+export const BASE_STEPS = 10;
+
+// Bonus steps granted in batches when the Investigator is making progress.
+// Progress = new URL visited, new evidence reported, new interaction.
+export const BONUS_BATCH = 2;
+
+// Maximum total bonus steps (on top of BASE_STEPS). Prevents infinite loops.
+export const MAX_BONUS = 10;
+
+// Extra steps given after the Judge says "retry" with feedback.
+export const JUDGE_RETRY_STEPS = 5;
+
+// Extra steps given after Opus provides guidance.
+export const OPUS_BONUS_STEPS = 5;
+
+// If the Investigator produces no progress for this many consecutive steps, stop early.
+export const NO_PROGRESS_LIMIT = 3;
+
+// --- Timeouts ---
+// Wall-clock timeout per claim. Even with steps remaining, stop after this.
+export const CLAIM_TIMEOUT = 120_000; // 2 minutes
+
+// Total timeout across ALL claims in a single verifyClaims() call.
+export const TOTAL_TIMEOUT = 300_000; // 5 minutes
+
+// Timeout for initial page load (domcontentloaded, not full page).
+export const PAGE_LOAD_TIMEOUT = 15_000;
+
+// Timeout for HTTP requests made by the http_request tool.
+export const HTTP_TIMEOUT = 10_000;
+
+// Timeout for each Sonnet API call (Investigator steps, Strategist, Judge).
+export const STEP_TIMEOUT = 30_000;
+
+// Timeout for Opus API calls (advisory escalation — Opus needs more time to think).
+export const OPUS_TIMEOUT = 60_000;
+
+// Maximum number of DOM elements to extract per category in extractDOM.
+export const MAX_DOM_ELEMENTS = 50;
+
+// --- Model IDs ---
+export const SONNET_MODEL = "claude-sonnet-4-5-20250929";
+export const OPUS_MODEL = "claude-opus-4-6";
+
+// --- Pricing ($ per million tokens) ---
+export const SONNET_INPUT_COST = 3;
+export const SONNET_OUTPUT_COST = 15;
+export const OPUS_INPUT_COST = 15;
+export const OPUS_OUTPUT_COST = 75;
+
+// --- Learning system ---
+// Maximum number of learnings stored. When full, lowest-scored is replaced.
+export const MAX_LEARNINGS = 50;
+
+// Path to the learnings JSON file (persists across runs).
+// __dirname at runtime = dist/browserAgent3/, so go up two levels to project root.
+export const LEARNINGS_FILE = path.resolve(__dirname, "..", "..", "logs", "v3-learnings.json");
+
+// Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
+export const anthropic = new Anthropic();
+
+// Verbose logging: set VERIFY_VERBOSE=true in .env to also print to console.
+export const VERBOSE = process.env.VERIFY_VERBOSE === "true";

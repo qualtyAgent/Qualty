@@ -33,12 +33,14 @@ import { runTier1 } from "./domainCheck";
 // Import our X/Twitter analysis function from twitter.ts
 import { analyzeTwitter } from "./xCheck";
 
-// Import our claim verification function from browserAgent.ts.
-// This uses an AI browser agent to visit the project's website
-// and check whether the claims from X/Twitter are actually true.
-// Currently disabled (verification hardcoded to null) — see line ~266.
+// Import browser agent verification functions.
+// These are used ONLY by the test-verify endpoint — the main check
+// endpoint no longer auto-runs browser verification.
 import { verifyClaims } from "./browserAgent";
 import { verifyClaims as verifyClaimsV2 } from "./browserAgent2";
+
+// v3: Multi-agent team with learning (Strategist → Investigator → Judge + Opus Advisor)
+import { verifyClaims as verifyClaimsV3 } from "./browserAgent3";
 
 // Import the browser cleanup function — called on server shutdown
 // to properly close the Chromium process and free system resources.
@@ -56,6 +58,23 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 // that provides token metadata, prices, liquidity data, and social links.
 // Their API is free and doesn't require an API key.
 const DEXSCREENER_API = "https://api.dexscreener.com/tokens/v1";
+
+// ============================================
+// X/Twitter URL detection
+// ============================================
+// Check if the user input is an X/Twitter URL instead of a token address.
+// Matches patterns like https://x.com/handle, twitter.com/handle, x.com/handle
+function isTwitterUrl(input: string): boolean {
+  return /^(https?:\/\/)?(www\.)?(x|twitter)\.com\/[\w]+/i.test(input);
+}
+
+// Extract a display handle from an X URL (e.g. "https://x.com/zaaborofficial" → "@zaaborofficial").
+// Returns the raw input if it doesn't match a known pattern.
+function extractDisplayHandle(input: string): string {
+  const match = input.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
+  if (match) return "@" + match[1].replace(/^@/, "");
+  return input;
+}
 
 // ============================================
 // Chain detection
@@ -220,7 +239,14 @@ app.post("/api/test-verify", async (req, res) => {
   };
 
   try {
-    const structured: VerifyClaim[] = claims.map((c: string) => ({ claim: c, verify: c }));
+    // Accept claims in two formats:
+    // 1. Array of strings (manual entry): ["Buy bot widget", "Token swap"]
+    //    → both claim and verify are set to the same string
+    // 2. Array of objects (from X claims): [{ claim: "Buy bot", verify: "Click 'Buy Bot' in nav..." }]
+    //    → preserves the Sonnet-generated navigation hints for the browser agent
+    const structured: VerifyClaim[] = claims.map((c: any) =>
+      typeof c === "string" ? { claim: c, verify: c } : { claim: c.claim, verify: c.verify || c.claim },
+    );
     sendLog(`Testing ${claims.length} claim(s) against ${url} [${agentVersion}]`);
 
     if (agentVersion === "both") {
@@ -244,7 +270,8 @@ app.post("/api/test-verify", async (req, res) => {
         ...(!r1 && !r2 && { error: "Both versions failed" }),
       });
     } else {
-      const fn = agentVersion === "v2" ? verifyClaimsV2 : verifyClaims;
+      // Pick the right verification function based on version
+      const fn = agentVersion === "v3" ? verifyClaimsV3 : agentVersion === "v2" ? verifyClaimsV2 : verifyClaims;
       const verification = await fn(structured, url);
       sendLog(
         `Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`,
@@ -318,6 +345,40 @@ app.get("/api/check/:address", async (req, res) => {
   // Wrap everything in try/catch so server errors return a clean error event
   // instead of leaving the SSE connection hanging.
   try {
+    // === X/Twitter URL shortcut ===
+    // If the user pasted an X link instead of a token address, skip DexScreener
+    // and go directly to claim extraction. Build a stub Token for the UI.
+    if (isTwitterUrl(address)) {
+      const handle = extractDisplayHandle(address);
+      sendLog(`Detected X link — extracting claims for ${handle}`);
+
+      const twitterAnalysis = await analyzeTwitter(address, sendLog);
+
+      // Build a minimal stub token so the frontend can render without errors
+      const stubToken: Token = {
+        address: handle,
+        chain: "x",
+        name: handle,
+        symbol: handle.replace("@", ""),
+        image: "",
+        website: "",
+        websites: [],
+        twitter: address.startsWith("http") ? address : `https://x.com/${handle.replace("@", "")}`,
+        telegram: "",
+        marketCap: 0,
+        liquidity: 0,
+        dexUrl: "",
+      };
+
+      sendLog("Done!");
+      sendResult({
+        token: stubToken,
+        tier1: null,
+        twitter: twitterAnalysis,
+      });
+      return;
+    }
+
     // Step 1: Fetch token metadata from DexScreener
     sendLog(`Detecting chain: ${chain}`);
     sendLog("Fetching token from DexScreener...");
@@ -347,25 +408,14 @@ app.get("/api/check/:address", async (req, res) => {
       sendLog("No X/Twitter linked — skipping claim extraction");
     }
 
-    // Step 4: Browser verification — functionally test website claims
-    let verification = null;
-    if (twitterAnalysis && twitterAnalysis.claims.length > 0 && token.website) {
-      sendLog("Starting browser verification...");
-      const verifyClaims_: VerifyClaim[] = twitterAnalysis.claims.map((c) => ({
-        claim: c.claim,
-        verify: c.verify,
-      }));
-      verification = await verifyClaims(verifyClaims_, token.website);
-      sendLog(`Verification: ${verification.stepsUsed} steps, ${(verification.totalTimeMs / 1000).toFixed(1)}s`);
-    }
-
-    // Step 5: Send the complete result as the final SSE event.
+    // Step 4: Send the complete result as the final SSE event.
+    // Browser verification is NOT run here — use the separate
+    // "Test Browser Agent" UI to run browser agents independently.
     sendLog("Done!");
     sendResult({
       token,
       tier1,
       twitter: twitterAnalysis,
-      verification,
       ...(!token.website && { error: "No website linked" }),
     });
   } catch (err: any) {
