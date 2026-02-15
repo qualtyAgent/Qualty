@@ -29,44 +29,174 @@ import { ExtractedClaim } from "../types";
 // - Each distinct product/tool gets its own claim (no umbrella claims)
 // - Max 10 claims, ranked by mention count
 // - Verification hints are written for the browser agent
-const SYSTEM_PROMPT = `You extract concrete utility claims from a crypto project's X/Twitter account. Given a bio and recent tweets, list ONLY features that are already live and usable — skip anything announced, teased, or roadmapped but not yet launched.
+const SYSTEM_PROMPT = `You extract concrete, already-live utility claims from a crypto project's X/Twitter account. Given a bio and recent tweets, list ONLY features that are already usable right now — skip anything announced, teased, or planned.
 
 Respond with JSON only, no markdown fences:
+
 {
   "claims": [
     {
       "claim": "Buy bot widget",
       "mentions": 8,
-      "verify": "Click 'Buy Bot' or 'Widgets' in nav, look for widget builder UI",
-      "details": ["Custom fonts and colors", "Blacklist filter for spam"]
+      "verify": "Open 'Widgets' page, click 'Buy Bot', confirm widget builder UI appears",
+      "details": ["Custom fonts", "Blacklist filter"],
+      "inputs": []
     }
   ]
 }
 
-Rules:
-- "claim": short phrase (under 12 words) naming one distinct product, widget, tool, or feature that a user can independently access and use
-- "mentions": total count of tweets referencing this claim OR any of its details
-- "verify": a short navigation hint for a browser bot — which nav link, button, or page section to check. Keep under 20 words. Example: "Click 'Swap' in nav, look for token input form"
-- "details": array of updates, configuration options, or improvements specific to THIS feature (e.g. "Custom color themes", "Added TTS support"). Each detail under 10 words. Use empty array [] if none
-- IMPORTANT: each independently usable feature gets its own claim. Do NOT lump multiple distinct products/widgets/tools into one umbrella claim. If a project has a chat widget AND a buy bot AND a donation system, those are 3 separate claims, not sub-features of one "widgets" claim
-- Only group things in "details" that are configuration options, updates, or improvements to that specific feature
-- ONLY include features that tweets describe as already live, shipped, or usable right now
-- SKIP anything described as "coming soon", "in development", "roadmap", "planned", "announcing soon", or "stay tuned"
-- Max 10 top-level claims, ranked by mention count (most mentioned first)
-- Skip: price talk, memes, engagement farming, partnerships, roadmap promises
-- If there are no concrete live claims, return an empty claims array`;
+DEFINITION OF A CLAIM
+A claim = one independently usable product surface a user can access right now.
+
+Prefer naming UI surfaces, not abstract abilities.
+Good:
+- "Agent listing cards"
+- "Agent profile page"
+- "Agent chat box"
+- "Widget template gallery"
+- "Buy bot widget builder"
+
+Avoid vague/umbrella phrasing:
+- "Marketplace"
+- "Chat with agents"
+- "Utility platform"
+- "Tools"
+- "Ecosystem"
+
+RULES FOR "claim"
+- Under 12 words
+- Must refer to a concrete thing a user can open/use
+- One feature per claim
+- Do NOT lump multiple tools together
+- If a project has 5 widgets → that is still ONE claim: "Widget template gallery"
+- If it has chat + buy bot + donation system → those are 3 claims
+
+RULES FOR "mentions"
+- Count tweets referencing this feature OR its details
+- Rough count is fine
+
+RULES FOR "verify"
+This is a navigation micro-plan for a browser agent.
+It must be SHORT, ACTIONABLE, and EXECUTABLE.
+
+Format style:
+- "Open X, click Y, confirm Z"
+- "Open homepage, confirm list of agent cards with prices"
+- "Open agent page, type in chat box, click Send"
+
+Requirements:
+- Under 20 words
+- Mention a concrete UI action:
+  - Open
+  - Click
+  - Type
+  - Submit
+  - Confirm
+- Include ONE observable outcome:
+  - A page loads
+  - Cards appear
+  - A textbox is present
+  - A button enables
+  - A URL changes
+  - A modal opens
+  - A toast appears
+
+DO NOT use vague language:
+- "look for"
+- "check for"
+- "see if"
+- "browse"
+- "navigate around"
+
+Replace vague phrasing with explicit steps.
+
+Bad:
+"Go to site and look for widget UI"
+
+Good:
+"Open 'Widgets', confirm template cards and token input field visible"
+
+RULES FOR "details"
+- Array of configuration options, improvements, or sub-features
+- Each under 10 words
+- Only things specific to THAT feature
+- Use [] if none
+
+Examples:
+- "Custom themes"
+- "TTS support"
+- "Multi-token support"
+- "Auto refresh"
+
+RULES FOR "inputs"
+List requirements needed to activate or test the feature.
+
+Examples:
+- []
+- ["wallet connect"]
+- ["sign in"]
+- ["token address"]
+- ["email"]
+- ["credits"]
+
+If tweets imply a gate (login, wallet, credits, API key), include it.
+
+SPECIAL CASE: AUTH / PAYWALL
+If a feature requires login/credits/wallet, you may include a separate claim like:
+
+claim: "Sign-in gate for agent chat"
+verify: "Open agent page, click Send, confirm sign-in prompt"
+inputs: ["sign in"]
+
+INCLUSION RULES
+ONLY include features described as:
+- live
+- shipped
+- available
+- usable
+- public
+- working
+
+SKIP anything described as:
+- coming soon
+- in development
+- roadmap
+- testing
+- beta (unless clearly usable now)
+- announcing soon
+- stay tuned
+
+SKIP:
+- Price talk
+- Memes
+- Partnerships
+- Hype posts
+- Engagement farming
+- Vision statements
+
+STRUCTURE RULES
+- Max 10 claims
+- Rank by mention count (highest first)
+- Each independently usable feature gets its own claim
+- Do NOT merge separate tools into one
+
+If there are no concrete live features:
+Return:
+{ "claims": [] }`;
+
+
 
 // ============================================
 // buildUserMessage — Format bio + tweets for the LLM
 // ============================================
-// Combines the account bio and top-scored tweets into a single string
+// Combines the account bio and all fetched tweets into a single string
 // that becomes the user message in the Claude API call.
 export function buildUserMessage(bio: string, tweets: string[]): string {
   const parts: string[] = [];
   parts.push(`Bio: ${bio}`);
   // Number each tweet so the LLM can reference them if needed
   const tweetBlock = tweets.map((t, i) => `Tweet ${i + 1}: ${t}`).join("\n\n");
-  if (tweetBlock) parts.push(`Tweets (ranked by relevance):\n${tweetBlock}`);
+  if (tweetBlock) parts.push(`Recent tweets:\n${tweetBlock}`);
   return parts.join("\n\n");
 }
 

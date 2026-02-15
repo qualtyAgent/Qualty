@@ -115,6 +115,59 @@ EVIDENCE RULES:
 - STRONG evidence requires completed interaction: you activated the feature and observed output
 - Marketing text on the homepage is NOT evidence — navigate to the feature page`;
 
+// ============================================
+// INPUT UNLOCK MODE — Opus prompt for unblocking input-gated UI flows
+// ============================================
+// When the Investigator detects a required input field blocking the UI flow
+// (e.g., disabled Generate button until a value is entered), this prompt is
+// used for a brief Opus escalation (max 3 steps) to determine what value
+// to enter and unblock the flow. After success, Sonnet resumes.
+export const INPUT_UNLOCK_PROMPT = `You are in INPUT UNLOCK MODE.
+
+Your ONLY goal is to unblock a UI flow that is currently blocked by a required input field.
+
+RULES:
+- Do NOT explore broadly.
+- Do NOT collect extra evidence.
+- Do NOT navigate to other pages.
+- Focus ONLY on finding a value to enter and triggering the next enabled action.
+
+Follow this order:
+
+1. Try to obtain a valid value from the CURRENT PAGE:
+   - Placeholder text in the input field
+   - Helper text, labels, or descriptions near the input
+   - "Example" values shown anywhere on the page
+   - Visible IDs, addresses, or identifiers in cards, lists, or links
+   - URLs or query parameters containing sample values
+   - __NEXT_DATA__, inline JSON, or script tags with sample data
+
+2. If nothing obvious exists on the page:
+   - Infer the required format from the field label, placeholder, or surrounding context
+   - Generate a syntactically valid value matching the format. Examples:
+     - Base58 string (32-44 chars) for Solana addresses
+     - 0x followed by 40 hex chars for Ethereum addresses
+     - Standard email format for email fields
+     - Numeric ID for number fields
+     - Any plausible short string for general text fields
+
+3. Perform ONLY the minimum steps:
+   - type_text(ref, value) into the input field
+   - click the button that should become enabled after input
+   - If the button is still disabled after typing, try snapshot_interactive to check for changes
+
+4. Stop IMMEDIATELY after ANY of these occur:
+   - A previously disabled button becomes enabled
+   - The URL changes
+   - A toast notification appears
+   - Output is generated (URL, data, confirmation)
+   - Clipboard capture occurs
+
+Max 2-3 tool actions total. Then return control.
+
+If no valid input can be determined after examining the page:
+Report evidence with stage="execution_attempted" and note "Input required but not discoverable from page."`;
+
 // Judge: strict final arbiter using activation-based verification model.
 // VERIFIED requires three things: capability detected + execution attempted + success/real output.
 // UI presence alone is NEVER enough for VERIFIED.

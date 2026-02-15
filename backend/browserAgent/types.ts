@@ -192,11 +192,17 @@ export interface SingleClaimResult {
   opusUsed: boolean; // Whether Opus was consulted
   opusResponse?: OpusResponse; // Opus's response (if used)
   evidence: EvidenceArtifact[]; // All evidence gathered
-  sonnetInputTokens: number; // Sonnet token usage
+  sonnetInputTokens: number; // Sonnet token usage (investigator steps + strategist + judge)
   sonnetOutputTokens: number;
-  opusInputTokens: number; // Opus token usage
-  opusOutputTokens: number;
+  opusUnlockInputTokens: number; // Opus Input Unlock: callOpusInputUnlock mini-loop
+  opusUnlockOutputTokens: number;
+  opusUnlockCalls: number;
+  opusFallbackInputTokens: number; // Opus Fallback: Sonnet timeout → Opus retry
+  opusFallbackOutputTokens: number;
+  opusFallbackCalls: number;
+  opusAdvisorInputTokens: number; // Opus Advisor: callOpusAdvisor escalation
+  opusAdvisorOutputTokens: number;
+  opusAdvisorCalls: number;
   sonnetCalls: number; // Number of Sonnet API calls
-  opusCalls: number; // Number of Opus API calls
   usedLearningIds: string[]; // Which learnings were used
 }

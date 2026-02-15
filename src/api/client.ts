@@ -42,7 +42,7 @@ export interface TwitterAnalysis {
   bio: string;
   followers: number;
   claims: ExtractedClaim[]; // Sonnet-extracted claims with verification instructions
-  tweetsUsed?: string[]; // The top-ranked tweets that were sent to the LLM (up to 50)
+  tweetsUsed?: string[]; // All tweets sent to the LLM for claim extraction
   cost?: CostBreakdown; // Per-check cost breakdown (present when APIs were called)
 }
 

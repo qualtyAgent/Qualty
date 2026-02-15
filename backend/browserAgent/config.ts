@@ -30,6 +30,11 @@ export const OPUS_BONUS_STEPS = 5;
 // If the Investigator produces no progress for this many consecutive steps, stop early.
 export const NO_PROGRESS_LIMIT = 3;
 
+// Maximum Opus steps during INPUT UNLOCK MODE.
+// When an input gate is detected, Opus gets this many steps to fill the input
+// and trigger the next action. After these steps (or on success), Sonnet resumes.
+export const MAX_OPUS_INPUT_STEPS = 3;
+
 // --- Timeouts ---
 // Wall-clock timeout per claim. Even with steps remaining, stop after this.
 export const CLAIM_TIMEOUT = 120_000; // 2 minutes

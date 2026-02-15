@@ -21,11 +21,14 @@ import { Page, BrowserContext } from "playwright";
 import {
   anthropic,
   SONNET_MODEL,
+  OPUS_MODEL,
   STEP_TIMEOUT,
+  OPUS_TIMEOUT,
   CLAIM_TIMEOUT,
   NO_PROGRESS_LIMIT,
   MAX_BONUS,
   BONUS_BATCH,
+  MAX_OPUS_INPUT_STEPS,
 } from "./config";
 
 // Internal types — includes activation state helpers for tracking goal progress
@@ -34,8 +37,8 @@ import { EvidenceArtifact, VerifyClaim, SnapshotResult, ActivationState, compute
 // Logger
 import { VerifyLogger } from "./logger";
 
-// Investigator prompt
-import { INVESTIGATOR_PROMPT } from "./agents";
+// Investigator prompt + Opus INPUT UNLOCK MODE prompt for input-gated escalation
+import { INVESTIGATOR_PROMPT, INPUT_UNLOCK_PROMPT } from "./agents";
 
 // Tool registry and executor
 import { TOOLS } from "./tools/registry";
@@ -45,6 +48,271 @@ import { executeTool } from "./tools/executeTool";
 import { takeScreenshot } from "./utils/screenshot";
 import { extractDOM } from "./utils/domSummary";
 import { NON_VISUAL_TOOLS, checkProgress } from "./utils/progress";
+
+// Input gate detector — deterministic detection of input-gated UI states.
+// Checks for textbox + disabled CTA buttons matching /(copy url|generate|submit|...)/i.
+// When detected, we escalate to Opus for a focused input-unlock mini-loop.
+import { detectInputGate, InputGateResult } from "./utils/inputGateDetector";
+
+// ============================================
+// callOpusInputUnlock — Opus mini-loop for input-gated UI flows
+// ============================================
+// Runs Opus in INPUT UNLOCK MODE for up to MAX_OPUS_INPUT_STEPS turns with
+// a hard cap of 3 tool calls total. Opus fills the best textbox ref and
+// clicks the blocked CTA to unblock the UI flow.
+//
+// The prompt tells Opus to:
+// 1. Extract a candidate value from the current page (innerText, __NEXT_DATA__, localStorage)
+// 2. If none found, generate a syntactically valid value matching the format
+// 3. type_text into the chosen input ref
+// 4. Click the next blocked CTA
+// 5. Stop immediately after CTA enables / toast / URL change / clipboard capture
+async function callOpusInputUnlock(
+  page: Page,
+  context: BrowserContext,
+  claim: VerifyClaim,
+  evidence: EvidenceArtifact[],
+  snapshot: SnapshotResult,
+  gate: InputGateResult,
+  vlog: VerifyLogger,
+): Promise<{
+  resolved: boolean; // Whether the gate was unblocked
+  signal: string; // What success signal was detected
+  inputTokens: number;
+  outputTokens: number;
+  llmCalls: number;
+  updatedSnapshot: SnapshotResult; // Latest snapshot after Opus actions
+}> {
+  const bestRef = gate.textboxRefs[0];
+  const ctaLabels = gate.disabledCtaLabels.join(", ");
+
+  vlog.log(`[ESCALATE_OPUS_INPUT] using ref=${bestRef}`);
+
+  // Take fresh screenshot and snapshot for Opus context
+  const [opusScreenshot, opusSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+  let latestSnapshot = opusSnapshot;
+
+  // Build Opus conversation with specific instructions about the ref and CTAs.
+  // Opus sees the screenshot, full DOM, and explicit instructions to fill the input.
+  const opusMessages: Anthropic.Messages.MessageParam[] = [
+    {
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: opusScreenshot } },
+        {
+          type: "text",
+          text:
+            `CLAIM: ${claim.claim}\n\n` +
+            `Current URL: ${page.url()}\n\n` +
+            `DOM:\n${opusSnapshot.full}\n\n` +
+            `INPUT GATE DETECTED:\n` +
+            `- Fill: ref=${bestRef} (textbox)\n` +
+            `- Blocked CTAs: ${ctaLabels}\n\n` +
+            `First try run_javascript to extract a candidate value from the page ` +
+            `(document.body.innerText, __NEXT_DATA__, localStorage). ` +
+            `If none found, generate a syntactically valid value matching the format. ` +
+            `Then type_text into ${bestRef} and click the blocked CTA.`,
+        },
+      ],
+    },
+  ];
+
+  let totalToolCalls = 0; // Hard cap: 3 tool calls across all Opus turns
+  let resolved = false;
+  let signal = "";
+  let iTokens = 0;
+  let oTokens = 0;
+  let calls = 0;
+
+  // Run up to MAX_OPUS_INPUT_STEPS turns, max 3 tool calls total
+  for (let opusStep = 0; opusStep < MAX_OPUS_INPUT_STEPS; opusStep++) {
+    vlog.log(`[OPUS_INPUT] Step ${opusStep + 1}/${MAX_OPUS_INPUT_STEPS} (${totalToolCalls}/3 tools used)`);
+
+    // Call Opus with the INPUT UNLOCK MODE system prompt
+    const tStart = Date.now();
+    let opusResponse: Anthropic.Messages.Message;
+    try {
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Opus input timeout")), OPUS_TIMEOUT),
+      );
+      opusResponse = await Promise.race([
+        anthropic.messages.create({
+          model: OPUS_MODEL,
+          max_tokens: 1024,
+          system: INPUT_UNLOCK_PROMPT,
+          tools: TOOLS,
+          messages: opusMessages,
+        }),
+        timeoutPromise,
+      ]);
+    } catch (err: any) {
+      vlog.log(`[OPUS_INPUT] Call failed: ${err.message}`);
+      break;
+    }
+
+    // Track tokens (counted toward the overall claim budget)
+    calls++;
+    iTokens += opusResponse.usage?.input_tokens || 0;
+    oTokens += opusResponse.usage?.output_tokens || 0;
+    vlog.log(
+      `[OPUS_INPUT] Responded (${Date.now() - tStart}ms, ` +
+        `${opusResponse.usage?.input_tokens || 0} in + ${opusResponse.usage?.output_tokens || 0} out)`,
+    );
+
+    // Log Opus response content
+    for (const block of opusResponse.content) {
+      if (block.type === "text") vlog.log(`  [OPUS_INPUT text] ${block.text.slice(0, 200)}`);
+      else if (block.type === "tool_use")
+        vlog.log(`  [OPUS_INPUT tool] ${block.name}(${JSON.stringify(block.input).slice(0, 200)})`);
+    }
+
+    // Add Opus assistant response to the Opus conversation
+    opusMessages.push({ role: "assistant", content: opusResponse.content });
+
+    // Find tool calls in Opus response
+    const opusToolUses = opusResponse.content.filter(
+      (block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use",
+    );
+
+    // If Opus made no tool calls, it's done (either gave up or reported evidence via text)
+    if (opusToolUses.length === 0) {
+      vlog.log(`[OPUS_INPUT] No tool calls — Opus finished`);
+      break;
+    }
+
+    // Execute Opus tool calls up to the 3-call budget.
+    // Uses the same executeTool dispatcher — Opus has the same capabilities as Sonnet.
+    // Evidence pushed here goes into the shared evidence array.
+    const opusToolResults: Anthropic.Messages.ToolResultBlockParam[] = [];
+    const evidenceCountBefore = evidence.length;
+    const urlBefore = page.url();
+
+    for (const toolUse of opusToolUses) {
+      // Enforce the 3 tool call hard cap
+      if (totalToolCalls >= 3) {
+        opusToolResults.push({
+          type: "tool_result",
+          tool_use_id: toolUse.id,
+          content: "Tool budget exhausted (3/3 calls used).",
+        });
+        continue;
+      }
+
+      totalToolCalls++;
+      const result = await executeTool(
+        page,
+        context,
+        toolUse.name,
+        toolUse.input as Record<string, unknown>,
+        evidence,
+        latestSnapshot.refs,
+        vlog,
+      );
+
+      opusToolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: result.text });
+
+      // Update snapshot if tool triggered a refresh (stale-ref recovery, etc.)
+      if (result.updatedSnapshot) {
+        latestSnapshot = result.updatedSnapshot;
+      }
+    }
+
+    // Send tool results back to Opus conversation
+    opusMessages.push({ role: "user", content: opusToolResults });
+
+    // --- Success detection ---
+    // Check if the input unlock resolved the gate by detecting:
+    // 1. URL changed (navigation occurred after the action)
+    // 2. Disabled button count decreased (CTAs became enabled)
+    // 3. New strong evidence was emitted (clipboard capture, execution_succeeded)
+    const urlAfter = page.url();
+    const urlChanged = urlAfter !== urlBefore;
+
+    // Refresh snapshot to re-check button state
+    const freshSnapshot = await extractDOM(page);
+    latestSnapshot = freshSnapshot;
+
+    // Quick JS probe to count disabled buttons after Opus action
+    const RECHECK_JS = `
+(() => {
+  const buttons = document.querySelectorAll("button");
+  let disabled = 0;
+  for (const btn of buttons) {
+    if (btn.disabled || btn.getAttribute("aria-disabled") === "true") disabled++;
+  }
+  return disabled;
+})()`;
+    let disabledAfter = gate.disabledButtonCount;
+    try {
+      disabledAfter = (await page.evaluate(RECHECK_JS)) as number;
+    } catch {
+      // Ignore — use original count as fallback
+    }
+
+    const buttonsEnabled = disabledAfter < gate.disabledButtonCount;
+
+    // Check for new strong evidence emitted during the Opus tools
+    const newStrongEvidence = evidence.slice(evidenceCountBefore).some(
+      (e) =>
+        (e.stage === "real_output_observed" || e.stage === "execution_succeeded") &&
+        e.strength === "strong",
+    );
+
+    if (urlChanged) {
+      signal = `URL changed: ${urlBefore} → ${urlAfter}`;
+      resolved = true;
+    } else if (buttonsEnabled) {
+      signal = `disabledButtons decreased: ${gate.disabledButtonCount} → ${disabledAfter}`;
+      resolved = true;
+    } else if (newStrongEvidence) {
+      signal = "clipboard capture or execution_succeeded evidence";
+      resolved = true;
+    }
+
+    if (resolved) {
+      vlog.log(`[OPUS_UNLOCK_SUCCESS] signal=${signal}`);
+      break;
+    }
+
+    // If we hit the tool budget, stop even if there are more steps
+    if (totalToolCalls >= 3) {
+      vlog.log(`[OPUS_INPUT] Tool budget exhausted (3/3) — stopping`);
+      break;
+    }
+
+    // Prepare fresh visual context for the next Opus step
+    if (opusStep < MAX_OPUS_INPUT_STEPS - 1) {
+      const nextScreenshot = await takeScreenshot(page);
+
+      // Strip old screenshots from Opus conversation to keep context lean
+      for (const msg of opusMessages) {
+        if (msg.role === "user" && Array.isArray(msg.content)) {
+          msg.content = msg.content.map((block) =>
+            block.type === "image" ? { type: "text" as const, text: "[previous screenshot]" } : block,
+          );
+        }
+      }
+
+      // Add fresh screenshot + DOM for the next Opus step
+      opusMessages.push({
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: nextScreenshot } },
+          { type: "text", text: `After action. URL: ${page.url()}\n\nDOM:\n${freshSnapshot.full}` },
+        ],
+      });
+    }
+  } // End Opus mini-loop
+
+  return {
+    resolved,
+    signal,
+    inputTokens: iTokens,
+    outputTokens: oTokens,
+    llmCalls: calls,
+    updatedSnapshot: latestSnapshot,
+  };
+}
 
 export async function runInvestigatorLoop(
   page: Page,
@@ -62,17 +330,33 @@ export async function runInvestigatorLoop(
   guidanceTried: string;
   guidanceStuckReason: string;
   stepsUsed: number;
-  inputTokens: number;
-  outputTokens: number;
-  llmCalls: number;
+  sonnetInputTokens: number;
+  sonnetOutputTokens: number;
+  sonnetLlmCalls: number;
+  opusUnlockInputTokens: number;
+  opusUnlockOutputTokens: number;
+  opusUnlockCalls: number;
+  opusFallbackInputTokens: number;
+  opusFallbackOutputTokens: number;
+  opusFallbackCalls: number;
 }> {
   // Conversation history — continues from any existing messages
   const messages: Anthropic.Messages.MessageParam[] = [...existingMessages];
 
-  // Token tracking
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let llmCalls = 0;
+  // Token tracking — split by model AND purpose so the orchestrator can
+  // price correctly and the log shows exactly where Opus budget went.
+  // Sonnet: regular investigator steps.
+  let sonnetInputTokens = 0;
+  let sonnetOutputTokens = 0;
+  let sonnetLlmCalls = 0;
+  // Opus Input Unlock: callOpusInputUnlock mini-loop (input gate resolution).
+  let opusUnlockInputTokens = 0;
+  let opusUnlockOutputTokens = 0;
+  let opusUnlockCalls = 0;
+  // Opus Fallback: Sonnet timeout → Opus retry (same step, different model).
+  let opusFallbackInputTokens = 0;
+  let opusFallbackOutputTokens = 0;
+  let opusFallbackCalls = 0;
 
   // Progress tracking for dynamic step budget
   let bonusGranted = 0;
@@ -87,6 +371,12 @@ export async function runInvestigatorLoop(
   // we auto-escalate to Opus or request_guidance after goalNoProgressCount >= 3.
   let goalNoProgressCount = 0;
   let lastActivationState: ActivationState = computeActivationState(evidence);
+
+  // --- Input unlock state ---
+  // Tracks whether Input Unlock Mode was triggered on the current URL.
+  // Prevents re-entry on the same page (guardrail: max once per URL).
+  let inputUnlockUsedOnUrl = ""; // URL where input unlock was last attempted
+  let samePageStepCount = 0; // Consecutive steps on the same URL (for gate detection)
 
   // Guidance request state
   let guidanceRequested = false;
@@ -218,9 +508,13 @@ export async function runInvestigatorLoop(
       messages.push({ role: "user", content: userText });
     }
 
-    // Call Sonnet
+    // Call Sonnet (with Opus fallback on timeout)
+    // If Sonnet times out (STEP_TIMEOUT), retry the same step once with Opus
+    // (longer OPUS_TIMEOUT). If Opus also fails, end the run.
+    // usedOpusFallback tracks which model responded so tokens go to the right bucket.
     const tApiStart = Date.now();
-    let response: Anthropic.Messages.Message;
+    let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
+    let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     try {
       const timeoutPromise = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("Sonnet timeout")), STEP_TIMEOUT),
@@ -236,15 +530,50 @@ export async function runInvestigatorLoop(
         timeoutPromise,
       ]);
     } catch (err: any) {
-      vlog.log(`Sonnet call failed: ${err.message}`);
-      break;
+      // --- Sonnet timeout → Opus retry (D) ---
+      // If Sonnet timed out, retry this exact step with Opus.
+      // Opus uses the same system prompt, tools, and conversation history.
+      if (err.message === "Sonnet timeout") {
+        vlog.log(`[SONNET_TIMEOUT] retrying with Opus`);
+        try {
+          const opusTimeoutPromise = new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("Opus timeout")), OPUS_TIMEOUT),
+          );
+          response = await Promise.race([
+            anthropic.messages.create({
+              model: OPUS_MODEL,
+              max_tokens: 1024,
+              system: systemMessage,
+              tools: TOOLS,
+              messages,
+            }),
+            opusTimeoutPromise,
+          ]);
+          usedOpusFallback = true; // Route tokens to Opus counters below
+          vlog.log(`[SONNET_TIMEOUT] Opus succeeded (${Date.now() - tApiStart}ms)`);
+        } catch (opusErr: any) {
+          vlog.log(`[SONNET_TIMEOUT] Opus also failed: ${opusErr.message}`);
+          break;
+        }
+      } else {
+        vlog.log(`Sonnet call failed: ${err.message}`);
+        break;
+      }
     }
 
-    llmCalls++;
-    inputTokens += response.usage?.input_tokens || 0;
-    outputTokens += response.usage?.output_tokens || 0;
+    // Route tokens to the correct model bucket.
+    // usedOpusFallback is true when Sonnet timed out and Opus handled the step.
+    if (usedOpusFallback) {
+      opusFallbackCalls++;
+      opusFallbackInputTokens += response.usage?.input_tokens || 0;
+      opusFallbackOutputTokens += response.usage?.output_tokens || 0;
+    } else {
+      sonnetLlmCalls++;
+      sonnetInputTokens += response.usage?.input_tokens || 0;
+      sonnetOutputTokens += response.usage?.output_tokens || 0;
+    }
     vlog.log(
-      `Sonnet responded (${Date.now() - tApiStart}ms, ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`,
+      `LLM responded (${Date.now() - tApiStart}ms, ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`,
     );
 
     // Log response
@@ -318,6 +647,15 @@ export async function runInvestigatorLoop(
     const currentUrl = page.url();
     const currentEvidenceCount = evidence.length;
 
+    // Track consecutive steps on the same URL (used by input gate detection).
+    // Reset when the URL changes — distinct from noProgressCount which tracks
+    // lack of URL+evidence changes together.
+    if (currentUrl === lastUrl) {
+      samePageStepCount++;
+    } else {
+      samePageStepCount = 0;
+    }
+
     if (checkProgress(currentUrl, lastUrl, currentEvidenceCount, lastEvidenceCount)) {
       // Progress made — reset counter, grant bonus steps
       noProgressCount = 0;
@@ -361,6 +699,51 @@ export async function runInvestigatorLoop(
     // Update for next step comparison
     lastActivationState = currentActivation;
 
+    // --- Input gate detection (A) + Opus input unlock (B) + resume Sonnet (C) ---
+    // Deterministic check: textbox exists + disabled CTA matching gate pattern +
+    // same URL >= 1 step or feature flow URL. When detected, call Opus to fill
+    // the input and click the blocked CTA, then resume Sonnet.
+    if (!guidanceRequested && inputUnlockUsedOnUrl !== currentUrl) {
+      // Run deterministic input gate detection (no LLM calls — snapshot + JS probe)
+      const gate = await detectInputGate(page, currentSnapshot, samePageStepCount, vlog);
+
+      if (gate.detected) {
+        vlog.log(
+          `[INPUT_GATE] url=${currentUrl} textboxRefs=${gate.textboxRefs.length} disabledButtons=${gate.disabledButtonCount}`,
+        );
+
+        // Mark this URL as having been input-unlocked (prevents re-entry)
+        inputUnlockUsedOnUrl = currentUrl;
+
+        // Call Opus to fill the input and click the blocked CTA
+        const unlockResult = await callOpusInputUnlock(
+          page, context, claim, evidence, currentSnapshot!, gate, vlog,
+        );
+
+        // Update token tracking — Opus input unlock tokens go to unlock counters
+        opusUnlockInputTokens += unlockResult.inputTokens;
+        opusUnlockOutputTokens += unlockResult.outputTokens;
+        opusUnlockCalls += unlockResult.llmCalls;
+
+        // Update snapshot state from Opus actions
+        currentSnapshot = unlockResult.updatedSnapshot;
+        lastSnapshotHash = unlockResult.updatedSnapshot.hash;
+        lastSnapshotUrl = page.url();
+
+        // If Opus resolved the gate, update activation state
+        if (unlockResult.resolved) {
+          const postActivation = computeActivationState(evidence);
+          lastActivationState = postActivation;
+          goalNoProgressCount = 0;
+        }
+
+        // Resume Sonnet (C) — take fresh screenshot so Sonnet sees current state
+        needsScreenshot = true;
+        lastSnapshotHash = ""; // Force full DOM on next step
+        continue; // Skip to next main loop iteration
+      }
+    }
+
     // Auto-escalate if the agent is stuck: found the feature but can't figure out
     // how to activate it. This triggers request_guidance so the orchestrator
     // can consult Opus for creative strategies.
@@ -390,8 +773,14 @@ export async function runInvestigatorLoop(
     guidanceTried,
     guidanceStuckReason,
     stepsUsed,
-    inputTokens,
-    outputTokens,
-    llmCalls,
+    sonnetInputTokens,
+    sonnetOutputTokens,
+    sonnetLlmCalls,
+    opusUnlockInputTokens,
+    opusUnlockOutputTokens,
+    opusUnlockCalls,
+    opusFallbackInputTokens,
+    opusFallbackOutputTokens,
+    opusFallbackCalls,
   };
 }

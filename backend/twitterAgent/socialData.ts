@@ -242,11 +242,12 @@ async function fetchTweetsFallback(userId: string): Promise<SocialDataTweet[]> {
 }
 
 // ============================================
-// fetchAllTweets — Orchestrate parallel fetch + fallback
+// fetchAllTweets — Orchestrate parallel fetch + timeline merge
 // ============================================
-// First tries the fast parallel date-range search. If that returns 0 tweets
-// but the profile says the account has tweets, falls back to the slower
-// sequential timeline pagination (for shadow-banned accounts).
+// First tries the fast parallel date-range search. Then also fetches the
+// timeline endpoint and merges both results together (deduped by tweet ID).
+// This ensures we capture tweets that the search API misses — the search
+// endpoint often returns fewer results than the timeline for newer accounts.
 export async function fetchAllTweets(
   handle: string,
   userId: string,
@@ -254,20 +255,37 @@ export async function fetchAllTweets(
   createdAt: string,
   log: LogFn,
 ): Promise<FetchResult> {
-  // Try the fast parallel search first
-  const tweets = await fetchTweetsParallel(handle, createdAt, log);
+  // If the profile says the account has no tweets, skip fetching entirely
+  if (totalTweets === 0) return { tweets: [] };
 
-  if (tweets.length > 0) return { tweets };
+  // Run parallel search and timeline fetch at the same time.
+  // The search endpoint uses date-range chunking for speed.
+  // The timeline endpoint paginates sequentially but catches tweets
+  // that search misses (common with newer or partially-indexed accounts).
+  const [searchTweets, timelineTweets] = await Promise.all([
+    fetchTweetsParallel(handle, createdAt, log),
+    fetchTweetsFallback(userId),
+  ]);
 
-  // If search returned nothing but the profile says there ARE tweets,
-  // the account is likely shadow-banned — use the timeline fallback.
-  if (totalTweets > 0) {
-    console.log(
-      `[X] @${handle} has ${totalTweets} tweets but search returned 0 — likely shadow-banned, using fallback`,
-    );
-    const fallbackTweets = await fetchTweetsFallback(userId);
-    return { tweets: fallbackTweets };
+  log(`Search found ${searchTweets.length} tweets, timeline found ${timelineTweets.length} tweets`);
+
+  // Merge both sources and deduplicate by tweet ID
+  const seen = new Set<string>();
+  const merged: SocialDataTweet[] = [];
+
+  // Add timeline tweets first (they tend to be more complete),
+  // then search tweets to fill in anything the timeline missed
+  for (const t of [...timelineTweets, ...searchTweets]) {
+    const id = t.id_str || String(t.id);
+    if (!seen.has(id)) {
+      seen.add(id);
+      merged.push(t);
+    }
   }
 
-  return { tweets: [] };
+  const dupes = searchTweets.length + timelineTweets.length - merged.length;
+  if (dupes > 0) log(`Deduped: ${dupes} duplicate tweet${dupes === 1 ? "" : "s"} removed after merge`);
+  console.log(`[X] Merged: ${merged.length} unique tweets (search: ${searchTweets.length}, timeline: ${timelineTweets.length})`);
+
+  return { tweets: merged };
 }

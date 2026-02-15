@@ -8,8 +8,8 @@
 //   1. Extract handle from the Twitter URL
 //   2. Fetch profile from SocialData
 //   3. Fetch tweets (parallel chunks + fallback)
-//   4. Score and filter tweets for relevance
-//   5. Send top tweets to Claude Sonnet for claim extraction
+//   4. Extract text from all tweets (no filtering)
+//   5. Send all tweets to Claude Sonnet for claim extraction
 //   6. Calculate cost breakdown
 //   7. Return structured TwitterAnalysis result
 
@@ -81,22 +81,22 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
   const { tweets: allTweets } = await fetchAllTweets(handle, profile.id, profile.totalTweets, profile.createdAt, log);
   log(`Fetched ${allTweets.length} raw tweets total`);
 
-  // ---- 3. Score and filter tweets ----
-  const best = processTweets(allTweets, log);
+  // ---- 3. Extract text from all tweets ----
+  const tweetTexts = processTweets(allTweets, log);
 
   // If there's nothing to analyze (no tweets + no bio), skip LLM call
-  if (best.length === 0 && !profile.bio) {
+  if (tweetTexts.length === 0 && !profile.bio) {
     log("No quality content found — skipping LLM analysis");
     return null;
   }
 
-  // ---- 4. Send to Claude Sonnet for claim extraction ----
-  const userMessage = buildUserMessage(profile.bio, best);
+  // ---- 4. Send to Claude Opus for claim extraction ----
+  const userMessage = buildUserMessage(profile.bio, tweetTexts);
 
-  log("Sending tweets to Sonnet 4.5...");
-  const sonnetResult = await extractClaimsWithModel("claude-sonnet-4-5-20250929", userMessage);
+  log("Sending tweets to Opus 4.6...");
+  const llmResult = await extractClaimsWithModel("claude-opus-4-6", userMessage);
   log(
-    `Sonnet: ${sonnetResult.claims.length} claims (${sonnetResult.inputTokens} in / ${sonnetResult.outputTokens} out tokens)`,
+    `Opus: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`,
   );
 
   // ---- 5. Build cost breakdown ----
@@ -104,7 +104,7 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
   const socialDataCost = (1 + allTweets.length) * SOCIALDATA_COST_PER_ITEM;
 
   // Sonnet cost: input tokens * $3/1M + output tokens * $15/1M
-  const sonnetCost = sonnetResult.inputTokens * SONNET_INPUT_RATE + sonnetResult.outputTokens * SONNET_OUTPUT_RATE;
+  const sonnetCost = llmResult.inputTokens * SONNET_INPUT_RATE + llmResult.outputTokens * SONNET_OUTPUT_RATE;
 
   const cost: CostBreakdown = {
     socialData: socialDataCost,
@@ -122,8 +122,8 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
     handle,
     bio: profile.bio,
     followers: profile.followers,
-    claims: sonnetResult.claims,
-    tweetsUsed: best, // The top-ranked tweets that were sent to the LLM
+    claims: llmResult.claims,
+    tweetsUsed: tweetTexts, // All tweets sent to the LLM
     cost,
   };
 }

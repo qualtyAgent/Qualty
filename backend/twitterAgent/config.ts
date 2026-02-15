@@ -34,14 +34,6 @@ export const SOCIALDATA_KEY = process.env.SOCIALDATA_API_KEY || "";
 // Tweet fetching configuration
 // ============================================
 
-// How many top-scored tweets to send to the LLM for claim extraction.
-// More tweets = more context but higher token cost.
-export const TWEETS_TO_LLM = 50;
-
-// Minimum character length for a tweet to be considered for scoring.
-// Very short tweets ("gm", "lfg") rarely contain useful feature descriptions.
-export const MIN_TWEET_LENGTH = 80;
-
 // Number of parallel date-range chunks for tweet fetching.
 // The account's tweet history is split into this many chunks and fetched simultaneously.
 export const PARALLEL_CHUNKS = 4;

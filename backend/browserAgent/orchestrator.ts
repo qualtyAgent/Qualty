@@ -76,13 +76,24 @@ async function verifySingleClaim(
 ): Promise<SingleClaimResult> {
   const claimStartTime = Date.now();
 
-  // Cost tracking
+  // Cost tracking — split by model AND purpose for granular log output.
+  // All Opus categories use the same per-token pricing, but the log shows
+  // where the budget went (input unlock vs fallback vs advisor).
   let sonnetInputTokens = 0;
   let sonnetOutputTokens = 0;
-  let opusInputTokens = 0;
-  let opusOutputTokens = 0;
   let sonnetCalls = 0;
-  let opusCalls = 0;
+  // Opus Input Unlock: callOpusInputUnlock mini-loop (from investigator)
+  let opusUnlockInputTokens = 0;
+  let opusUnlockOutputTokens = 0;
+  let opusUnlockCalls = 0;
+  // Opus Fallback: Sonnet timeout → Opus retry (from investigator)
+  let opusFallbackInputTokens = 0;
+  let opusFallbackOutputTokens = 0;
+  let opusFallbackCalls = 0;
+  // Opus Advisor: callOpusAdvisor escalation (from orchestrator)
+  let opusAdvisorInputTokens = 0;
+  let opusAdvisorOutputTokens = 0;
+  let opusAdvisorCalls = 0;
 
   // Evidence collected by the Investigator
   const evidence: EvidenceArtifact[] = [];
@@ -122,10 +133,16 @@ async function verifySingleClaim(
         evidence: [],
         sonnetInputTokens: 0,
         sonnetOutputTokens: 0,
-        opusInputTokens: 0,
-        opusOutputTokens: 0,
         sonnetCalls: 0,
-        opusCalls: 0,
+        opusUnlockInputTokens: 0,
+        opusUnlockOutputTokens: 0,
+        opusUnlockCalls: 0,
+        opusFallbackInputTokens: 0,
+        opusFallbackOutputTokens: 0,
+        opusFallbackCalls: 0,
+        opusAdvisorInputTokens: 0,
+        opusAdvisorOutputTokens: 0,
+        opusAdvisorCalls: 0,
         usedLearningIds: [],
       };
     }
@@ -187,9 +204,17 @@ async function verifySingleClaim(
       [],
       vlog,
     );
-    sonnetInputTokens += investigatorResult.inputTokens;
-    sonnetOutputTokens += investigatorResult.outputTokens;
-    sonnetCalls += investigatorResult.llmCalls;
+    // Split tokens by model AND purpose — Sonnet steps go to Sonnet,
+    // Opus input unlock and fallback go to their respective categories.
+    sonnetInputTokens += investigatorResult.sonnetInputTokens;
+    sonnetOutputTokens += investigatorResult.sonnetOutputTokens;
+    sonnetCalls += investigatorResult.sonnetLlmCalls;
+    opusUnlockInputTokens += investigatorResult.opusUnlockInputTokens;
+    opusUnlockOutputTokens += investigatorResult.opusUnlockOutputTokens;
+    opusUnlockCalls += investigatorResult.opusUnlockCalls;
+    opusFallbackInputTokens += investigatorResult.opusFallbackInputTokens;
+    opusFallbackOutputTokens += investigatorResult.opusFallbackOutputTokens;
+    opusFallbackCalls += investigatorResult.opusFallbackCalls;
 
     // ---- 7. Handle Opus escalation if requested ----
     if (investigatorResult.guidanceRequested) {
@@ -202,9 +227,9 @@ async function verifySingleClaim(
         page.url(),
         vlog,
       );
-      opusInputTokens += opusResult.inputTokens;
-      opusOutputTokens += opusResult.outputTokens;
-      opusCalls++;
+      opusAdvisorInputTokens += opusResult.inputTokens;
+      opusAdvisorOutputTokens += opusResult.outputTokens;
+      opusAdvisorCalls++;
       opusResponse = opusResult.response;
 
       // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
@@ -229,9 +254,15 @@ async function verifySingleClaim(
           extendedMessages,
           vlog,
         );
-        sonnetInputTokens += postOpusResult.inputTokens;
-        sonnetOutputTokens += postOpusResult.outputTokens;
-        sonnetCalls += postOpusResult.llmCalls;
+        sonnetInputTokens += postOpusResult.sonnetInputTokens;
+        sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
+        sonnetCalls += postOpusResult.sonnetLlmCalls;
+        opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
+        opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
+        opusUnlockCalls += postOpusResult.opusUnlockCalls;
+        opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
+        opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
+        opusFallbackCalls += postOpusResult.opusFallbackCalls;
         investigatorResult = postOpusResult;
       }
     }
@@ -284,9 +315,15 @@ async function verifySingleClaim(
         retryMessages,
         vlog,
       );
-      sonnetInputTokens += retryResult.inputTokens;
-      sonnetOutputTokens += retryResult.outputTokens;
-      sonnetCalls += retryResult.llmCalls;
+      sonnetInputTokens += retryResult.sonnetInputTokens;
+      sonnetOutputTokens += retryResult.sonnetOutputTokens;
+      sonnetCalls += retryResult.sonnetLlmCalls;
+      opusUnlockInputTokens += retryResult.opusUnlockInputTokens;
+      opusUnlockOutputTokens += retryResult.opusUnlockOutputTokens;
+      opusUnlockCalls += retryResult.opusUnlockCalls;
+      opusFallbackInputTokens += retryResult.opusFallbackInputTokens;
+      opusFallbackOutputTokens += retryResult.opusFallbackOutputTokens;
+      opusFallbackCalls += retryResult.opusFallbackCalls;
 
       // Judge again (MUST decide this time — isRetry=true)
       // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
@@ -305,9 +342,9 @@ async function verifySingleClaim(
           page.url(),
           vlog,
         );
-        opusInputTokens += opusResult.inputTokens;
-        opusOutputTokens += opusResult.outputTokens;
-        opusCalls++;
+        opusAdvisorInputTokens += opusResult.inputTokens;
+        opusAdvisorOutputTokens += opusResult.outputTokens;
+        opusAdvisorCalls++;
         opusResponse = opusResult.response;
 
         // If Opus has a strategy and no verdict, run more Investigator steps
@@ -330,9 +367,15 @@ async function verifySingleClaim(
             postEscalationMessages,
             vlog,
           );
-          sonnetInputTokens += postEscalationResult.inputTokens;
-          sonnetOutputTokens += postEscalationResult.outputTokens;
-          sonnetCalls += postEscalationResult.llmCalls;
+          sonnetInputTokens += postEscalationResult.sonnetInputTokens;
+          sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
+          sonnetCalls += postEscalationResult.sonnetLlmCalls;
+          opusUnlockInputTokens += postEscalationResult.opusUnlockInputTokens;
+          opusUnlockOutputTokens += postEscalationResult.opusUnlockOutputTokens;
+          opusUnlockCalls += postEscalationResult.opusUnlockCalls;
+          opusFallbackInputTokens += postEscalationResult.opusFallbackInputTokens;
+          opusFallbackOutputTokens += postEscalationResult.opusFallbackOutputTokens;
+          opusFallbackCalls += postEscalationResult.opusFallbackCalls;
         }
       }
 
@@ -361,10 +404,16 @@ async function verifySingleClaim(
       evidence,
       sonnetInputTokens,
       sonnetOutputTokens,
-      opusInputTokens,
-      opusOutputTokens,
       sonnetCalls,
-      opusCalls,
+      opusUnlockInputTokens,
+      opusUnlockOutputTokens,
+      opusUnlockCalls,
+      opusFallbackInputTokens,
+      opusFallbackOutputTokens,
+      opusFallbackCalls,
+      opusAdvisorInputTokens,
+      opusAdvisorOutputTokens,
+      opusAdvisorCalls,
       usedLearningIds,
     };
   } catch (err: any) {
@@ -380,10 +429,16 @@ async function verifySingleClaim(
       evidence,
       sonnetInputTokens,
       sonnetOutputTokens,
-      opusInputTokens,
-      opusOutputTokens,
       sonnetCalls,
-      opusCalls,
+      opusUnlockInputTokens,
+      opusUnlockOutputTokens,
+      opusUnlockCalls,
+      opusFallbackInputTokens,
+      opusFallbackOutputTokens,
+      opusFallbackCalls,
+      opusAdvisorInputTokens,
+      opusAdvisorOutputTokens,
+      opusAdvisorCalls,
       usedLearningIds,
     };
   }
@@ -405,12 +460,22 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   // Aggregate results
   const results: ClaimVerification[] = [];
   let totalSteps = 0;
+  // Sonnet totals
   let totalSonnetInputTokens = 0;
   let totalSonnetOutputTokens = 0;
-  let totalOpusInputTokens = 0;
-  let totalOpusOutputTokens = 0;
   let totalSonnetCalls = 0;
-  let totalOpusCalls = 0;
+  // Opus Input Unlock totals (callOpusInputUnlock mini-loop)
+  let totalOpusUnlockInputTokens = 0;
+  let totalOpusUnlockOutputTokens = 0;
+  let totalOpusUnlockCalls = 0;
+  // Opus Fallback totals (Sonnet timeout → Opus retry)
+  let totalOpusFallbackInputTokens = 0;
+  let totalOpusFallbackOutputTokens = 0;
+  let totalOpusFallbackCalls = 0;
+  // Opus Advisor totals (callOpusAdvisor escalation)
+  let totalOpusAdvisorInputTokens = 0;
+  let totalOpusAdvisorOutputTokens = 0;
+  let totalOpusAdvisorCalls = 0;
 
   // Load learnings
   const learnings = loadLearnings();
@@ -487,13 +552,19 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       // Record result
       results.push(claimResult.result);
 
-      // Accumulate costs
+      // Accumulate costs — each Opus category tracked separately
       totalSonnetInputTokens += claimResult.sonnetInputTokens;
       totalSonnetOutputTokens += claimResult.sonnetOutputTokens;
-      totalOpusInputTokens += claimResult.opusInputTokens;
-      totalOpusOutputTokens += claimResult.opusOutputTokens;
       totalSonnetCalls += claimResult.sonnetCalls;
-      totalOpusCalls += claimResult.opusCalls;
+      totalOpusUnlockInputTokens += claimResult.opusUnlockInputTokens;
+      totalOpusUnlockOutputTokens += claimResult.opusUnlockOutputTokens;
+      totalOpusUnlockCalls += claimResult.opusUnlockCalls;
+      totalOpusFallbackInputTokens += claimResult.opusFallbackInputTokens;
+      totalOpusFallbackOutputTokens += claimResult.opusFallbackOutputTokens;
+      totalOpusFallbackCalls += claimResult.opusFallbackCalls;
+      totalOpusAdvisorInputTokens += claimResult.opusAdvisorInputTokens;
+      totalOpusAdvisorOutputTokens += claimResult.opusAdvisorOutputTokens;
+      totalOpusAdvisorCalls += claimResult.opusAdvisorCalls;
       totalSteps += claimResult.sonnetCalls; // Each Sonnet call roughly = 1 step
 
       // Update learning scores for used learnings
@@ -567,12 +638,23 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   }
 
   // ---- Compute costs ----
+  // Sonnet cost
   const sonnetCost =
     (totalSonnetInputTokens / 1_000_000) * SONNET_INPUT_COST +
     (totalSonnetOutputTokens / 1_000_000) * SONNET_OUTPUT_COST;
-  const opusCost =
-    (totalOpusInputTokens / 1_000_000) * OPUS_INPUT_COST + (totalOpusOutputTokens / 1_000_000) * OPUS_OUTPUT_COST;
-  const totalCost = sonnetCost + opusCost;
+  // Opus costs — all 3 categories use the same per-token pricing
+  const opusUnlockCost =
+    (totalOpusUnlockInputTokens / 1_000_000) * OPUS_INPUT_COST +
+    (totalOpusUnlockOutputTokens / 1_000_000) * OPUS_OUTPUT_COST;
+  const opusFallbackCost =
+    (totalOpusFallbackInputTokens / 1_000_000) * OPUS_INPUT_COST +
+    (totalOpusFallbackOutputTokens / 1_000_000) * OPUS_OUTPUT_COST;
+  const opusAdvisorCost =
+    (totalOpusAdvisorInputTokens / 1_000_000) * OPUS_INPUT_COST +
+    (totalOpusAdvisorOutputTokens / 1_000_000) * OPUS_OUTPUT_COST;
+  const totalOpusCost = opusUnlockCost + opusFallbackCost + opusAdvisorCost;
+  const totalOpusCalls = totalOpusUnlockCalls + totalOpusFallbackCalls + totalOpusAdvisorCalls;
+  const totalCost = sonnetCost + totalOpusCost;
   const totalMs = Date.now() - startTime;
 
   // ---- Final log ----
@@ -583,16 +665,31 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   vlog.log(
     `Sonnet: ${totalSonnetCalls} calls, ${totalSonnetInputTokens} in + ${totalSonnetOutputTokens} out tokens, $${sonnetCost.toFixed(4)}`,
   );
-  vlog.log(
-    `Opus: ${totalOpusCalls} calls, ${totalOpusInputTokens} in + ${totalOpusOutputTokens} out tokens, $${opusCost.toFixed(4)}`,
-  );
+  // Only log Opus categories that were actually used (skip 0-call lines)
+  if (totalOpusUnlockCalls > 0) {
+    vlog.log(
+      `Opus Input Unlock: ${totalOpusUnlockCalls} calls, ${totalOpusUnlockInputTokens} in + ${totalOpusUnlockOutputTokens} out tokens, $${opusUnlockCost.toFixed(4)}`,
+    );
+  }
+  if (totalOpusFallbackCalls > 0) {
+    vlog.log(
+      `Opus Fallback: ${totalOpusFallbackCalls} calls, ${totalOpusFallbackInputTokens} in + ${totalOpusFallbackOutputTokens} out tokens, $${opusFallbackCost.toFixed(4)}`,
+    );
+  }
+  if (totalOpusAdvisorCalls > 0) {
+    vlog.log(
+      `Opus Advisor: ${totalOpusAdvisorCalls} calls, ${totalOpusAdvisorInputTokens} in + ${totalOpusAdvisorOutputTokens} out tokens, $${opusAdvisorCost.toFixed(4)}`,
+    );
+  }
+  vlog.log(`Opus total: ${totalOpusCalls} calls, $${totalOpusCost.toFixed(4)}`);
   vlog.log(`Total cost: $${totalCost.toFixed(4)}`);
   vlog.flush();
 
   console.log(
     `[Verify-v3] Done: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims, ` +
       `Sonnet: ${totalSonnetCalls} calls $${sonnetCost.toFixed(4)}, ` +
-      `Opus: ${totalOpusCalls} calls $${opusCost.toFixed(4)}, ` +
+      `Opus: ${totalOpusCalls} calls $${totalOpusCost.toFixed(4)} ` +
+      `(unlock=${totalOpusUnlockCalls} fallback=${totalOpusFallbackCalls} advisor=${totalOpusAdvisorCalls}), ` +
       `Total: $${totalCost.toFixed(4)}`,
   );
 
