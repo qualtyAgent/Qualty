@@ -32,11 +32,36 @@ export async function executeTool(
   vlog: VerifyLogger,
 ): Promise<{ text: string; guidanceRequested: boolean }> {
   switch (toolName) {
-    case "click":
-      return executeClick(page, toolInput);
+    case "click": {
+      // Log whether the LLM provided a role from the aria snapshot
+      const clickRole = toolInput.role as string | undefined;
+      const clickText = toolInput.text as string;
+      if (clickRole) {
+        vlog.log(`  [click] role-based: ${clickRole} "${clickText}"`);
+      } else {
+        vlog.log(`  [click] text-based: "${clickText}" (no role provided)`);
+      }
+      const clickResult = await executeClick(page, toolInput);
+      // Log whether the click succeeded or fell back to text-based
+      if (clickRole && clickResult.text.startsWith(`Clicked ${clickRole}`)) {
+        vlog.log(`  [click] ✓ role-based hit`);
+      } else if (clickRole && clickResult.text.startsWith(`Clicked "`)) {
+        vlog.log(`  [click] role-based miss → text-based fallback succeeded`);
+      }
+      return clickResult;
+    }
 
-    case "type_text":
+    case "type_text": {
+      // Log whether the LLM provided a role from the aria snapshot
+      const typeRole = toolInput.role as string | undefined;
+      const typeField = toolInput.field as string;
+      if (typeRole) {
+        vlog.log(`  [type_text] role-based: ${typeRole} "${typeField}"`);
+      } else {
+        vlog.log(`  [type_text] field-based: "${typeField}" (no role provided)`);
+      }
       return executeTypeText(page, toolInput);
+    }
 
     case "scroll_down":
       return executeScrollDown(page);

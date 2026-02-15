@@ -7,29 +7,39 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 export const TOOLS: Anthropic.Messages.Tool[] = [
-  // 1. click — click an element by its visible text
+  // 1. click — click an element by role+name (from aria snapshot) or visible text
   {
     name: "click",
     description:
-      "Click a button, link, or navigation item by its visible text. Partial matching — 'Swap' matches 'Swap Now'. Good for navigating to subpages or triggering features.",
+      'Click a button, link, tab, or other interactive element. PREFERRED: provide "role" from the aria snapshot (e.g., role="button", text="Connect Wallet"). Without a role, falls back to partial text matching.',
     input_schema: {
       type: "object" as const,
       properties: {
-        text: { type: "string", description: "The visible text of the element to click" },
+        text: { type: "string", description: "The accessible name or visible text of the element to click" },
+        role: {
+          type: "string",
+          description:
+            'Optional ARIA role from the snapshot (e.g., "button", "link", "tab", "menuitem"). Makes clicking more precise.',
+        },
       },
       required: ["text"],
     },
   },
-  // 2. type_text — type into an input field
+  // 2. type_text — type into an input field, optionally targeted by ARIA role
   {
     name: "type_text",
     description:
-      "Type text into an input field. Identifies the field by placeholder text, label, or nearby visible text. Clears existing value first.",
+      'Type text into an input field. PREFERRED: provide "role" from the aria snapshot (e.g., role="textbox", field="Search tokens"). Without a role, identifies field by placeholder, label, or nearby text. Clears existing value first.',
     input_schema: {
       type: "object" as const,
       properties: {
-        field: { type: "string", description: "Placeholder, label, or nearby text identifying the input" },
+        field: { type: "string", description: "Accessible name, placeholder, or label identifying the input" },
         text: { type: "string", description: "The text to type" },
+        role: {
+          type: "string",
+          description:
+            'Optional ARIA role from the snapshot (e.g., "textbox", "searchbox", "spinbutton"). Makes targeting more precise.',
+        },
       },
       required: ["field", "text"],
     },

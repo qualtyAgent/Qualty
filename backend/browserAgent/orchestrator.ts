@@ -132,6 +132,22 @@ async function verifySingleClaim(
     // ---- 3. Screenshot + DOM for Strategist ----
     const [initialScreenshot, initialDOM] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
+    // Log aria snapshot info — helps debug what the LLM sees on the page
+    const snapshotLines = initialDOM.split("\n").length;
+    const snapshotChars = initialDOM.length;
+    const isTruncated = initialDOM.includes("[... truncated");
+    const isUnavailable = initialDOM.includes("[aria snapshot unavailable]");
+    vlog.log(
+      `Aria snapshot: ${snapshotChars} chars, ${snapshotLines} lines${isTruncated ? " (TRUNCATED)" : ""}${isUnavailable ? " (UNAVAILABLE)" : ""}`,
+    );
+    // Log a compact preview — first 5 meaningful YAML lines (skip Page/URL header)
+    const snapshotPreview = initialDOM
+      .split("\n")
+      .filter((l) => l.startsWith("- ") || l.startsWith("  - "))
+      .slice(0, 5)
+      .join("\n");
+    if (snapshotPreview) vlog.log(`Snapshot preview:\n${snapshotPreview}`);
+
     // ---- 4. Find relevant learnings ----
     const relevantLearnings = findRelevantLearnings(claim.claim, learnings);
     usedLearningIds = relevantLearnings.map((l) => l.id);

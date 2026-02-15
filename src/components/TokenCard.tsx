@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { ChainBadge } from "./ChainBadge";
 import { DomainBadge } from "./DomainBadge";
 import { cleanUrl, shortenAddress, formatUsd } from "../utils";
 import { Token, Tier1Result } from "../api/client";
@@ -63,7 +62,6 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
           <div className="mb-2 flex flex-wrap items-baseline gap-2">
             <span className="truncate text-base font-semibold text-white">{token.name}</span>
             <span className="text-brand text-sm font-medium">${token.symbol}</span>
-            <ChainBadge chain={token.chain} />
             <DomainBadge tier1={tier1} />
           </div>
 

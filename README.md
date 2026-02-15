@@ -144,9 +144,10 @@ larpscan/
 │   ├── xCheck.ts               # analyzeTwitter() — SocialData fetch + Claude Sonnet claims
 │   ├── types.ts                # Shared TypeScript interfaces (Token, TwitterAnalysis, etc.)
 │   ├── browser.ts              # Playwright browser singleton (lazy-launched Chromium)
-│   ├── browserAgent.ts         # v1 browser verification agent
-│   ├── browserAgent2.ts        # v2 browser verification agent
-│   └── browserAgent3/          # v3 multi-agent browser verification
+│   ├── _archived/              # Disabled v1/v2 browser agents (excluded from build)
+│   │   ├── browserAgent-v1.ts  # v1 browser agent (archived)
+│   │   └── browserAgent-v2.ts  # v2 browser agent (archived)
+│   └── browserAgent3/          # v3 multi-agent browser verification (active)
 │       ├── orchestrator.ts     # Main pipeline: Preflight → Strategist → Investigator → Judge
 │       ├── agents.ts           # Strategist + Judge agent prompts and LLM calls
 │       ├── investigator.ts     # Browser-driving agent with tool-use loop
@@ -257,7 +258,7 @@ curl -N http://localhost:3000/api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofE
 
 ### `POST /api/test-verify`
 
-Testing endpoint for the browser verification agent. Bypasses the full token check pipeline.
+Testing endpoint for the v3 browser verification agent. Bypasses the full token check pipeline.
 
 **Request body:**
 ```json
@@ -265,12 +266,11 @@ Testing endpoint for the browser verification agent. Bypasses the full token che
   "url": "https://example.com",
   "claims": [
     { "claim": "Token swap", "verify": "Click Swap in nav, look for token input" }
-  ],
-  "version": "v3"
+  ]
 }
 ```
 
-**Versions:** `v1`, `v2`, `v3`, `both` (runs v1 and v2 in parallel)
+Claims can also be plain strings (`["Token swap", "Staking feature"]`) — the backend auto-converts them.
 
 ## Design & Styling
 

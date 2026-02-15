@@ -31,6 +31,8 @@ import { VerifyLogger } from "./logger";
 // Strategist: plans the investigation
 const STRATEGIST_PROMPT = `You are a verification strategist for a crypto project larp detector. Given a claim about a crypto project, a preflight analysis of their website, and learnings from past investigations, plan how to investigate whether the claim is true.
 
+The DOM context you receive is an aria snapshot — a YAML accessibility tree showing every interactive element on the page with its role and name (e.g., "- button 'Swap'", "- link 'Docs'", "- textbox 'Search'").
+
 Output a strategy (3-6 sentences) describing:
 - Where to navigate on the site to find the feature (use preflight nav links and discovered endpoints)
 - What evidence to look for (functional UI, API responses, real data)
@@ -43,22 +45,37 @@ Be specific and actionable. The investigator following your strategy has browser
 // Investigator: gathers evidence autonomously
 export const INVESTIGATOR_PROMPT = `You are a web investigator gathering STRUCTURED evidence about whether a claimed feature exists on a crypto project's website. You do NOT make the final verdict — a separate Judge evaluates your evidence.
 
+DOM CONTEXT — ARIA SNAPSHOT:
+The DOM you receive is an accessibility tree in YAML format. Each line shows an element's role and accessible name:
+  - button "Connect Wallet"     → click(role: "button", text: "Connect Wallet")
+  - link "Docs"                 → click(role: "link", text: "Docs")
+  - heading "Swap" [level=1]    → this is an h1 heading
+  - textbox "Search tokens"     → type_text(role: "textbox", field: "Search tokens", text: "ETH")
+  - navigation "Main":          → contains child links/buttons
+    - link "Swap"
+    - link "Pool"
+Indentation shows parent-child nesting. Use the role and name from the snapshot when calling click() and type_text() for precise targeting.
+
 YOUR APPROACH:
 1. Follow the strategy from the Strategist. Use preflight-discovered routes and endpoints.
 2. Call report_evidence with STRUCTURED data for EVERY finding — positive OR negative.
    - type: "ui" for visual features, "api" for endpoint responses, "doc" for documentation, "code" for inspected source, "negative" for counter-evidence
    - strength: "strong" if functional and working, "medium" if exists but not fully testable, "weak" if only mentioned in marketing
    - payload: Include EXACT text, status codes, data — do NOT paraphrase
-3. Try MULTIPLE approaches before calling request_guidance:
+3. When clicking elements, ALWAYS provide the role parameter from the aria snapshot when available:
+   - You see "- button 'Swap'" → use click(role: "button", text: "Swap")
+   - You see "- link 'About'" → use click(role: "link", text: "About")
+   - Only omit role if the element is not in the snapshot (e.g., clicking text you see in the screenshot)
+4. Try MULTIPLE approaches before calling request_guidance:
    - Different navigation paths
    - Direct URL guessing (/feature-name, /app/feature)
    - API endpoint probing (check if /api/feature returns 401 vs 404)
    - JavaScript inspection (route tables, component names in bundles, localStorage)
    - Opening external resources in new tabs
-4. Auth walls are NOT automatic proof. Check if API endpoints behind auth return 401 (exists) vs 404 (doesn't exist).
-5. Use run_javascript to inspect JS bundles, route tables, localStorage.
-6. Use dismiss_overlay if popups block your investigation.
-7. NEVER sign wallet transactions or approve wallet connections.
+5. Auth walls are NOT automatic proof. Check if API endpoints behind auth return 401 (exists) vs 404 (doesn't exist).
+6. Use run_javascript to inspect JS bundles, route tables, localStorage.
+7. Use dismiss_overlay if popups block your investigation.
+8. NEVER sign wallet transactions or approve wallet connections.
 
 EVIDENCE RULES:
 - Every report_evidence call MUST have a concrete payload with exact data

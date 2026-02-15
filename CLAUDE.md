@@ -24,31 +24,33 @@ Required in `.env` (both optional — X analysis is skipped without them):
 
 ## Architecture
 
-LarpScan is a token larp detector. Users paste a token contract address (Solana or Base), the server fetches metadata from DexScreener, checks whether the linked website is a real domain or junk, and optionally analyzes the X/Twitter account with Claude Sonnet.
+LarpScan is a Solana token larp detector. Users paste a Solana token contract address, the server fetches metadata from DexScreener (with pump.fun fallback), checks whether the linked website is a real domain or junk, and optionally analyzes the X/Twitter account with Claude Sonnet.
 
 **Request flow:**
 
 ```
 React App (src/) → GET /api/check/:address → backend/index.ts
-  1. Detect chain from address format (0x → Base, otherwise Solana)
-  2. Fetch token data from DexScreener API (highest-liquidity pair)
-  3. Run domain classification via runTier1() from filter.ts
-  4. If twitter URL exists, run analyzeTwitter() from twitter.ts
+  1. Fetch token data from DexScreener API (Solana, highest-liquidity pair)
+  1b. If missing or no social links, fallback to pump.fun API
+  2. Run domain classification via runTier1() from domainCheck.ts
+  3. If twitter URL exists, run analyzeTwitter() from twitterAgent/
      → SocialData API (profile + tweets) → Claude Sonnet (claim extraction)
-  5. Return { token, tier1, twitter }
+  4. Return { token, tier1, twitter } via SSE stream
 ```
 
-**Backend (`backend/`):**
-- `index.ts` — Express server, single API endpoint, DexScreener fetch logic, chain auto-detection. Serves `dist/client/` as static files in production.
-- `filter.ts` — `runTier1()` classifies website domains against hardcoded blocklists. Domains pass as "custom" or "developer", or get rejected as "social", "aggregator", or "free-builder"
-- `xCheck.ts` — `analyzeTwitter()` fetches X profile + tweets from SocialData API, sends to Claude Sonnet for structured claim extraction, returns claims with verification instructions
-- `types.ts` — `Token`, `TwitterAnalysis` interfaces
+**Backend (`backend/`):** Organized top-to-bottom in execution order within each file.
+- `index.ts` — Express server, two API endpoints (main check + browser agent test), SSE helper, DexScreener + pump.fun fetch. Serves `dist/client/` in production.
+- `domainCheck.ts` — `runTier1()` classifies website domains against hardcoded blocklists. Domains pass as "custom" or "developer", or get rejected as "social", "aggregator", or "free-builder"
+- `twitterAgent/` — `analyzeTwitter()` fetches X profile + tweets from SocialData API, sends to Claude Sonnet for structured claim extraction, returns claims with verification instructions. Split into: config, types, utils, socialData, scoring, prompt, index
+- `types.ts` — `Token`, `TwitterAnalysis`, `VerifyClaim`, `VerificationResult` interfaces
+- `browser.ts` — Playwright browser singleton (lazy-launched Chromium, shared across agents)
+- `browserAgent/` — Multi-agent browser verification (Strategist → Investigator → Judge). Uses aria snapshots for page understanding and role-based element targeting. Only used by the test-verify endpoint.
+- `_archived/` — Disabled v1 and v2 browser agents (kept for reference, excluded from compilation)
 
 **Frontend (`src/`):** React + Vite + Tailwind CSS v4. Dark theme with pulsating brand-colored gradient spheres, styled after stream-dot-fun patterns.
 - `App.tsx` — Page layout, form, state management, pulsating background spheres
 - `components/TokenCard.tsx` — Token info card (image, name, badges, links, meta)
 - `components/TwitterClaims.tsx` — X claims bullet list section
-- `components/ChainBadge.tsx` — Solana purple / Base blue pill badge
 - `components/DomainBadge.tsx` — Domain quality pill badge (Custom/Dev/Rejected)
 - `api/client.ts` — Centralized API client with typed responses
 - `constants/api.ts` — API URL constants
@@ -73,8 +75,8 @@ Match the commenting style already present in the codebase — section headers w
 - DexScreener API: `https://api.dexscreener.com/tokens/v1/{chain}/{address}` — returns array of pairs, we pick highest liquidity
 - SocialData API: `https://api.socialdata.tools/twitter/user/{handle}` for profile, `/twitter/user/{id}/tweets` for tweets
 - LLM: Claude Sonnet (`claude-sonnet-4-5-20250929`) with structured JSON prompt, strips markdown fences before parsing
-- Chain detection: address starting with `0x` → "base", everything else → "solana"
-- Domain blocklists in `filter.ts` are the core business logic — social domains, aggregator domains, free builder suffixes, and developer platform suffixes
+- Solana-only — every address is treated as a Solana token (no chain detection)
+- Domain blocklists in `domainCheck.ts` are the core business logic — social domains, aggregator domains, free builder suffixes, and developer platform suffixes
 - Static files served with no-cache headers to prevent browser caching stale JS
 - TypeScript strict mode enabled, target ES2022, output to `dist/`
 - Server runs on port 3000 (configurable via PORT env var)

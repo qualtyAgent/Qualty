@@ -2,20 +2,31 @@
 // index.ts — Main server entry point
 // ============================================
 // This is the file that runs when you do `npm run dev`. It:
-// 1. Starts an Express web server
+// 1. Starts an Express web server on port 3000
 // 2. Serves the React frontend from dist/client/ (production build)
-// 3. Provides a single API endpoint: GET /api/check/:address
+// 3. Provides two API endpoints:
+//    - GET  /api/check/:address   — main token check pipeline
+//    - POST /api/test-verify      — isolated browser agent testing
 //
-// When a user checks a token, this file:
-// - Detects whether it's a Solana or Base token
-// - Fetches token metadata from DexScreener
-// - Runs the domain quality check (tier 1)
-// - Runs X/Twitter claim extraction (if the token has a linked twitter)
-// - Returns everything as JSON to the frontend
+// LarpScan is Solana-only — every address is treated as a Solana token.
+//
+// The file is organized top-to-bottom in execution order:
+//   Imports → Constants → Express setup → SSE helper → Pipeline helpers →
+//   Main route → Test route → Server startup → Shutdown
+//
+// When a user checks a token, the main route runs this pipeline:
+//   1. Fetch token metadata from DexScreener (Solana), fallback to pump.fun
+//   2. Run domain quality check
+//   3. Run X/Twitter claim extraction
+//   4. Return everything as JSON via SSE stream
+
+// ============================================
+// 1. Imports
+// ============================================
 
 // Load environment variables from the .env file FIRST, before anything else.
 // This reads .env and puts the values into process.env so other modules
-// (like twitter.ts) can access SOCIALDATA_API_KEY and ANTHROPIC_API_KEY.
+// (like xCheck.ts) can access SOCIALDATA_API_KEY and ANTHROPIC_API_KEY.
 // The "dotenv/config" import does this automatically on import.
 import "dotenv/config";
 
@@ -27,20 +38,20 @@ import express from "express";
 // We use it to construct the absolute path to the dist/client/ folder.
 import path from "path";
 
-// Import our domain classification function from filter.ts
+// Import our domain classification function from domainCheck.ts.
+// runTier1() checks if a website domain is a real custom domain,
+// a developer platform, or junk (social link / link aggregator / free builder).
 import { runTier1 } from "./domainCheck";
 
-// Import our X/Twitter analysis function from twitter.ts
-import { analyzeTwitter } from "./xCheck";
+// Import our X/Twitter analysis function from twitterAgent/.
+// analyzeTwitter() fetches tweets via SocialData API, then uses Claude Sonnet
+// to extract structured utility claims from the tweets.
+import { analyzeTwitter } from "./twitterAgent";
 
-// Import browser agent verification functions.
-// These are used ONLY by the test-verify endpoint — the main check
-// endpoint no longer auto-runs browser verification.
-import { verifyClaims } from "./browserAgent";
-import { verifyClaims as verifyClaimsV2 } from "./browserAgent2";
-
-// v3: Multi-agent team with learning (Strategist → Investigator → Judge + Opus Advisor)
-import { verifyClaims as verifyClaimsV3 } from "./browserAgent3";
+// Import the browser verification agent.
+// Used ONLY by the test-verify endpoint — the main check endpoint
+// does NOT run browser verification automatically.
+import { verifyClaims } from "./browserAgent/index";
 
 // Import the browser cleanup function — called on server shutdown
 // to properly close the Chromium process and free system resources.
@@ -48,6 +59,10 @@ import { closeBrowser } from "./browser";
 
 // Import types for TypeScript type checking
 import { Token, VerifyClaim } from "./types";
+
+// ============================================
+// 2. Constants
+// ============================================
 
 // Server port — read from environment variable or default to 3000.
 // parseInt() converts the string "3000" to the number 3000.
@@ -59,9 +74,99 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 // Their API is free and doesn't require an API key.
 const DEXSCREENER_API = "https://api.dexscreener.com/tokens/v1";
 
+// pump.fun API base URL. pump.fun is a Solana token launchpad.
+// When DexScreener doesn't have social links (twitter, website) for a Solana token,
+// we fall back to pump.fun's API which often has them since creators set them at launch.
+// No API key required — just needs origin and user-agent headers.
+const PUMPFUN_API = "https://frontend-api-v3.pump.fun/coins-v2";
+
 // ============================================
-// X/Twitter URL detection
+// 3. Express app setup
 // ============================================
+
+// express() creates a new Express application instance
+const app = express();
+
+// Serve static files from the dist/client/ folder (Vite's build output).
+// In production, `npm run build` compiles the React app into dist/client/.
+// Express serves these files so the React frontend loads when you visit /.
+//
+// path.join(__dirname, "client") constructs the absolute path.
+// __dirname is the directory where THIS compiled file lives (dist/),
+// so "client" points to the dist/client/ subfolder next to it.
+//
+// The second argument configures caching behavior:
+//   etag: false — disable entity tags (a caching mechanism)
+//   maxAge: 0 — tell browsers not to cache files
+//   Cache-Control header — explicitly tell browsers to always re-fetch
+// We do this to ensure users always get the latest frontend build.
+app.use(
+  express.static(path.join(__dirname, "client"), {
+    etag: false,
+    maxAge: 0,
+    setHeaders: (res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    },
+  }),
+);
+
+// Parse JSON request bodies (needed for POST /api/test-verify)
+app.use(express.json());
+
+// ============================================
+// 4. SSE helper — Server-Sent Events setup
+// ============================================
+// Both route handlers stream progress events to the frontend using SSE
+// (Server-Sent Events). Instead of returning one big JSON response at the end,
+// we send live updates as each step completes, so the UI can show a progress log.
+//
+// SSE format: each message is "data: {json}\n\n" — the browser's fetch reader
+// can parse these as they arrive in real-time.
+//
+// This helper sets up the SSE headers and returns two functions:
+//   sendLog(message)  — sends a progress line to the frontend
+//   sendResult(data)  — sends the final result and closes the connection
+function setupSSE(res: express.Response) {
+  // Set HTTP headers for SSE streaming
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream", // Tell the browser this is an event stream
+    "Cache-Control": "no-cache", // Don't cache streaming responses
+    Connection: "keep-alive", // Keep the connection open for events
+  });
+
+  // Track whether the response has been closed. Once sendResult is called
+  // or the client disconnects, we must not write to the stream anymore —
+  // doing so would throw ERR_STREAM_WRITE_AFTER_END and crash the handler.
+  let closed = false;
+  res.on("close", () => {
+    closed = true;
+  });
+
+  // Send a progress log event to the frontend.
+  // Each log is a JSON object with type:"log" and the message string.
+  // Silently skips if the connection is already closed (client navigated away).
+  const sendLog = (message: string) => {
+    if (closed) return;
+    res.write(`data: ${JSON.stringify({ type: "log", message })}\n\n`);
+  };
+
+  // Send the final result and close the connection.
+  // After this, no more events can be sent on this response.
+  const sendResult = (data: any) => {
+    if (closed) return;
+    res.write(`data: ${JSON.stringify({ type: "result", data })}\n\n`);
+    res.end();
+    closed = true;
+  };
+
+  return { sendLog, sendResult };
+}
+
+// ============================================
+// 5. Pipeline helpers (in the order the main route calls them)
+// ============================================
+
+// --- 5a. X/Twitter URL detection ---
 // Check if the user input is an X/Twitter URL instead of a token address.
 // Matches patterns like https://x.com/handle, twitter.com/handle, x.com/handle
 function isTwitterUrl(input: string): boolean {
@@ -76,32 +181,17 @@ function extractDisplayHandle(input: string): string {
   return input;
 }
 
-// ============================================
-// Chain detection
-// ============================================
-// Determine which blockchain a token is on based on its address format.
-// This is a simple heuristic:
-// - EVM addresses (Ethereum, Base, etc.) start with "0x" and are 42 chars
-// - Solana addresses are base58-encoded and don't start with "0x"
-function detectChain(address: string): string {
-  // .startsWith() checks if the string begins with the given prefix.
-  // We check both "0x" (lowercase) and "0X" (uppercase) to be safe.
-  if (address.startsWith("0x") || address.startsWith("0X")) return "base";
-  return "solana";
-}
-
-// ============================================
-// Fetch token data from DexScreener
-// ============================================
-// Given a chain and address, fetch all trading pair data from DexScreener.
+// --- 5b. Fetch token data from DexScreener ---
+// Given a Solana token address, fetch all trading pair data from DexScreener.
 // A single token can have multiple trading pairs (e.g. TOKEN/SOL, TOKEN/USDC).
 // We pick the pair with the highest liquidity since it's the most relevant.
 // Returns null if the token isn't found or the API call fails.
-async function fetchFromDexScreener(chain: string, address: string): Promise<Token | null> {
+async function fetchFromDexScreener(address: string): Promise<Token | null> {
   // Make an HTTP GET request to the DexScreener API.
+  // We always use "solana" as the chain — LarpScan is Solana-only.
   // encodeURIComponent() makes the address URL-safe (handles special chars).
   // Template literals (`backtick strings`) let us embed variables with ${}.
-  const res = await fetch(`${DEXSCREENER_API}/${chain}/${encodeURIComponent(address)}`);
+  const res = await fetch(`${DEXSCREENER_API}/solana/${encodeURIComponent(address)}`);
 
   // If the API returned an error (e.g. 404 not found), return null
   if (!res.ok) return null;
@@ -150,7 +240,6 @@ async function fetchFromDexScreener(chain: string, address: string): Promise<Tok
   // This matches the Token interface defined in types.ts.
   return {
     address: pair.baseToken.address, // The token's contract address
-    chain, // "solana" or "base"
     name: pair.baseToken.name || "Unknown", // Token name with fallback
     symbol: pair.baseToken.symbol || "???", // Token symbol with fallback
     image: info.imageUrl || "", // Token logo URL
@@ -164,183 +253,115 @@ async function fetchFromDexScreener(chain: string, address: string): Promise<Tok
   };
 }
 
-// ============================================
-// Create and configure the Express app
-// ============================================
-
-// express() creates a new Express application instance
-const app = express();
-
-// Serve static files from the dist/client/ folder (Vite's build output).
-// In production, `npm run build` compiles the React app into dist/client/.
-// Express serves these files so the React frontend loads when you visit /.
+// --- 5d. Fetch token data from pump.fun (Solana fallback) ---
+// pump.fun is a Solana token launchpad. Many new Solana tokens are launched there,
+// and creators set their twitter/website links at launch time. When DexScreener
+// doesn't have social links for a token (or doesn't list it at all), we try pump.fun.
 //
-// path.join(__dirname, "client") constructs the absolute path.
-// __dirname is the directory where THIS compiled file lives (dist/),
-// so "client" points to the dist/client/ subfolder next to it.
+// The pump.fun API returns a flat JSON object with fields like:
+//   { mint, name, symbol, twitter, website, image_uri, usd_market_cap, ... }
 //
-// The second argument configures caching behavior:
-//   etag: false — disable entity tags (a caching mechanism)
-//   maxAge: 0 — tell browsers not to cache files
-//   Cache-Control header — explicitly tell browsers to always re-fetch
-// We do this to ensure users always get the latest frontend build.
-app.use(
-  express.static(path.join(__dirname, "client"), {
-    etag: false,
-    maxAge: 0,
-    setHeaders: (res) => {
-      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    },
-  }),
-);
-
-// Parse JSON request bodies (needed for POST /api/test-verify)
-app.use(express.json());
-
-// ============================================
-// API endpoint: POST /api/test-verify
-// ============================================
-// Temporary testing endpoint for the browser verification agent.
-// Accepts a website URL and an array of claim verification instructions,
-// then runs verifyClaims() directly — bypassing the full token check pipeline.
-// Streams SSE progress logs just like /api/check.
-app.post("/api/test-verify", async (req, res) => {
-  const { url, claims, version } = req.body;
-
-  if (!url || !Array.isArray(claims) || claims.length === 0) {
-    res.status(400).json({ error: "url and claims[] required" });
-    return;
-  }
-
-  const agentVersion: string = version || "v1";
-
-  // SSE setup (same pattern as /api/check)
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-  });
-
-  let closed = false;
-  res.on("close", () => {
-    closed = true;
-  });
-
-  const sendLog = (message: string) => {
-    if (closed) return;
-    res.write(`data: ${JSON.stringify({ type: "log", message })}\n\n`);
-  };
-
-  const sendResult = (data: any) => {
-    if (closed) return;
-    res.write(`data: ${JSON.stringify({ type: "result", data })}\n\n`);
-    res.end();
-    closed = true;
-  };
-
+// Key detail: the `twitter` field can sometimes be a tweet URL (e.g.
+// "https://x.com/user/status/123456") instead of a profile URL. We normalize
+// this by extracting the handle and rebuilding a clean profile URL.
+async function fetchFromPumpFun(address: string): Promise<Token | null> {
   try {
-    // Accept claims in two formats:
-    // 1. Array of strings (manual entry): ["Buy bot widget", "Token swap"]
-    //    → both claim and verify are set to the same string
-    // 2. Array of objects (from X claims): [{ claim: "Buy bot", verify: "Click 'Buy Bot' in nav..." }]
-    //    → preserves the Sonnet-generated navigation hints for the browser agent
-    const structured: VerifyClaim[] = claims.map((c: any) =>
-      typeof c === "string" ? { claim: c, verify: c } : { claim: c.claim, verify: c.verify || c.claim },
-    );
-    sendLog(`Testing ${claims.length} claim(s) against ${url} [${agentVersion}]`);
+    // AbortController lets us set a timeout on the fetch request.
+    // If pump.fun doesn't respond within 5 seconds, we abort and return null
+    // rather than blocking the whole request for too long.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
 
-    if (agentVersion === "both") {
-      sendLog("Running v1 and v2 in parallel...");
-      const [s1, s2] = await Promise.allSettled([verifyClaims(structured, url), verifyClaimsV2(structured, url)]);
+    const res = await fetch(`${PUMPFUN_API}/${encodeURIComponent(address)}`, {
+      headers: {
+        Accept: "application/json",
+        // pump.fun requires these headers — without them the API may reject the request
+        Origin: "https://pump.fun",
+        "User-Agent": "Mozilla/5.0 (compatible; LarpScan/1.0)",
+      },
+      signal: controller.signal,
+    });
 
-      const r1 = s1.status === "fulfilled" ? s1.value : null;
-      const r2 = s2.status === "fulfilled" ? s2.value : null;
+    // Clear the timeout once we get a response (whether success or error)
+    clearTimeout(timeout);
 
-      if (r1)
-        sendLog(`v1: ${r1.stepsUsed} steps, ${(r1.totalTimeMs / 1000).toFixed(1)}s, $${(r1.apiCost || 0).toFixed(4)}`);
-      else sendLog(`v1 failed: ${s1.status === "rejected" ? s1.reason?.message || "unknown error" : "unknown"}`);
+    // If the API returned an error (e.g. 404 not found), return null
+    if (!res.ok) return null;
 
-      if (r2)
-        sendLog(`v2: ${r2.stepsUsed} steps, ${(r2.totalTimeMs / 1000).toFixed(1)}s, $${(r2.apiCost || 0).toFixed(4)}`);
-      else sendLog(`v2 failed: ${s2.status === "rejected" ? s2.reason?.message || "unknown error" : "unknown"}`);
+    // Parse the JSON response. pump.fun returns a single object (not an array).
+    const data = (await res.json()) as any;
 
-      sendResult({
-        ...(r1 && { v1: { verification: r1 } }),
-        ...(r2 && { v2: { verification: r2 } }),
-        ...(!r1 && !r2 && { error: "Both versions failed" }),
-      });
-    } else {
-      // Pick the right verification function based on version
-      const fn = agentVersion === "v3" ? verifyClaimsV3 : agentVersion === "v2" ? verifyClaimsV2 : verifyClaims;
-      const verification = await fn(structured, url);
-      sendLog(
-        `Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`,
-      );
-      sendResult({ verification });
+    // Validate that we got a real token response — check for the mint field
+    // which is the token's on-chain address. If it's missing, the response
+    // is probably an error or empty.
+    if (!data || !data.mint) return null;
+
+    // Normalize the twitter URL. pump.fun's twitter field can be:
+    //   1. A profile URL: "https://x.com/launchonburst" → use as-is
+    //   2. A tweet URL: "https://x.com/user/status/123" → extract handle → "https://x.com/user"
+    //   3. Empty/missing → empty string
+    let twitter = "";
+    if (data.twitter) {
+      // Try to extract a handle from whatever URL format we got.
+      // This regex matches x.com/handle or twitter.com/handle and captures the handle part.
+      const handleMatch = data.twitter.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
+      if (handleMatch) {
+        // Rebuild as a clean profile URL (strips /status/... if it was a tweet link)
+        const handle = handleMatch[1].replace(/^@/, "");
+        twitter = `https://x.com/${handle}`;
+      } else {
+        // If the regex didn't match, use the raw value as-is
+        twitter = data.twitter;
+      }
     }
+
+    // Build and return a Token object matching the same shape as fetchFromDexScreener.
+    // Some fields aren't available from pump.fun (liquidity, dexUrl) so we default them.
+    return {
+      address: data.mint,
+      name: data.name || "Unknown",
+      symbol: data.symbol || "???",
+      image: data.image_uri || "",
+      website: data.website || "", // May not be present on all tokens
+      websites: data.website ? [{ url: data.website, label: "Website" }] : [],
+      twitter,
+      telegram: "", // pump.fun doesn't provide telegram
+      marketCap: data.usd_market_cap || 0,
+      liquidity: 0, // Not available from pump.fun API
+      dexUrl: "", // No DexScreener link since this came from pump.fun
+    };
   } catch (err: any) {
-    console.error("[API] Test verify error:", err.message);
-    sendLog(`Error: ${err.message}`);
-    sendResult({ error: err.message });
+    // If the request failed (timeout, network error, etc.), log it and return null.
+    // This is a fallback — we don't want pump.fun errors to break the main flow.
+    console.error(`[API] pump.fun fetch failed for ${address}:`, err.message);
+    return null;
   }
-});
+}
 
 // ============================================
-// API endpoint: GET /api/check/:address
+// 6. Main route: GET /api/check/:address
 // ============================================
-// This is the main (and only) API endpoint.
+// This is the primary API endpoint — the core of LarpScan.
 // :address is a URL parameter — whatever the user types after /api/check/
 // becomes available as req.params.address.
 //
 // Example: GET /api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump
 //   → req.params.address = "2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump"
 //
+// Pipeline:
+//   1. Check if input is an X link (shortcut to X-only analysis)
+//   2. Fetch from DexScreener (Solana), fallback to pump.fun
+//   3. Run domain quality check
+//   4. Run X/Twitter claim extraction
+//   5. Return { token, tier1, twitter } via SSE
+//
 // The async keyword means this function can use await for async operations.
 app.get("/api/check/:address", async (req, res) => {
+  // Set up SSE streaming for this response
+  const { sendLog, sendResult } = setupSSE(res);
+
   // Extract the address from the URL
   const address = req.params.address;
-
-  // Detect which chain based on address format
-  const chain = detectChain(address);
-
-  // ============================================
-  // SSE (Server-Sent Events) setup
-  // ============================================
-  // Instead of returning one big JSON response at the end, we stream progress
-  // events to the frontend as each step completes. This lets the UI show a
-  // live log of what's happening (profile fetch, tweet fetch, LLM calls, etc.)
-  //
-  // SSE format: each message is "data: {json}\n\n" — the browser's EventSource
-  // or a fetch reader can parse these as they arrive.
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-  });
-
-  // Track whether the response has been closed. Once sendResult is called
-  // or the client disconnects, we must not write to the stream anymore —
-  // doing so would throw ERR_STREAM_WRITE_AFTER_END and crash the handler.
-  let closed = false;
-  res.on("close", () => {
-    closed = true;
-  });
-
-  // Helper to send a log event to the frontend.
-  // Each log is a JSON object with type:"log" and the message string.
-  // Silently skips if the connection is already closed (client navigated away).
-  const sendLog = (message: string) => {
-    if (closed) return;
-    res.write(`data: ${JSON.stringify({ type: "log", message })}\n\n`);
-  };
-
-  // Helper to send the final result and close the connection.
-  const sendResult = (data: any) => {
-    if (closed) return;
-    res.write(`data: ${JSON.stringify({ type: "result", data })}\n\n`);
-    res.end();
-    closed = true;
-  };
 
   // Wrap everything in try/catch so server errors return a clean error event
   // instead of leaving the SSE connection hanging.
@@ -357,7 +378,6 @@ app.get("/api/check/:address", async (req, res) => {
       // Build a minimal stub token so the frontend can render without errors
       const stubToken: Token = {
         address: handle,
-        chain: "x",
         name: handle,
         symbol: handle.replace("@", ""),
         image: "",
@@ -379,17 +399,54 @@ app.get("/api/check/:address", async (req, res) => {
       return;
     }
 
-    // Step 1: Fetch token metadata from DexScreener
-    sendLog(`Detecting chain: ${chain}`);
+    // Step 1: Fetch token metadata from DexScreener (Solana only)
     sendLog("Fetching token from DexScreener...");
-    const token = await fetchFromDexScreener(chain, address);
+    let token = await fetchFromDexScreener(address);
 
-    // If DexScreener doesn't know this token, send error and close.
+    // Step 1b: pump.fun fallback.
+    // If DexScreener didn't find the token at all, or found it but without
+    // twitter/website links, try pump.fun as a backup data source.
+    // pump.fun is a Solana token launchpad — creators set social links at launch time,
+    // so it often has twitter/website even when DexScreener doesn't.
+    if (!token) {
+      // DexScreener doesn't know this token — try pump.fun
+      sendLog("Not on DexScreener — trying pump.fun...");
+      token = await fetchFromPumpFun(address);
+
+      if (token) {
+        sendLog(`Found on pump.fun: ${token.name} ($${token.symbol})`);
+      }
+    } else if (!token.twitter || !token.website) {
+      // DexScreener has the token but is missing social links — try to fill
+      // them in from pump.fun. Many creators set twitter/website on pump.fun
+      // at launch time, but DexScreener may not have picked them up yet.
+      const pumpData = await fetchFromPumpFun(address);
+
+      if (pumpData) {
+        // Only fill in fields that DexScreener is missing — don't overwrite
+        // data that DexScreener already has, since it's usually more reliable.
+        if (!token.twitter && pumpData.twitter) {
+          token.twitter = pumpData.twitter;
+          sendLog(`Enriched from pump.fun: found twitter @${pumpData.twitter.split("/").pop()}`);
+        }
+        if (!token.website && pumpData.website) {
+          token.website = pumpData.website;
+          token.websites = [{ url: pumpData.website, label: "Website" }];
+          sendLog(`Enriched from pump.fun: found website ${pumpData.website}`);
+        }
+      }
+    }
+
+    // If neither DexScreener nor pump.fun found the token, send error and close.
     if (!token) {
       sendResult({ error: "Token not found" });
       return;
     }
-    sendLog(`Found: ${token.name} ($${token.symbol})`);
+
+    // Log what we found (only if we haven't already logged from pump.fun above)
+    if (token.dexUrl) {
+      sendLog(`Found: ${token.name} ($${token.symbol})`);
+    }
 
     // Step 2: Run domain quality check on the token's website.
     const tier1 = token.website ? runTier1(token.website) : null;
@@ -409,8 +466,6 @@ app.get("/api/check/:address", async (req, res) => {
     }
 
     // Step 4: Send the complete result as the final SSE event.
-    // Browser verification is NOT run here — use the separate
-    // "Test Browser Agent" UI to run browser agents independently.
     sendLog("Done!");
     sendResult({
       token,
@@ -426,7 +481,54 @@ app.get("/api/check/:address", async (req, res) => {
 });
 
 // ============================================
-// Start the server
+// 7. Test route: POST /api/test-verify
+// ============================================
+// Testing endpoint for the browser verification agent (v3).
+// Accepts a website URL and an array of claim verification instructions,
+// then runs verifyClaims() directly — bypassing the full token check pipeline.
+// Streams SSE progress logs just like /api/check.
+//
+// This endpoint is used by the "Test Browser Agent" UI in the frontend.
+app.post("/api/test-verify", async (req, res) => {
+  const { url, claims } = req.body;
+
+  // Validate required fields — url must be a string, claims must be a non-empty array
+  if (!url || !Array.isArray(claims) || claims.length === 0) {
+    res.status(400).json({ error: "url and claims[] required" });
+    return;
+  }
+
+  // Set up SSE streaming for this response
+  const { sendLog, sendResult } = setupSSE(res);
+
+  try {
+    // Accept claims in two formats:
+    // 1. Array of strings (manual entry): ["Buy bot widget", "Token swap"]
+    //    → both claim and verify are set to the same string
+    // 2. Array of objects (from X claims): [{ claim: "Buy bot", verify: "Click 'Buy Bot' in nav..." }]
+    //    → preserves the Sonnet-generated navigation hints for the browser agent
+    const structured: VerifyClaim[] = claims.map((c: any) =>
+      typeof c === "string" ? { claim: c, verify: c } : { claim: c.claim, verify: c.verify || c.claim },
+    );
+
+    sendLog(`Testing ${structured.length} claim(s) against ${url}`);
+
+    // Run the v3 browser agent to verify each claim against the website
+    const verification = await verifyClaims(structured, url);
+
+    sendLog(
+      `Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`,
+    );
+    sendResult({ verification });
+  } catch (err: any) {
+    console.error("[API] Test verify error:", err.message);
+    sendLog(`Error: ${err.message}`);
+    sendResult({ error: err.message });
+  }
+});
+
+// ============================================
+// 8. Start the server
 // ============================================
 // app.listen() starts the HTTP server on the specified port.
 // The callback function runs once the server is ready to accept connections.
@@ -435,7 +537,7 @@ app.listen(PORT, () => {
 });
 
 // ============================================
-// Graceful shutdown — clean up Chromium on exit
+// 9. Graceful shutdown — clean up Chromium on exit
 // ============================================
 // When the server stops (Ctrl+C in terminal or process kill), we need
 // to properly close the Chromium browser process. Without this, zombie

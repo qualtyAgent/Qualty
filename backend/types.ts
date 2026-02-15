@@ -1,6 +1,5 @@
 export interface Token {
   address: string;
-  chain: string;
   name: string;
   symbol: string;
   image: string;

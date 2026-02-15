@@ -9,7 +9,7 @@
 // 4. Conditionally rendering the right UI (loading spinner / error / results)
 
 import React, { useState, useRef, useEffect, FormEvent } from "react";
-import { checkToken, CheckResult, testVerify, TestVerifyResult } from "./api/client";
+import { checkToken, CheckResult, testVerify } from "./api/client";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
 import { ClaimVerification } from "./components/ClaimVerification";
@@ -28,8 +28,7 @@ const App: React.FC = () => {
   const [testMode, setTestMode] = useState(false);
   const [testUrl, setTestUrl] = useState("");
   const [testClaims, setTestClaims] = useState("");
-  const [testResult, setTestResult] = useState<TestVerifyResult | null>(null);
-  const [agentVersion, setAgentVersion] = useState<"v1" | "v2" | "v3" | "both">("v3");
+  const [testResult, setTestResult] = useState<{ verification?: any; error?: string } | null>(null);
 
   // Structured claims from the X claims output — when set, the test-verify form
   // uses these objects (with proper verify hints) instead of parsing the textarea.
@@ -97,14 +96,9 @@ const App: React.FC = () => {
     setLoading(true);
 
     try {
-      const data = await testVerify(
-        trimmedUrl,
-        claims,
-        (message) => {
-          setLogs((prev) => [...prev, message]);
-        },
-        agentVersion,
-      );
+      const data = await testVerify(trimmedUrl, claims, (message) => {
+        setLogs((prev) => [...prev, message]);
+      });
       setTestResult(data);
     } catch (err: any) {
       setError(err.message || "Test verification failed");
@@ -187,23 +181,6 @@ const App: React.FC = () => {
         {/* === Test form (test mode) === */}
         {testMode && (
           <form onSubmit={handleTestSubmit} className="mb-8 flex flex-col gap-3">
-            {/* Version selector pills */}
-            <div className="flex items-center gap-1.5 self-center">
-              {(["v1", "v2", "v3", "both"] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setAgentVersion(v)}
-                  className={`rounded-lg px-3 py-1 text-[11px] font-medium transition-all duration-150 ${
-                  agentVersion === v
-                      ? "bg-brand text-white"
-                      : "bg-surface-2 border border-white/[0.08] text-gray-500 hover:text-gray-400"
-                  }`}
-                >
-                  {v === "both" ? "Both" : v.toUpperCase()}
-                </button>
-              ))}
-            </div>
             <input
               type="url"
               value={testUrl}
@@ -332,18 +309,10 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {/* === Test result: single version === */}
-        {testMode && testResult?.verification && !testResult.v1 && !testResult.v2 && (
+        {/* === Test result: browser agent verification === */}
+        {testMode && testResult?.verification && (
           <div className="animate-fade-in">
-            <ClaimVerification verification={testResult.verification} label={agentVersion.toUpperCase()} />
-          </div>
-        )}
-
-        {/* === Test result: both versions (renders whichever succeeded) === */}
-        {testMode && (testResult?.v1 || testResult?.v2) && (
-          <div className="animate-fade-in flex flex-col gap-3">
-            {testResult.v1 && <ClaimVerification verification={testResult.v1.verification} label="V1" />}
-            {testResult.v2 && <ClaimVerification verification={testResult.v2.verification} label="V2" />}
+            <ClaimVerification verification={testResult.verification} />
           </div>
         )}
       </main>

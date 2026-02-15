@@ -2,7 +2,6 @@ import { API_BASE } from "../constants/api";
 
 export interface Token {
   address: string;
-  chain: string;
   name: string;
   symbol: string;
   image: string;
@@ -72,11 +71,8 @@ export interface CheckResult {
 }
 
 // Result type for the browser agent test endpoint.
-// When version="both", v1 and v2 are populated instead of verification.
 export interface TestVerifyResult {
   verification?: VerificationResult;
-  v1?: { verification: VerificationResult };
-  v2?: { verification: VerificationResult };
   error?: string;
 }
 
@@ -91,12 +87,11 @@ export const testVerify = async (
   url: string,
   claims: (string | { claim: string; verify: string })[],
   onLog?: (message: string) => void,
-  version?: "v1" | "v2" | "v3" | "both",
 ): Promise<TestVerifyResult> => {
   const res = await fetch(`${API_BASE}/test-verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url, claims, version: version || "v1" }),
+    body: JSON.stringify({ url, claims }),
   });
 
   if (!res.ok || !res.body) {

@@ -107,6 +107,11 @@ export async function runInvestigatorLoop(
     if (needsScreenshot) {
       const [screenshot, dom] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
+      // Log aria snapshot size for this step (helps track token usage per step)
+      const domChars = dom.length;
+      const domTruncated = dom.includes("[... truncated");
+      vlog.log(`Aria snapshot: ${domChars} chars${domTruncated ? " (TRUNCATED)" : ""}`);
+
       // Strip old screenshots to keep context lean
       for (const msg of messages) {
         if (msg.role === "user" && Array.isArray(msg.content)) {

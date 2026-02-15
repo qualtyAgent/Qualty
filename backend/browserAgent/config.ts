@@ -50,7 +50,14 @@ export const STEP_TIMEOUT = 30_000;
 export const OPUS_TIMEOUT = 60_000;
 
 // Maximum number of DOM elements to extract per category in extractDOM.
+// (Legacy — kept for backward compatibility, no longer used by domSummary.ts)
 export const MAX_DOM_ELEMENTS = 50;
+
+// Maximum number of characters for the aria snapshot YAML string.
+// Large pages (e.g. DeFi dashboards with hundreds of token rows) can produce
+// enormous snapshots. We truncate to this length and append a "[truncated]" marker.
+// 6000 chars is roughly 1500–2000 tokens — fits comfortably alongside a screenshot.
+export const MAX_ARIA_SNAPSHOT_CHARS = 6000;
 
 // --- Model IDs ---
 export const SONNET_MODEL = "claude-sonnet-4-5-20250929";
