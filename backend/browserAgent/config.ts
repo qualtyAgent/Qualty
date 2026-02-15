@@ -82,3 +82,24 @@ export const anthropic = new Anthropic();
 
 // Verbose logging: set VERIFY_VERBOSE=true in .env to also print to console.
 export const VERBOSE = process.env.VERIFY_VERBOSE === "true";
+
+// --- Ref-based snapshot system ---
+// Interactive ARIA roles that receive ref IDs in the snapshot.
+// These are the elements the Investigator can click or type into.
+// Non-interactive roles (heading, paragraph, img, list, navigation, etc.)
+// do NOT get refs — they appear in the full snapshot but aren't targetable.
+export const INTERACTIVE_ROLES = new Set([
+  "button",
+  "link",
+  "textbox",
+  "searchbox",
+  "combobox",
+  "checkbox",
+  "radio",
+  "tab",
+  "menuitem",
+  "switch",
+  "slider",
+  "spinbutton",
+  "option",
+]);

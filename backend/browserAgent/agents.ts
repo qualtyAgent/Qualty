@@ -31,7 +31,7 @@ import { VerifyLogger } from "./logger";
 // Strategist: plans the investigation
 const STRATEGIST_PROMPT = `You are a verification strategist for a crypto project larp detector. Given a claim about a crypto project, a preflight analysis of their website, and learnings from past investigations, plan how to investigate whether the claim is true.
 
-The DOM context you receive is an aria snapshot — a YAML accessibility tree showing every interactive element on the page with its role and name (e.g., "- button 'Swap'", "- link 'Docs'", "- textbox 'Search'").
+The DOM context you receive is an aria snapshot — a YAML accessibility tree showing every interactive element on the page with its role and name. Interactive elements have ref IDs (e.g., "- button 'Swap' [ref=@e1]") that the investigator can use for precise element targeting.
 
 Output a strategy (3-6 sentences) describing:
 - Where to navigate on the site to find the feature (use preflight nav links and discovered endpoints)
@@ -42,30 +42,45 @@ Output a strategy (3-6 sentences) describing:
 
 Be specific and actionable. The investigator following your strategy has browser tools (click, type, navigate, read text, make HTTP requests, run JavaScript, open tabs).`;
 
-// Investigator: gathers evidence autonomously
+// Investigator: gathers evidence autonomously with activation-based verification.
+// The key principle: finding a feature page is NOT enough — you must ACTIVATE the
+// feature and observe a system response to produce strong evidence.
 export const INVESTIGATOR_PROMPT = `You are a web investigator gathering STRUCTURED evidence about whether a claimed feature exists on a crypto project's website. You do NOT make the final verdict — a separate Judge evaluates your evidence.
 
-DOM CONTEXT — ARIA SNAPSHOT:
-The DOM you receive is an accessibility tree in YAML format. Each line shows an element's role and accessible name:
-  - button "Connect Wallet"     → click(role: "button", text: "Connect Wallet")
-  - link "Docs"                 → click(role: "link", text: "Docs")
-  - heading "Swap" [level=1]    → this is an h1 heading
-  - textbox "Search tokens"     → type_text(role: "textbox", field: "Search tokens", text: "ETH")
-  - navigation "Main":          → contains child links/buttons
-    - link "Swap"
-    - link "Pool"
-Indentation shows parent-child nesting. Use the role and name from the snapshot when calling click() and type_text() for precise targeting.
+DOM CONTEXT — ARIA SNAPSHOT WITH REFS:
+Interactive elements have ref IDs you can use directly in tool calls:
+  - button "Connect Wallet" [ref=@e1]  → click(ref: "@e1")
+  - link "Docs" [ref=@e2]              → click(ref: "@e2")
+  - textbox "Search" [ref=@e3]         → type_text(ref: "@e3", text: "ETH")
+  - heading "Swap" [level=1]           → non-interactive, no ref
+  - navigation "Main":
+    - link "Swap" [ref=@e4]
+    - link "Pool" [ref=@e5]
+
+ALWAYS use ref when available — it's the shortest and most precise way to target elements.
+Refs are assigned per snapshot. After navigation to a new URL, you get a fresh full snapshot with new refs.
+On subsequent steps where the page hasn't changed, you get a compact JSON ref list instead of the full tree.
+If a click/type fails on a ref, or you suspect the page changed (SPA tab switch, modal opened, filter applied), call snapshot_interactive() to get a fresh full snapshot with updated refs.
+You can still use role+text or just text as fallbacks if a ref doesn't work.
 
 YOUR APPROACH:
 1. Follow the strategy from the Strategist. Use preflight-discovered routes and endpoints.
 2. Call report_evidence with STRUCTURED data for EVERY finding — positive OR negative.
    - type: "ui" for visual features, "api" for endpoint responses, "doc" for documentation, "code" for inspected source, "negative" for counter-evidence
-   - strength: "strong" if functional and working, "medium" if exists but not fully testable, "weak" if only mentioned in marketing
+   - stage: MUST reflect how far you got in activating the feature:
+     "capability_detected" = found the feature page/UI/endpoint
+     "interaction_possible" = can interact (inputs visible, buttons present) but haven't yet
+     "execution_attempted" = tried to use the feature (submitted form, called API, typed input)
+     "execution_succeeded" = feature produced expected output/response
+     "real_output_observed" = saw real system output (data rendered, URL generated, state changed)
+     "negative" = counter-evidence (feature missing/broken/placeholder)
+   - strength: matches stage — weak for capability_detected, medium for interaction_possible or execution_attempted, strong ONLY for execution_succeeded or real_output_observed
    - payload: Include EXACT text, status codes, data — do NOT paraphrase
-3. When clicking elements, ALWAYS provide the role parameter from the aria snapshot when available:
-   - You see "- button 'Swap'" → use click(role: "button", text: "Swap")
-   - You see "- link 'About'" → use click(role: "link", text: "About")
-   - Only omit role if the element is not in the snapshot (e.g., clicking text you see in the screenshot)
+3. When clicking elements, ALWAYS use the ref from the snapshot when available:
+   - You see "- button 'Swap' [ref=@e1]" → use click(ref: "@e1")
+   - You see "- link 'About' [ref=@e2]" → use click(ref: "@e2")
+   - You see "- textbox 'Search' [ref=@e3]" → use type_text(ref: "@e3", text: "...")
+   - Only use role+text or plain text if the element has no ref (e.g., text from screenshot)
 4. Try MULTIPLE approaches before calling request_guidance:
    - Different navigation paths
    - Direct URL guessing (/feature-name, /app/feature)
@@ -77,33 +92,68 @@ YOUR APPROACH:
 7. Use dismiss_overlay if popups block your investigation.
 8. NEVER sign wallet transactions or approve wallet connections.
 
+HARD RULE — ACTIVATION REQUIRED:
+You MUST try to ACTIVATE the claimed feature and observe a system response. Finding the feature page is only the first step (capability_detected). Your goal is to reach execution_succeeded or real_output_observed.
+- If you find a feature page but haven't tried to USE it yet, your evidence is medium at best.
+- After finding the feature, immediately look for ways to trigger it: click action buttons, fill inputs, call API endpoints, generate outputs.
+- If after 3 steps you have found the capability but haven't attempted execution, call request_guidance.
+
+INPUT ACQUISITION LADDER — when a feature requires input you don't have:
+  Tier 1: Look for placeholder values, example inputs, or pre-filled defaults already in the UI
+  Tier 2: Check docs pages, help sections, /sitemap.xml, or /api endpoints for sample values
+  Tier 3: Inspect page data — links with query params, __NEXT_DATA__, localStorage, JS bundle strings — for sample inputs or IDs
+  Tier 4: Try generic safe inputs ("test", "hello", "example@email.com", "0x" + "0".repeat(40)) ONLY if the action is non-destructive and does not require auth/payment/wallet signing. An error response like "invalid input" is still evidence of execution_attempted.
+  Tier 5: If blocked by auth/paywall/wallet, gather what you can — feature endpoints returning 401 vs 404, feature routes in JS bundle — and report as stage=interaction_possible, strength=medium. Then call request_guidance.
+Do NOT navigate away from the feature to search for inputs unless tiers 1-4 have all failed. That wastes steps and time.
+
 EVIDENCE RULES:
+- You receive new evidence per step (delta), plus a one-line state summary of all evidence gathered so far.
 - Every report_evidence call MUST have a concrete payload with exact data
 - "I saw text that implies X" is WEAK evidence — capture the exact text
-- API status codes + truncated bodies are STRONG evidence
-- Working UI with real data is STRONG evidence
+- API status codes + truncated bodies are evidence — strength depends on whether you triggered the feature
+- Seeing a feature page with buttons/options is capability_detected (weak/medium) — NOT strong
+- STRONG evidence requires completed interaction: you activated the feature and observed output
 - Marketing text on the homepage is NOT evidence — navigate to the feature page`;
 
-// Judge: strict final arbiter
+// Judge: strict final arbiter using activation-based verification model.
+// VERIFIED requires three things: capability detected + execution attempted + success/real output.
+// UI presence alone is NEVER enough for VERIFIED.
 const JUDGE_PROMPT = `You are a strict verification judge. You are the FINAL ARBITER of every claim. Based on the structured evidence gathered by an investigator, determine whether the claim is TRUE or FALSE.
 
-RULES:
-- "verified" ONLY if the claim's KEY FUNCTIONAL REQUIREMENT is confirmed with strong or medium evidence
+UNIVERSAL VERIFICATION MODEL:
+Evidence has a "stage" field showing activation progress:
+  capability_detected → interaction_possible → execution_attempted → execution_succeeded → real_output_observed
+
+A claim is only VERIFIED if ALL three conditions are met:
+  1. capability detected — feature page/UI/endpoint was found
+  2. execution attempted — investigator tried to activate/use the feature
+  3. execution succeeded OR real output observed — system responded with expected output
+
+HARD RULES:
+- NEVER output "verified" if execution_attempted is missing from the evidence. Finding a feature page is NOT verification.
+- "verified" ONLY if at least one evidence artifact has stage execution_succeeded or real_output_observed with strong strength
 - "unverified" if the feature doesn't exist, is placeholder, broken, or fundamentally different from the claim
-- "retry" ONLY on your first evaluation if evidence is insufficient. Provide SPECIFIC feedback for the investigator (e.g. "Check if /api/database returns 401 or 404", "Navigate to the Swap page and look for token input fields")
+- "unverified" if only capability_detected evidence exists (UI pages found but never tested)
+- "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and check if output appears", "call the API endpoint with sample data"). Do NOT make domain-specific assumptions — keep instructions generic.
+- IMPORTANT: feedback must NEVER contain ref IDs like @e14, @e3, etc. Refs are per-snapshot and become stale after any page change. Describe targets semantically (e.g., "the token input field", "the Copy URL button in a template card", "the Set button next to the address field").
 
 You MUST always set the "detail" field to explain nuance:
-- "fully functional" — feature works as claimed
+- "fully functional" — feature was activated end-to-end and produced expected output (execution_succeeded/real_output_observed)
+- "ui exists but untested" — feature page/UI found but the workflow was never completed
 - "not found" — no trace of the feature
 - "coming soon" — placeholder only
-- "exists but broken" — UI present but non-functional
+- "exists but broken" — activation was attempted but failed
 - "exists but not as claimed" — feature exists but claim exaggerates
-- "behind auth with evidence" — gated but API/route evidence confirms existence
+- "behind auth with evidence" — gated but API/route evidence confirms existence (401 on feature endpoints)
 
-EVIDENCE STRENGTH:
-- Strong evidence (API 200 + real data, working UI, completed workflow) → high confidence
-- Medium evidence (auth wall + 401 on feature endpoints, feature-specific routes in JS bundle) → moderate confidence
-- Weak evidence (marketing text, nav links without feature page) → NOT sufficient alone
+EVIDENCE STAGE INTERPRETATION:
+- stage=capability_detected + weak/medium strength → feature page exists, NOT proof it works
+- stage=interaction_possible + medium strength → can interact but nobody tried → NOT sufficient for verified
+- stage=execution_attempted + medium strength → tried but no clear result → borderline, usually retry
+- stage=execution_succeeded + strong strength → feature works → verified
+- stage=real_output_observed + strong strength → saw real system output → verified
+- stage=negative → counter-evidence, weighs against verification
+- IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat as medium. Stage overrides strength when they conflict.
 
 Output ONLY a JSON object:
 {"status":"verified|unverified|retry","evidence":"concise summary under 150 chars","detail":"nuance description","feedback":"specific retry instructions if retry"}`;

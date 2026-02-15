@@ -1,47 +1,61 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 11 general-purpose tools — no domain-specific skills.
+// 12 general-purpose tools — no domain-specific skills.
 // The Investigator figures out what to do on its own.
+// Tools support ref-based element targeting via @eN IDs from the snapshot.
 
 import Anthropic from "@anthropic-ai/sdk";
 
 export const TOOLS: Anthropic.Messages.Tool[] = [
-  // 1. click — click an element by role+name (from aria snapshot) or visible text
+  // 1. click — click an element by ref (preferred), role+name, or visible text
   {
     name: "click",
     description:
-      'Click a button, link, tab, or other interactive element. PREFERRED: provide "role" from the aria snapshot (e.g., role="button", text="Connect Wallet"). Without a role, falls back to partial text matching.',
+      'Click a button, link, tab, or other interactive element. PREFERRED: use "ref" from the aria snapshot (e.g., ref="@e3"). Alternatively, provide "role" + "text" for role-based targeting, or just "text" for partial text matching.',
     input_schema: {
       type: "object" as const,
       properties: {
-        text: { type: "string", description: "The accessible name or visible text of the element to click" },
+        ref: {
+          type: "string",
+          description:
+            'Element ref from the snapshot (e.g., "@e3"). Preferred over role+text — shortest and most precise.',
+        },
+        text: {
+          type: "string",
+          description: "The accessible name or visible text of the element to click (used if ref is not provided)",
+        },
         role: {
           type: "string",
           description:
-            'Optional ARIA role from the snapshot (e.g., "button", "link", "tab", "menuitem"). Makes clicking more precise.',
+            'Optional ARIA role from the snapshot (e.g., "button", "link", "tab"). Used with text for role-based targeting.',
         },
       },
-      required: ["text"],
+      required: [],
     },
   },
-  // 2. type_text — type into an input field, optionally targeted by ARIA role
+  // 2. type_text — type into an input field, targeted by ref (preferred), role, or field name
   {
     name: "type_text",
     description:
-      'Type text into an input field. PREFERRED: provide "role" from the aria snapshot (e.g., role="textbox", field="Search tokens"). Without a role, identifies field by placeholder, label, or nearby text. Clears existing value first.',
+      'Type text into an input field. PREFERRED: use "ref" from the aria snapshot (e.g., ref="@e4"). Alternatively, provide "role" + "field" or just "field" to identify by placeholder/label. Clears existing value first.',
     input_schema: {
       type: "object" as const,
       properties: {
+        ref: {
+          type: "string",
+          description:
+            'Element ref from the snapshot (e.g., "@e4"). Preferred over role+field — shortest and most precise.',
+        },
         field: { type: "string", description: "Accessible name, placeholder, or label identifying the input" },
         text: { type: "string", description: "The text to type" },
         role: {
           type: "string",
           description:
-            'Optional ARIA role from the snapshot (e.g., "textbox", "searchbox", "spinbutton"). Makes targeting more precise.',
+            'Optional ARIA role from the snapshot (e.g., "textbox", "searchbox", "spinbutton"). Used with field for role-based targeting.',
         },
       },
-      required: ["field", "text"],
+      required: ["text"],
     },
   },
   // 3. scroll_down — scroll one viewport height
@@ -126,10 +140,12 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
     input_schema: { type: "object" as const, properties: {} },
   },
   // 10. report_evidence — record structured evidence for the Judge
+  // Includes a "stage" field to track activation progress:
+  //   capability_detected → interaction_possible → execution_attempted → execution_succeeded / real_output_observed
   {
     name: "report_evidence",
     description:
-      "Record a piece of structured evidence about the claim. The Judge evaluates these to make the final verdict. Call this whenever you find something relevant — positive OR negative.",
+      "Record a piece of structured evidence about the claim. The Judge evaluates these to make the final verdict. Call this whenever you find something relevant — positive OR negative. You MUST set the stage field to indicate how far you got in activating the feature.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -138,6 +154,19 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
           enum: ["ui", "api", "doc", "code", "negative"],
           description:
             "Evidence type: ui=visual feature, api=endpoint response, doc=documentation, code=inspected source code, negative=counter-evidence",
+        },
+        stage: {
+          type: "string",
+          enum: [
+            "capability_detected",
+            "interaction_possible",
+            "execution_attempted",
+            "execution_succeeded",
+            "real_output_observed",
+            "negative",
+          ],
+          description:
+            "How far you progressed in activating this feature: capability_detected=found feature page/UI/endpoint, interaction_possible=can interact but haven't yet, execution_attempted=tried to use the feature, execution_succeeded=feature produced expected output, real_output_observed=saw real system output/data/state change, negative=counter-evidence",
         },
         claim_fragment: { type: "string", description: "Which part of the claim this evidence addresses" },
         location: { type: "string", description: "URL + how to reproduce (click path or CSS selector)" },
@@ -149,10 +178,10 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
           type: "string",
           enum: ["strong", "medium", "weak"],
           description:
-            "strong=working feature/real data/API success, medium=exists but not fully testable, weak=marketing text only",
+            "strong=completed workflow with real output (form submitted + result received, API returned data, feature produced result), medium=feature page/UI exists but workflow not completed, weak=marketing text or nav link only",
         },
       },
-      required: ["type", "claim_fragment", "location", "payload", "strength"],
+      required: ["type", "stage", "claim_fragment", "location", "payload", "strength"],
     },
   },
   // 11. request_guidance — escalate to Opus Advisor
@@ -168,5 +197,12 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
       },
       required: ["tried", "stuck_reason"],
     },
+  },
+  // 12. snapshot_interactive — request a fresh full aria snapshot
+  {
+    name: "snapshot_interactive",
+    description:
+      "Request a fresh aria snapshot of the current page with interactive element refs. Use when: (1) you suspect the page content changed without URL change (SPA tab switch, modal opened, filter applied), (2) a click/type failed and you need to see the current state, or (3) you need the full DOM tree instead of the compact ref list. The compact ref JSON is auto-included each step, so you only need this for a FULL snapshot refresh.",
+    input_schema: { type: "object" as const, properties: {} },
   },
 ];

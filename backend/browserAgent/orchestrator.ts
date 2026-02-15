@@ -28,7 +28,7 @@ import {
   OPUS_OUTPUT_COST,
 } from "./config";
 
-// Internal types
+// Internal types — includes activation helpers for the learning save gate
 import {
   EvidenceArtifact,
   OpusResponse,
@@ -38,6 +38,7 @@ import {
   ClaimVerification,
   VerificationResult,
   VerifyClaim,
+  isStrongExecution,
 } from "./types";
 
 // Logger
@@ -130,7 +131,10 @@ async function verifySingleClaim(
     }
 
     // ---- 3. Screenshot + DOM for Strategist ----
-    const [initialScreenshot, initialDOM] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+    // extractDOM now returns a SnapshotResult with full/compact/refs/hash.
+    // The Strategist and Judge receive the full annotated YAML with [ref=@eN] markers.
+    const [initialScreenshot, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+    const initialDOM = initialSnapshot.full;
 
     // Log aria snapshot info — helps debug what the LLM sees on the page
     const snapshotLines = initialDOM.split("\n").length;
@@ -138,7 +142,7 @@ async function verifySingleClaim(
     const isTruncated = initialDOM.includes("[... truncated");
     const isUnavailable = initialDOM.includes("[aria snapshot unavailable]");
     vlog.log(
-      `Aria snapshot: ${snapshotChars} chars, ${snapshotLines} lines${isTruncated ? " (TRUNCATED)" : ""}${isUnavailable ? " (UNAVAILABLE)" : ""}`,
+      `Aria snapshot: ${snapshotChars} chars, ${snapshotLines} lines, ${initialSnapshot.refs.size} interactive refs, hash=${initialSnapshot.hash}${isTruncated ? " (TRUNCATED)" : ""}${isUnavailable ? " (UNAVAILABLE)" : ""}`,
     );
     // Log a compact preview — first 5 meaningful YAML lines (skip Page/URL header)
     const snapshotPreview = initialDOM
@@ -233,9 +237,10 @@ async function verifySingleClaim(
     }
 
     // ---- 8. Judge (first evaluation) ----
-    const [judgeScreenshot, judgeDOM] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+    // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
+    const [judgeScreenshot, judgeSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
-    const judgeResult = await callJudge(claim, evidence, judgeScreenshot, judgeDOM, false, opusResponse, vlog);
+    const judgeResult = await callJudge(claim, evidence, judgeScreenshot, judgeSnapshot.full, false, opusResponse, vlog);
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
     sonnetCalls++;
@@ -245,12 +250,26 @@ async function verifySingleClaim(
     // ---- 9. Handle Judge retry ----
     if (finalVerdict.status === "retry" && finalVerdict.feedback) {
       vlog.section("INVESTIGATOR (Judge retry)");
-      vlog.log(`Judge feedback: ${finalVerdict.feedback}`);
 
-      // Inject Judge feedback into conversation
+      // Strip any stale ref IDs (@e0, @e14, etc.) from Judge feedback.
+      // Refs are per-snapshot and become invalid after page changes, so the
+      // retry Investigator must target elements semantically, not by ref.
+      const sanitizedFeedback = finalVerdict.feedback.replace(/@e\d+/g, "[ref removed]");
+      vlog.log(`Judge feedback: ${sanitizedFeedback}`);
+
+      // Take a FRESH snapshot before retry steps so the Investigator has
+      // current refs. The Judge evaluation may have happened on a different
+      // page state than where the Investigator left off.
+      vlog.log("Refreshing snapshot before retry steps");
+      const retrySnapshot = await extractDOM(page);
+      vlog.log(
+        `Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`,
+      );
+
+      // Build the retry message with sanitized feedback + fresh DOM context
       const feedbackMessage: Anthropic.Messages.MessageParam = {
         role: "user",
-        content: `JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${finalVerdict.feedback}\n\nGather additional evidence addressing this feedback.`,
+        content: `JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${sanitizedFeedback}\n\nFresh DOM snapshot (refs updated):\n${retrySnapshot.full}\n\nGather additional evidence addressing this feedback.`,
       };
       const retryMessages = [...investigatorResult.messages, feedbackMessage];
 
@@ -270,7 +289,8 @@ async function verifySingleClaim(
       sonnetCalls += retryResult.llmCalls;
 
       // Judge again (MUST decide this time — isRetry=true)
-      const [retryScreenshot, retryDOM] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+      // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
+      const [retryJudgeScreenshot, retryJudgeSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
       // If Opus wasn't used yet and we still don't have strong evidence, escalate now
       if (!opusUsed && !evidence.some((e) => e.strength === "strong")) {
@@ -316,7 +336,7 @@ async function verifySingleClaim(
         }
       }
 
-      const retryJudgeResult = await callJudge(claim, evidence, retryScreenshot, retryDOM, true, opusResponse, vlog);
+      const retryJudgeResult = await callJudge(claim, evidence, retryJudgeScreenshot, retryJudgeSnapshot.full, true, opusResponse, vlog);
       sonnetInputTokens += retryJudgeResult.inputTokens;
       sonnetOutputTokens += retryJudgeResult.outputTokens;
       sonnetCalls++;
@@ -482,11 +502,14 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
         updateLearningScore(learningId, success);
       }
 
-      // Save new learning if Opus helped and the result was strong
+      // Save new learning if Opus helped and we have strong EXECUTION evidence.
+      // The activation model requires execution_succeeded or real_output_observed with
+      // strength=strong — mere UI presence (capability_detected) is not worth saving.
+      // This ensures learnings capture actual activation patterns, not just "found a page".
       if (
         claimResult.opusUsed &&
         claimResult.opusResponse?.learnable &&
-        claimResult.evidence.some((e) => e.strength === "strong") &&
+        claimResult.evidence.some(isStrongExecution) &&
         (claimResult.result.status === "verified" || claimResult.result.status === "unverified")
       ) {
         // Build proof sketch from strong evidence
