@@ -19,6 +19,7 @@ larpscan/
 │   └── src/
 └── backend/              # NestJS API server (port 3000)
     ├── package.json
+    ├── nest-cli.json
     ├── tsconfig.json
     ├── eslint.config.mjs
     └── src/
@@ -35,7 +36,7 @@ larpscan/
 
 ```bash
 npm run dev          # Start both servers: NestJS (3000) + Vite (5173)
-npm run server:dev   # Start NestJS backend only
+npm run server:dev   # Start NestJS backend only (nest start --watch)
 npm run client:dev   # Start Vite React frontend only
 npm run build        # Build backend + frontend (separate outputs)
 npm run build:backend
@@ -79,7 +80,7 @@ React App (frontend/src/) → GET /api/v1/tokens/:address/check → backend/src/
 - `controllers/token-check.controller.ts` — `GET /api/v1/tokens/:address/check`, calls service via `withSse()`.
 - `controllers/browser-verifications.controller.ts` — `POST /api/v1/browser-verifications`, calls service via `withSse()`.
 - `validators/token-check.dto.ts` — DTO for the `:address` route param (trim + non-empty).
-- `validators/browser-verification.dto.ts` — DTOs for the browser-verifications body (url + claims array with normalization).
+- `validators/browser-verification.dto.ts` — DTOs for the browser-verifications body (url + validated claim objects).
 - `services/token-check.service.ts` — Main token-check orchestration flow.
 - `services/token-metadata.service.ts` — DexScreener + pump.fun fetch logic.
 - `services/browser/` — shared browser infrastructure for lifecycle and runtime.
