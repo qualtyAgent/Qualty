@@ -84,7 +84,7 @@ const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
     <span className="mx-1.5 text-gray-600">—</span>
     <span>SocialData {formatCost(cost.socialData)}</span>
     <span className="mx-1 text-gray-600">·</span>
-    <span>Sonnet {formatCost(cost.sonnet)}</span>
+    <span>LLM {formatCost(cost.llm)}</span>
   </div>
 );
 

@@ -2,7 +2,9 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "commonjs",
-    "lib": ["ES2022"],
+    "lib": [
+      "ES2022"
+    ],
     "outDir": "dist",
     "rootDir": "backend",
     "strict": true,
@@ -12,6 +14,11 @@
     "resolveJsonModule": true,
     "declaration": true
   },
-  "include": ["backend/**/*"],
-  "exclude": ["node_modules", "dist", "backend/_archived"]
+  "include": [
+    "backend/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

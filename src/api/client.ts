@@ -24,7 +24,7 @@ export interface Tier1Result {
 // Each field is a dollar amount (e.g. 0.04 = four cents).
 export interface CostBreakdown {
   socialData: number; // SocialData API cost (profile + tweet pages)
-  sonnet: number; // Claude Sonnet token cost
+  llm: number; // LLM token cost
   total: number; // Sum of all costs
 }
 

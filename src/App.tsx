@@ -8,7 +8,7 @@
 // 3. Making the API call when the user submits a token address
 // 4. Conditionally rendering the right UI (loading spinner / error / results)
 
-import React, { useState, useRef, useEffect, FormEvent } from "react";
+import React, { useState, useRef, useEffect, type SubmitEvent } from "react";
 import { checkToken, CheckResult, testVerify } from "./api/client";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
@@ -46,7 +46,7 @@ const App: React.FC = () => {
   // ============================================
   // Form submission handler
   // ============================================
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = async (e: SubmitEvent): Promise<void> => {
     e.preventDefault();
 
     const trimmed = address.trim();
@@ -73,7 +73,7 @@ const App: React.FC = () => {
   // ============================================
   // Test mode submission handler
   // ============================================
-  const handleTestSubmit = async (e: FormEvent) => {
+  const handleTestSubmit = async (e: SubmitEvent): Promise<void> => {
     e.preventDefault();
 
     const trimmedUrl = testUrl.trim();

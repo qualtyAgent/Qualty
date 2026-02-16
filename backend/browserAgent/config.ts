@@ -85,7 +85,7 @@ export const MAX_LEARNINGS = 50;
 
 // Path to the learnings JSON file (persists across runs).
 // __dirname at runtime = dist/browserAgent3/, so go up two levels to project root.
-export const LEARNINGS_FILE = path.resolve(__dirname, "..", "..", "logs", "v3-learnings.json");
+export const LEARNINGS_FILE = path.resolve(__dirname, "..", "..", "data", "browser-agent-learnings.json");
 
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();

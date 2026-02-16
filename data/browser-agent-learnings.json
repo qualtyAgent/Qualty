@@ -1,0 +1,132 @@
+[
+  {
+    "id": "seed001",
+    "created": "2026-02-15T00:00:00Z",
+    "score": 2.4000000000000004,
+    "site_pattern": "Widget/tool builder pages with input-gated CTA buttons",
+    "obstacle": "Copy URL / Generate / Export buttons are disabled until a required input (token address, URL, etc.) is filled. Agent navigated away looking for values instead of using the input field.",
+    "solution": "Detect input gate (textbox + disabled CTAs), classify the input type from placeholder text, use a safe default value (e.g., Wrapped SOL for Solana address fields), type it in, and click the CTA. Verify unlock by checking if disabled buttons became enabled.",
+    "proof_sketch": "After typing So111...112 into token address field, 14 Copy URL buttons became enabled, clipboard captured a working browser-source URL.",
+    "claim_keywords": [
+      "widget",
+      "template",
+      "gallery",
+      "copy url",
+      "generate",
+      "export",
+      "browser source",
+      "embed"
+    ],
+    "times_used": 12,
+    "times_succeeded": 10
+  },
+  {
+    "id": "seed003",
+    "created": "2026-02-15T00:00:00Z",
+    "score": 0.2999999999999999,
+    "site_pattern": "Pages with JavaScript-rendered content and no static HTML",
+    "obstacle": "Aria snapshot shows minimal content because the page renders via JavaScript after initial load. Agent sees empty page and reports 'not found'.",
+    "solution": "Use run_javascript to probe for content: check document.body.innerText length, look for __NEXT_DATA__ or inline JSON, check for React/Vue root elements. If content exists in JS but not in aria snapshot, use read_page_text to get the full rendered text.",
+    "proof_sketch": "run_javascript found __NEXT_DATA__ with full page content including feature data. read_page_text confirmed rendered content that aria snapshot missed.",
+    "claim_keywords": [
+      "live",
+      "feed",
+      "stream",
+      "real-time",
+      "dynamic",
+      "dashboard"
+    ],
+    "times_used": 4,
+    "times_succeeded": 1
+  },
+  {
+    "id": "seed004",
+    "created": "2026-02-15T00:00:00Z",
+    "score": 2.4000000000000004,
+    "site_pattern": "Sites with multiple identical buttons (e.g., 14 Copy URL buttons)",
+    "obstacle": "Agent tried to click 'Copy URL' by text but hit the wrong one or got an ambiguity error because multiple buttons share the same label.",
+    "solution": "Use ref-based targeting (@eN refs from snapshot) instead of text-based clicks. Each ref maps to a specific element via nth-index, so even 14 identical 'Copy URL' buttons are uniquely addressable. Always prefer ref= over text= for clicks.",
+    "proof_sketch": "Clicked @e21 (Copy URL, nth=3) successfully — clipboard captured unique URL for that specific widget template.",
+    "claim_keywords": [
+      "copy",
+      "button",
+      "multiple",
+      "template",
+      "card",
+      "list",
+      "grid"
+    ],
+    "times_used": 12,
+    "times_succeeded": 10
+  },
+  {
+    "id": "seed005",
+    "created": "2026-02-15T00:00:00Z",
+    "score": 2.0000000000000004,
+    "site_pattern": "Empty or placeholder pages that look functional in screenshots",
+    "obstacle": "Judge said 'verified — fully functional' for an /explore page that had the right layout but zero actual content (no repos, no data, no items). Screenshot looked like a real page but was empty.",
+    "solution": "Check for actual data content, not just UI structure. Use run_javascript to count data items (cards, rows, list items). If count is 0, the feature is a placeholder — report as capability_detected, not execution_succeeded. The Judge activation override will block false 'verified' verdicts when hasAttempt is false.",
+    "proof_sketch": "run_javascript counted 0 repo cards on /explore. Evidence correctly staged as capability_detected. Judge override prevented false verified verdict.",
+    "claim_keywords": [
+      "explore",
+      "browse",
+      "list",
+      "directory",
+      "marketplace",
+      "catalog",
+      "feed"
+    ],
+    "times_used": 14,
+    "times_succeeded": 10
+  },
+  {
+    "id": "7ebb1d6c",
+    "created": "2026-02-16T00:12:02.736Z",
+    "score": 0.2999999999999999,
+    "site_pattern": "When evidence already shows the claimed feature (e.g., a leaderboard with ranked entries and visible scores), there's no need to 'activate' or 'trigger' the feature further. A visible, populated leaderboard with scores in descending order is sufficient to verify a 'users leaderboard ranked by score' claim.",
+    "obstacle": "The evidence clearly shows a MOG Leaderboard with 20 ranked users displayed, each with a PSL (mog) score. The leaderboard is sorted in descending order by score (9.0, 8.5, 8.5, 8.0, etc.), which confirms users are ranked by their mog score. The claim states 'Users leaderboard ranked by their mog score' and the UI shows exactly that - a leaderboard of users ordered by their PSL/mog scores with tier labels (Terachad, Gigachad, Chad). This is sufficient evidence to verify the claim.",
+    "solution": "No further action needed - evidence already confirms the claim",
+    "proof_sketch": "ui: Profile page for \"marlon\" displays:\n- OVERALL SCORE: 9.0\n- Tier: Terachad\n- Score: 🥇 Terachad\n- Positive/Negative: 16 / 4\n- Full trait breakdown with; ui: Profile page for \"Androgen\" displays:\n- OVERALL SCORE: 8.5 (lower than Marlon's 9.0, correctly ranked #2)\n- Tier: Gigachad\n- Score: 🥈 Gigachad\n- Posi",
+    "claim_keywords": [
+      "users",
+      "leaderboard",
+      "ranked",
+      "their",
+      "score"
+    ],
+    "times_used": 4,
+    "times_succeeded": 1
+  },
+  {
+    "id": "0abd9896",
+    "created": "2026-02-16T08:53:27.839Z",
+    "score": 1,
+    "site_pattern": "When a 'live feed' or 'real-time' feature claim shows a UI with disconnected/waiting state AND the underlying streaming endpoint (SSE/WebSocket) returns 404, this is strong evidence of a non-functional placeholder (larp). The combination of frontend shell + missing backend endpoint is definitive - no amount of UI interaction can make a 404 endpoint work.",
+    "obstacle": "The junior agent has gathered strong, converging evidence: (1) The live feed page exists but shows 'Disconnected' status, (2) The 'Waiting for commits...' message indicates no data has ever been received, (3) Most critically, the SSE endpoint at /api/public/live returns HTTP 404 'Not Found' - meaning the backend streaming service is completely unimplemented. A 'live feed of agent commits' claim requires actual streaming data. Having a UI shell that says 'Watch commits as they happen' but with a non-existent backend endpoint is a textbook non-functional placeholder. The feature cannot work without the backend, and the backend definitively does not exist (404, not even a timeout or empty stream). This is sufficient evidence to call it a larp.",
+    "solution": "The evidence is already comprehensive and clearly points to a verdict. The UI exists as a shell but the backend is completely non-functional (SSE endpoint returns 404). This is a classic larp pattern - a frontend placeholder with no working backend.",
+    "proof_sketch": "",
+    "claim_keywords": [
+      "live",
+      "feed",
+      "agent",
+      "commits"
+    ],
+    "times_used": 0,
+    "times_succeeded": 0
+  },
+  {
+    "id": "185fd1c3",
+    "created": "2026-02-16T08:56:31.812Z",
+    "score": 1,
+    "site_pattern": "For Git hosting platforms (Gitea/Gogs/GitLab-like), to verify download/export features: 1) Find public repos via /explore/repos or /explore endpoint, 2) Navigate to a repo page and look for download/archive buttons, 3) Check for archive URL patterns like /{owner}/{repo}/archive/{branch}.zip or /{owner}/{repo}/-/archive/{branch}/{repo}-{branch}.zip, 4) Inspect DOM for links containing 'zip' or 'archive' keywords.",
+    "obstacle": "The homepage confirms ZIP Export is an advertised feature, but the judge wants evidence of actual functionality, not just marketing copy. We need to find a real repository and confirm the ZIP download button/link exists on the repo page. Gitea-based platforms typically have an /explore/repos endpoint and archive URLs following patterns like /{owner}/{repo}/archive/{branch}.zip. The console errors suggest some resources are failing, but the site itself may still be partially functional.",
+    "solution": "Try to navigate to an actual repository page and look for the ZIP export button/link directly. The homepage mentions the feature, but we need to find a real repo to test it on. Try common URL patterns for repositories on Gitea/Gogs-like platforms.",
+    "proof_sketch": "",
+    "claim_keywords": [
+      "export",
+      "repositories"
+    ],
+    "times_used": 0,
+    "times_succeeded": 0
+  }
+]
