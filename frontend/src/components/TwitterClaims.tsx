@@ -1,12 +1,12 @@
 import React, { useState } from "react";
 
-import { CostBreakdown, ExtractedClaim, TwitterAnalysis } from "../api/client";
+import type { ClaimInstruction, CostBreakdown, ExtractedClaim, TwitterAnalysis } from "../api/types";
 
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
   // Optional: when provided, shows a "Send to Browser Agent" button that
   // passes the structured claims (with verify hints) to the browser verification UI.
-  onSendToAgent?: (claims: { claim: string; verify: string }[], website: string) => void;
+  onSendToAgent?: (claims: ClaimInstruction[], website: string) => void;
   // The token's website URL — needed to pre-fill the browser agent test form.
   website?: string;
 }

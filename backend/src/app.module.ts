@@ -3,8 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 
 import { BrowserVerificationsController } from './controllers/browser-verifications.controller';
 import { TokenCheckController } from './controllers/token-check.controller';
-import { BrowserAgentService } from './services/browser-agent/browser-agent.service';
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
+import { BrowserAgentService } from './services/browser-agent/browser-agent.service';
 import { TokenCheckService } from './services/token-check.service';
 import { TokenMetadataService } from './services/token-metadata.service';
 import { TwitterAgentService } from './services/twitter-agent/twitter-agent.service';

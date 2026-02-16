@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-import { Tier1Result, Token } from "../api/client";
+import type { Tier1Result, Token } from "../api/types";
 import { cleanUrl, formatUsd, shortenAddress } from "../utils/string";
 import { DomainBadge } from "./DomainBadge";
 

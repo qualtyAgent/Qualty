@@ -1,6 +1,6 @@
 import React from "react";
 
-import { ClaimStatus, VerificationResult } from "../api/client";
+import type { ClaimStatus, VerificationResult } from "../api/types";
 
 interface ClaimVerificationProps {
   verification: VerificationResult;

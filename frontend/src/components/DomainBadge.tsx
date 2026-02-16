@@ -1,6 +1,6 @@
 import React from "react";
 
-import { Tier1Result } from "../api/client";
+import type { Tier1Result } from "../api/types";
 
 interface DomainBadgeProps {
   tier1: Tier1Result | null;

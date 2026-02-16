@@ -6,8 +6,8 @@ const CLAIM_FORMAT_ERROR = 'Each claim must be an object with string claim/verif
 
 // ====================================================================
 // BrowserVerificationClaimDto — validates a single claim item within the
-// claims array. Each claim must have a non-empty string `claim` field
-// and an optional `verify` string (instructions for the browser agent).
+// claims array. Each claim must have a non-empty string `claim` field.
+// The `verify` field is optional, but must be a non-empty string when provided.
 // ====================================================================
 export class BrowserVerificationClaimDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -18,6 +18,7 @@ export class BrowserVerificationClaimDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString({ message: CLAIM_FORMAT_ERROR })
+  @IsNotEmpty({ message: CLAIM_FORMAT_ERROR })
   verify?: string;
 }
 
