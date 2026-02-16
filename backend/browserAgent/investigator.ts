@@ -352,6 +352,69 @@ async function callOpusInputUnlock(
   };
 }
 
+// ============================================
+// isEvidenceConclusive — Early exit when proof is sufficient
+// ============================================
+// Checks whether the gathered evidence is already conclusive enough to skip
+// remaining investigation steps and go straight to the Judge. This saves
+// expensive LLM calls + screenshots when the answer is already clear.
+//
+// Two exit paths:
+// 1. POSITIVE: Full activation pipeline reached + 2+ strong success items.
+//    Two independent confirmations (toast + API, clipboard + URL, etc.) is
+//    enough proof — no need to keep investigating.
+// 2. NEGATIVE: 3+ negative signals with zero success evidence. The feature
+//    is broken or missing — more steps won't change that.
+//
+// Returns false if evidence is ambiguous or insufficient (investigation continues).
+function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VerifyLogger): boolean {
+  // Use existing activation state calculator from types.ts
+  const activation = computeActivationState(evidence);
+
+  // --- Positive early exit: strong proof the feature works ---
+  // The full activation pipeline must be reached (capability + attempt + success).
+  // Then we need >= 2 strong evidence items at success/output stages.
+  //
+  // Why >= 2 (not 4):
+  //   Complex sites (livesuite.app) generate 5-9 strong items — 4+ worked there.
+  //   But simpler sites (tns.id, mogscan.dev) only generate 1-2 strong items total
+  //   and still get correctly verified. A threshold of 4 would NEVER trigger early
+  //   exit for simple-but-functional sites.
+  //
+  //   2 strong items = 2 independent confirmations the feature works. Examples:
+  //   - API 200 + success toast  (simple site)
+  //   - clipboard capture + opened URL loads  (widget site)
+  //   - 4xx "not found" + search input accepted  (backend validated input)
+  //
+  //   1 strong item alone could be ambiguous (a toast could be misleading),
+  //   so we require at least 2 corroborating signals.
+  if (activation.hasCapability && activation.hasAttempt && activation.hasSuccessOrRealOutput) {
+    const strongSuccess = evidence.filter(
+      (e) =>
+        e.strength === "strong" &&
+        (e.stage === "execution_succeeded" || e.stage === "real_output_observed"),
+    );
+
+    if (strongSuccess.length >= 2) {
+      vlog.log(`[EARLY_EXIT] Positive: ${strongSuccess.length} strong success items — skipping to Judge`);
+      return true;
+    }
+  }
+
+  // --- Negative early exit: feature is clearly broken/missing ---
+  // If we have no success evidence but multiple negative signals (crash errors,
+  // server 500s, dead buttons), the feature is broken or doesn't exist.
+  // Current NO_PROGRESS_LIMIT only catches "nothing happening" — this catches
+  // "things happening but all bad."
+  const negativeCount = evidence.filter((e) => e.type === "negative" || e.stage === "negative").length;
+  if (!activation.hasSuccessOrRealOutput && negativeCount >= 3) {
+    vlog.log(`[EARLY_EXIT] Negative: ${negativeCount} negative items, no success evidence`);
+    return true;
+  }
+
+  return false;
+}
+
 export async function runInvestigatorLoop(
   page: Page,
   context: BrowserContext,
@@ -449,6 +512,18 @@ export async function runInvestigatorLoop(
     // Check wall-clock timeout
     if (Date.now() - claimStartTime > claimTimeout) {
       vlog.log("Wall-clock timeout reached for this claim");
+      break;
+    }
+
+    // --- Early exit when evidence is already conclusive ---
+    // Skip expensive LLM call + screenshot if we have strong proof.
+    // Minimum 3 steps ensures the LLM gets a fair chance to investigate
+    // before we short-circuit to the Judge. Without this minimum, the
+    // fast path (which auto-generates evidence via postActionProbe and
+    // monitors in step 3) could trigger exit before the LLM even sees
+    // the post-action page state.
+    if (step >= 3 && isEvidenceConclusive(evidence, vlog)) {
+      vlog.log(`[EARLY_EXIT] Evidence conclusive after ${step} steps — skipping to Judge`);
       break;
     }
 

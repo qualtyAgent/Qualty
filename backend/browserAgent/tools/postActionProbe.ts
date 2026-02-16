@@ -23,7 +23,15 @@ const ACTION_KEYWORDS = [
 
 // Check if a given label (the element's accessible name or visible text) matches
 // any of the action keywords. Uses case-insensitive substring matching.
+// Labels longer than 50 chars are rejected — they're descriptive text from
+// navigation links or cards, not action buttons. Real action buttons are short:
+// "Copy URL" (8), "Set Token" (9), "Submit" (6), "Connect Wallet" (14).
+// Without this guard, a nav link like "Browse Templates Pick from pre-built
+// designs. Enter your token, preview live, copy the URL." would false-match
+// on "copy" buried in the description, triggering the post-action probe and
+// monitors for what's really just page navigation.
 export function isActionLabel(label: string): boolean {
+  if (label.length > 50) return false;
   const lower = label.toLowerCase();
   return ACTION_KEYWORDS.some((kw) => lower.includes(kw));
 }
