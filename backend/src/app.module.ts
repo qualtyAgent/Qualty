@@ -1,13 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
-import { BrowserVerificationsController } from './controllers/browser-verifications.controller';
-import { TokenCheckController } from './controllers/token-check.controller';
+import { ClaimsController } from './controllers/claims.controller';
+import { VerificationsController } from './controllers/verifications.controller';
+import { PersistenceModule } from './infrastructure/persistence/persistence.module';
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
-import { BrowserAgentService } from './services/browser-agent/browser-agent.service';
-import { TokenCheckService } from './services/token-check.service';
+import { ClaimsService } from './services/claims.service';
 import { TokenMetadataService } from './services/token-metadata.service';
 import { TwitterAgentService } from './services/twitter-agent/twitter-agent.service';
+import { VerificationsService } from './services/verifications.service';
 
 @Module({
   imports: [
@@ -15,14 +16,9 @@ import { TwitterAgentService } from './services/twitter-agent/twitter-agent.serv
       isGlobal: true,
       envFilePath: ['.env.local', '.env'],
     }),
+    PersistenceModule,
   ],
-  controllers: [TokenCheckController, BrowserVerificationsController],
-  providers: [
-    TokenCheckService,
-    TokenMetadataService,
-    TwitterAgentService,
-    BrowserAgentService,
-    BrowserLifecycleService,
-  ],
+  controllers: [ClaimsController, VerificationsController],
+  providers: [ClaimsService, TokenMetadataService, TwitterAgentService, VerificationsService, BrowserLifecycleService],
 })
 export class AppModule {}

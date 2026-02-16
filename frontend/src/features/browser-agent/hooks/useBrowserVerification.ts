@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 
-import { verifyBrowserClaims } from "../../../api";
+import { createVerification } from "../../../api";
 import type { ClaimInstruction, VerificationResult } from "../../../api/types";
 import { consumeBrowserAgentPrefill } from "../../../lib/browser-agent-prefill";
 
@@ -67,7 +67,7 @@ export const useBrowserVerification = (): UseBrowserVerificationResult => {
     setLoading(true);
 
     try {
-      const data = await verifyBrowserClaims(trimmedUrl, claims, (message) => {
+      const data = await createVerification(trimmedUrl, claims, (message) => {
         setLogs((previous) => [...previous, message]);
       });
 
