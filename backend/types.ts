@@ -17,7 +17,7 @@ export interface Token {
 // Tracks how much each API call cost so we can display it in the frontend.
 export interface CostBreakdown {
   socialData: number; // SocialData API cost (profile lookup + tweets fetched)
-  sonnet: number; // Claude Sonnet input + output token cost
+  llm: number; // LLM input + output token cost
   total: number; // Sum of all costs above
 }
 

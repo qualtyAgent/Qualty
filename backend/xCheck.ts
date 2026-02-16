@@ -591,7 +591,7 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
 
   const cost: CostBreakdown = {
     socialData: socialDataCost,
-    sonnet: sonnetCost,
+    llm: sonnetCost,
     total: socialDataCost + sonnetCost,
   };
 
