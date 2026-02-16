@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import { LogFn } from '../types/common';
 import { Token } from '../types/token';
@@ -17,8 +17,8 @@ interface CheckResult {
 @Injectable()
 export class TokenCheckService {
   constructor(
-    private readonly tokenMetadataService: TokenMetadataService,
-    private readonly twitterAgentService: TwitterAgentService,
+    @Inject(TokenMetadataService) private readonly tokenMetadataService: TokenMetadataService,
+    @Inject(TwitterAgentService) private readonly twitterAgentService: TwitterAgentService,
   ) {}
 
   async checkAddress(address: string, sendLog: LogFn): Promise<CheckResult> {

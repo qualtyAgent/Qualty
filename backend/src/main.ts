@@ -1,14 +1,12 @@
 import 'reflect-metadata';
+import './utils/load-env';
 
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { NestFactory } from '@nestjs/core';
-import dotenv from 'dotenv';
 
 import { AppModule } from './app.module';
 import { ApiValidationPipe } from './utils/api-validation.pipe';
 import { GlobalExceptionFilter } from './utils/global-exception.filter';
-
-dotenv.config();
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 const API_PREFIX = 'api/v1';

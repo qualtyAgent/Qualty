@@ -93,6 +93,8 @@ ANTHROPIC_API_KEY=your_anthropic_api_key
 PORT=3000                # Nest server port (default: 3000)
 ```
 
+Optional: create `backend/.env.local` for machine-specific overrides (it is loaded after `.env`).
+
 - Without `SOCIALDATA_API_KEY` — X/Twitter analysis is skipped, you still get DexScreener data + domain check
 - Without `ANTHROPIC_API_KEY` — claim extraction is skipped
 - Both keys are optional — the app works in a reduced mode without them
@@ -107,7 +109,7 @@ From the repo root:
 
 ```bash
 npm run dev          # Start both servers: Nest (3000) + Vite (5173)
-npm run server:dev   # Start Nest backend only (via tsx)
+npm run server:dev   # Start Nest backend only (hot reload via tsx watch)
 npm run client:dev   # Start Vite React frontend only
 npm run build        # Build backend and frontend (separate artifacts)
 npm run build:backend

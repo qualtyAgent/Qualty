@@ -51,6 +51,7 @@ ESLint and Prettier are configured per service. Frontend uses React plugins + br
 ## Environment Variables
 
 Put environment variables in `backend/.env`.
+`backend/.env.local` can be used for local overrides.
 
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
 - `ANTHROPIC_API_KEY` — Anthropic API key for Claude Sonnet analysis
