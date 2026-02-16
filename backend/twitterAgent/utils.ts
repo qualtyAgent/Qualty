@@ -6,7 +6,7 @@
 // extractHandle is used by index.ts.
 
 // Retry config constants
-import { MAX_RETRIES, RETRY_BASE_DELAY, RETRYABLE_STATUS_CODES } from "./config";
+import { MAX_RETRIES, RETRY_BASE_DELAY, RETRYABLE_STATUS_CODES } from './config';
 
 // ============================================
 // withRetry — Retry wrapper with exponential backoff
@@ -29,7 +29,7 @@ export async function withRetry<T>(fn: () => Promise<T>, label: string): Promise
       // Check if this error has an HTTP status code that we should NOT retry
       // (e.g., 404 Not Found, 401 Unauthorized — retrying won't help)
       const status = err.status ?? err.statusCode;
-      if (typeof status === "number" && !RETRYABLE_STATUS_CODES.has(status)) {
+      if (typeof status === 'number' && !RETRYABLE_STATUS_CODES.has(status)) {
         throw err;
       }
 
@@ -61,16 +61,16 @@ export async function withRetry<T>(fn: () => Promise<T>, label: string): Promise
 // e.g., x.com/search, x.com/settings, x.com/home — these look like handles
 // in the URL but are actually platform pages.
 const NON_HANDLE_PATHS = new Set([
-  "i",
-  "intent",
-  "search",
-  "home",
-  "explore",
-  "notifications",
-  "messages",
-  "settings",
-  "hashtag",
-  "compose",
+  'i',
+  'intent',
+  'search',
+  'home',
+  'explore',
+  'notifications',
+  'messages',
+  'settings',
+  'hashtag',
+  'compose',
 ]);
 
 export function extractHandle(twitterUrl: string): string | null {
@@ -78,7 +78,7 @@ export function extractHandle(twitterUrl: string): string | null {
   const match = twitterUrl.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
   if (match) {
     // Strip leading @ if present
-    const handle = match[1].replace(/^@/, "");
+    const handle = match[1].replace(/^@/, '');
     // Filter out platform pages that look like handles
     if (NON_HANDLE_PATHS.has(handle.toLowerCase())) return null;
     return handle;
@@ -86,7 +86,7 @@ export function extractHandle(twitterUrl: string): string | null {
 
   // Fallback: treat the input as a raw handle (with optional @ prefix).
   // Valid Twitter handles are 1-15 word characters.
-  const clean = twitterUrl.trim().replace(/^@/, "");
+  const clean = twitterUrl.trim().replace(/^@/, '');
   if (/^[\w]{1,15}$/.test(clean)) return clean;
 
   return null;

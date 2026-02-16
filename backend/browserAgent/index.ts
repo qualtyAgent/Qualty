@@ -4,4 +4,4 @@
 // Re-exports the main verifyClaims function so external code
 // can import from "browserAgent3" or "browserAgent3/index".
 
-export { verifyClaims } from "./orchestrator";
+export { verifyClaims } from './orchestrator';

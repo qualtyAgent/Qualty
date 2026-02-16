@@ -2,7 +2,7 @@
 // tools/requestGuidance.ts — Escalate to Opus Advisor
 // ============================================
 
-import { VerifyLogger } from "../logger";
+import { VerifyLogger } from '../logger';
 
 // Execute the "request_guidance" tool — escalate to Opus when stuck.
 // Returns guidanceRequested=true so the orchestrator knows to call Opus.

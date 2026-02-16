@@ -6,7 +6,7 @@
 // are imported from the top-level types.ts.
 
 // Types shared across the verification system
-import { ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult } from "../types";
+import { ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult } from '../types';
 
 // Re-export shared types so other v3 modules can import from one place
 export type { ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult };
@@ -47,21 +47,21 @@ export interface SnapshotResult {
 // A claim is only VERIFIED if we reach execution_succeeded or real_output_observed.
 // "negative" is a special stage for counter-evidence (feature missing/broken).
 export type EvidenceStage =
-  | "capability_detected" // Feature page/UI/endpoint found
-  | "interaction_possible" // Can interact (inputs visible, API accepts requests) but haven't yet
-  | "execution_attempted" // Tried to activate (submitted form, called API, typed input)
-  | "execution_succeeded" // Activation worked — got expected output/response
-  | "real_output_observed" // Observed real system output (data rendered, file generated, state changed)
-  | "negative"; // Counter-evidence: feature missing, broken, placeholder
+  | 'capability_detected' // Feature page/UI/endpoint found
+  | 'interaction_possible' // Can interact (inputs visible, API accepts requests) but haven't yet
+  | 'execution_attempted' // Tried to activate (submitted form, called API, typed input)
+  | 'execution_succeeded' // Activation worked — got expected output/response
+  | 'real_output_observed' // Observed real system output (data rendered, file generated, state changed)
+  | 'negative'; // Counter-evidence: feature missing, broken, placeholder
 
 // A single piece of structured evidence gathered by the Investigator.
 // Every report_evidence call produces one of these.
 export interface EvidenceArtifact {
-  type: "ui" | "api" | "doc" | "code" | "negative"; // What kind of evidence
+  type: 'ui' | 'api' | 'doc' | 'code' | 'negative'; // What kind of evidence
   claim_fragment: string; // Which part of the claim this addresses
   location: string; // URL + how to reproduce (click path or CSS selector)
   payload: string; // Exact data: status codes, text snippets, API responses
-  strength: "strong" | "medium" | "weak"; // How convincing this evidence is
+  strength: 'strong' | 'medium' | 'weak'; // How convincing this evidence is
   stage: EvidenceStage; // How far along the activation pipeline this evidence is
 }
 
@@ -84,18 +84,18 @@ export interface ActivationState {
 // Used for backward compatibility — old evidence without a stage field gets one inferred.
 // Mapping: strong → execution_succeeded, medium → interaction_possible, weak → capability_detected.
 // Negative type always maps to "negative" stage regardless of strength.
-export function inferStage(type: EvidenceArtifact["type"], strength: EvidenceArtifact["strength"]): EvidenceStage {
+export function inferStage(type: EvidenceArtifact['type'], strength: EvidenceArtifact['strength']): EvidenceStage {
   // Counter-evidence is always "negative" stage
-  if (type === "negative") return "negative";
+  if (type === 'negative') return 'negative';
 
   // Map strength to the most likely stage
   switch (strength) {
-    case "strong":
-      return "execution_succeeded";
-    case "medium":
-      return "interaction_possible";
-    case "weak":
-      return "capability_detected";
+    case 'strong':
+      return 'execution_succeeded';
+    case 'medium':
+      return 'interaction_possible';
+    case 'weak':
+      return 'capability_detected';
   }
 }
 
@@ -109,18 +109,18 @@ export function computeActivationState(evidence: EvidenceArtifact[]): Activation
 
   for (const e of evidence) {
     // Skip negative/counter-evidence — it doesn't contribute to activation progress
-    if (e.stage === "negative") continue;
+    if (e.stage === 'negative') continue;
 
     // Any non-negative evidence means we at least detected the capability
     hasCapability = true;
 
     // execution_attempted and deeper stages count as an attempt
-    if (e.stage === "execution_attempted" || e.stage === "execution_succeeded" || e.stage === "real_output_observed") {
+    if (e.stage === 'execution_attempted' || e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') {
       hasAttempt = true;
     }
 
     // Only the final stages count as success
-    if (e.stage === "execution_succeeded" || e.stage === "real_output_observed") {
+    if (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') {
       hasSuccessOrRealOutput = true;
     }
   }
@@ -132,7 +132,7 @@ export function computeActivationState(evidence: EvidenceArtifact[]): Activation
 // Used by the learning save gate — only save learnings when we have
 // concrete execution evidence, not just UI presence.
 export function isStrongExecution(e: EvidenceArtifact): boolean {
-  return e.strength === "strong" && (e.stage === "execution_succeeded" || e.stage === "real_output_observed");
+  return e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed');
 }
 
 // ============================================
@@ -160,16 +160,16 @@ export interface InteractivityAnalysis {
 
 // ARIA roles that represent INPUT elements — things users FILL with data.
 // A page with zero inputs has nothing to "fill" — strongest signal of static site.
-const INPUT_ROLES = new Set(["textbox", "searchbox", "combobox", "slider", "spinbutton"]);
+const INPUT_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'slider', 'spinbutton']);
 
 // ARIA roles that represent ACTION elements — things users DO (not navigate).
 // Counted for context, but the stale UI rule only checks inputs + API calls.
 // A "Mute Music" button is an action, but it doesn't prove backend functionality.
-const ACTION_ROLES = new Set(["button", "checkbox", "radio", "switch"]);
+const ACTION_ROLES = new Set(['button', 'checkbox', 'radio', 'switch']);
 
 // ARIA roles that represent NAVIGATION — just moving between pages/tabs.
 // Not evidence of functionality. A site with only nav links is static display.
-const NAVIGATION_ROLES = new Set(["link", "tab", "menuitem", "option"]);
+const NAVIGATION_ROLES = new Set(['link', 'tab', 'menuitem', 'option']);
 
 // Compute the interactivity analysis from a refs Map (from SnapshotResult.refs).
 // No LLM calls — pure classification of the existing snapshot data.
@@ -236,7 +236,7 @@ export interface OpusResponse {
 
 // Output from the Judge agent.
 export interface JudgeVerdict {
-  status: "verified" | "larp" | "retry"; // The verdict
+  status: 'verified' | 'larp' | 'retry'; // The verdict
   evidence: string; // Concise summary (under 150 chars)
   detail: string; // Nuance: "fully functional", "exists but broken", etc.
   feedback?: string; // If retry: specific instructions for the Investigator

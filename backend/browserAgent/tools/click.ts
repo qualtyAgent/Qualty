@@ -16,17 +16,17 @@
 // investigator still references old refs. The fresh snapshot is returned
 // as updatedSnapshot so the investigator loop can update its state.
 
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // RefEntry type for resolving @eN refs to Playwright locators
 // SnapshotResult returned when a stale-ref refresh happens
-import { RefEntry, SnapshotResult } from "../types";
+import { RefEntry, SnapshotResult } from '../types';
 
 // extractDOM for stale-ref auto-recovery — takes a fresh aria snapshot
-import { extractDOM } from "../utils/domSummary";
+import { extractDOM } from '../utils/domSummary';
 
 // VerifyLogger for logging stale-ref recovery events
-import { VerifyLogger } from "../logger";
+import { VerifyLogger } from '../logger';
 
 // Click result type — extends the base tool result with optional updatedSnapshot.
 // When a stale ref triggers a snapshot refresh, updatedSnapshot is set so the
@@ -85,7 +85,7 @@ export async function executeClick(
       const locator = page.getByRole(entry.role as any, { name: entry.name, exact: false }).nth(entry.nth);
       await locator.click({ timeout: 3000 });
       // Wait for the page to settle after clicking (navigation, SPA routing, etc.)
-      await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
+      await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
       // Extra short wait for dynamic content that loads after DOM is ready
       await page.waitForTimeout(300);
       return {
@@ -106,7 +106,7 @@ export async function executeClick(
     try {
       const locator = page.getByRole(role as any, { name: text, exact: false }).first();
       await locator.click({ timeout: 3000 });
-      await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
+      await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(300);
       return {
         text: `Clicked ${role} "${text}". Page updated. Current URL: ${page.url()}`,
@@ -125,7 +125,7 @@ export async function executeClick(
     try {
       const locator = page.getByText(text, { exact: false }).first();
       await locator.click({ timeout: 3000 });
-      await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
+      await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(300);
       return {
         text: `Clicked "${text}". Page updated. Current URL: ${page.url()}`,
@@ -138,9 +138,9 @@ export async function executeClick(
   }
 
   // Build a descriptive error message showing what was tried
-  const tried = [ref && `ref ${ref}`, role && `role: ${role}`, text && `text: "${text}"`].filter(Boolean).join(", ");
+  const tried = [ref && `ref ${ref}`, role && `role: ${role}`, text && `text: "${text}"`].filter(Boolean).join(', ');
   return {
-    text: `Could not find or click element (tried: ${tried || "no valid input"}).`,
+    text: `Could not find or click element (tried: ${tried || 'no valid input'}).`,
     guidanceRequested: false,
     updatedSnapshot,
   };

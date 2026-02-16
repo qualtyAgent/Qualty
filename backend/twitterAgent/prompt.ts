@@ -6,16 +6,16 @@
 // the response into validated ExtractedClaim objects.
 
 // Config constants
-import { anthropic, LLM_TIMEOUT } from "./config";
+import { anthropic, LLM_TIMEOUT } from './config';
 
 // Local types
-import { RawClaim, ModelResult } from "./types";
+import { RawClaim, ModelResult } from './types';
 
 // Retry wrapper for transient LLM failures
-import { withRetry } from "./utils";
+import { withRetry } from './utils';
 
 // Shared types from the backend root
-import { ExtractedClaim } from "../types";
+import { ExtractedClaim } from '../types';
 
 // ============================================
 // System prompt for Claude Sonnet
@@ -193,9 +193,9 @@ export function buildUserMessage(bio: string, tweets: string[]): string {
   const parts: string[] = [];
   parts.push(`Bio: ${bio}`);
   // Number each tweet so the LLM can reference them if needed
-  const tweetBlock = tweets.map((t, i) => `Tweet ${i + 1}: ${t}`).join("\n\n");
+  const tweetBlock = tweets.map((t, i) => `Tweet ${i + 1}: ${t}`).join('\n\n');
   if (tweetBlock) parts.push(`Recent tweets:\n${tweetBlock}`);
-  return parts.join("\n\n");
+  return parts.join('\n\n');
 }
 
 // ============================================
@@ -223,7 +223,7 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
             model,
             max_tokens: 2048,
             system: SYSTEM_PROMPT,
-            messages: [{ role: "user", content: userMessage }],
+            messages: [{ role: 'user', content: userMessage }],
           }),
           timeoutPromise,
         ]);
@@ -233,12 +233,12 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
     }, `${model} extraction`);
 
     // Extract the text content from the response
-    let text = response.content[0].type === "text" ? response.content[0].text : "";
+    let text = response.content[0].type === 'text' ? response.content[0].text : '';
 
     // Strip markdown code fences if the LLM wraps its JSON in ```json ... ```
     text = text
-      .replace(/^```(?:json)?\s*\n?/i, "")
-      .replace(/\n?```\s*$/i, "")
+      .replace(/^```(?:json)?\s*\n?/i, '')
+      .replace(/\n?```\s*$/i, '')
       .trim();
 
     // Parse the JSON response
@@ -251,15 +251,15 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
     const claims: ExtractedClaim[] = rawClaims
       .filter(
         (c): c is RawClaim & { claim: string; verify: string } =>
-          !!c && typeof c.claim === "string" && typeof c.verify === "string",
+          !!c && typeof c.claim === 'string' && typeof c.verify === 'string',
       )
       .map((c) => ({
         claim: c.claim,
-        mentions: typeof c.mentions === "number" ? c.mentions : 0,
+        mentions: typeof c.mentions === 'number' ? c.mentions : 0,
         verify: c.verify,
         // Parse details array — filter to only valid strings, omit if empty
         ...(Array.isArray(c.details) && c.details.length > 0
-          ? { details: c.details.filter((d): d is string => typeof d === "string" && d.trim().length > 0) }
+          ? { details: c.details.filter((d): d is string => typeof d === 'string' && d.trim().length > 0) }
           : {}),
       }));
 

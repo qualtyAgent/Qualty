@@ -18,7 +18,7 @@
 // Import Playwright types. Browser is the main browser instance,
 // BrowserContext is an isolated "incognito window", and Page is a
 // single tab within a context.
-import { chromium, Browser, BrowserContext, Page } from "playwright";
+import { chromium, Browser, BrowserContext, Page } from 'playwright';
 
 // ============================================
 // Debug mode — watch the browser agent in real time
@@ -31,7 +31,7 @@ import { chromium, Browser, BrowserContext, Page } from "playwright";
 //     clicks and scrolls happen slowly enough to follow with your eyes
 //
 // Default is headless (invisible) for production/normal use.
-const VISIBLE = process.env.BROWSER_VISIBLE === "true";
+const VISIBLE = process.env.BROWSER_VISIBLE === 'true';
 
 // ============================================
 // Lazy singleton browser instance
@@ -48,7 +48,7 @@ let browser: Browser | null = null;
 // Some sites block requests from headless browsers — a normal-looking
 // user-agent helps avoid that. This is Chrome 120 on macOS.
 const USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 // ============================================
 // getPage() — Get a fresh browser page
@@ -68,12 +68,12 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
   // enough to follow visually. Without slowMo the actions happen
   // in milliseconds and you'd barely see anything.
   if (!browser) {
-    console.log(`[Browser] Launching Chromium (${VISIBLE ? "visible" : "headless"})...`);
+    console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
     browser = await chromium.launch({
       headless: !VISIBLE, // false = visible window, true = invisible background
       slowMo: VISIBLE ? 500 : 0, // 500ms delay between actions when visible
     });
-    console.log("[Browser] Chromium ready");
+    console.log('[Browser] Chromium ready');
   }
 
   // Create a new BrowserContext — this is like opening a new
@@ -84,7 +84,7 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
     deviceScaleFactor: 1, // Force 1x — prevents Retina 2x screenshots (4× pixels)
     userAgent: USER_AGENT, // Use our realistic user-agent string
     ignoreHTTPSErrors: true, // Don't fail on self-signed SSL certificates
-    permissions: ["clipboard-read", "clipboard-write"], // Allow clipboard access for v2 output extraction
+    permissions: ['clipboard-read', 'clipboard-write'], // Allow clipboard access for v2 output extraction
   });
 
   // Open a new page (tab) inside this context
@@ -94,7 +94,7 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
   // Some websites show popups that would block our navigation.
   // page.on() registers an event handler — every time a dialog appears,
   // we immediately dismiss it.
-  page.on("dialog", (dialog) => dialog.dismiss().catch(() => {}));
+  page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
 
   return { page, context };
 }
@@ -120,9 +120,9 @@ export async function closePage(context: BrowserContext): Promise<void> {
 // Kills the Chromium process completely to free system resources.
 export async function closeBrowser(): Promise<void> {
   if (browser) {
-    console.log("[Browser] Shutting down Chromium...");
+    console.log('[Browser] Shutting down Chromium...');
     await browser.close();
     browser = null; // Reset so getPage() would re-launch if needed
-    console.log("[Browser] Chromium closed");
+    console.log('[Browser] Chromium closed');
   }
 }

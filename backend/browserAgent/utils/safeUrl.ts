@@ -6,5 +6,5 @@
 
 // Ensure a URL starts with a protocol. Defaults to https:// if missing.
 export function ensureHttps(url: string): string {
-  return url.startsWith("http") ? url : "https://" + url;
+  return url.startsWith('http') ? url : 'https://' + url;
 }

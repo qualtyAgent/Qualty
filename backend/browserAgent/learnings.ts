@@ -6,20 +6,20 @@
 // scored with decay on failure, and pruned when score drops too low.
 
 // Node.js file system for reading/writing the learnings JSON file
-import fs from "fs";
-import path from "path";
+import fs from 'fs';
+import path from 'path';
 
 // Config constants
-import { MAX_LEARNINGS, LEARNINGS_FILE } from "./config";
+import { MAX_LEARNINGS, LEARNINGS_FILE } from './config';
 
 // Learning type definition
-import { Learning } from "./types";
+import { Learning } from './types';
 
 // Load all learnings from the JSON file. Returns empty array if file doesn't exist.
 export function loadLearnings(): Learning[] {
   try {
     if (fs.existsSync(LEARNINGS_FILE)) {
-      const raw = fs.readFileSync(LEARNINGS_FILE, "utf-8");
+      const raw = fs.readFileSync(LEARNINGS_FILE, 'utf-8');
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
     }

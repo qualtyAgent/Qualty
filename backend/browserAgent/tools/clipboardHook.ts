@@ -9,20 +9,20 @@
 // This is injected deterministically (no LLM) whenever the click target contains "Copy".
 // The captured string is then used for evidence emission (FIX 4).
 
-import { Page } from "playwright";
-import { VerifyLogger } from "../logger";
+import { Page } from 'playwright';
+import { VerifyLogger } from '../logger';
 
 // Check if a click target label contains "Copy" (case-insensitive).
 // Used to decide whether to inject the clipboard hook before clicking.
 export function isCopyAction(label: string): boolean {
-  return label.toLowerCase().includes("copy");
+  return label.toLowerCase().includes('copy');
 }
 
 // Inject the clipboard.writeText monkeypatch BEFORE a Copy click.
 // Stores the last written string in window.__lastCopiedText so we can
 // read it after the click without needing clipboard read permissions.
 export async function injectClipboardHook(page: Page, vlog: VerifyLogger): Promise<void> {
-  vlog.log("  [CLIPBOARD_HOOK_ENABLED] injecting writeText interceptor");
+  vlog.log('  [CLIPBOARD_HOOK_ENABLED] injecting writeText interceptor');
   try {
     await page.evaluate(`
       (() => {
@@ -55,11 +55,11 @@ export async function injectClipboardHook(page: Page, vlog: VerifyLogger): Promi
 export async function readCapturedClipboard(page: Page, vlog: VerifyLogger): Promise<string | null> {
   try {
     const captured = await page.evaluate(`window.__lastCopiedText || null`);
-    if (captured && typeof captured === "string" && captured.length > 0) {
-      vlog.log(`  [CLIPBOARD_CAPTURED] ${captured.slice(0, 200)}${captured.length > 200 ? "..." : ""}`);
+    if (captured && typeof captured === 'string' && captured.length > 0) {
+      vlog.log(`  [CLIPBOARD_CAPTURED] ${captured.slice(0, 200)}${captured.length > 200 ? '...' : ''}`);
       return captured;
     }
-    vlog.log("  [CLIPBOARD_CAPTURED] nothing captured (null or empty)");
+    vlog.log('  [CLIPBOARD_CAPTURED] nothing captured (null or empty)');
     return null;
   } catch (err: any) {
     vlog.log(`  [CLIPBOARD_CAPTURED] read failed: ${err.message}`);

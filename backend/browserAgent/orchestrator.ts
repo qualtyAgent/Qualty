@@ -6,13 +6,13 @@
 // Preflight → Strategist → Investigator → Judge pipeline.
 
 // Anthropic SDK types (for message building)
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic from '@anthropic-ai/sdk';
 
 // Playwright types
-import { Page, BrowserContext } from "playwright";
+import { Page, BrowserContext } from 'playwright';
 
 // Our Playwright browser management (lazy singleton)
-import { getPage, closePage } from "../browser";
+import { getPage, closePage } from '../browser';
 
 // Config constants
 import {
@@ -28,7 +28,7 @@ import {
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
   SKIP_STRATEGIST,
-} from "./config";
+} from './config';
 
 // Internal types — includes activation helpers for the learning save gate
 import {
@@ -42,32 +42,32 @@ import {
   VerifyClaim,
   PreflightReport,
   analyzeInteractivity,
-} from "./types";
+} from './types';
 
 // Logger
-import { VerifyLogger } from "./logger";
+import { VerifyLogger } from './logger';
 
 // Learning system
-import { loadLearnings, saveLearning, findRelevantLearnings, updateLearningScore, randomId } from "./learnings";
+import { loadLearnings, saveLearning, findRelevantLearnings, updateLearningScore, randomId } from './learnings';
 
 // Preflight
-import { runPreflight } from "./preflight";
+import { runPreflight } from './preflight';
 
 // Agent calls — isOutputExpected checks if claim.verify mentions output artifacts
-import { callStrategist, callJudge, callOpusAdvisor, isOutputExpected } from "./agents";
+import { callStrategist, callJudge, callOpusAdvisor, isOutputExpected } from './agents';
 
 // Investigator loop
-import { runInvestigatorLoop } from "./investigator";
+import { runInvestigatorLoop } from './investigator';
 
 // Utils
-import { takeScreenshot } from "./utils/screenshot";
-import { extractDOM } from "./utils/domSummary";
-import { ensureHttps } from "./utils/safeUrl";
+import { takeScreenshot } from './utils/screenshot';
+import { extractDOM } from './utils/domSummary';
+import { ensureHttps } from './utils/safeUrl';
 
 // Ambient page monitors — passive console error + network request tracking.
 // Attached once at page creation, collect signals throughout the investigation.
 // No LLM calls, no latency — just background listeners.
-import { ConsoleMonitor, NetworkMonitor, PageMonitors } from "./utils/pageMonitors";
+import { ConsoleMonitor, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
 
 // ============================================
 // verifySingleClaim — full orchestration for one claim
@@ -132,7 +132,7 @@ async function verifySingleClaim(
     // Check if the browser is already on the same hostname at the base URL.
     // If so, skip the full page.goto() to save 3-5s per claim.
     // Only navigate if we're on a different host or a deep sub-page.
-    let currentHost = "";
+    let currentHost = '';
     try {
       currentHost = new URL(page.url()).hostname;
     } catch {
@@ -144,14 +144,14 @@ async function verifySingleClaim(
       vlog.log(`Same-site reuse: already at ${parsed.href} — skipping navigation`);
     } else {
       vlog.log(`Navigating to base URL: ${baseUrl}`);
-      await page.goto(parsed.href, { waitUntil: "domcontentloaded", timeout: PAGE_LOAD_TIMEOUT });
+      await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
     }
 
     // Freeze animations for stable screenshots (only if not already injected by verifyClaims)
     if (!cachedPreflight) {
       await page.addStyleTag({
         content:
-          "*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }",
+          '*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }',
       });
       await page.waitForTimeout(300);
     }
@@ -166,8 +166,8 @@ async function verifySingleClaim(
       return {
         result: {
           claim: claim.claim,
-          status: "inconclusive" as ClaimStatus,
-          evidence: "Website behind Cloudflare protection — could not access",
+          status: 'inconclusive' as ClaimStatus,
+          evidence: 'Website behind Cloudflare protection — could not access',
         },
         opusUsed: false,
         evidence: [],
@@ -196,26 +196,26 @@ async function verifySingleClaim(
     const initialDOM = initialSnapshot.full;
 
     // Log aria snapshot info — helps debug what the LLM sees on the page
-    const snapshotLines = initialDOM.split("\n").length;
+    const snapshotLines = initialDOM.split('\n').length;
     const snapshotChars = initialDOM.length;
-    const isTruncated = initialDOM.includes("[... truncated");
-    const isUnavailable = initialDOM.includes("[aria snapshot unavailable]");
+    const isTruncated = initialDOM.includes('[... truncated');
+    const isUnavailable = initialDOM.includes('[aria snapshot unavailable]');
     vlog.log(
-      `Aria snapshot: ${snapshotChars} chars, ${snapshotLines} lines, ${initialSnapshot.refs.size} interactive refs, hash=${initialSnapshot.hash}${isTruncated ? " (TRUNCATED)" : ""}${isUnavailable ? " (UNAVAILABLE)" : ""}`,
+      `Aria snapshot: ${snapshotChars} chars, ${snapshotLines} lines, ${initialSnapshot.refs.size} interactive refs, hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable ? ' (UNAVAILABLE)' : ''}`,
     );
     // Log a compact preview — first 5 meaningful YAML lines (skip Page/URL header)
     const snapshotPreview = initialDOM
-      .split("\n")
-      .filter((l) => l.startsWith("- ") || l.startsWith("  - "))
+      .split('\n')
+      .filter((l) => l.startsWith('- ') || l.startsWith('  - '))
       .slice(0, 5)
-      .join("\n");
+      .join('\n');
     if (snapshotPreview) vlog.log(`Snapshot preview:\n${snapshotPreview}`);
 
     // ---- 4. Find relevant learnings ----
     const relevantLearnings = findRelevantLearnings(claim.claim, learnings);
     usedLearningIds = relevantLearnings.map((l) => l.id);
     if (relevantLearnings.length > 0) {
-      vlog.log(`Relevant learnings: ${relevantLearnings.map((l) => l.site_pattern).join(", ")}`);
+      vlog.log(`Relevant learnings: ${relevantLearnings.map((l) => l.site_pattern).join(', ')}`);
     }
 
     // ---- 4b. Stale UI short-circuit ----
@@ -224,7 +224,7 @@ async function verifySingleClaim(
     // and go straight to Judge with negative evidence. Saves ~$0.11 + 25 seconds.
     // Hoist strategy + investigatorResult declarations so they're accessible
     // in the retry path below. In the stale UI path they stay at defaults.
-    let strategy: string = "";
+    let strategy: string = '';
     let investigatorResult: Awaited<ReturnType<typeof runInvestigatorLoop>> | null = null;
 
     const initialInteractivity = analyzeInteractivity(initialSnapshot.refs);
@@ -236,7 +236,7 @@ async function verifySingleClaim(
     if (isStaleUI) {
       // No inputs to fill, no API endpoints, no JS framework → static HTML page.
       // No point running the Investigator — it would just scroll around reading text.
-      vlog.section("STALE UI SHORT-CIRCUIT");
+      vlog.section('STALE UI SHORT-CIRCUIT');
       vlog.log(
         `Skipping Investigator — inputs=${initialInteractivity.inputCount} ` +
           `endpoints=${preflight.knownEndpoints.length} tech=${preflight.techSignals.length}`,
@@ -244,15 +244,15 @@ async function verifySingleClaim(
 
       // Inject strong negative evidence — deterministic, no LLM needed
       evidence.push({
-        type: "negative",
-        stage: "negative",
+        type: 'negative',
+        stage: 'negative',
         claim_fragment: claim.claim,
         location: page.url(),
         payload:
-          "Stale UI detected: zero input fields, zero API endpoints, " +
-          "no JavaScript framework. Page displays only static/hardcoded content " +
-          "with no way to fill inputs, trigger actions, or connect to a backend.",
-        strength: "strong",
+          'Stale UI detected: zero input fields, zero API endpoints, ' +
+          'no JavaScript framework. Page displays only static/hardcoded content ' +
+          'with no way to fill inputs, trigger actions, or connect to a backend.',
+        strength: 'strong',
       });
     } else {
       // ---- 5. Call Strategist (or bypass with raw preflight) ----
@@ -264,21 +264,21 @@ async function verifySingleClaim(
         // 66-line system prompt already contains detailed activation instructions,
         // input acquisition ladder, and evidence rules.
         const preflightText = [
-          `Tech: ${preflight.techSignals.join(", ") || "unknown"}`,
-          `Nav links: ${preflight.navLinks.join(" | ") || "none"}`,
-          `Footer links: ${preflight.footerLinks.join(" | ") || "none"}`,
-          `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(", ") || "none"}`,
-          `Auth hints: ${preflight.authHints.join(", ") || "none"}`,
-          `Cloudflare: ${preflight.cloudflare ? "YES — may be blocked" : "no"}`,
-        ].join("\n");
+          `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
+          `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
+          `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
+          `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
+          `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
+          `Cloudflare: ${preflight.cloudflare ? 'YES — may be blocked' : 'no'}`,
+        ].join('\n');
 
         const learningsText =
           relevantLearnings.length > 0
-            ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join("\n")
-            : "No relevant learnings.";
+            ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join('\n')
+            : 'No relevant learnings.';
 
         strategy = `PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}`;
-        vlog.section("STRATEGIST (skipped — raw preflight)");
+        vlog.section('STRATEGIST (skipped — raw preflight)');
         vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
       } else {
         const strategistResult = await callStrategist(
@@ -296,7 +296,7 @@ async function verifySingleClaim(
       }
 
       // ---- 6. Investigator loop (first run) ----
-      vlog.section("INVESTIGATOR (first run)");
+      vlog.section('INVESTIGATOR (first run)');
       investigatorResult = await runInvestigatorLoop(
         page,
         context,
@@ -347,11 +347,11 @@ async function verifySingleClaim(
         // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
         // If Opus has a strategy, give the Investigator more steps with guidance
         if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-          vlog.section("INVESTIGATOR (post-Opus guidance)");
+          vlog.section('INVESTIGATOR (post-Opus guidance)');
           // Inject Opus guidance into the conversation
           const guidanceMessage: Anthropic.Messages.MessageParam = {
-            role: "user",
-            content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nContinue your investigation following this guidance.`,
+            role: 'user',
+            content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\nContinue your investigation following this guidance.`,
           };
           const extendedMessages = [...investigatorResult.messages, guidanceMessage];
 
@@ -388,30 +388,30 @@ async function verifySingleClaim(
       if (monitors) {
         if (monitors.network.hasWebSocket()) {
           evidence.push({
-            type: "api",
-            stage: "real_output_observed",
+            type: 'api',
+            stage: 'real_output_observed',
             claim_fragment: claim.claim,
             location: page.url(),
-            payload: "Active WebSocket connection detected — live data streaming confirmed",
-            strength: "strong",
+            payload: 'Active WebSocket connection detected — live data streaming confirmed',
+            strength: 'strong',
           });
           vlog.log(`[MONITOR] WebSocket connection detected — strong positive signal`);
         }
         // Only flag excessive errors (>5) — a few console warnings are normal
         const totalConsoleErrors = monitors.console
           .getErrors()
-          .filter((e) => e.type === "error" || e.type === "pageerror");
+          .filter((e) => e.type === 'error' || e.type === 'pageerror');
         if (totalConsoleErrors.length > 5) {
           evidence.push({
-            type: "negative",
-            stage: "execution_attempted",
+            type: 'negative',
+            stage: 'execution_attempted',
             claim_fragment: claim.claim,
             location: page.url(),
             payload: `${totalConsoleErrors.length} console errors during investigation: ${totalConsoleErrors
               .slice(0, 3)
               .map((e) => e.text.slice(0, 80))
-              .join("; ")}`,
-            strength: "medium",
+              .join('; ')}`,
+            strength: 'medium',
           });
           vlog.log(`[MONITOR] ${totalConsoleErrors.length} console errors detected — possible broken app`);
         }
@@ -456,34 +456,34 @@ async function verifySingleClaim(
     // ---- 9. Handle Judge retry ----
     // Stale UI pages have nothing to investigate — retry would waste steps scrolling
     // around the same static page with no context. Force larp immediately.
-    if (isStaleUI && finalVerdict.status === "retry") {
+    if (isStaleUI && finalVerdict.status === 'retry') {
       vlog.log("Judge tried 'retry' on stale UI page — forcing 'larp'");
       finalVerdict = {
-        status: "larp",
+        status: 'larp',
         evidence: finalVerdict.evidence,
-        detail: "stale ui — no investigation possible",
+        detail: 'stale ui — no investigation possible',
       };
     }
 
-    if (finalVerdict.status === "retry" && finalVerdict.feedback) {
-      vlog.section("INVESTIGATOR (Judge retry)");
+    if (finalVerdict.status === 'retry' && finalVerdict.feedback) {
+      vlog.section('INVESTIGATOR (Judge retry)');
 
       // Strip any stale ref IDs (@e0, @e14, etc.) from Judge feedback.
       // Refs are per-snapshot and become invalid after page changes, so the
       // retry Investigator must target elements semantically, not by ref.
-      const sanitizedFeedback = finalVerdict.feedback.replace(/@e\d+/g, "[ref removed]");
+      const sanitizedFeedback = finalVerdict.feedback.replace(/@e\d+/g, '[ref removed]');
       vlog.log(`Judge feedback: ${sanitizedFeedback}`);
 
       // Take a FRESH snapshot before retry steps so the Investigator has
       // current refs. The Judge evaluation may have happened on a different
       // page state than where the Investigator left off.
-      vlog.log("Refreshing snapshot before retry steps");
+      vlog.log('Refreshing snapshot before retry steps');
       const retrySnapshot = await extractDOM(page);
       vlog.log(`Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`);
 
       // Build the retry message with sanitized feedback + fresh DOM context
       const feedbackMessage: Anthropic.Messages.MessageParam = {
-        role: "user",
+        role: 'user',
         content: `JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${sanitizedFeedback}\n\nFresh DOM snapshot (refs updated):\n${retrySnapshot.full}\n\nGather additional evidence addressing this feedback.`,
       };
       const retryMessages = [...(investigatorResult?.messages ?? []), feedbackMessage];
@@ -516,15 +516,15 @@ async function verifySingleClaim(
       const [retryJudgeScreenshot, retryJudgeSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
       // If Opus wasn't used yet and we still don't have strong evidence, escalate now
-      if (!opusUsed && !evidence.some((e) => e.strength === "strong")) {
-        vlog.log("Auto-escalating to Opus after retry (no strong evidence)");
+      if (!opusUsed && !evidence.some((e) => e.strength === 'strong')) {
+        vlog.log('Auto-escalating to Opus after retry (no strong evidence)');
         opusUsed = true;
-        const summary = evidence.map((e) => `${e.type}/${e.strength}: ${e.payload.slice(0, 100)}`).join("; ");
+        const summary = evidence.map((e) => `${e.type}/${e.strength}: ${e.payload.slice(0, 100)}`).join('; ');
         const opusResult = await callOpusAdvisor(
           claim,
           evidence,
           `Investigated and retried. Evidence: ${summary}`,
-          "Judge asked for more evidence but investigation is stuck",
+          'Judge asked for more evidence but investigation is stuck',
           page.url(),
           vlog,
         );
@@ -535,10 +535,10 @@ async function verifySingleClaim(
 
         // If Opus has a strategy and no verdict, run more Investigator steps
         if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-          vlog.section("INVESTIGATOR (post-Opus auto-escalation)");
+          vlog.section('INVESTIGATOR (post-Opus auto-escalation)');
           const guidanceMessage: Anthropic.Messages.MessageParam = {
-            role: "user",
-            content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`,
+            role: 'user',
+            content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
           };
           const postEscalationMessages = [...retryResult.messages, guidanceMessage];
 
@@ -629,7 +629,7 @@ async function verifySingleClaim(
     return {
       result: {
         claim: claim.claim,
-        status: "inconclusive" as ClaimStatus,
+        status: 'inconclusive' as ClaimStatus,
         evidence: `Verification error: ${err.message}`,
       },
       opusUsed,
@@ -697,16 +697,16 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   try {
     // Validate URL
     const parsed = new URL(ensureHttps(websiteUrl));
-    if (!["http:", "https:"].includes(parsed.protocol)) {
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
       return {
         verified: claims.map((c) => ({
           claim: c.claim,
-          status: "inconclusive" as ClaimStatus,
-          evidence: "Invalid URL scheme",
+          status: 'inconclusive' as ClaimStatus,
+          evidence: 'Invalid URL scheme',
         })),
         stepsUsed: 0,
         totalTimeMs: Date.now() - startTime,
-        error: "Invalid URL scheme — only http/https allowed",
+        error: 'Invalid URL scheme — only http/https allowed',
       };
     }
 
@@ -720,10 +720,10 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
     // Block fonts, media, and off-domain images (same as v1/v2)
     const targetHost = parsed.hostname;
-    await page.route("**/*", (route) => {
+    await page.route('**/*', (route) => {
       const type = route.request().resourceType();
-      if (type === "font" || type === "media") return route.abort();
-      if (type === "image") {
+      if (type === 'font' || type === 'media') return route.abort();
+      if (type === 'image') {
         try {
           const imgHost = new URL(route.request().url()).hostname;
           if (!imgHost.includes(targetHost) && !targetHost.includes(imgHost)) return route.abort();
@@ -735,7 +735,7 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     });
 
     // Dismiss dialogs automatically
-    page.on("dialog", (dialog) => dialog.dismiss().catch(() => {}));
+    page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
 
     // ---- Ambient page monitors: console errors + network API calls ----
     // Attach once — they passively collect signals throughout the entire session.
@@ -750,14 +750,14 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     // ---- Hoisted preflight: run once for the entire site ----
     // Navigate to base URL, inject animation freeze CSS, and run preflight.
     // All subsequent claims reuse this preflight result (same site, same tech stack).
-    vlog.section("PREFLIGHT (hoisted)");
+    vlog.section('PREFLIGHT (hoisted)');
     vlog.log(`Navigating to base URL: ${parsed.href}`);
-    await page.goto(parsed.href, { waitUntil: "domcontentloaded", timeout: PAGE_LOAD_TIMEOUT });
+    await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
 
     // Inject animation freeze CSS once — persists across navigations on the same page
     await page.addStyleTag({
       content:
-        "*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }",
+        '*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }',
     });
     await page.waitForTimeout(300);
 
@@ -765,12 +765,12 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
     // If Cloudflare blocks access, mark all claims as inconclusive immediately
     if (cachedPreflight.cloudflare) {
-      vlog.log("Cloudflare detected — all claims inconclusive");
+      vlog.log('Cloudflare detected — all claims inconclusive');
       return {
         verified: claims.map((c) => ({
           claim: c.claim,
-          status: "inconclusive" as ClaimStatus,
-          evidence: "Website behind Cloudflare protection — could not access",
+          status: 'inconclusive' as ClaimStatus,
+          evidence: 'Website behind Cloudflare protection — could not access',
         })),
         stepsUsed: 0,
         totalTimeMs: Date.now() - startTime,
@@ -786,8 +786,8 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
         for (let j = i; j < claims.length; j++) {
           results.push({
             claim: claims[j].claim,
-            status: "inconclusive" as ClaimStatus,
-            evidence: "Total verification timeout reached",
+            status: 'inconclusive' as ClaimStatus,
+            evidence: 'Total verification timeout reached',
           });
         }
         break;
@@ -839,7 +839,7 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       totalSteps += claimResult.sonnetCalls; // Each Sonnet call roughly = 1 step
 
       // Update learning scores for used learnings
-      const success = claimResult.result.status === "verified";
+      const success = claimResult.result.status === 'verified';
       for (const learningId of claimResult.usedLearningIds) {
         updateLearningScore(learningId, success);
       }
@@ -854,25 +854,25 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       if (
         claimResult.opusUsed &&
         claimResult.opusResponse?.learnable &&
-        (claimResult.result.status === "verified" || claimResult.result.status === "larp")
+        (claimResult.result.status === 'verified' || claimResult.result.status === 'larp')
       ) {
         // Build proof sketch from strong evidence
         const proofSketch = claimResult.evidence
-          .filter((e) => e.strength === "strong")
+          .filter((e) => e.strength === 'strong')
           .map((e) => `${e.type}: ${e.payload.slice(0, 150)}`)
-          .join("; ");
+          .join('; ');
 
         // Extract keywords from the claim for future matching
         const keywords = claims[i].claim
           .toLowerCase()
           .split(/\s+/)
-          .filter((w) => w.length > 3 && !["the", "and", "for", "with", "that", "this", "from"].includes(w));
+          .filter((w) => w.length > 3 && !['the', 'and', 'for', 'with', 'that', 'this', 'from'].includes(w));
 
         const newLearning: Learning = {
           id: randomId(),
           created: new Date().toISOString(),
           score: 1.0,
-          site_pattern: claimResult.opusResponse.learning_summary || "General verification pattern",
+          site_pattern: claimResult.opusResponse.learning_summary || 'General verification pattern',
           obstacle: claimResult.opusResponse.reasoning,
           solution: claimResult.opusResponse.strategy,
           proof_sketch: proofSketch,
@@ -889,7 +889,7 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     }
   } catch (err: any) {
     // Top-level error (browser launch, etc.)
-    console.error("[Verify-v3] Verification error:", err.message);
+    console.error('[Verify-v3] Verification error:', err.message);
     vlog.log(`FATAL ERROR: ${err.message}`);
 
     // Mark any unresolved claims as inconclusive
@@ -898,7 +898,7 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       if (!resolvedClaims.has(c.claim)) {
         results.push({
           claim: c.claim,
-          status: "inconclusive" as ClaimStatus,
+          status: 'inconclusive' as ClaimStatus,
           evidence: `Verification interrupted: ${err.message}`,
         });
       }
@@ -931,9 +931,9 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   const totalMs = Date.now() - startTime;
 
   // ---- Final log ----
-  vlog.section("FINAL RESULTS");
+  vlog.section('FINAL RESULTS');
   results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
-  vlog.log("");
+  vlog.log('');
   vlog.log(`Total: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims`);
   vlog.log(
     `Sonnet: ${totalSonnetCalls} calls, ${totalSonnetInputTokens} in + ${totalSonnetOutputTokens} out tokens, $${sonnetCost.toFixed(4)}`,

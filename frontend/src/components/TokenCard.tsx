@@ -1,7 +1,8 @@
 import React, { useState } from "react";
+
+import { Tier1Result, Token } from "../api/client";
+import { cleanUrl, formatUsd, shortenAddress } from "../utils";
 import { DomainBadge } from "./DomainBadge";
-import { cleanUrl, shortenAddress, formatUsd } from "../utils";
-import { Token, Tier1Result } from "../api/client";
 
 interface TokenCardProps {
   token: Token;
@@ -37,7 +38,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
   }
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-white/[0.08] p-5">
+    <div className="bg-surface-2 rounded-2xl border border-white/8 p-5">
       <div className="mb-4 flex gap-4">
         {/* Token image with rounded corners and a surface-3 fallback background.
             If the image fails to load, show the token symbol as a text fallback. */}
@@ -45,13 +46,13 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
           <img
             src={token.image}
             alt=""
-            className="bg-surface-3 h-16 w-16 flex-shrink-0 rounded-xl object-cover"
+            className="bg-surface-3 h-16 w-16 shrink-0 rounded-xl object-cover"
             onError={() => setImgError(true)}
           />
         ) : (
           <div
-            className="bg-surface-3 flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-xl text-lg
-              font-semibold text-gray-500"
+            className="bg-surface-3 flex h-16 w-16 shrink-0 items-center justify-center rounded-xl text-lg font-semibold
+              text-gray-500"
           >
             {token.symbol.slice(0, 2)}
           </div>
@@ -74,7 +75,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
                 target="_blank"
                 rel="noopener noreferrer"
                 className="bg-surface-3/60 rounded-md px-2 py-0.5 text-[11px] text-gray-400 transition-colors
-                  duration-150 hover:bg-white/[0.08] hover:text-gray-200"
+                  duration-150 hover:bg-white/8 hover:text-gray-200"
               >
                 {link.label}
               </a>
@@ -84,7 +85,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
       </div>
 
       {/* Token metadata row — address, market cap, liquidity */}
-      <div className="flex gap-4 border-t border-white/[0.06] pt-3 text-[11px] text-gray-500">
+      <div className="flex gap-4 border-t border-white/6 pt-3 text-[11px] text-gray-500">
         <span>{shortenAddress(token.address)}</span>
         <span>MCap {formatUsd(token.marketCap)}</span>
         <span>Liq {formatUsd(token.liquidity)}</span>

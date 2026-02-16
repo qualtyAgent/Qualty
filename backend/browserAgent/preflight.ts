@@ -5,15 +5,15 @@
 // from the page WITHOUT any LLM calls. Gives the Strategist a head start.
 
 // Playwright Page type
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // Internal types and logger
-import { PreflightReport } from "./types";
-import { VerifyLogger } from "./logger";
-import { ensureHttps } from "./utils/safeUrl";
+import { PreflightReport } from './types';
+import { VerifyLogger } from './logger';
+import { ensureHttps } from './utils/safeUrl';
 
 export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogger): Promise<PreflightReport> {
-  vlog.section("PREFLIGHT (deterministic)");
+  vlog.section('PREFLIGHT (deterministic)');
 
   const report: PreflightReport = {
     techSignals: [],
@@ -26,10 +26,10 @@ export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogg
 
   // --- Check for Cloudflare ---
   const title = await page.title();
-  if (title.toLowerCase().includes("just a moment")) {
+  if (title.toLowerCase().includes('just a moment')) {
     report.cloudflare = true;
-    report.authHints.push("cloudflare-challenge");
-    vlog.log("Cloudflare challenge detected");
+    report.authHints.push('cloudflare-challenge');
+    vlog.log('Cloudflare challenge detected');
     return report;
   }
 
@@ -88,23 +88,23 @@ export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogg
   report.footerLinks = domData.footerLinks.slice(0, 20);
   report.authHints = domData.authHints;
 
-  vlog.log(`Tech: ${report.techSignals.join(", ") || "none detected"}`);
+  vlog.log(`Tech: ${report.techSignals.join(', ') || 'none detected'}`);
   vlog.log(`Nav links: ${report.navLinks.length} found`);
   report.navLinks.forEach((l) => vlog.log(`  ${l}`));
   vlog.log(`Footer links: ${report.footerLinks.length} found`);
-  vlog.log(`Auth hints: ${report.authHints.join(", ") || "none"}`);
+  vlog.log(`Auth hints: ${report.authHints.join(', ') || 'none'}`);
 
   // --- Probe common API endpoints with HEAD requests ---
   // Try common paths to discover if the site has an API, GraphQL, OpenAPI docs, etc.
   const parsed = new URL(ensureHttps(baseUrl));
   const endpointsToProbe = [
-    "/api",
-    "/graphql",
-    "/swagger.json",
-    "/openapi.json",
-    "/sitemap.xml",
-    "/api/v1",
-    "/api/health",
+    '/api',
+    '/graphql',
+    '/swagger.json',
+    '/openapi.json',
+    '/sitemap.xml',
+    '/api/v1',
+    '/api/health',
   ];
 
   for (const ep of endpointsToProbe) {
@@ -116,7 +116,7 @@ export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogg
       const url = `${parsed.origin}${ep}`;
       const controller = new AbortController();
       timeout = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch(url, { method: "HEAD", signal: controller.signal });
+      const res = await fetch(url, { method: 'HEAD', signal: controller.signal });
       // Only record if the endpoint exists (not 404/405)
       if (res.status !== 404 && res.status !== 405) {
         report.knownEndpoints.push({ url: ep, status: res.status });

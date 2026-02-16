@@ -2,23 +2,23 @@
 // tools/dismissOverlay.ts — Dismiss popups, modals, cookie banners
 // ============================================
 
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // Execute the "dismiss_overlay" tool — dismiss cookie banners, modals,
 // consent dialogs, or any overlay blocking the page.
 export async function executeDismissOverlay(page: Page): Promise<{ text: string; guidanceRequested: boolean }> {
   // Try common dismiss button texts
   const dismissTexts = [
-    "Accept",
-    "Accept All",
-    "Accept all cookies",
-    "Got it",
-    "I agree",
-    "Close",
-    "Dismiss",
-    "OK",
-    "×",
-    "✕",
+    'Accept',
+    'Accept All',
+    'Accept all cookies',
+    'Got it',
+    'I agree',
+    'Close',
+    'Dismiss',
+    'OK',
+    '×',
+    '✕',
   ];
   for (const text of dismissTexts) {
     try {
@@ -55,5 +55,5 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string;
     }
   }
 
-  return { text: "No overlay found to dismiss.", guidanceRequested: false };
+  return { text: 'No overlay found to dismiss.', guidanceRequested: false };
 }

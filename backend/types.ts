@@ -45,7 +45,7 @@ export interface VerifyClaim {
   verify: string; // Navigation hint, e.g. "Click Swap in nav, check for token input fields"
 }
 
-export type ClaimStatus = "verified" | "larp" | "inconclusive";
+export type ClaimStatus = 'verified' | 'larp' | 'inconclusive';
 
 export interface ClaimVerification {
   claim: string;

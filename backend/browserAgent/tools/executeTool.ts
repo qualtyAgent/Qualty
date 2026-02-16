@@ -5,37 +5,37 @@
 // Returns the tool result text, whether guidance was requested,
 // and optionally an updated SnapshotResult (from snapshot_interactive).
 
-import { Page, BrowserContext } from "playwright";
+import { Page, BrowserContext } from 'playwright';
 
 // Types and logger
-import { EvidenceArtifact, RefEntry, SnapshotResult } from "../types";
-import { VerifyLogger } from "../logger";
+import { EvidenceArtifact, RefEntry, SnapshotResult } from '../types';
+import { VerifyLogger } from '../logger';
 
 // Individual tool handlers
-import { executeClick } from "./click";
-import { executeTypeText } from "./typeText";
-import { executeScrollDown } from "./scrollDown";
-import { executeGotoUrl } from "./gotoUrl";
-import { executeReadPageText } from "./readPageText";
-import { executeHttpRequest } from "./httpRequest";
-import { executeRunJavascript } from "./runJavascript";
-import { executeOpenTab } from "./openTab";
-import { executeDismissOverlay } from "./dismissOverlay";
-import { executeReportEvidence } from "./reportEvidence";
-import { executeRequestGuidance } from "./requestGuidance";
-import { executeSnapshotInteractive } from "./snapshotInteractive";
+import { executeClick } from './click';
+import { executeTypeText } from './typeText';
+import { executeScrollDown } from './scrollDown';
+import { executeGotoUrl } from './gotoUrl';
+import { executeReadPageText } from './readPageText';
+import { executeHttpRequest } from './httpRequest';
+import { executeRunJavascript } from './runJavascript';
+import { executeOpenTab } from './openTab';
+import { executeDismissOverlay } from './dismissOverlay';
+import { executeReportEvidence } from './reportEvidence';
+import { executeRequestGuidance } from './requestGuidance';
+import { executeSnapshotInteractive } from './snapshotInteractive';
 
 // Post-action probe — runs deterministic checks after clicking action buttons
 // (Set, Save, Submit, Generate, Create, Copy, Export, Connect, Start)
-import { isActionLabel, runPostActionProbe } from "./postActionProbe";
+import { isActionLabel, runPostActionProbe } from './postActionProbe';
 
 // Clipboard hook — intercepts navigator.clipboard.writeText for Copy buttons
 // so we can capture the copied string without needing clipboard read permissions
-import { isCopyAction, injectClipboardHook, readCapturedClipboard } from "./clipboardHook";
+import { isCopyAction, injectClipboardHook, readCapturedClipboard } from './clipboardHook';
 
 // Ambient page monitors — passive console error + network request tracking.
 // After action button clicks, we check for new errors and API activity.
-import { PageMonitors, isCrashError, isHandledError, classifyNetworkResult } from "../utils/pageMonitors";
+import { PageMonitors, isCrashError, isHandledError, classifyNetworkResult } from '../utils/pageMonitors';
 
 // Tool result type — includes optional updatedSnapshot for snapshot_interactive.
 // When present, the investigator loop should update its current refs and hash.
@@ -60,7 +60,7 @@ export async function executeTool(
   // Without this, an unhandled error kills the entire claim verification mid-run.
   try {
     switch (toolName) {
-      case "click": {
+      case 'click': {
         // Log how the LLM targeted the element — ref, role, or text
         const clickRef = toolInput.ref as string | undefined;
         const clickRole = toolInput.role as string | undefined;
@@ -89,7 +89,7 @@ export async function executeTool(
         // If the click target looks like a Copy button, inject the clipboard.writeText
         // interceptor BEFORE the click so we can capture the copied string.
         // Determine the pre-click label for Copy detection.
-        const preClickLabel = clickRef && refMap.has(clickRef) ? refMap.get(clickRef)!.name : clickText || "";
+        const preClickLabel = clickRef && refMap.has(clickRef) ? refMap.get(clickRef)!.name : clickText || '';
         if (preClickLabel && isCopyAction(preClickLabel)) {
           await injectClipboardHook(page, vlog);
         }
@@ -98,7 +98,7 @@ export async function executeTool(
         // executeClick now returns updatedSnapshot when stale-ref recovery triggers a refresh.
         const clickResult = await executeClick(page, toolInput, refMap, vlog);
         // Log whether the click succeeded and which strategy worked
-        if (clickRef && clickResult.text.includes("→")) {
+        if (clickRef && clickResult.text.includes('→')) {
           vlog.log(`  [click] ref hit`);
         } else if (clickRole && clickResult.text.startsWith(`Clicked ${clickRole}`)) {
           vlog.log(`  [click] role-based hit`);
@@ -111,12 +111,12 @@ export async function executeTool(
         // Create, Copy, Export, Connect, Start), run a deterministic probe to detect
         // success signals (toasts, URL changes, output URLs) and auto-emit evidence.
         // Only runs if the click actually succeeded (result text starts with "Clicked").
-        const clickSucceeded = clickResult.text.startsWith("Clicked");
+        const clickSucceeded = clickResult.text.startsWith('Clicked');
         // Determine the action label from the resolved entry name, role+text, or plain text.
         // Check both original refMap and any refreshed snapshot from stale-ref recovery.
         const resolvedRefMap = clickResult.updatedSnapshot?.refs ?? refMap;
         const actionLabel =
-          clickRef && resolvedRefMap.has(clickRef) ? resolvedRefMap.get(clickRef)!.name : clickText || "";
+          clickRef && resolvedRefMap.has(clickRef) ? resolvedRefMap.get(clickRef)!.name : clickText || '';
         if (clickSucceeded && actionLabel && isActionLabel(actionLabel)) {
           await runPostActionProbe(page, evidence, urlBeforeClick, actionLabel, vlog);
         }
@@ -141,15 +141,15 @@ export async function executeTool(
           const crashErrors = newErrors.filter((e) => isCrashError(e.text));
           if (crashErrors.length > 0) {
             evidence.push({
-              type: "negative",
-              stage: "execution_attempted",
+              type: 'negative',
+              stage: 'execution_attempted',
               claim_fragment: actionLabel,
               location: page.url(),
               payload: `JS crash after "${actionLabel}": ${crashErrors
                 .map((e) => e.text)
-                .join("; ")
+                .join('; ')
                 .slice(0, 300)}`,
-              strength: "medium",
+              strength: 'medium',
             });
             vlog.log(`  [MONITOR] ${crashErrors.length} crash error(s) after "${actionLabel}"`);
           }
@@ -163,51 +163,51 @@ export async function executeTool(
             if (serverErrors.length > 0) {
               // 5xx = server is crashing — broken, not larp
               evidence.push({
-                type: "negative",
-                stage: "execution_attempted",
+                type: 'negative',
+                stage: 'execution_attempted',
                 claim_fragment: actionLabel,
                 location: page.url(),
                 payload: `Server error after "${actionLabel}": ${serverErrors
                   .map((c) => `${c.method} ${c.url} → ${c.status}`)
-                  .join("; ")
+                  .join('; ')
                   .slice(0, 300)}`,
-                strength: "medium",
+                strength: 'medium',
               });
-              vlog.log(`  [MONITOR] Server error(s): ${serverErrors.map((c) => `${c.status}`).join(", ")}`);
+              vlog.log(`  [MONITOR] Server error(s): ${serverErrors.map((c) => `${c.status}`).join(', ')}`);
             }
             if (clientErrors.length > 0) {
               // 4xx = backend exists and validated input — POSITIVE evidence!
               // "Not found", "Invalid input", "Insufficient balance" = feature works.
               evidence.push({
-                type: "api",
-                stage: "execution_succeeded",
+                type: 'api',
+                stage: 'execution_succeeded',
                 claim_fragment: actionLabel,
                 location: page.url(),
                 payload: `Backend validated input after "${actionLabel}": ${clientErrors
                   .map((c) => `${c.method} ${c.url} → ${c.status}`)
-                  .join("; ")
+                  .join('; ')
                   .slice(0, 300)}`,
-                strength: "strong",
+                strength: 'strong',
               });
               vlog.log(
-                `  [MONITOR] Backend validation (4xx): ${clientErrors.map((c) => `${c.status}`).join(", ")} — positive evidence`,
+                `  [MONITOR] Backend validation (4xx): ${clientErrors.map((c) => `${c.status}`).join(', ')} — positive evidence`,
               );
             }
             if (successes.length > 0) {
               // 2xx/3xx = API call succeeded — strong positive
               evidence.push({
-                type: "api",
-                stage: "execution_succeeded",
+                type: 'api',
+                stage: 'execution_succeeded',
                 claim_fragment: actionLabel,
                 location: page.url(),
                 payload: `API call succeeded after "${actionLabel}": ${successes
                   .map((c) => `${c.method} ${c.url} → ${c.status}`)
-                  .join("; ")
+                  .join('; ')
                   .slice(0, 300)}`,
-                strength: "strong",
+                strength: 'strong',
               });
               vlog.log(
-                `  [MONITOR] API success: ${successes.length} call(s) — ${successes.map((c) => `${c.status}`).join(", ")}`,
+                `  [MONITOR] API success: ${successes.length} call(s) — ${successes.map((c) => `${c.status}`).join(', ')}`,
               );
             }
 
@@ -216,7 +216,7 @@ export async function executeTool(
             // error message ("not found", "invalid", etc.), that's extra confirmation
             // the feature is functional — the backend correctly rejected the input.
             const networkVerdict = classifyNetworkResult(newApiCalls);
-            if (networkVerdict === "functional_negative" || networkVerdict === "functional") {
+            if (networkVerdict === 'functional_negative' || networkVerdict === 'functional') {
               // Check recent toasts for handled error patterns
               // Re-read toasts quickly (postActionProbe may have already captured them)
               try {
@@ -238,12 +238,12 @@ export async function executeTool(
                 const handledToast = toastTexts.find((t) => isHandledError(t));
                 if (handledToast) {
                   evidence.push({
-                    type: "api",
-                    stage: "execution_succeeded",
+                    type: 'api',
+                    stage: 'execution_succeeded',
                     claim_fragment: actionLabel,
                     location: page.url(),
                     payload: `Feature "${actionLabel}" is functional — backend returned handled response: "${handledToast.slice(0, 120)}"`,
-                    strength: "strong",
+                    strength: 'strong',
                   });
                   vlog.log(`  [MONITOR] Handled error toast: "${handledToast.slice(0, 60)}" — feature is functional`);
                 }
@@ -255,12 +255,12 @@ export async function executeTool(
             // No API calls fired after action button click — suspicious
             // Only emit as weak signal — some actions are purely client-side
             evidence.push({
-              type: "negative",
-              stage: "execution_attempted",
+              type: 'negative',
+              stage: 'execution_attempted',
               claim_fragment: actionLabel,
               location: page.url(),
               payload: `No API calls detected after clicking "${actionLabel}"`,
-              strength: "weak",
+              strength: 'weak',
             });
             vlog.log(`  [MONITOR] No API calls after "${actionLabel}" — weak negative signal`);
           }
@@ -275,27 +275,27 @@ export async function executeTool(
           if (copiedText) {
             // Emit strong evidence — we observed real output (the copied string)
             evidence.push({
-              type: "ui",
-              stage: "real_output_observed",
+              type: 'ui',
+              stage: 'real_output_observed',
               claim_fragment: preClickLabel,
               location: page.url(),
               payload: `Clipboard captured from "${preClickLabel}": ${copiedText.slice(0, 500)}`,
-              strength: "strong",
+              strength: 'strong',
             });
 
             // If the copied string looks like a URL, open it in a new tab to verify
             // that it actually loads and shows real content (not a 404 or error).
-            if (copiedText.startsWith("http")) {
+            if (copiedText.startsWith('http')) {
               vlog.log(`  [CLIPBOARD_CAPTURED] copied URL detected, opening in new tab: ${copiedText.slice(0, 100)}`);
               try {
                 const tabResult = await executeOpenTab(context, { url: copiedText });
                 evidence.push({
-                  type: "ui",
-                  stage: "real_output_observed",
+                  type: 'ui',
+                  stage: 'real_output_observed',
                   claim_fragment: `${preClickLabel} output URL`,
                   location: copiedText,
                   payload: `Opened copied URL: ${tabResult.text.slice(0, 400)}`,
-                  strength: "strong",
+                  strength: 'strong',
                 });
               } catch (err: any) {
                 vlog.log(`  [CLIPBOARD_CAPTURED] tab open failed: ${err.message}`);
@@ -307,7 +307,7 @@ export async function executeTool(
         return clickResult;
       }
 
-      case "type_text": {
+      case 'type_text': {
         // Log how the LLM targeted the input
         const typeRef = toolInput.ref as string | undefined;
         const typeRole = toolInput.role as string | undefined;
@@ -329,34 +329,34 @@ export async function executeTool(
         return await executeTypeText(page, toolInput, refMap, vlog);
       }
 
-      case "scroll_down":
+      case 'scroll_down':
         return await executeScrollDown(page);
 
-      case "goto_url":
+      case 'goto_url':
         return await executeGotoUrl(page, toolInput);
 
-      case "read_page_text":
+      case 'read_page_text':
         return await executeReadPageText(page, toolInput);
 
-      case "http_request":
+      case 'http_request':
         return await executeHttpRequest(toolInput);
 
-      case "run_javascript":
+      case 'run_javascript':
         return await executeRunJavascript(page, toolInput, vlog);
 
-      case "open_tab":
+      case 'open_tab':
         return await executeOpenTab(context, toolInput);
 
-      case "dismiss_overlay":
+      case 'dismiss_overlay':
         return await executeDismissOverlay(page);
 
-      case "report_evidence":
+      case 'report_evidence':
         return await executeReportEvidence(toolInput, evidence, vlog);
 
-      case "request_guidance":
+      case 'request_guidance':
         return await executeRequestGuidance(toolInput, vlog);
 
-      case "snapshot_interactive": {
+      case 'snapshot_interactive': {
         // Fresh snapshot requested — return full annotated YAML + updated refs.
         // The investigator loop picks up updatedSnapshot to refresh its state.
         vlog.log(`  [snapshot_interactive] Taking fresh aria snapshot`);

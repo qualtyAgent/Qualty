@@ -8,11 +8,12 @@
 // 3. Making the API call when the user submits a token address
 // 4. Conditionally rendering the right UI (loading spinner / error / results)
 
-import React, { useState, useRef, useEffect, type SubmitEvent } from "react";
-import { checkToken, CheckResult, testVerify } from "./api/client";
+import React, { useEffect, useRef, useState, type SubmitEvent } from "react";
+
+import { CheckResult, checkToken, testVerify } from "./api/client";
+import { ClaimVerification } from "./components/ClaimVerification";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
-import { ClaimVerification } from "./components/ClaimVerification";
 
 const App: React.FC = () => {
   // ============================================
@@ -117,15 +118,15 @@ const App: React.FC = () => {
       {/* === Header bar === */}
       {/* Surface-1 background with a subtle border gives the header its own layer,
           creating visual separation from the page content. */}
-      <header className="bg-surface-1/80 border-b border-white/[0.06] px-6 py-4 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[640px] items-center gap-2">
+      <header className="bg-surface-1/80 border-b border-white/6 px-6 py-4 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-160 items-center gap-2">
           <h1 className="text-brand text-lg font-bold tracking-tight">LarpScan</h1>
-          <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-gray-500">beta</span>
+          <span className="rounded-full bg-white/6 px-2 py-0.5 text-[10px] font-medium text-gray-500">beta</span>
         </div>
       </header>
 
       {/* === Main content area === */}
-      <main className="mx-auto max-w-[640px] px-4 pt-14 pb-16">
+      <main className="mx-auto max-w-160 px-4 pt-14 pb-16">
         {/* === Hero section === */}
         <div className="mb-10 text-center">
           <h2 className="mb-3 text-[32px] font-bold tracking-tight text-white">
@@ -163,15 +164,15 @@ const App: React.FC = () => {
               autoComplete="off"
               spellCheck={false}
               required
-              className="input-glow bg-surface-2 focus:border-brand/40 flex-1 rounded-xl border border-white/[0.08] px-4
-                py-3 font-mono text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
+              className="input-glow bg-surface-2 focus:border-brand/40 flex-1 rounded-xl border border-white/8 px-4 py-3
+                font-mono text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading}
               className="btn-glow bg-brand rounded-xl px-6 py-3 text-sm font-semibold text-white transition-all
-                duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
-                disabled:text-gray-500 disabled:shadow-none"
+                duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/6 disabled:text-gray-500
+                disabled:shadow-none"
             >
               {loading ? "Checking..." : "Check"}
             </button>
@@ -189,12 +190,12 @@ const App: React.FC = () => {
               autoComplete="off"
               spellCheck={false}
               required
-              className="input-glow bg-surface-2 focus:border-brand/40 rounded-xl border border-white/[0.08] px-4 py-3
+              className="input-glow bg-surface-2 focus:border-brand/40 rounded-xl border border-white/8 px-4 py-3
                 text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
             />
             {/* Structured claims (from "Send to Browser Agent") or manual textarea */}
             {structuredClaims ? (
-              <div className="bg-surface-2 rounded-xl border border-white/[0.08] p-3">
+              <div className="bg-surface-2 rounded-xl border border-white/8 p-3">
                 {/* Header with count + clear button */}
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-[11px] font-medium text-gray-400">
@@ -260,7 +261,7 @@ Verify the site has a working bridge between chains`}
         {/* Stays visible after the check completes so the user can review
             the full pipeline. Only hidden when a NEW search starts. */}
         {logs.length > 0 && (
-          <div className="bg-surface-2 mb-4 rounded-xl border border-white/[0.06] p-4">
+          <div className="bg-surface-2 mb-4 rounded-xl border border-white/6 p-4">
             {/* Spinner + status header */}
             <div className="mb-3 flex items-center gap-2">
               {loading ? (
@@ -276,7 +277,7 @@ Verify the site has a working bridge between chains`}
               )}
             </div>
             {/* Scrollable log container with custom scrollbar styling */}
-            <div className="custom-scrollbar max-h-[220px] overflow-y-auto">
+            <div className="custom-scrollbar max-h-55 overflow-y-auto">
               {logs.map((line, i) => (
                 <div key={i} className="font-mono text-[11px] leading-5 text-gray-500">
                   <span className="mr-2 text-gray-600/60 select-none">{String(i + 1).padStart(2, "0")}</span>

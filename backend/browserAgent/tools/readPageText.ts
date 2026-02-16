@@ -2,7 +2,7 @@
 // tools/readPageText.ts — Read visible text from the page
 // ============================================
 
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // Execute the "read_page_text" tool — read visible text.
 // Without 'near', returns full page text (truncated).
@@ -16,7 +16,7 @@ export async function executeReadPageText(
     // JSON.stringify escapes quotes and control characters, but does NOT escape
     // backticks or ${. Both can break template literals. We manually escape them
     // so the resulting string is safe to interpolate into page.evaluate().
-    const escapedNear = near ? JSON.stringify(near).replace(/`/g, "\\`").replace(/\$\{/g, "\\${") : "null";
+    const escapedNear = near ? JSON.stringify(near).replace(/`/g, '\\`').replace(/\$\{/g, '\\${') : 'null';
     const text = (await page.evaluate(`
       (() => {
         const near = ${escapedNear};

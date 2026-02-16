@@ -5,10 +5,10 @@
 // call the Anthropic API for each agent. Also includes parseJSON helper.
 
 // Anthropic SDK for calling Claude
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic from '@anthropic-ai/sdk';
 
 // Config constants
-import { anthropic, SONNET_MODEL, OPUS_MODEL, OPUS_TIMEOUT } from "./config";
+import { anthropic, SONNET_MODEL, OPUS_MODEL, OPUS_TIMEOUT } from './config';
 
 // Internal types — includes computeActivationState for deterministic Judge overrides
 import {
@@ -21,10 +21,10 @@ import {
   VerifyClaim,
   computeActivationState,
   InteractivityAnalysis,
-} from "./types";
+} from './types';
 
 // Logger for debug output
-import { VerifyLogger } from "./logger";
+import { VerifyLogger } from './logger';
 
 // ============================================
 // System prompts for each agent
@@ -263,8 +263,8 @@ Set verdict_recommendation to "verified" or "larp" ONLY if the existing evidence
 export function parseJSON<T>(raw: string): T {
   let cleaned = raw.trim();
   // Strip markdown code fences if present
-  if (cleaned.startsWith("```")) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "");
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '');
   }
 
   try {
@@ -272,10 +272,10 @@ export function parseJSON<T>(raw: string): T {
   } catch {
     // Find the first JSON object/array using bracket counting
     const firstBrace = cleaned.search(/[{[]/);
-    if (firstBrace === -1) throw new Error("No JSON found in response");
+    if (firstBrace === -1) throw new Error('No JSON found in response');
 
     const opener = cleaned[firstBrace];
-    const closer = opener === "{" ? "}" : "]";
+    const closer = opener === '{' ? '}' : ']';
     let depth = 0;
     let inString = false;
     let escape = false;
@@ -286,7 +286,7 @@ export function parseJSON<T>(raw: string): T {
         escape = false;
         continue;
       }
-      if (ch === "\\") {
+      if (ch === '\\') {
         escape = true;
         continue;
       }
@@ -304,7 +304,7 @@ export function parseJSON<T>(raw: string): T {
       }
     }
 
-    throw new Error("Could not parse JSON from response");
+    throw new Error('Could not parse JSON from response');
   }
 }
 
@@ -322,25 +322,25 @@ export async function callStrategist(
   learnings: Learning[],
   vlog: VerifyLogger,
 ): Promise<{ strategy: string; inputTokens: number; outputTokens: number }> {
-  vlog.section("STRATEGIST");
+  vlog.section('STRATEGIST');
 
   // Format preflight report for the prompt
   const preflightText = [
-    `Tech: ${preflight.techSignals.join(", ") || "unknown"}`,
-    `Nav links: ${preflight.navLinks.join(" | ") || "none"}`,
-    `Footer links: ${preflight.footerLinks.join(" | ") || "none"}`,
-    `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(", ") || "none"}`,
-    `Auth hints: ${preflight.authHints.join(", ") || "none"}`,
-    `Cloudflare: ${preflight.cloudflare ? "YES — site may be blocked" : "no"}`,
-  ].join("\n");
+    `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
+    `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
+    `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
+    `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
+    `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
+    `Cloudflare: ${preflight.cloudflare ? 'YES — site may be blocked' : 'no'}`,
+  ].join('\n');
 
   // Format relevant learnings
   const learningsText =
     learnings.length > 0
       ? learnings
           .map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution} | Proof: ${l.proof_sketch}`)
-          .join("\n")
-      : "No relevant learnings from past runs.";
+          .join('\n')
+      : 'No relevant learnings from past runs.';
 
   const userText = `CLAIM: ${claim.claim}\nVERIFICATION HINT: ${claim.verify}\n\nPREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\nDOM:\n${dom}`;
 
@@ -356,18 +356,18 @@ export async function callStrategist(
     system: STRATEGIST_PROMPT,
     messages: [
       {
-        role: "user",
+        role: 'user',
         content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: screenshot } },
-          { type: "text", text: userText },
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+          { type: 'text', text: userText },
         ],
       },
     ],
   });
 
-  const textBlock = response.content.find((b) => b.type === "text");
+  const textBlock = response.content.find((b) => b.type === 'text');
   const strategy =
-    textBlock && textBlock.type === "text" ? textBlock.text : "Navigate to the feature page and investigate.";
+    textBlock && textBlock.type === 'text' ? textBlock.text : 'Navigate to the feature page and investigate.';
 
   vlog.log(`Strategy: ${strategy}`);
   return {
@@ -410,7 +410,7 @@ export async function callJudge(
   interactivity: InteractivityAnalysis | null = null, // Page interactivity classification (inputs/actions/nav counts)
   apiCallCount: number = -1, // Total API calls observed by NetworkMonitor (-1 = unknown)
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
-  vlog.section(isRetry ? "JUDGE (retry — MUST decide)" : "JUDGE");
+  vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
 
   // ---- Compute deterministic activation state from evidence ----
   // This summary is prepended to the Judge's input so it can't hallucinate
@@ -418,22 +418,22 @@ export async function callJudge(
   const activation = computeActivationState(evidence);
 
   // Count artifacts at each activation level for the summary
-  const capabilityCount = evidence.filter((e) => e.stage !== "negative").length;
+  const capabilityCount = evidence.filter((e) => e.stage !== 'negative').length;
   const attemptCount = evidence.filter(
-    (e) => e.stage === "execution_attempted" || e.stage === "execution_succeeded" || e.stage === "real_output_observed",
+    (e) => e.stage === 'execution_attempted' || e.stage === 'execution_succeeded' || e.stage === 'real_output_observed',
   ).length;
   const successCount = evidence.filter(
-    (e) => e.stage === "execution_succeeded" || e.stage === "real_output_observed",
+    (e) => e.stage === 'execution_succeeded' || e.stage === 'real_output_observed',
   ).length;
   // Check if any evidence has real_output_observed stage (needed for output-expected override)
-  const hasRealOutput = evidence.some((e) => e.stage === "real_output_observed");
+  const hasRealOutput = evidence.some((e) => e.stage === 'real_output_observed');
 
   // Build the activation summary block — deterministic, not LLM-generated
   let activationSummary = `ACTIVATION SUMMARY (computed, not LLM-generated):
   hasCapability: ${activation.hasCapability} (${capabilityCount} artifacts)
   hasAttempt: ${activation.hasAttempt} (${attemptCount} artifacts)
   hasSuccessOrRealOutput: ${activation.hasSuccessOrRealOutput} (${successCount} artifacts)
-  authBlocked: ${authBlocked}${authType ? ` (${authType})` : ""}
+  authBlocked: ${authBlocked}${authType ? ` (${authType})` : ''}
   outputExpected: ${outputExpected}
   outputCaptured: ${hasRealOutput}`;
 
@@ -452,7 +452,7 @@ export async function callJudge(
   // inputCount=0 + apiCallCount=0 means no way to fill inputs AND no backend communication.
   if (interactivity) {
     activationSummary += `\n  interactivity: inputs=${interactivity.inputCount} actions=${interactivity.actionCount} navigation=${interactivity.navigationCount}`;
-    activationSummary += `\n  apiCallsObserved: ${apiCallCount >= 0 ? apiCallCount : "unknown"}`;
+    activationSummary += `\n  apiCallsObserved: ${apiCallCount >= 0 ? apiCallCount : 'unknown'}`;
 
     // Warn when zero inputs + zero API calls → classic stale UI / larp pattern
     if (interactivity.inputCount === 0 && apiCallCount === 0) {
@@ -467,11 +467,11 @@ export async function callJudge(
   const MAX_JUDGE_EVIDENCE = 8;
   const strongEvidence = evidence.filter(
     (e) =>
-      e.strength !== "weak" ||
-      e.stage === "execution_attempted" ||
-      e.stage === "execution_succeeded" ||
-      e.stage === "real_output_observed" ||
-      e.stage === "negative",
+      e.strength !== 'weak' ||
+      e.stage === 'execution_attempted' ||
+      e.stage === 'execution_succeeded' ||
+      e.stage === 'real_output_observed' ||
+      e.stage === 'negative',
   );
   const filteredCount = evidence.length - strongEvidence.length;
 
@@ -489,8 +489,8 @@ export async function callJudge(
     };
     judgeEvidence.sort((a, b) => {
       const strengthDiff =
-        (a.strength === "strong" ? 2 : a.strength === "medium" ? 1 : 0) -
-        (b.strength === "strong" ? 2 : b.strength === "medium" ? 1 : 0);
+        (a.strength === 'strong' ? 2 : a.strength === 'medium' ? 1 : 0) -
+        (b.strength === 'strong' ? 2 : b.strength === 'medium' ? 1 : 0);
       if (strengthDiff !== 0) return -strengthDiff; // Strong first
       return (stagePriority[b.stage] ?? 0) - (stagePriority[a.stage] ?? 0); // Deeper stages first
     });
@@ -507,8 +507,8 @@ export async function callJudge(
             (e, i) =>
               `[${i}] type=${e.type} stage=${e.stage} strength=${e.strength}\n    fragment: ${e.claim_fragment}\n    location: ${e.location}\n    payload: ${e.payload.slice(0, 500)}`,
           )
-          .join("\n")
-      : "No evidence gathered.";
+          .join('\n')
+      : 'No evidence gathered.';
 
   // Append a note about filtered evidence so the Judge knows the full count
   if (totalFiltered > 0) {
@@ -517,20 +517,20 @@ export async function callJudge(
 
   // Format Opus recommendation if present
   const opusText = opusRecommendation
-    ? `\nOPUS RECOMMENDATION:\n  Strategy: ${opusRecommendation.strategy}\n  Verdict suggestion: ${opusRecommendation.verdict_recommendation || "none"}\n  Reasoning: ${opusRecommendation.reasoning}`
-    : "";
+    ? `\nOPUS RECOMMENDATION:\n  Strategy: ${opusRecommendation.strategy}\n  Verdict suggestion: ${opusRecommendation.verdict_recommendation || 'none'}\n  Reasoning: ${opusRecommendation.reasoning}`
+    : '';
 
   // On retry, the Judge MUST decide — no more "retry" allowed
   const retryNote = isRetry
     ? "\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose 'verified' or 'larp'. 'retry' is NOT allowed."
-    : "";
+    : '';
 
   // Prepend activation summary before evidence so the Judge sees it first
   const userText = `CLAIM: ${claim.claim}\n\n${activationSummary}\n\nSTRUCTURED EVIDENCE:\n${evidenceText}${opusText}\n\nDOM:\n${dom}${retryNote}`;
 
   vlog.log(`Calling Judge (${evidence.length} evidence artifacts)...`);
   vlog.log(`Evidence summary:\n${evidenceText}`);
-  if (opusRecommendation) vlog.log(`Opus recommendation: ${opusRecommendation.verdict_recommendation || "none"}`);
+  if (opusRecommendation) vlog.log(`Opus recommendation: ${opusRecommendation.verdict_recommendation || 'none'}`);
 
   const response = await anthropic.messages.create({
     model: SONNET_MODEL,
@@ -538,18 +538,18 @@ export async function callJudge(
     system: JUDGE_PROMPT,
     messages: [
       {
-        role: "user",
+        role: 'user',
         content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: screenshot } },
-          { type: "text", text: userText },
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+          { type: 'text', text: userText },
         ],
       },
     ],
   });
 
-  const textBlock = response.content.find((b) => b.type === "text");
+  const textBlock = response.content.find((b) => b.type === 'text');
   const raw =
-    textBlock && textBlock.type === "text"
+    textBlock && textBlock.type === 'text'
       ? textBlock.text
       : '{"status":"larp","evidence":"No response from Judge","detail":"error"}';
 
@@ -558,14 +558,14 @@ export async function callJudge(
     verdict = parseJSON<JudgeVerdict>(raw);
   } catch {
     // Failed to parse — default to larp
-    verdict = { status: "larp", evidence: "Judge response could not be parsed", detail: "parse error" };
+    verdict = { status: 'larp', evidence: 'Judge response could not be parsed', detail: 'parse error' };
   }
 
   // On retry, force a decision if Judge still tries to say "retry"
-  if (isRetry && verdict.status === "retry") {
+  if (isRetry && verdict.status === 'retry') {
     vlog.log("Judge tried 'retry' on second evaluation — forcing 'larp'");
-    verdict.status = "larp";
-    verdict.detail = "insufficient evidence after retry";
+    verdict.status = 'larp';
+    verdict.detail = 'insufficient evidence after retry';
   }
 
   // ---- Programmatic post-parse overrides ----
@@ -574,26 +574,26 @@ export async function callJudge(
 
   // Override 1: No execution attempt → cannot be verified
   // Catches: Judge says "verified" based on UI presence alone (e.g., homepage text, nav links).
-  if (verdict.status === "verified" && !activation.hasAttempt) {
+  if (verdict.status === 'verified' && !activation.hasAttempt) {
     vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (no execution attempt in evidence)`);
-    verdict.status = "larp";
-    verdict.detail = "overridden — no execution attempt in evidence";
+    verdict.status = 'larp';
+    verdict.detail = 'overridden — no execution attempt in evidence';
   }
 
   // Override 2: Auth-gated feature without execution evidence → cannot be verified
   // Catches: Judge says "verified" for a feature behind a login/wallet wall.
-  if (verdict.status === "verified" && authBlocked && !activation.hasSuccessOrRealOutput) {
+  if (verdict.status === 'verified' && authBlocked && !activation.hasSuccessOrRealOutput) {
     vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (auth-gated without execution)`);
-    verdict.status = "larp";
-    verdict.detail = "overridden — auth-gated without execution";
+    verdict.status = 'larp';
+    verdict.detail = 'overridden — auth-gated without execution';
   }
 
   // Override 3: Expected output artifact not captured → cannot be verified
   // Catches: Claim says "Copy URL" / "generate" / "export" but no real_output_observed evidence.
-  if (verdict.status === "verified" && outputExpected && !hasRealOutput) {
+  if (verdict.status === 'verified' && outputExpected && !hasRealOutput) {
     vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (expected output not captured)`);
-    verdict.status = "larp";
-    verdict.detail = "overridden — expected output not captured";
+    verdict.status = 'larp';
+    verdict.detail = 'overridden — expected output not captured';
   }
 
   // Override 4: Stale UI — zero inputs + zero API calls = static display page
@@ -602,10 +602,10 @@ export async function callJudge(
   // has no backend functionality — any "real_output_observed" evidence was just reading
   // pre-existing text, not observing a system response. Buttons like "Mute Music"
   // don't count — if they make no API calls, they're cosmetic.
-  if (verdict.status === "verified" && interactivity && interactivity.inputCount === 0 && apiCallCount === 0) {
+  if (verdict.status === 'verified' && interactivity && interactivity.inputCount === 0 && apiCallCount === 0) {
     vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (stale UI — zero inputs, zero API calls)`);
-    verdict.status = "larp";
-    verdict.detail = "overridden — stale ui only";
+    verdict.status = 'larp';
+    verdict.detail = 'overridden — stale ui only';
   }
 
   vlog.log(`Verdict: ${verdict.status} — ${verdict.evidence}`);
@@ -629,12 +629,12 @@ export async function callOpusAdvisor(
   pageUrl: string,
   vlog: VerifyLogger,
 ): Promise<{ response: OpusResponse; inputTokens: number; outputTokens: number }> {
-  vlog.section("OPUS ADVISOR");
+  vlog.section('OPUS ADVISOR');
 
   const evidenceText =
     evidence.length > 0
-      ? evidence.map((e) => `[${e.type}/${e.strength}] ${e.claim_fragment}: ${e.payload.slice(0, 200)}`).join("\n")
-      : "No evidence gathered yet.";
+      ? evidence.map((e) => `[${e.type}/${e.strength}] ${e.claim_fragment}: ${e.payload.slice(0, 200)}`).join('\n')
+      : 'No evidence gathered yet.';
 
   const userText = `CLAIM: ${claim.claim}\nVERIFICATION HINT: ${claim.verify}\n\nCURRENT PAGE: ${pageUrl}\n\nWHAT WAS TRIED:\n${tried}\n\nWHY STUCK:\n${stuckReason}\n\nEVIDENCE SO FAR:\n${evidenceText}`;
 
@@ -644,38 +644,38 @@ export async function callOpusAdvisor(
   vlog.log(`Evidence: ${evidence.length} artifacts`);
 
   const timeoutPromise = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error("Opus timeout")), OPUS_TIMEOUT),
+    setTimeout(() => reject(new Error('Opus timeout')), OPUS_TIMEOUT),
   );
 
   const apiPromise = anthropic.messages.create({
     model: OPUS_MODEL,
     max_tokens: 800,
     system: OPUS_ADVISOR_PROMPT,
-    messages: [{ role: "user", content: userText }],
+    messages: [{ role: 'user', content: userText }],
   });
 
   const apiResponse = await Promise.race([apiPromise, timeoutPromise]);
 
-  const textBlock = apiResponse.content.find((b) => b.type === "text");
-  const raw = textBlock && textBlock.type === "text" ? textBlock.text : "{}";
+  const textBlock = apiResponse.content.find((b) => b.type === 'text');
+  const raw = textBlock && textBlock.type === 'text' ? textBlock.text : '{}';
 
   let opusResponse: OpusResponse;
   try {
     opusResponse = parseJSON<OpusResponse>(raw);
   } catch {
     opusResponse = {
-      strategy: "Unable to parse advisor response. Try a different approach.",
+      strategy: 'Unable to parse advisor response. Try a different approach.',
       steps: [],
       verdict_recommendation: null,
-      reasoning: "Parse error",
+      reasoning: 'Parse error',
       learnable: false,
-      learning_summary: "",
+      learning_summary: '',
     };
   }
 
   vlog.log(`Opus strategy: ${opusResponse.strategy}`);
-  vlog.log(`Opus steps: ${opusResponse.steps.join(", ")}`);
-  vlog.log(`Opus verdict recommendation: ${opusResponse.verdict_recommendation || "none"}`);
+  vlog.log(`Opus steps: ${opusResponse.steps.join(', ')}`);
+  vlog.log(`Opus verdict recommendation: ${opusResponse.verdict_recommendation || 'none'}`);
   vlog.log(`Opus reasoning: ${opusResponse.reasoning}`);
   vlog.log(`Learnable: ${opusResponse.learnable}`);
 

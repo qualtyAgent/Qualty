@@ -16,16 +16,16 @@
 // The AUTH_ENABLED / AUTH_TYPES_ALLOWED config flags provide a clean extension
 // point for future wallet-connect or login automation.
 
-import { Page } from "playwright";
-import { EvidenceArtifact } from "../types";
-import { VerifyLogger } from "../logger";
+import { Page } from 'playwright';
+import { EvidenceArtifact } from '../types';
+import { VerifyLogger } from '../logger';
 
 // ============================================
 // Types
 // ============================================
 
 // What kind of auth wall was detected.
-export type AuthType = "wallet-connect" | "email-oauth" | "paywall" | "unknown";
+export type AuthType = 'wallet-connect' | 'email-oauth' | 'paywall' | 'unknown';
 
 // Result from the auth gate detection check.
 export interface AuthGateDetection {
@@ -68,9 +68,9 @@ const AUTH_TEXT_PATTERNS = [
 
 // Map detected text to auth type. First match wins.
 const AUTH_TYPE_RULES: [RegExp, AuthType][] = [
-  [/(wallet|connect wallet|web3|metamask|phantom|solflare)/i, "wallet-connect"],
-  [/(sign in|log in|sign up|oauth|google|github|discord|login|create an account)/i, "email-oauth"],
-  [/(credits|subscribe|upgrade|premium|pay|purchase|unlock with|members only)/i, "paywall"],
+  [/(wallet|connect wallet|web3|metamask|phantom|solflare)/i, 'wallet-connect'],
+  [/(sign in|log in|sign up|oauth|google|github|discord|login|create an account)/i, 'email-oauth'],
+  [/(credits|subscribe|upgrade|premium|pay|purchase|unlock with|members only)/i, 'paywall'],
 ];
 
 // Classify the auth type from the trigger text.
@@ -79,7 +79,7 @@ function classifyAuthType(triggerText: string): AuthType {
   for (const [pattern, type] of AUTH_TYPE_RULES) {
     if (pattern.test(triggerText)) return type;
   }
-  return "unknown";
+  return 'unknown';
 }
 
 // ============================================
@@ -99,8 +99,8 @@ export async function detectAuthGate(
   // Default: no auth gate detected
   const noGate: AuthGateDetection = {
     detected: false,
-    authType: "unknown",
-    trigger: "",
+    authType: 'unknown',
+    trigger: '',
     blockingRef: null,
   };
 

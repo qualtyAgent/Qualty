@@ -9,15 +9,15 @@
 // This is purely deterministic — no Sonnet/Opus calls. Runs JS in the page
 // context to gather signals, then pushes evidence into the evidence array.
 
-import { Page } from "playwright";
-import { EvidenceArtifact } from "../types";
-import { VerifyLogger } from "../logger";
+import { Page } from 'playwright';
+import { EvidenceArtifact } from '../types';
+import { VerifyLogger } from '../logger';
 
 // --- Action keywords that trigger the post-action probe ---
 // If the clicked element's resolved name/text contains any of these (case-insensitive),
 // the probe fires after the click settles. These are generic action verbs, not
 // domain-specific (no "mint", "swap", "stake" — those are for the LLM to handle).
-const ACTION_KEYWORDS = ["set", "save", "submit", "generate", "create", "copy", "export", "connect", "start"];
+const ACTION_KEYWORDS = ['set', 'save', 'submit', 'generate', 'create', 'copy', 'export', 'connect', 'start'];
 
 // Check if a given label (the element's accessible name or visible text) matches
 // any of the action keywords. Uses case-insensitive substring matching.
@@ -117,12 +117,12 @@ export async function runPostActionProbe(
     vlog.log(`  [POST_ACTION_PROBE] JS execution failed: ${err.message}`);
     // Still emit execution_attempted even if probe fails — we know the click happened
     evidence.push({
-      type: "ui",
-      stage: "execution_attempted",
+      type: 'ui',
+      stage: 'execution_attempted',
       claim_fragment: actionLabel,
       location: page.url(),
       payload: `Clicked "${actionLabel}" action button. Post-action probe failed: ${err.message}`,
-      strength: "medium",
+      strength: 'medium',
     });
     return;
   }
@@ -141,12 +141,12 @@ export async function runPostActionProbe(
 
   // Always emit execution_attempted — we clicked an action button
   evidence.push({
-    type: "ui",
-    stage: "execution_attempted",
+    type: 'ui',
+    stage: 'execution_attempted',
     claim_fragment: actionLabel,
     location: probe.url,
     payload: `Clicked "${actionLabel}" action button. Probe: ${probePayload.slice(0, 400)}`,
-    strength: "medium",
+    strength: 'medium',
   });
 
   // Check for signs of success — toast with success-like text, URL change, or output URL
@@ -154,13 +154,13 @@ export async function runPostActionProbe(
   const successToast = probe.toasts.find((t) => {
     const lower = t.toLowerCase();
     return (
-      lower.includes("copied") ||
-      lower.includes("success") ||
-      lower.includes("created") ||
-      lower.includes("saved") ||
-      lower.includes("generated") ||
-      lower.includes("exported") ||
-      lower.includes("done")
+      lower.includes('copied') ||
+      lower.includes('success') ||
+      lower.includes('created') ||
+      lower.includes('saved') ||
+      lower.includes('generated') ||
+      lower.includes('exported') ||
+      lower.includes('done')
     );
   });
   const hasOutputUrl = probe.anyOutputUrlLikeText.length > 0;
@@ -169,19 +169,19 @@ export async function runPostActionProbe(
     // Build a specific payload describing what success signal was detected
     const signals: string[] = [];
     if (successToast) signals.push(`toast: "${successToast}"`);
-    if (hasOutputUrl) signals.push(`output URL(s): ${probe.anyOutputUrlLikeText.join(", ")}`);
+    if (hasOutputUrl) signals.push(`output URL(s): ${probe.anyOutputUrlLikeText.join(', ')}`);
     if (urlChanged) signals.push(`URL changed: ${urlBefore} → ${probe.url}`);
 
-    const successPayload = `Action "${actionLabel}" succeeded. Signals: ${signals.join("; ")}`;
+    const successPayload = `Action "${actionLabel}" succeeded. Signals: ${signals.join('; ')}`;
     vlog.log(`  [POST_ACTION_PROBE] success detected: ${successPayload.slice(0, 200)}`);
 
     evidence.push({
-      type: "ui",
-      stage: "execution_succeeded",
+      type: 'ui',
+      stage: 'execution_succeeded',
       claim_fragment: actionLabel,
       location: probe.url,
       payload: successPayload,
-      strength: "strong",
+      strength: 'strong',
     });
   }
 }

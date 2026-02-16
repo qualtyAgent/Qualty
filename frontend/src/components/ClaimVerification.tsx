@@ -1,5 +1,6 @@
 import React from "react";
-import { VerificationResult, ClaimStatus } from "../api/client";
+
+import { ClaimStatus, VerificationResult } from "../api/client";
 
 interface ClaimVerificationProps {
   verification: VerificationResult;
@@ -26,16 +27,16 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
   const costStr = verification.apiCost != null ? `$${verification.apiCost.toFixed(4)}` : null;
 
   return (
-    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/[0.08] p-5">
+    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/8 p-5">
       {verification.error && (
-        <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/[0.08] p-2.5 text-[12px] text-amber-400">
+        <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/8 p-2.5 text-[12px] text-amber-400">
           {verification.error}
         </div>
       )}
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {label && (
-          <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-gray-400">
+          <span className="rounded-md bg-white/6 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-gray-400">
             {label}
           </span>
         )}
@@ -64,15 +65,13 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
           return (
             <div key={i} className="flex flex-col gap-1">
               <div className="flex items-start gap-2">
-                <span
-                  className={`flex-shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${config.classes}`}
-                >
+                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${config.classes}`}>
                   {config.label}
                 </span>
                 <span className="text-[13px] leading-relaxed text-gray-300">{item.claim}</span>
               </div>
               {item.evidence && (
-                <p className="pl-[60px] text-[11px] leading-relaxed text-gray-500 italic">{item.evidence}</p>
+                <p className="pl-15 text-[11px] leading-relaxed text-gray-500 italic">{item.evidence}</p>
               )}
             </div>
           );

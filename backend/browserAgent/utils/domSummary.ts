@@ -18,13 +18,13 @@
 // gets a fresh full snapshot instead of just the compact JSON.
 
 // Playwright Page type for the parameter
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // Config for the max snapshot character length and interactive role set
-import { MAX_ARIA_SNAPSHOT_CHARS, INTERACTIVE_ROLES } from "../config";
+import { MAX_ARIA_SNAPSHOT_CHARS, INTERACTIVE_ROLES } from '../config';
 
 // Types for the return value
-import { SnapshotResult, RefEntry } from "../types";
+import { SnapshotResult, RefEntry } from '../types';
 
 // ============================================
 // Simple string hash — deterministic, fast, no crypto dependency
@@ -40,7 +40,7 @@ function simpleHash(input: string): string {
     hash = ((hash << 5) - hash + char) | 0; // | 0 forces 32-bit integer
   }
   // Convert to hex, handle negative values with >>> 0 (unsigned shift)
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 // ============================================
@@ -76,7 +76,7 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   // We set a 5-second timeout in case the page is still loading elements.
   let rawSnapshot: string;
   try {
-    rawSnapshot = await page.locator("body").ariaSnapshot({ timeout: 5000 });
+    rawSnapshot = await page.locator('body').ariaSnapshot({ timeout: 5000 });
   } catch {
     // Fallback: if ariaSnapshot fails, return empty result.
     // This can happen on pages that crash, have no body, or block access.
@@ -84,7 +84,7 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
       full: `Page: ${title}\nURL: ${url}\n\n[aria snapshot unavailable]`,
       compactJSON: [],
       refs: new Map(),
-      hash: "00000000",
+      hash: '00000000',
     };
   }
 
@@ -118,7 +118,7 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   const compactJSON: { ref: string; role: string; name: string }[] = [];
 
   // Process each line of the YAML snapshot
-  const lines = rawSnapshot.split("\n");
+  const lines = rawSnapshot.split('\n');
   const annotatedLines: string[] = [];
 
   for (const line of lines) {
@@ -157,15 +157,15 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   }
 
   // --- 4. Build the full annotated snapshot ---
-  let fullSnapshot = annotatedLines.join("\n");
+  let fullSnapshot = annotatedLines.join('\n');
 
   // Truncate if too long (same logic as before, preserving line boundaries)
   if (fullSnapshot.length > MAX_ARIA_SNAPSHOT_CHARS) {
     const truncated = fullSnapshot.slice(0, MAX_ARIA_SNAPSHOT_CHARS);
-    const lastNewline = truncated.lastIndexOf("\n");
+    const lastNewline = truncated.lastIndexOf('\n');
     fullSnapshot =
       (lastNewline > 0 ? truncated.slice(0, lastNewline) : truncated) +
-      "\n[... truncated — page has more elements below]";
+      '\n[... truncated — page has more elements below]';
   }
 
   // Prepend page title and URL header

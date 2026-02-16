@@ -12,9 +12,9 @@
 // The Opus LLM mini-loop is only called as a last-resort fallback when
 // the deterministic resolver can't handle the input type.
 
-import { Page } from "playwright";
-import { SnapshotResult } from "../types";
-import { VerifyLogger } from "../logger";
+import { Page } from 'playwright';
+import { SnapshotResult } from '../types';
+import { VerifyLogger } from '../logger';
 
 // ============================================
 // Types
@@ -25,18 +25,18 @@ import { VerifyLogger } from "../logger";
 // "search" and "chat" are special — they need contextual LLM-generated content,
 // so they're excluded from the deterministic input gate resolver.
 export type InputType =
-  | "solana_address"
-  | "evm_address"
-  | "url"
-  | "email"
-  | "username"
-  | "search"
-  | "chat"
-  | "numeric"
-  | "generic";
+  | 'solana_address'
+  | 'evm_address'
+  | 'url'
+  | 'email'
+  | 'username'
+  | 'search'
+  | 'chat'
+  | 'numeric'
+  | 'generic';
 
 // Where the resolved value came from — useful for debugging and logging.
-export type ValueSource = "onpage" | "default" | "llm";
+export type ValueSource = 'onpage' | 'default' | 'llm';
 
 // Result from the detection phase — describes the gate and its components.
 export interface InputGateDetection {
@@ -121,14 +121,14 @@ const FEATURE_FLOW_PATTERNS = [
 // Each entry: [regex pattern, classified type]. First match wins.
 // Order matters — more specific patterns before generic ones.
 const CLASSIFICATION_RULES: [RegExp, InputType][] = [
-  [/(token|mint|address|contract|solana|sol)/i, "solana_address"],
-  [/(0x|ethereum|eth|evm|wallet)/i, "evm_address"],
-  [/(url|link|website|http|embed)/i, "url"],
-  [/(email|@)/i, "email"],
-  [/(username|handle|name|user)/i, "username"],
-  [/(search|find|query|filter)/i, "search"],
-  [/(message|chat|type a message|say something|write a reply)/i, "chat"],
-  [/(amount|number|quantity|price|value)/i, "numeric"],
+  [/(token|mint|address|contract|solana|sol)/i, 'solana_address'],
+  [/(0x|ethereum|eth|evm|wallet)/i, 'evm_address'],
+  [/(url|link|website|http|embed)/i, 'url'],
+  [/(email|@)/i, 'email'],
+  [/(username|handle|name|user)/i, 'username'],
+  [/(search|find|query|filter)/i, 'search'],
+  [/(message|chat|type a message|say something|write a reply)/i, 'chat'],
+  [/(amount|number|quantity|price|value)/i, 'numeric'],
 ];
 
 // ============================================
@@ -137,15 +137,15 @@ const CLASSIFICATION_RULES: [RegExp, InputType][] = [
 // Used when no on-page value is found. These are syntactically valid
 // test values that won't cause errors but will trigger the UI flow.
 const SAFE_DEFAULTS: Record<InputType, string> = {
-  solana_address: "So11111111111111111111111111111111111111112", // Wrapped SOL — always valid on-chain
-  evm_address: "0x0000000000000000000000000000000000000000", // Zero address — syntactically valid
-  url: "https://example.com",
-  email: "test@example.com",
-  search: "test",
-  chat: "hello",
-  numeric: "1",
-  username: "test",
-  generic: "test",
+  solana_address: 'So11111111111111111111111111111111111111112', // Wrapped SOL — always valid on-chain
+  evm_address: '0x0000000000000000000000000000000000000000', // Zero address — syntactically valid
+  url: 'https://example.com',
+  email: 'test@example.com',
+  search: 'test',
+  chat: 'hello',
+  numeric: '1',
+  username: 'test',
+  generic: 'test',
 };
 
 // ============================================
@@ -157,7 +157,7 @@ export function classifyInput(textboxName: string): InputType {
   for (const [pattern, type] of CLASSIFICATION_RULES) {
     if (pattern.test(textboxName)) return type;
   }
-  return "generic";
+  return 'generic';
 }
 
 // ============================================
@@ -181,10 +181,10 @@ export async function detectInputGate(
   const noGate: InputGateDetection = {
     detected: false,
     textboxRef: null,
-    textboxName: "",
-    classifiedType: "generic",
+    textboxName: '',
+    classifiedType: 'generic',
     submitRef: null,
-    submitLabel: "",
+    submitLabel: '',
     disabledCtaRefs: [],
     disabledCtaLabels: [],
     allTextboxRefs: [],
@@ -194,7 +194,7 @@ export async function detectInputGate(
 
   // --- Condition 1: Find textbox/searchbox/combobox refs from snapshot ---
   // Split into "preferred" (name matches relevant pattern) and "fallback".
-  const inputRoles = new Set(["textbox", "searchbox", "combobox"]);
+  const inputRoles = new Set(['textbox', 'searchbox', 'combobox']);
   const preferred: { ref: string; name: string }[] = [];
   const fallback: { ref: string; name: string }[] = [];
 
@@ -219,7 +219,7 @@ export async function detectInputGate(
   // deterministic default. Excluding them prevents false positives where e.g.
   // a "Search streams..." box or "Type a message..." box is incorrectly
   // identified as the gate while the real gate is a data-entry field.
-  const EXCLUDED_TYPES: Set<InputType> = new Set(["search", "chat"]);
+  const EXCLUDED_TYPES: Set<InputType> = new Set(['search', 'chat']);
   const gateEligibleInputs = allInputs.filter((input) => !EXCLUDED_TYPES.has(classifyInput(input.name)));
   if (gateEligibleInputs.length === 0) {
     // All textboxes are search/chat fields — no input gate
@@ -307,7 +307,7 @@ export async function detectInputGate(
   const ctaRefs: string[] = [];
   for (const el of snapshot.compactJSON) {
     if (
-      el.role === "button" &&
+      el.role === 'button' &&
       matchingCtaLabels.some((label) => el.name.toLowerCase().includes(label.toLowerCase()))
     ) {
       ctaRefs.push(el.ref);
@@ -325,7 +325,7 @@ export async function detectInputGate(
   // a negative filter — we don't want to match "Copy URL" here.
   const disabledLabelSet = new Set(matchingCtaLabels.map((l) => l.toLowerCase()));
   let submitRef: string | null = null;
-  let submitLabel = "";
+  let submitLabel = '';
   let pastTextbox = false;
 
   for (const el of snapshot.compactJSON) {
@@ -335,7 +335,7 @@ export async function detectInputGate(
       continue;
     }
     // Only look at buttons after the textbox
-    if (!pastTextbox || el.role !== "button") continue;
+    if (!pastTextbox || el.role !== 'button') continue;
     // Skip buttons that match disabled CTA labels (those are the final goal, not submit)
     if (disabledLabelSet.has(el.name.toLowerCase())) continue;
     // Match against submit pattern
@@ -351,8 +351,8 @@ export async function detectInputGate(
 
   vlog.log(
     `[INPUT_GATE] detected type=${classifiedType} ref=${bestInput.ref} name="${bestInput.name}" ` +
-      `submit=${submitRef ? `${submitRef} ("${submitLabel}")` : "none"} ` +
-      `disabledCTAs=[${matchingCtaLabels.join(", ")}] ctaRefs=[${ctaRefs.join(", ")}]`,
+      `submit=${submitRef ? `${submitRef} ("${submitLabel}")` : 'none'} ` +
+      `disabledCTAs=[${matchingCtaLabels.join(', ')}] ctaRefs=[${ctaRefs.join(', ')}]`,
   );
 
   return {
@@ -386,20 +386,20 @@ export async function resolveValue(
 
   // Best CTA ref to click after submit (first match from snapshot)
   const ctaRef = disabledCtaRefs.length > 0 ? disabledCtaRefs[0] : null;
-  const ctaLabel = disabledCtaLabels.length > 0 ? disabledCtaLabels[0] : "";
+  const ctaLabel = disabledCtaLabels.length > 0 ? disabledCtaLabels[0] : '';
 
   // --- Step 1: Try to find a value on the page ---
   // Different extraction strategies based on classified type.
   const onPageValue = await tryOnPageExtraction(page, classifiedType, vlog);
   if (onPageValue) {
     vlog.log(`[INPUT_GATE] resolved value="${onPageValue.slice(0, 60)}..." source=onpage`);
-    return { value: onPageValue, source: "onpage", submitRef, submitLabel, ctaRef, ctaLabel };
+    return { value: onPageValue, source: 'onpage', submitRef, submitLabel, ctaRef, ctaLabel };
   }
 
   // --- Step 2: Use safe default ---
   const defaultValue = SAFE_DEFAULTS[classifiedType];
   vlog.log(`[INPUT_GATE] resolved value="${defaultValue}" source=default (type=${classifiedType})`);
-  return { value: defaultValue, source: "default", submitRef, submitLabel, ctaRef, ctaLabel };
+  return { value: defaultValue, source: 'default', submitRef, submitLabel, ctaRef, ctaLabel };
 }
 
 // ============================================
@@ -418,20 +418,20 @@ async function tryOnPageExtraction(page: Page, classifiedType: InputType, vlog: 
   let extractionName: string;
 
   switch (classifiedType) {
-    case "solana_address":
+    case 'solana_address':
       // Base58 Solana address: 32-44 alphanumeric chars (no 0, O, I, l)
-      extractionRegex = "[1-9A-HJ-NP-Za-km-z]{32,44}";
-      extractionName = "Solana address";
+      extractionRegex = '[1-9A-HJ-NP-Za-km-z]{32,44}';
+      extractionName = 'Solana address';
       break;
-    case "evm_address":
+    case 'evm_address':
       // EVM address: 0x followed by 40 hex chars
-      extractionRegex = "0x[0-9a-fA-F]{40}";
-      extractionName = "EVM address";
+      extractionRegex = '0x[0-9a-fA-F]{40}';
+      extractionName = 'EVM address';
       break;
-    case "url":
+    case 'url':
       // URL: http(s)://...
-      extractionRegex = "https?://[^\\s\"'<>]{5,200}";
-      extractionName = "URL";
+      extractionRegex = 'https?://[^\\s"\'<>]{5,200}';
+      extractionName = 'URL';
       break;
     default:
       // Other types (email, search, numeric, etc.) — defaults are fine,
@@ -443,7 +443,7 @@ async function tryOnPageExtraction(page: Page, classifiedType: InputType, vlog: 
   // (e.g., "7569c63c696a4e8aeb3217c1b1332bd7") are all-lowercase and match
   // the Base58 charset but are NOT real Solana addresses. Real Base58 addresses
   // always contain both uppercase AND lowercase letters.
-  const needsMixedCaseCheck = classifiedType === "solana_address";
+  const needsMixedCaseCheck = classifiedType === 'solana_address';
 
   // JS probe: search URL params → __NEXT_DATA__ → visible text
   // (localStorage is skipped for crypto addresses — too many UUID false positives)

@@ -12,10 +12,10 @@
 // - Old screenshots replaced with "[previous screenshot]" to keep context lean
 
 // Anthropic SDK types
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic from '@anthropic-ai/sdk';
 
 // Playwright types
-import { Page, BrowserContext } from "playwright";
+import { Page, BrowserContext } from 'playwright';
 
 // Config constants
 import {
@@ -30,25 +30,25 @@ import {
   BONUS_BATCH,
   MAX_OPUS_INPUT_STEPS,
   LARGE_SNAPSHOT_THRESHOLD,
-} from "./config";
+} from './config';
 
 // Internal types — includes activation state helpers for tracking goal progress
-import { EvidenceArtifact, VerifyClaim, SnapshotResult, ActivationState, computeActivationState } from "./types";
+import { EvidenceArtifact, VerifyClaim, SnapshotResult, ActivationState, computeActivationState } from './types';
 
 // Logger
-import { VerifyLogger } from "./logger";
+import { VerifyLogger } from './logger';
 
 // Investigator prompt + Opus INPUT UNLOCK MODE prompt for input-gated escalation
-import { INVESTIGATOR_PROMPT, INPUT_UNLOCK_PROMPT } from "./agents";
+import { INVESTIGATOR_PROMPT, INPUT_UNLOCK_PROMPT } from './agents';
 
 // Tool registry and executor
-import { TOOLS } from "./tools/registry";
-import { executeTool } from "./tools/executeTool";
+import { TOOLS } from './tools/registry';
+import { executeTool } from './tools/executeTool';
 
 // Utils
-import { takeScreenshot } from "./utils/screenshot";
-import { extractDOM } from "./utils/domSummary";
-import { NON_VISUAL_TOOLS, checkProgress, isSuccessfulToolResult } from "./utils/progress";
+import { takeScreenshot } from './utils/screenshot';
+import { extractDOM } from './utils/domSummary';
+import { NON_VISUAL_TOOLS, checkProgress, isSuccessfulToolResult } from './utils/progress';
 
 // Input gate resolver — deterministic detection, classification, resolution, and
 // verification of input-gated UI states. Handles the full pipeline without LLM calls:
@@ -62,18 +62,18 @@ import {
   capturePreUnlockState,
   InputGateDetection,
   InputGateResolution,
-} from "./utils/inputGate";
+} from './utils/inputGate';
 
 // Auth gate detector — detects login/wallet/paywall walls and classifies the auth type.
 // When detected, the Investigator stops wasting steps and auto-emits evidence.
-import { detectAuthGate, AuthType } from "./utils/authGate";
+import { detectAuthGate, AuthType } from './utils/authGate';
 
 // Ambient page monitors — passive console error + network request tracking.
 // Passed through to executeTool for post-action evidence emission.
-import { PageMonitors } from "./utils/pageMonitors";
+import { PageMonitors } from './utils/pageMonitors';
 
 // Auth gate config — extension point for future wallet/login automation
-import { AUTH_ENABLED, AUTH_TYPES_ALLOWED } from "./config";
+import { AUTH_ENABLED, AUTH_TYPES_ALLOWED } from './config';
 
 // ============================================
 // callOpusInputUnlock — Opus mini-loop for input-gated UI flows
@@ -108,7 +108,7 @@ async function callOpusInputUnlock(
   // Map from new InputGateDetection fields to what Opus needs:
   // textboxRef is the best ref (was textboxRefs[0] in old type)
   const bestRef = gate.textboxRef || gate.allTextboxRefs[0];
-  const ctaLabels = gate.disabledCtaLabels.join(", ");
+  const ctaLabels = gate.disabledCtaLabels.join(', ');
 
   vlog.log(`[ESCALATE_OPUS_INPUT] using ref=${bestRef}`);
 
@@ -120,11 +120,11 @@ async function callOpusInputUnlock(
   // Opus sees the screenshot, full DOM, and explicit instructions to fill the input.
   const opusMessages: Anthropic.Messages.MessageParam[] = [
     {
-      role: "user",
+      role: 'user',
       content: [
-        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: opusScreenshot } },
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: opusScreenshot } },
         {
-          type: "text",
+          type: 'text',
           text:
             `CLAIM: ${claim.claim}\n\n` +
             `Current URL: ${page.url()}\n\n` +
@@ -143,7 +143,7 @@ async function callOpusInputUnlock(
 
   let totalToolCalls = 0; // Hard cap: 3 tool calls across all Opus turns
   let resolved = false;
-  let signal = "";
+  let signal = '';
   let iTokens = 0;
   let oTokens = 0;
   let calls = 0;
@@ -174,7 +174,7 @@ async function callOpusInputUnlock(
     let opusResponse: Anthropic.Messages.Message;
     try {
       const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Opus input timeout")), OPUS_TIMEOUT),
+        setTimeout(() => reject(new Error('Opus input timeout')), OPUS_TIMEOUT),
       );
       opusResponse = await Promise.race([
         anthropic.messages.create({
@@ -202,17 +202,17 @@ async function callOpusInputUnlock(
 
     // Log Opus response content
     for (const block of opusResponse.content) {
-      if (block.type === "text") vlog.log(`  [OPUS_INPUT text] ${block.text.slice(0, 200)}`);
-      else if (block.type === "tool_use")
+      if (block.type === 'text') vlog.log(`  [OPUS_INPUT text] ${block.text.slice(0, 200)}`);
+      else if (block.type === 'tool_use')
         vlog.log(`  [OPUS_INPUT tool] ${block.name}(${JSON.stringify(block.input).slice(0, 200)})`);
     }
 
     // Add Opus assistant response to the Opus conversation
-    opusMessages.push({ role: "assistant", content: opusResponse.content });
+    opusMessages.push({ role: 'assistant', content: opusResponse.content });
 
     // Find tool calls in Opus response
     const opusToolUses = opusResponse.content.filter(
-      (block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use",
+      (block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use',
     );
 
     // If Opus made no tool calls, it's done (either gave up or reported evidence via text)
@@ -232,9 +232,9 @@ async function callOpusInputUnlock(
       // Enforce the 3 tool call hard cap
       if (totalToolCalls >= 3) {
         opusToolResults.push({
-          type: "tool_result",
+          type: 'tool_result',
           tool_use_id: toolUse.id,
-          content: "Tool budget exhausted (3/3 calls used).",
+          content: 'Tool budget exhausted (3/3 calls used).',
         });
         continue;
       }
@@ -251,7 +251,7 @@ async function callOpusInputUnlock(
         monitors, // Forward monitors so Opus-driven clicks get post-action probes
       );
 
-      opusToolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: result.text });
+      opusToolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
       // Update snapshot if tool triggered a refresh (stale-ref recovery, etc.)
       if (result.updatedSnapshot) {
@@ -260,7 +260,7 @@ async function callOpusInputUnlock(
     }
 
     // Send tool results back to Opus conversation
-    opusMessages.push({ role: "user", content: opusToolResults });
+    opusMessages.push({ role: 'user', content: opusToolResults });
 
     // --- Success detection ---
     // Check if the input unlock resolved the gate by detecting:
@@ -297,7 +297,7 @@ async function callOpusInputUnlock(
     const newStrongEvidence = evidence
       .slice(evidenceCountBefore)
       .some(
-        (e) => (e.stage === "real_output_observed" || e.stage === "execution_succeeded") && e.strength === "strong",
+        (e) => (e.stage === 'real_output_observed' || e.stage === 'execution_succeeded') && e.strength === 'strong',
       );
 
     if (urlChanged) {
@@ -307,7 +307,7 @@ async function callOpusInputUnlock(
       signal = `disabledButtons decreased: ${initialDisabledCount} → ${disabledAfter}`;
       resolved = true;
     } else if (newStrongEvidence) {
-      signal = "clipboard capture or execution_succeeded evidence";
+      signal = 'clipboard capture or execution_succeeded evidence';
       resolved = true;
     }
 
@@ -328,19 +328,19 @@ async function callOpusInputUnlock(
 
       // Strip old screenshots from Opus conversation to keep context lean
       for (const msg of opusMessages) {
-        if (msg.role === "user" && Array.isArray(msg.content)) {
+        if (msg.role === 'user' && Array.isArray(msg.content)) {
           msg.content = msg.content.map((block) =>
-            block.type === "image" ? { type: "text" as const, text: "[previous screenshot]" } : block,
+            block.type === 'image' ? { type: 'text' as const, text: '[previous screenshot]' } : block,
           );
         }
       }
 
       // Add fresh screenshot + DOM for the next Opus step
       opusMessages.push({
-        role: "user",
+        role: 'user',
         content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: nextScreenshot } },
-          { type: "text", text: `After action. URL: ${page.url()}\n\nDOM:\n${freshSnapshot.full}` },
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: nextScreenshot } },
+          { type: 'text', text: `After action. URL: ${page.url()}\n\nDOM:\n${freshSnapshot.full}` },
         ],
       });
     }
@@ -394,7 +394,7 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VerifyLogger):
   //   so we require at least 2 corroborating signals.
   if (activation.hasCapability && activation.hasAttempt && activation.hasSuccessOrRealOutput) {
     const strongSuccess = evidence.filter(
-      (e) => e.strength === "strong" && (e.stage === "execution_succeeded" || e.stage === "real_output_observed"),
+      (e) => e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
     );
 
     if (strongSuccess.length >= 2) {
@@ -408,7 +408,7 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VerifyLogger):
   // server 500s, dead buttons), the feature is broken or doesn't exist.
   // Current NO_PROGRESS_LIMIT only catches "nothing happening" — this catches
   // "things happening but all bad."
-  const negativeCount = evidence.filter((e) => e.type === "negative" || e.stage === "negative").length;
+  const negativeCount = evidence.filter((e) => e.type === 'negative' || e.stage === 'negative').length;
   if (!activation.hasSuccessOrRealOutput && negativeCount >= 3) {
     vlog.log(`[EARLY_EXIT] Negative: ${negativeCount} negative items, no success evidence`);
     return true;
@@ -482,13 +482,13 @@ export async function runInvestigatorLoop(
   // --- Input unlock state ---
   // Tracks whether Input Unlock Mode was triggered on the current URL.
   // Prevents re-entry on the same page (guardrail: max once per URL).
-  let inputUnlockUsedOnUrl = ""; // URL where input unlock was last attempted
+  let inputUnlockUsedOnUrl = ''; // URL where input unlock was last attempted
   let samePageStepCount = 0; // Consecutive steps on the same URL (for gate detection)
 
   // Guidance request state
   let guidanceRequested = false;
-  let guidanceTried = "";
-  let guidanceStuckReason = "";
+  let guidanceTried = '';
+  let guidanceStuckReason = '';
 
   // --- Auth gate state ---
   // Tracks whether an auth wall was detected during investigation.
@@ -501,8 +501,8 @@ export async function runInvestigatorLoop(
   // Tracks the current snapshot so we can detect content changes (SPA detection)
   // and provide compact refs on repeat visits instead of the full YAML tree.
   let currentSnapshot: SnapshotResult | null = null;
-  let lastSnapshotUrl = ""; // URL when the last full snapshot was sent
-  let lastSnapshotHash = ""; // Content hash for detecting SPA changes
+  let lastSnapshotUrl = ''; // URL when the last full snapshot was sent
+  let lastSnapshotHash = ''; // Content hash for detecting SPA changes
   let lastEvidenceIndex = 0; // Index into evidence[] for delta tracking
 
   let needsScreenshot = messages.length === 0; // First message always gets a screenshot
@@ -513,7 +513,7 @@ export async function runInvestigatorLoop(
   for (let step = 0; step < maxSteps + bonusGranted; step++) {
     // Check wall-clock timeout
     if (Date.now() - claimStartTime > claimTimeout) {
-      vlog.log("Wall-clock timeout reached for this claim");
+      vlog.log('Wall-clock timeout reached for this claim');
       break;
     }
 
@@ -540,21 +540,21 @@ export async function runInvestigatorLoop(
     const evidenceState =
       evidence.length > 0
         ? `Evidence state (${evidence.length} total): ` +
-          evidence.map((e) => `${e.claim_fragment}=${e.strength}`).join(", ")
-        : "Evidence state: none yet";
+          evidence.map((e) => `${e.claim_fragment}=${e.strength}`).join(', ')
+        : 'Evidence state: none yet';
 
     // New evidence since last step
     const newEvidence = evidence.slice(lastEvidenceIndex);
     const newEvidenceText =
       newEvidence.length > 0
-        ? "New evidence:\n" +
+        ? 'New evidence:\n' +
           newEvidence
             .map(
               (e, i) =>
                 `[${lastEvidenceIndex + i}] ${e.type}/${e.strength}: ${e.claim_fragment} — ${e.payload.slice(0, 80)}`,
             )
-            .join("\n")
-        : "";
+            .join('\n')
+        : '';
     // Update the delta tracker for next step
     lastEvidenceIndex = evidence.length;
 
@@ -587,9 +587,9 @@ export async function runInvestigatorLoop(
 
       // Log snapshot info for debugging
       const snapshotChars = snapshot.full.length;
-      const isTruncated = snapshot.full.includes("[... truncated");
+      const isTruncated = snapshot.full.includes('[... truncated');
       vlog.log(
-        `Aria snapshot: ${snapshotChars} chars, ${snapshot.refs.size} interactive refs, hash=${snapshot.hash}${isTruncated ? " (TRUNCATED)" : ""}`,
+        `Aria snapshot: ${snapshotChars} chars, ${snapshot.refs.size} interactive refs, hash=${snapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}`,
       );
       vlog.log(`URL changed: ${urlChanged}, content changed: ${contentChanged}`);
 
@@ -599,9 +599,9 @@ export async function runInvestigatorLoop(
 
       // Strip old screenshots to keep context lean
       for (const msg of messages) {
-        if (msg.role === "user" && Array.isArray(msg.content)) {
+        if (msg.role === 'user' && Array.isArray(msg.content)) {
           msg.content = msg.content.map((block) =>
-            block.type === "image" ? { type: "text" as const, text: "[previous screenshot]" } : block,
+            block.type === 'image' ? { type: 'text' as const, text: '[previous screenshot]' } : block,
           );
         }
       }
@@ -621,17 +621,17 @@ export async function runInvestigatorLoop(
       }
 
       messages.push({
-        role: "user",
+        role: 'user',
         content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: screenshot } },
-          { type: "text", text: userText },
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+          { type: 'text', text: userText },
         ],
       });
     } else {
       // Non-visual tool was used — no DOM, no screenshot needed
       let userText = `Step ${stepsUsed}/${totalBudget}${timeNote} (page unchanged)\n\n${evidenceState}`;
       if (newEvidenceText) userText += `\n${newEvidenceText}`;
-      messages.push({ role: "user", content: userText });
+      messages.push({ role: 'user', content: userText });
     }
 
     // Call Sonnet (with Opus fallback on timeout)
@@ -648,7 +648,7 @@ export async function runInvestigatorLoop(
     let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     try {
       const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Sonnet timeout")), adaptiveStepTimeout),
+        setTimeout(() => reject(new Error('Sonnet timeout')), adaptiveStepTimeout),
       );
       response = await Promise.race([
         anthropic.messages.create({
@@ -664,7 +664,7 @@ export async function runInvestigatorLoop(
       // --- Sonnet timeout → Opus retry (D) ---
       // If Sonnet timed out, retry this exact step with Opus.
       // Opus uses the same system prompt, tools, and conversation history.
-      if (err.message === "Sonnet timeout") {
+      if (err.message === 'Sonnet timeout') {
         // Short-circuit: check if enough claim time remains for an Opus call.
         // If not, skip Opus and proceed to Judge with current evidence.
         const claimRemainingMs = claimTimeout - (Date.now() - claimStartTime);
@@ -678,7 +678,7 @@ export async function runInvestigatorLoop(
         vlog.log(`[SONNET_TIMEOUT] retrying with Opus (${Math.round(claimRemainingMs / 1000)}s remaining)`);
         try {
           const opusTimeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Opus timeout")), OPUS_TIMEOUT),
+            setTimeout(() => reject(new Error('Opus timeout')), OPUS_TIMEOUT),
           );
           response = await Promise.race([
             anthropic.messages.create({
@@ -719,22 +719,22 @@ export async function runInvestigatorLoop(
 
     // Log response
     for (const block of response.content) {
-      if (block.type === "text") vlog.log(`  [text] ${block.text.slice(0, 200)}`);
-      else if (block.type === "tool_use")
+      if (block.type === 'text') vlog.log(`  [text] ${block.text.slice(0, 200)}`);
+      else if (block.type === 'tool_use')
         vlog.log(`  [tool] ${block.name}(${JSON.stringify(block.input).slice(0, 200)})`);
     }
 
     // Add assistant response to conversation
-    messages.push({ role: "assistant", content: response.content });
+    messages.push({ role: 'assistant', content: response.content });
 
     // Find tool calls
     const toolUses = response.content.filter(
-      (block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use",
+      (block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use',
     );
 
     if (toolUses.length === 0) {
-      vlog.log("No tool calls — nudging agent");
-      messages.push({ role: "user", content: "Please use one of the available tools to continue your investigation." });
+      vlog.log('No tool calls — nudging agent');
+      messages.push({ role: 'user', content: 'Please use one of the available tools to continue your investigation.' });
       needsScreenshot = true;
       noProgressCount++;
       if (noProgressCount >= NO_PROGRESS_LIMIT) {
@@ -764,7 +764,7 @@ export async function runInvestigatorLoop(
         monitors,
       );
 
-      toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: result.text });
+      toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
       if (!NON_VISUAL_TOOLS.has(toolUse.name)) anyVisualTool = true;
 
@@ -787,13 +787,13 @@ export async function runInvestigatorLoop(
 
       if (result.guidanceRequested) {
         guidanceRequested = true;
-        guidanceTried = ((toolUse.input as Record<string, unknown>).tried as string) || "";
-        guidanceStuckReason = ((toolUse.input as Record<string, unknown>).stuck_reason as string) || "";
+        guidanceTried = ((toolUse.input as Record<string, unknown>).tried as string) || '';
+        guidanceStuckReason = ((toolUse.input as Record<string, unknown>).stuck_reason as string) || '';
       }
     }
 
     // Send tool results back
-    messages.push({ role: "user", content: toolResults });
+    messages.push({ role: 'user', content: toolResults });
     needsScreenshot = anyVisualTool;
 
     // Track progress
@@ -868,12 +868,12 @@ export async function runInvestigatorLoop(
 
           // Auto-emit evidence: feature UI exists but requires authentication
           evidence.push({
-            type: "ui",
-            stage: "interaction_possible",
+            type: 'ui',
+            stage: 'interaction_possible',
             claim_fragment: claim.claim,
             location: page.url(),
             payload: `Auth gate detected: "${authGate.trigger}". Auth type: ${authGate.authType}. Feature UI exists but requires authentication.`,
-            strength: "medium",
+            strength: 'medium',
           });
 
           // Set noProgressCount high so the agent gets at most 1 more step
@@ -930,7 +930,7 @@ export async function runInvestigatorLoop(
           const typeResult = await executeTool(
             page,
             context,
-            "type_text",
+            'type_text',
             { ref: gate.textboxRef, text: resolution.value },
             evidence,
             currentSnapshot?.refs ?? new Map(),
@@ -941,7 +941,7 @@ export async function runInvestigatorLoop(
           // If type succeeded, click buttons in order: submit first (if present), then CTA.
           // Many input-gated UIs have a two-step flow: Type value → Click "Set Token" →
           // Disabled CTAs (Copy URL, Generate, etc.) become enabled.
-          const typeSucceeded = !typeResult.text.startsWith("Error:") && !typeResult.text.startsWith("Could not find");
+          const typeSucceeded = !typeResult.text.startsWith('Error:') && !typeResult.text.startsWith('Could not find');
 
           if (typeSucceeded && resolution.submitRef) {
             // Step 1: Click the intermediate submit button (e.g., "Set Token")
@@ -951,7 +951,7 @@ export async function runInvestigatorLoop(
             const submitResult = await executeTool(
               page,
               context,
-              "click",
+              'click',
               { ref: resolution.submitRef },
               evidence,
               currentSnapshot?.refs ?? new Map(),
@@ -977,7 +977,7 @@ export async function runInvestigatorLoop(
             const clickResult = await executeTool(
               page,
               context,
-              "click",
+              'click',
               { ref: resolution.ctaRef },
               evidence,
               currentSnapshot?.refs ?? new Map(),
@@ -1002,7 +1002,7 @@ export async function runInvestigatorLoop(
             lastActivationState = postActivation;
             goalNoProgressCount = 0;
             vlog.log(`[INPUT_GATE] deterministic unlock succeeded (source=${resolution.source})`);
-          } else if (resolution.source !== "llm") {
+          } else if (resolution.source !== 'llm') {
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
             const unlockResult = await callOpusInputUnlock(
@@ -1037,23 +1037,23 @@ export async function runInvestigatorLoop(
               const opusEvidence = evidence.slice(preGateEvidenceCount);
               const opusEvidenceSummary =
                 opusEvidence.length > 0
-                  ? opusEvidence.map((e) => `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`).join("\n")
-                  : "- No output evidence captured yet";
+                  ? opusEvidence.map((e) => `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`).join('\n')
+                  : '- No output evidence captured yet';
 
               messages.push({
-                role: "user",
+                role: 'user',
                 content: [
-                  "[INPUT GATE RESOLVED VIA OPUS — do not repeat these actions]",
+                  '[INPUT GATE RESOLVED VIA OPUS — do not repeat these actions]',
                   `Input field "${gate.textboxName}" was filled and submitted.`,
-                  "",
-                  "Evidence captured:",
+                  '',
+                  'Evidence captured:',
                   opusEvidenceSummary,
-                  "",
-                  "Continue verifying from the current page state.",
-                  "- If a URL was copied, open it and check that real content is displayed",
-                  "- If output appeared on the page, confirm it contains actual data",
-                  "- Report final evidence based on what you observe",
-                ].join("\n"),
+                  '',
+                  'Continue verifying from the current page state.',
+                  '- If a URL was copied, open it and check that real content is displayed',
+                  '- If output appeared on the page, confirm it contains actual data',
+                  '- Report final evidence based on what you observe',
+                ].join('\n'),
               });
               vlog.log(`[OPUS_PATH] injected context message for LLM (${opusEvidence.length} evidence items)`);
             }
@@ -1070,8 +1070,8 @@ export async function runInvestigatorLoop(
           const fastPathEvidence = evidence.slice(preGateEvidenceCount);
           const evidenceSummary =
             fastPathEvidence.length > 0
-              ? fastPathEvidence.map((e) => `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`).join("\n")
-              : "- No output evidence captured yet";
+              ? fastPathEvidence.map((e) => `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`).join('\n')
+              : '- No output evidence captured yet';
 
           // Build action summary lines (generic — no site-specific terms)
           const actionLines: string[] = [
@@ -1085,29 +1085,29 @@ export async function runInvestigatorLoop(
           }
           actionLines.push(
             unlocked
-              ? "Result: UI unlocked (disabled buttons are now enabled)"
-              : "Result: Unlock not confirmed (buttons may still be disabled)",
+              ? 'Result: UI unlocked (disabled buttons are now enabled)'
+              : 'Result: Unlock not confirmed (buttons may still be disabled)',
           );
 
           const fastPathMessage = [
-            "[DETERMINISTIC ACTIONS COMPLETED — do not repeat]",
+            '[DETERMINISTIC ACTIONS COMPLETED — do not repeat]',
             ...actionLines.map((line, i) => `${i + 1}. ${line}`),
-            "",
-            "Evidence captured during these actions:",
+            '',
+            'Evidence captured during these actions:',
             evidenceSummary,
-            "",
-            "Continue from the current page state. Focus on VERIFYING the output:",
-            "- If a URL was copied, open it and check that real content is displayed",
-            "- If output appeared on the page, confirm it contains actual data",
-            "- Report final evidence based on what you observe",
-          ].join("\n");
+            '',
+            'Continue from the current page state. Focus on VERIFYING the output:',
+            '- If a URL was copied, open it and check that real content is displayed',
+            '- If output appeared on the page, confirm it contains actual data',
+            '- Report final evidence based on what you observe',
+          ].join('\n');
 
-          messages.push({ role: "user", content: fastPathMessage });
+          messages.push({ role: 'user', content: fastPathMessage });
           vlog.log(`[FAST_PATH] injected context message for LLM (${fastPathEvidence.length} evidence items)`);
 
           // Take fresh snapshot so Sonnet sees the post-unlock state
           needsScreenshot = true;
-          lastSnapshotHash = ""; // Force full DOM on next step
+          lastSnapshotHash = ''; // Force full DOM on next step
           continue; // Skip to next main loop iteration
         }
       }
@@ -1122,18 +1122,18 @@ export async function runInvestigatorLoop(
       !currentActivation.hasAttempt &&
       !guidanceRequested
     ) {
-      vlog.log("Activation stall: capability found but no execution attempt after 3 steps — auto-requesting guidance");
+      vlog.log('Activation stall: capability found but no execution attempt after 3 steps — auto-requesting guidance');
       guidanceRequested = true;
       guidanceTried =
-        "Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted";
+        'Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted';
       guidanceStuckReason =
-        "Feature page found but cannot determine how to trigger/test the feature with available inputs";
+        'Feature page found but cannot determine how to trigger/test the feature with available inputs';
       break;
     }
 
     // If guidance was requested, break out to let the orchestrator handle it
     if (guidanceRequested) {
-      vlog.log("Guidance requested — breaking to escalate to Opus");
+      vlog.log('Guidance requested — breaking to escalate to Opus');
       break;
     }
   }

@@ -5,7 +5,7 @@
 // in twitterAgent/ so changes propagate everywhere automatically.
 
 // Anthropic SDK for calling Claude Sonnet (claim extraction)
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic from '@anthropic-ai/sdk';
 
 // ============================================
 // Pricing constants (per-unit rates from each API provider)
@@ -25,10 +25,10 @@ export const SONNET_OUTPUT_RATE = 15 / 1_000_000;
 // ============================================
 
 // Base URL for the SocialData.tools API (Twitter data provider).
-export const SOCIALDATA_API = "https://api.socialdata.tools";
+export const SOCIALDATA_API = 'https://api.socialdata.tools';
 
 // API key loaded from environment — if not set, twitter analysis is skipped entirely.
-export const SOCIALDATA_KEY = process.env.SOCIALDATA_API_KEY || "";
+export const SOCIALDATA_KEY = process.env.SOCIALDATA_API_KEY || '';
 
 // ============================================
 // Tweet fetching configuration

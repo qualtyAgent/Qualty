@@ -11,13 +11,13 @@
 // annotated YAML tree to understand what changed.
 
 // Playwright Page type
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // extractDOM returns the full SnapshotResult with refs, compact JSON, etc.
-import { extractDOM } from "../utils/domSummary";
+import { extractDOM } from '../utils/domSummary';
 
 // SnapshotResult type for the return value
-import { SnapshotResult } from "../types";
+import { SnapshotResult } from '../types';
 
 // Execute the "snapshot_interactive" tool — take a fresh aria snapshot.
 // Returns the full annotated YAML + an updatedSnapshot that the

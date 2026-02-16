@@ -21,7 +21,7 @@
 // - 5xx responses → NEGATIVE (server broken)
 // - 0 API calls after action → SUSPICIOUS (possible larp / dead button)
 
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // ============================================
 // Types — used by both monitors and external consumers
@@ -31,7 +31,7 @@ import { Page } from "playwright";
 // Includes the Playwright message type (error, warning, log, etc.)
 // and the raw text content of the message.
 export interface ConsoleEntry {
-  type: "error" | "warning" | "pageerror"; // "pageerror" = uncaught JS exception
+  type: 'error' | 'warning' | 'pageerror'; // "pageerror" = uncaught JS exception
   text: string; // The console message text or error stack
   timestamp: number; // Date.now() when captured
 }
@@ -90,17 +90,17 @@ export class ConsoleMonitor {
   attach(page: Page): void {
     // Capture console.error() and console.warn() messages.
     // We skip console.log/info/debug — they're too noisy and rarely indicate bugs.
-    page.on("console", (msg) => {
+    page.on('console', (msg) => {
       const type = msg.type();
       // Only capture errors and warnings — skip log, info, debug, trace
-      if (type !== "error" && type !== "warning") return;
+      if (type !== 'error' && type !== 'warning') return;
 
       const text = msg.text();
       // Filter out browser noise that isn't from the app itself
       if (ConsoleMonitor.NOISE_PATTERNS.some((p) => p.test(text))) return;
 
       this.entries.push({
-        type: type as "error" | "warning",
+        type: type as 'error' | 'warning',
         text: text.slice(0, 500), // Truncate long messages
         timestamp: Date.now(),
       });
@@ -108,13 +108,13 @@ export class ConsoleMonitor {
 
     // Capture uncaught JS exceptions (TypeError, ReferenceError, etc.).
     // These are more serious than console.error — they mean code crashed.
-    page.on("pageerror", (error) => {
+    page.on('pageerror', (error) => {
       const text = error.message || error.toString();
       // Filter out noise
       if (ConsoleMonitor.NOISE_PATTERNS.some((p) => p.test(text))) return;
 
       this.entries.push({
-        type: "pageerror",
+        type: 'pageerror',
         text: text.slice(0, 500),
         timestamp: Date.now(),
       });
@@ -156,7 +156,7 @@ export class NetworkMonitor {
   // Playwright resource types: "document", "stylesheet", "image", "media",
   // "font", "script", "texttrack", "xhr", "fetch", "eventsource", "websocket",
   // "manifest", "other".
-  private static API_TYPES = new Set(["xhr", "fetch"]);
+  private static API_TYPES = new Set(['xhr', 'fetch']);
 
   // Attach this monitor to a Playwright page.
   // Call once after page creation — listeners persist for the page lifetime.
@@ -164,7 +164,7 @@ export class NetworkMonitor {
     // Track API responses (XHR/Fetch) — we listen to 'response' instead of 'request'
     // because we need the HTTP status code. The response event fires after the
     // server responds, giving us both the request info and the status.
-    page.on("response", (response) => {
+    page.on('response', (response) => {
       const request = response.request();
       const resourceType = request.resourceType();
 
@@ -182,7 +182,7 @@ export class NetworkMonitor {
 
     // Track WebSocket connections — strong signal of live/real-time functionality.
     // A static larp page won't have WebSocket connections.
-    page.on("websocket", () => {
+    page.on('websocket', () => {
       this.wsDetected = true;
     });
   }
@@ -228,11 +228,11 @@ export class NetworkMonitor {
 // - 4xx → Backend EXISTS and validated/rejected input (positive evidence!)
 // - 5xx → Server is crashing (negative evidence)
 // - 0 calls → Button did nothing (suspicious / possible larp)
-export type NetworkVerdict = "functional" | "functional_negative" | "broken" | "suspicious";
+export type NetworkVerdict = 'functional' | 'functional_negative' | 'broken' | 'suspicious';
 
 export function classifyNetworkResult(calls: NetworkEntry[]): NetworkVerdict {
   // No API calls at all → suspicious (button might do nothing)
-  if (calls.length === 0) return "suspicious";
+  if (calls.length === 0) return 'suspicious';
 
   // Check what status codes we got
   const has5xx = calls.some((c) => c.status >= 500);
@@ -240,15 +240,15 @@ export function classifyNetworkResult(calls: NetworkEntry[]): NetworkVerdict {
   const has2xx = calls.some((c) => c.status >= 200 && c.status < 400);
 
   // If we only got server errors (no successes), the backend is broken
-  if (has5xx && !has2xx) return "broken";
+  if (has5xx && !has2xx) return 'broken';
 
   // If we got client errors but no server errors, the backend validated input
   // and correctly rejected it. "Not found", "Invalid input", "Insufficient balance"
   // all mean the feature WORKS — the input was just wrong/missing.
-  if (has4xx && !has5xx) return "functional_negative";
+  if (has4xx && !has5xx) return 'functional_negative';
 
   // Any 2xx/3xx means the feature is working
-  return "functional";
+  return 'functional';
 }
 
 // --- Console-level classification ---

@@ -5,7 +5,7 @@
 // and the LogFn callback type used across all twitter agent files.
 
 // Import shared types from the backend root
-import { ExtractedClaim } from "../types";
+import { ExtractedClaim } from '../types';
 
 // ============================================
 // SocialData API response types

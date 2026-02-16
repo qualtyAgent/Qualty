@@ -16,13 +16,13 @@ import {
   PARALLEL_CHUNKS,
   PAGES_PER_CHUNK,
   FALLBACK_MAX_PAGES,
-} from "./config";
+} from './config';
 
 // Local types
-import { SocialDataUser, SocialDataTweet, SocialDataPage, FetchResult, LogFn } from "./types";
+import { SocialDataUser, SocialDataTweet, SocialDataPage, FetchResult, LogFn } from './types';
 
 // Retry wrapper for transient failures
-import { withRetry } from "./utils";
+import { withRetry } from './utils';
 
 // ============================================
 // fetchSocialData — Generic authenticated fetch with retry
@@ -44,7 +44,7 @@ async function fetchSocialData<T>(path: string): Promise<T> {
       const res = await fetch(`${SOCIALDATA_API}${path}`, {
         headers: {
           Authorization: `Bearer ${SOCIALDATA_KEY}`,
-          Accept: "application/json",
+          Accept: 'application/json',
         },
         signal: controller.signal,
       });
@@ -78,10 +78,10 @@ export async function fetchProfile(
     const user = await fetchSocialData<SocialDataUser>(`/twitter/user/${encodeURIComponent(handle)}`);
     return {
       id: user.id_str || String(user.id),
-      bio: user.description || "",
+      bio: user.description || '',
       followers: user.followers_count || 0,
       totalTweets: user.statuses_count || 0,
-      createdAt: user.created_at || "",
+      createdAt: user.created_at || '',
     };
   } catch (err: any) {
     console.error(`[X] Profile fetch failed for @${handle}:`, err.message);
@@ -104,8 +104,8 @@ async function fetchSearchChunk(handle: string, sinceDate: string, untilDate: st
 
   for (let page = 0; page < PAGES_PER_CHUNK; page++) {
     try {
-      const params = new URLSearchParams({ query, type: "Latest" });
-      if (cursor) params.set("cursor", cursor);
+      const params = new URLSearchParams({ query, type: 'Latest' });
+      if (cursor) params.set('cursor', cursor);
 
       const data = await fetchSocialData<SocialDataPage>(`/twitter/search?${params.toString()}`);
       const pageTweets = data.tweets || [];
@@ -151,7 +151,7 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
   // Build a human-readable window string for logging
   const windowDays = Math.round(lookbackMs / (24 * 60 * 60 * 1000));
   const windowStr =
-    lookbackMs >= maxLookbackMs ? "2yr cap" : windowDays >= 30 ? `${Math.round(windowDays / 30)}mo` : `${windowDays}d`;
+    lookbackMs >= maxLookbackMs ? '2yr cap' : windowDays >= 30 ? `${Math.round(windowDays / 30)}mo` : `${windowDays}d`;
   log(`Fetching tweets in ${PARALLEL_CHUNKS} parallel chunks (${windowStr} window)...`);
 
   // Split the time window into equal chunks
@@ -162,8 +162,8 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
     const chunkStart = new Date(startTime.getTime() + i * chunkMs);
     const chunkEnd = new Date(startTime.getTime() + (i + 1) * chunkMs);
     chunks.push({
-      since: chunkStart.toISOString().split("T")[0],
-      until: chunkEnd.toISOString().split("T")[0],
+      since: chunkStart.toISOString().split('T')[0],
+      until: chunkEnd.toISOString().split('T')[0],
     });
   }
 
@@ -174,14 +174,14 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
   const settled = await Promise.allSettled(chunks.map((c) => fetchSearchChunk(handle, c.since, c.until)));
 
   // Extract successful results, replace failures with empty arrays
-  const results: SocialDataTweet[][] = settled.map((s) => (s.status === "fulfilled" ? s.value : []));
+  const results: SocialDataTweet[][] = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
 
   // Log results for each chunk
   settled.forEach((s, i) => {
-    if (s.status === "fulfilled") {
+    if (s.status === 'fulfilled') {
       log(`  Chunk ${i + 1}: ${s.value.length} tweets`);
     } else {
-      log(`  Chunk ${i + 1}: failed — ${s.reason?.message || "unknown error"}`);
+      log(`  Chunk ${i + 1}: failed — ${s.reason?.message || 'unknown error'}`);
     }
   });
 
@@ -198,7 +198,7 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
   }
 
   const dupes = merged.length - allTweets.length;
-  if (dupes > 0) log(`  Deduplicated: removed ${dupes} duplicate tweet${dupes === 1 ? "" : "s"}`);
+  if (dupes > 0) log(`  Deduplicated: removed ${dupes} duplicate tweet${dupes === 1 ? '' : 's'}`);
 
   console.log(`[X] Parallel search fetched ${merged.length} tweets (${dupes} duplicates removed)`);
   return allTweets;
@@ -284,7 +284,7 @@ export async function fetchAllTweets(
   }
 
   const dupes = searchTweets.length + timelineTweets.length - merged.length;
-  if (dupes > 0) log(`Deduped: ${dupes} duplicate tweet${dupes === 1 ? "" : "s"} removed after merge`);
+  if (dupes > 0) log(`Deduped: ${dupes} duplicate tweet${dupes === 1 ? '' : 's'} removed after merge`);
   console.log(
     `[X] Merged: ${merged.length} unique tweets (search: ${searchTweets.length}, timeline: ${timelineTweets.length})`,
   );

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { TwitterAnalysis, ExtractedClaim, CostBreakdown } from "../api/client";
+
+import { CostBreakdown, ExtractedClaim, TwitterAnalysis } from "../api/client";
 
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
@@ -26,21 +27,19 @@ const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
         <li key={i} className="flex flex-col gap-0.5">
           {/* Claim header row: bullet + claim text + mention count */}
           <div className="flex items-start gap-2 text-[13px] leading-relaxed text-gray-300">
-            <span className="bg-brand mt-[7px] h-1.5 w-1.5 flex-shrink-0 rounded-full" />
+            <span className="bg-brand mt-1.75 h-1.5 w-1.5 shrink-0 rounded-full" />
             <span className="flex-1">
               {c.claim}
               {/* Mention count badge */}
               {c.mentions > 0 ? (
-                <span className="ml-1.5 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-gray-500">
-                  x{c.mentions}
-                </span>
+                <span className="ml-1.5 rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-gray-500">x{c.mentions}</span>
               ) : null}
             </span>
             {/* Toggle to show/hide the verification test instruction */}
             <button
               onClick={() => setExpandedIdx(expandedIdx === i ? null : i)}
               className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-gray-600 transition-colors
-                hover:bg-white/[0.05] hover:text-gray-400"
+                hover:bg-white/5 hover:text-gray-400"
             >
               {expandedIdx === i ? "hide" : "test"}
             </button>
@@ -50,7 +49,7 @@ const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
             <ul className="ml-5 flex flex-col gap-0.5">
               {c.details.map((d, j) => (
                 <li key={j} className="flex items-start gap-1.5 text-[11px] leading-relaxed text-gray-500">
-                  <span className="mt-[7px] h-0.5 w-0.5 flex-shrink-0 rounded-full bg-gray-600" />
+                  <span className="mt-1.75 h-0.5 w-0.5 shrink-0 rounded-full bg-gray-600" />
                   {d}
                 </li>
               ))}
@@ -102,7 +101,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
   const tweetCount = twitter.tweetsUsed?.length || 0;
 
   return (
-    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/[0.08] p-5">
+    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/8 p-5">
       {/* Header: section title + handle + follower count */}
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-white">X Claims</span>
@@ -130,8 +129,8 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
               setCopied("text");
               setTimeout(() => setCopied(false), 2000);
             }}
-            className="bg-surface-2 rounded-lg border border-white/[0.08] px-3 py-1.5 text-[11px] text-gray-500
-              transition-colors hover:bg-white/[0.06] hover:text-gray-400"
+            className="bg-surface-2 rounded-lg border border-white/8 px-3 py-1.5 text-[11px] text-gray-500
+              transition-colors hover:bg-white/6 hover:text-gray-400"
           >
             {copied === "text" ? "Copied!" : "Copy Claims"}
           </button>
@@ -144,8 +143,8 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
               setCopied("json");
               setTimeout(() => setCopied(false), 2000);
             }}
-            className="bg-surface-2 rounded-lg border border-white/[0.08] px-3 py-1.5 text-[11px] text-gray-500
-              transition-colors hover:bg-white/[0.06] hover:text-gray-400"
+            className="bg-surface-2 rounded-lg border border-white/8 px-3 py-1.5 text-[11px] text-gray-500
+              transition-colors hover:bg-white/6 hover:text-gray-400"
           >
             {copied === "json" ? "Copied!" : "Copy JSON"}
           </button>
@@ -168,17 +167,17 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
 
       {/* Collapsible section showing the actual tweets sent to the LLM */}
       {hasTweets && (
-        <div className="mt-4 border-t border-white/[0.06] pt-3">
+        <div className="mt-4 border-t border-white/6 pt-3">
           <button
             onClick={() => setShowTweets(!showTweets)}
-            className="cursor-pointer rounded-md px-2 py-1 text-[11px] text-gray-500 transition-colors
-              hover:bg-white/[0.04] hover:text-gray-300"
+            className="cursor-pointer rounded-md px-2 py-1 text-[11px] text-gray-500 transition-colors hover:bg-white/4
+              hover:text-gray-300"
           >
             {showTweets ? "Hide tweets" : `Show tweets sent to LLM (${tweetCount})`}
           </button>
 
           {showTweets && (
-            <div className="custom-scrollbar mt-2 flex max-h-[400px] flex-col gap-1.5 overflow-y-auto">
+            <div className="custom-scrollbar mt-2 flex max-h-100 flex-col gap-1.5 overflow-y-auto">
               {/* Numbered list of top-ranked tweets */}
               {twitter.tweetsUsed?.map((tweet, i) => (
                 <div key={i} className="bg-surface-3/30 rounded-lg px-3 py-2">

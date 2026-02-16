@@ -14,26 +14,26 @@
 //   7. Return structured TwitterAnalysis result
 
 // Config constants
-import { SOCIALDATA_KEY, SOCIALDATA_COST_PER_ITEM, SONNET_INPUT_RATE, SONNET_OUTPUT_RATE } from "./config";
+import { SOCIALDATA_KEY, SOCIALDATA_COST_PER_ITEM, SONNET_INPUT_RATE, SONNET_OUTPUT_RATE } from './config';
 
 // Local types — re-export LogFn so backend/index.ts can import it from here
-import { LogFn, noop } from "./types";
+import { LogFn, noop } from './types';
 export type { LogFn };
 
 // Utilities
-import { extractHandle } from "./utils";
+import { extractHandle } from './utils';
 
 // SocialData API layer
-import { fetchProfile, fetchAllTweets } from "./socialData";
+import { fetchProfile, fetchAllTweets } from './socialData';
 
 // Tweet scoring and filtering
-import { processTweets } from "./scoring";
+import { processTweets } from './scoring';
 
 // LLM claim extraction
-import { buildUserMessage, extractClaimsWithModel } from "./prompt";
+import { buildUserMessage, extractClaimsWithModel } from './prompt';
 
 // Shared types from the backend root
-import { TwitterAnalysis, CostBreakdown } from "../types";
+import { TwitterAnalysis, CostBreakdown } from '../types';
 
 // ============================================
 // analyzeTwitter — Main export
@@ -53,8 +53,8 @@ import { TwitterAnalysis, CostBreakdown } from "../types";
 export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Promise<TwitterAnalysis | null> {
   // Check if the API key is configured — without it, we can't fetch any data
   if (!SOCIALDATA_KEY) {
-    log("SOCIALDATA_API_KEY not set — skipping X analysis");
-    console.warn("[X] SOCIALDATA_API_KEY not set, skipping analysis");
+    log('SOCIALDATA_API_KEY not set — skipping X analysis');
+    console.warn('[X] SOCIALDATA_API_KEY not set, skipping analysis');
     return null;
   }
 
@@ -86,15 +86,15 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
 
   // If there's nothing to analyze (no tweets + no bio), skip LLM call
   if (tweetTexts.length === 0 && !profile.bio) {
-    log("No quality content found — skipping LLM analysis");
+    log('No quality content found — skipping LLM analysis');
     return null;
   }
 
   // ---- 4. Send to Claude Opus for claim extraction ----
   const userMessage = buildUserMessage(profile.bio, tweetTexts);
 
-  log("Sending tweets to Opus 4.6...");
-  const llmResult = await extractClaimsWithModel("claude-opus-4-6", userMessage);
+  log('Sending tweets to Opus 4.6...');
+  const llmResult = await extractClaimsWithModel('claude-opus-4-6', userMessage);
   log(`Opus: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`);
 
   // ---- 5. Build cost breakdown ----

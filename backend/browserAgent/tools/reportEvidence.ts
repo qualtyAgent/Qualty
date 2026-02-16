@@ -5,8 +5,8 @@
 // Handles the "stage" field: if the LLM provides it, use it directly.
 // If missing (backward compat), infer from type+strength via inferStage().
 
-import { EvidenceArtifact, EvidenceStage, inferStage } from "../types";
-import { VerifyLogger } from "../logger";
+import { EvidenceArtifact, EvidenceStage, inferStage } from '../types';
+import { VerifyLogger } from '../logger';
 
 // Execute the "report_evidence" tool — record a piece of structured evidence.
 // Pushes the artifact into the evidence array and logs it.
@@ -17,13 +17,13 @@ export function executeReportEvidence(
   vlog: VerifyLogger,
 ): { text: string; guidanceRequested: boolean } {
   // Extract the standard fields from the tool input
-  const type = toolInput.type as EvidenceArtifact["type"];
-  const strength = toolInput.strength as EvidenceArtifact["strength"];
+  const type = toolInput.type as EvidenceArtifact['type'];
+  const strength = toolInput.strength as EvidenceArtifact['strength'];
 
   // Validate that type and strength are valid enum values, not arbitrary strings.
   // LLMs occasionally pass unexpected values like type="video" — truthy but invalid.
-  const VALID_TYPES = new Set(["ui", "api", "doc", "code", "negative"]);
-  const VALID_STRENGTHS = new Set(["strong", "medium", "weak"]);
+  const VALID_TYPES = new Set(['ui', 'api', 'doc', 'code', 'negative']);
+  const VALID_STRENGTHS = new Set(['strong', 'medium', 'weak']);
   if (type && !VALID_TYPES.has(type)) {
     return {
       text: `Error: invalid evidence type "${type}". Must be one of: ui, api, doc, code, negative`,
@@ -41,13 +41,13 @@ export function executeReportEvidence(
   // Without this, downstream code crashes on .slice() or .includes() of undefined.
   if (!type || !strength || !toolInput.claim_fragment || !toolInput.payload) {
     const missing = [
-      !type && "type",
-      !strength && "strength",
-      !toolInput.claim_fragment && "claim_fragment",
-      !toolInput.payload && "payload",
+      !type && 'type',
+      !strength && 'strength',
+      !toolInput.claim_fragment && 'claim_fragment',
+      !toolInput.payload && 'payload',
     ]
       .filter(Boolean)
-      .join(", ");
+      .join(', ');
     return {
       text: `Error: report_evidence requires type, strength, claim_fragment, and payload. Missing: ${missing}`,
       guidanceRequested: false,
@@ -71,7 +71,7 @@ export function executeReportEvidence(
   evidence.push(artifact);
 
   // Log with stage for visibility — helps debug activation progress in logs
-  const inferred = rawStage ? "" : " (inferred)";
+  const inferred = rawStage ? '' : ' (inferred)';
   vlog.log(
     `  [evidence] type=${artifact.type} strength=${artifact.strength} stage=${artifact.stage}${inferred} fragment="${artifact.claim_fragment}"`,
   );

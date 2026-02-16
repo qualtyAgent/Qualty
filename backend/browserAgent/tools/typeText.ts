@@ -15,17 +15,17 @@
 // The fresh snapshot is returned as updatedSnapshot so the investigator
 // loop can update its state.
 
-import { Page } from "playwright";
+import { Page } from 'playwright';
 
 // RefEntry type for resolving @eN refs to Playwright locators
 // SnapshotResult returned when a stale-ref refresh happens
-import { RefEntry, SnapshotResult } from "../types";
+import { RefEntry, SnapshotResult } from '../types';
 
 // extractDOM for stale-ref auto-recovery
-import { extractDOM } from "../utils/domSummary";
+import { extractDOM } from '../utils/domSummary';
 
 // VerifyLogger for logging stale-ref recovery events
-import { VerifyLogger } from "../logger";
+import { VerifyLogger } from '../logger';
 
 // TypeText result type — extends the base tool result with optional updatedSnapshot.
 export interface TypeTextResult {
@@ -134,7 +134,7 @@ export async function executeTypeText(
     const target = ref ? `ref ${ref}` : `field "${field}"`;
     return { text: `Typed "${text}" into ${target}.`, guidanceRequested: false, updatedSnapshot };
   } catch {
-    const tried = [ref && `ref ${ref}`, role && `role: ${role}`, `field: "${field}"`].filter(Boolean).join(", ");
+    const tried = [ref && `ref ${ref}`, role && `role: ${role}`, `field: "${field}"`].filter(Boolean).join(', ');
     return {
       text: `Could not find input field (tried: ${tried}).`,
       guidanceRequested: false,

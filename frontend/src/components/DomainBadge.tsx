@@ -1,4 +1,5 @@
 import React from "react";
+
 import { Tier1Result } from "../api/client";
 
 interface DomainBadgeProps {

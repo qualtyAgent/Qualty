@@ -6,11 +6,11 @@
 
 // Tools that don't change the visible page — skip screenshot after these.
 // Used by the Investigator loop to optimize API calls (fewer screenshots = smaller payloads).
-export const NON_VISUAL_TOOLS = new Set(["report_evidence", "request_guidance", "http_request", "run_javascript"]);
+export const NON_VISUAL_TOOLS = new Set(['report_evidence', 'request_guidance', 'http_request', 'run_javascript']);
 
 // Error prefixes that indicate a tool call FAILED (not real progress).
 // Used to distinguish successful non-visual tool execution from errors.
-const ERROR_PREFIXES = ["Error:", "Blocked:", "JavaScript error:", "Unknown tool:", "Could not find", "Tool crash"];
+const ERROR_PREFIXES = ['Error:', 'Blocked:', 'JavaScript error:', 'Unknown tool:', 'Could not find', 'Tool crash'];
 
 // Check if a tool result text represents a successful execution (not an error).
 // Used to count non-visual tool successes as progress so the agent isn't killed

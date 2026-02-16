@@ -5,10 +5,10 @@
 // Imported by every other module in browserAgent3/.
 
 // Anthropic SDK for calling Claude Sonnet (investigation) and Opus (advisory)
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic from '@anthropic-ai/sdk';
 
 // Node.js path for computing the learnings file location
-import path from "path";
+import path from 'path';
 
 // --- Step budgets ---
 // Base steps every claim gets. The Investigator starts with this many turns.
@@ -70,8 +70,8 @@ export const MAX_ARIA_SNAPSHOT_CHARS = 4500;
 export const LARGE_SNAPSHOT_THRESHOLD = 4000;
 
 // --- Model IDs ---
-export const SONNET_MODEL = "claude-sonnet-4-5-20250929";
-export const OPUS_MODEL = "claude-opus-4-6";
+export const SONNET_MODEL = 'claude-sonnet-4-5-20250929';
+export const OPUS_MODEL = 'claude-opus-4-6';
 
 // --- Pricing ($ per million tokens) ---
 export const SONNET_INPUT_COST = 3;
@@ -85,13 +85,13 @@ export const MAX_LEARNINGS = 50;
 
 // Path to the learnings JSON file (persists across runs).
 // __dirname at runtime = dist/browserAgent/, so go up two levels to repo root, then into backend/data/.
-export const LEARNINGS_FILE = path.resolve(__dirname, "..", "..", "backend", "data", "browser-agent-learnings.json");
+export const LEARNINGS_FILE = path.resolve(__dirname, '..', '..', 'backend', 'data', 'browser-agent-learnings.json');
 
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();
 
 // Verbose logging: set VERIFY_VERBOSE=true in .env to also print to console.
-export const VERBOSE = process.env.VERIFY_VERBOSE === "true";
+export const VERBOSE = process.env.VERIFY_VERBOSE === 'true';
 
 // --- Strategist experiment ---
 // When true, skip the Strategist LLM call and pass raw preflight + learnings
@@ -114,17 +114,17 @@ export const AUTH_TYPES_ALLOWED: string[] = []; // e.g., ["wallet-connect"] when
 // Non-interactive roles (heading, paragraph, img, list, navigation, etc.)
 // do NOT get refs — they appear in the full snapshot but aren't targetable.
 export const INTERACTIVE_ROLES = new Set([
-  "button",
-  "link",
-  "textbox",
-  "searchbox",
-  "combobox",
-  "checkbox",
-  "radio",
-  "tab",
-  "menuitem",
-  "switch",
-  "slider",
-  "spinbutton",
-  "option",
+  'button',
+  'link',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'checkbox',
+  'radio',
+  'tab',
+  'menuitem',
+  'switch',
+  'slider',
+  'spinbutton',
+  'option',
 ]);
