@@ -76,35 +76,10 @@ export interface TestVerifyResult {
   error?: string;
 }
 
-// Normalize browser-verification claims so the backend always receives
-// objects with explicit { claim, verify } strings.
-const normalizeBrowserVerificationClaims = (
-  claims: (string | { claim: string; verify: string })[],
-): { claim: string; verify: string }[] => {
-  const normalized: { claim: string; verify: string }[] = [];
-
-  for (const rawClaim of claims) {
-    if (typeof rawClaim === "string") {
-      const text = rawClaim.trim();
-      if (!text) continue;
-      normalized.push({ claim: text, verify: text });
-      continue;
-    }
-
-    const claimText = (rawClaim.claim || "").trim();
-    const verifyText = (rawClaim.verify || "").trim();
-    const resolvedClaim = claimText || verifyText;
-    const resolvedVerify = verifyText || claimText;
-    if (!resolvedClaim || !resolvedVerify) continue;
-
-    normalized.push({
-      claim: resolvedClaim,
-      verify: resolvedVerify,
-    });
-  }
-
-  return normalized;
-};
+export interface BrowserVerificationClaimInput {
+  claim: string;
+  verify: string;
+}
 
 // ====================================================================
 // SSE-backed API client
@@ -203,23 +178,19 @@ const sseRequest = async <T>(
 // Test the browser agent directly by passing a website URL and claim instructions.
 // Bypasses the full token check pipeline — useful for isolated agent testing.
 //
-// Claims can be:
-//   - Plain strings (manual entry): ["Buy bot widget", "Token swap"]
-//   - Structured objects (from X claims): [{ claim: "Buy bot", verify: "Click 'Buy Bot' in nav..." }]
-// The backend auto-detects the format and preserves verify hints when provided.
+// Claims must be provided as normalized objects with both `claim`
+// and `verify` fields.
 export const testVerify = async (
   url: string,
-  claims: (string | { claim: string; verify: string })[],
+  claims: BrowserVerificationClaimInput[],
   onLog?: (message: string) => void,
 ): Promise<TestVerifyResult> => {
-  const normalizedClaims = normalizeBrowserVerificationClaims(claims);
-
   return sseRequest<TestVerifyResult>(
     "/browser-verifications",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, claims: normalizedClaims }),
+      body: JSON.stringify({ url, claims }),
     },
     { onLog },
   );

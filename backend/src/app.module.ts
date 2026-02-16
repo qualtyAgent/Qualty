@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 
 import { BrowserVerificationsController } from './controllers/browser-verifications.controller';
 import { TokenCheckController } from './controllers/token-check.controller';
@@ -9,6 +10,12 @@ import { TokenMetadataService } from './services/token-metadata.service';
 import { TwitterAgentService } from './services/twitter-agent/twitter-agent.service';
 
 @Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: ['.env.local', '.env'],
+    }),
+  ],
   controllers: [TokenCheckController, BrowserVerificationsController],
   providers: [
     TokenCheckService,

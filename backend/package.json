@@ -3,9 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "dev": "tsx watch src/main.ts",
-    "dev:once": "tsx src/main.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "dev": "nest start --watch",
+    "dev:once": "nest start",
+    "build": "nest build",
     "start": "node dist/main.js",
     "lint": "eslint . --ext .ts",
     "lint:fix": "eslint . --ext .ts --fix",

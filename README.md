@@ -60,7 +60,7 @@ LarpScan includes an experimental browser agent that can visit a project's websi
 | AI | Claude (claim extraction + browser agent) |
 | APIs | DexScreener (token data), SocialData (X/Twitter data) |
 | Browser Automation | Playwright (Chromium) |
-| Dev Tools | ESLint, Prettier, tsx (dev runner), concurrently |
+| Dev Tools | ESLint, Prettier, Nest CLI (dev runner), concurrently |
 
 ## Prerequisites
 
@@ -109,7 +109,7 @@ From the repo root:
 
 ```bash
 npm run dev          # Start both servers: Nest (3000) + Vite (5173)
-npm run server:dev   # Start Nest backend only (hot reload via tsx watch)
+npm run server:dev   # Start Nest backend only (hot reload via nest start --watch)
 npm run client:dev   # Start Vite React frontend only
 npm run build        # Build backend and frontend (separate artifacts)
 npm run build:backend
@@ -155,6 +155,7 @@ larpscan/
 ├── backend/                    # NestJS server (independent service)
 │   ├── package.json            # Backend dependencies and scripts
 │   ├── package-lock.json
+│   ├── nest-cli.json           # Nest CLI config (watch/build)
 │   ├── tsconfig.json           # TypeScript config (ES2022, strict)
 │   ├── tsconfig.build.json     # Build config (excludes test files)
 │   ├── eslint.config.mjs       # ESLint (Node globals, TypeScript)
@@ -288,7 +289,7 @@ Testing endpoint for the browser verification agent. Bypasses the full token che
 }
 ```
 
-Claims can also be plain strings (`["Token swap", "Staking feature"]`) — the backend auto-converts them.
+Claims must be objects with both fields, e.g. `[{ "claim": "Token swap", "verify": "Open swap UI and confirm token inputs are present" }]`.
 
 ## Design & Styling
 

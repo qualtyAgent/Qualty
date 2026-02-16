@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Param, Res } from '@nestjs/common';
+import { Controller, Get, Param, Res } from '@nestjs/common';
 import { Response } from 'express';
 
 import { TokenCheckService } from '../services/token-check.service';
@@ -10,7 +10,7 @@ type TokenCheckSseResult = Awaited<ReturnType<TokenCheckService['checkAddress']>
 
 @Controller('tokens')
 export class TokenCheckController {
-  constructor(@Inject(TokenCheckService) private readonly tokenCheckService: TokenCheckService) {}
+  constructor(private readonly tokenCheckService: TokenCheckService) {}
 
   // GET /api/v1/tokens/:address/check — validate, call service, stream result via SSE.
   // Error handling is done automatically by withSse().

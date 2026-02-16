@@ -10,7 +10,7 @@
 
 import React, { useEffect, useRef, useState, type SubmitEvent } from "react";
 
-import { CheckResult, checkToken, testVerify } from "./api/client";
+import { BrowserVerificationClaimInput, CheckResult, checkToken, testVerify } from "./api/client";
 import { ClaimVerification } from "./components/ClaimVerification";
 import { TokenCard } from "./components/TokenCard";
 import { TwitterClaims } from "./components/TwitterClaims";
@@ -82,12 +82,13 @@ const App: React.FC = () => {
     // Use structured claims (from "Send to Browser Agent") if available,
     // otherwise parse the textarea into plain strings (manual entry).
     // Structured claims preserve the Sonnet-generated verify hints.
-    const claims: (string | { claim: string; verify: string })[] = structuredClaims
+    const claims: BrowserVerificationClaimInput[] = structuredClaims
       ? structuredClaims
       : testClaims
           .split("\n")
           .map((line) => line.trim())
-          .filter((line) => line.length > 0);
+          .filter((line) => line.length > 0)
+          .map((line) => ({ claim: line, verify: line }));
 
     if (!trimmedUrl || claims.length === 0) return;
 
