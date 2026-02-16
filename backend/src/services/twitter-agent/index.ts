@@ -77,12 +77,12 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
     return null;
   }
 
-  // ---- 4. Send to Claude Opus for claim extraction ----
+  // ---- 4. Send to Claude Sonnet for claim extraction ----
   const userMessage = buildUserMessage(profile.bio, tweetTexts);
 
-  log('Sending tweets to Opus 4.6...');
-  const llmResult = await extractClaimsWithModel('claude-opus-4-6', userMessage);
-  log(`Opus: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`);
+  log('Sending tweets to Sonnet 4.5...');
+  const llmResult = await extractClaimsWithModel('claude-sonnet-4-5-20250929', userMessage);
+  log(`Sonnet: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`);
 
   // ---- 5. Build cost breakdown ----
   // SocialData charges per ITEM returned: $0.0002 per tweet + $0.0002 for the profile.

@@ -13,6 +13,7 @@ import { classifyNetworkResult, isCrashError, isHandledError, PageMonitors } fro
 import { executeClick } from './click';
 import { injectClipboardHook, isCopyAction, readCapturedClipboard } from './clipboardHook';
 import { executeDismissOverlay } from './dismissOverlay';
+import { executeFetchTokenAddress } from './fetchTokenAddress';
 import { executeGotoUrl } from './gotoUrl';
 import { executeHttpRequest } from './httpRequest';
 import { executeOpenTab } from './openTab';
@@ -331,6 +332,9 @@ Feature "${actionLabel}" is functional — backend returned handled response: "$
 
       case 'http_request':
         return await executeHttpRequest(toolInput);
+
+      case 'fetch_token_address':
+        return await executeFetchTokenAddress(toolInput);
 
       case 'run_javascript':
         return await executeRunJavascript(page, toolInput, vlog);

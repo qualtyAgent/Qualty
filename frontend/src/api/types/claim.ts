@@ -1,4 +1,4 @@
 export interface ClaimInstruction {
   claim: string;
-  verify: string;
+  pass_condition: string;
 }

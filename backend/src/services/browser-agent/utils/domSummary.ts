@@ -23,6 +23,21 @@ import { INTERACTIVE_ROLES, MAX_ARIA_SNAPSHOT_CHARS } from '../config';
 import { RefEntry, SnapshotResult } from '../types';
 
 // ============================================
+// Roles for interactive-only snapshot filtering
+// ============================================
+// These role sets control what appears in the "interactiveOnly" output —
+// a lighter snapshot sent on revisited URLs to save ~60-70% tokens.
+
+// Status/feedback ARIA roles that carry critical signals like "Transaction Submitted",
+// "Error: Invalid Input", "Loading...", etc. Non-interactive but essential for the
+// agent to see — stripping them would make the agent think nothing happened after a click.
+const STATUS_ROLES = new Set(['alert', 'status', 'meter', 'progressbar', 'tooltip']);
+
+// Structural ARIA roles kept as one-level parents of interactive/status elements.
+// Provides hierarchy context (e.g., "navigation > link") without all the static content.
+const STRUCTURAL_ROLES = new Set(['navigation', 'region', 'form', 'main']);
+
+// ============================================
 // Simple string hash — deterministic, fast, no crypto dependency
 // ============================================
 // Produces a short hex string from input text. Used to detect when the
@@ -76,8 +91,11 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   } catch {
     // Fallback: if ariaSnapshot fails, return empty result.
     // This can happen on pages that crash, have no body, or block access.
+    // Return empty result with both full and interactiveOnly set to the same fallback text
+    const fallbackText = `Page: ${title}\nURL: ${url}\n\n[aria snapshot unavailable]`;
     return {
-      full: `Page: ${title}\nURL: ${url}\n\n[aria snapshot unavailable]`,
+      full: fallbackText,
+      interactiveOnly: fallbackText,
       compactJSON: [],
       refs: new Map(),
       hash: '00000000',
@@ -167,11 +185,80 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   // Prepend page title and URL header
   const full = `Page: ${title}\nURL: ${url}\n\n${fullSnapshot}`;
 
+  // --- 4b. Build interactive-only snapshot ---
+  // A filtered version of the annotated YAML that keeps only:
+  //   1. Interactive roles (buttons, links, textboxes, etc.) — already have [ref=@eN] markers
+  //   2. Status/feedback roles (alert, status, meter, progressbar, tooltip) — carry signals
+  //   3. Structural parents (navigation, region, form, main) — one level of hierarchy context
+  //
+  // Everything else (headings, paragraphs, images, lists, listitems) is stripped.
+  // This saves ~60-70% of tokens compared to the full snapshot. Sent on revisited URLs
+  // where the agent already saw the full layout and just needs updated interactive elements.
+  //
+  // Two-pass approach:
+  //   Pass 1: Identify which lines to include (interactive/status + their structural parents)
+  //   Pass 2: Build filtered output from the annotated lines (which have [ref=@eN] markers)
+
+  // Set of line indices to include in the interactive-only output
+  const includeLines = new Set<number>();
+
+  // Pass 1: Find interactive/status lines and their nearest structural parent
+  for (let idx = 0; idx < lines.length; idx++) {
+    const lineMatch = lines[idx].match(roleNameRegex);
+    if (!lineMatch) continue;
+
+    const lineRole = lineMatch[1];
+
+    // Include lines with interactive roles (button, link, textbox, etc.)
+    // and status/feedback roles (alert, status, meter, progressbar, tooltip)
+    if (INTERACTIVE_ROLES.has(lineRole) || STATUS_ROLES.has(lineRole)) {
+      includeLines.add(idx);
+
+      // Walk backwards through lines to find the nearest structural parent.
+      // "Nearest parent" = the first line with LESS indentation that has a structural role.
+      // This gives one level of hierarchy context (e.g., "navigation > link").
+      const myIndent = lines[idx].search(/\S/); // Position of first non-whitespace char
+      for (let j = idx - 1; j >= 0; j--) {
+        const parentIndent = lines[j].search(/\S/);
+        // A line with less indentation is a parent in the YAML tree
+        if (parentIndent < myIndent) {
+          const parentMatch = lines[j].match(roleNameRegex);
+          if (parentMatch && STRUCTURAL_ROLES.has(parentMatch[1])) {
+            includeLines.add(j); // Include the structural parent
+          }
+          break; // Only one parent level — stop walking
+        }
+      }
+    }
+  }
+
+  // Pass 2: Build the filtered output using annotated lines (which have [ref=@eN] markers)
+  const interactiveOnlyLines: string[] = [];
+  for (let idx = 0; idx < annotatedLines.length; idx++) {
+    if (includeLines.has(idx)) {
+      interactiveOnlyLines.push(annotatedLines[idx]);
+    }
+  }
+
+  let interactiveOnlySnapshot = interactiveOnlyLines.join('\n');
+
+  // Apply same truncation as the full snapshot (same MAX_ARIA_SNAPSHOT_CHARS limit)
+  if (interactiveOnlySnapshot.length > MAX_ARIA_SNAPSHOT_CHARS) {
+    const truncated = interactiveOnlySnapshot.slice(0, MAX_ARIA_SNAPSHOT_CHARS);
+    const lastNewline = truncated.lastIndexOf('\n');
+    interactiveOnlySnapshot =
+      (lastNewline > 0 ? truncated.slice(0, lastNewline) : truncated) +
+      '\n[... truncated — page has more elements below]';
+  }
+
+  // Prepend page title and URL header (same format as full snapshot)
+  const interactiveOnly = `Page: ${title}\nURL: ${url}\n\n${interactiveOnlySnapshot}`;
+
   // --- 5. Compute content hash for SPA change detection ---
   // Hash the compact JSON string — if interactive elements change (even on
   // the same URL), the hash will differ and trigger a fresh full snapshot.
   const hashInput = JSON.stringify(compactJSON);
   const hash = simpleHash(hashInput);
 
-  return { full, compactJSON, refs, hash };
+  return { full, interactiveOnly, compactJSON, refs, hash };
 }

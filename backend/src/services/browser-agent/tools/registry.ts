@@ -226,4 +226,28 @@ need to see the current state, or (3) you need the full DOM tree instead of the 
 is auto-included each step, so you only need this for a FULL snapshot refresh.`,
     input_schema: { type: 'object' as const, properties: {} },
   },
+  // 13. fetch_token_address — fetch real Solana token addresses from external APIs
+  {
+    name: 'fetch_token_address',
+    description: `\
+Fetch a real Solana token address from an external source. Use when you need a contextually appropriate token \
+address — e.g., a currently live-streaming token for a live-stream site, or a migrated token for a migration \
+tracker. Returns mint address(es) with metadata. After fetching, use type_text to paste the address into the input.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        source: {
+          type: 'string',
+          enum: ['live_pump'],
+          description: `\
+Which token source to fetch from. live_pump = currently live-streaming token on pump.fun.`,
+        },
+        limit: {
+          type: 'number',
+          description: 'How many tokens to fetch (default: 1, max: 5). Use >1 if the site needs multiple inputs.',
+        },
+      },
+      required: ['source'],
+    },
+  },
 ];

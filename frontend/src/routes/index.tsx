@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { BrowserAgentPage } from "../pages/BrowserAgentPage";
+import { ScanPage } from "../pages/ScanPage";
 
 export const Route = createFileRoute("/")({
-  component: BrowserAgentPage,
+  component: ScanPage,
 });

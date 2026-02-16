@@ -6,10 +6,9 @@ export interface CostBreakdown {
   total: number;
 }
 
-export interface ExtractedClaim extends ClaimInstruction {
-  mentions: number;
-  details?: string[];
-}
+// ExtractedClaim is now identical to ClaimInstruction (claim + pass_condition).
+// We keep the alias so frontend components can import from the twitter types barrel.
+export type ExtractedClaim = ClaimInstruction;
 
 export interface TwitterAnalysis {
   handle: string;

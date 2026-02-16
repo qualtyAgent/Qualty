@@ -35,16 +35,26 @@ larpscan/
 ## Commands
 
 ```bash
-npm run dev          # Start both servers: NestJS (3000) + Vite (5173)
-npm run server:dev   # Start NestJS backend only (nest start --watch)
-npm run client:dev   # Start Vite React frontend only
-npm run build        # Build backend + frontend (separate outputs)
-npm run build:backend
-npm run build:frontend
-npm start            # Alias for backend production start
-npm run server:start # Start backend production server only
-npm run client:start # Preview frontend production build
-npm run lint         # Lint both frontend and backend
+# Development
+npm run dev              # Start both servers: NestJS (3000) + Vite (5173)
+npm run server:dev       # Start NestJS backend only (nest start --watch)
+npm run client:dev       # Start Vite React frontend only
+
+# Build
+npm run build            # Build backend + frontend (separate outputs)
+npm run build:backend    # nest build → backend/dist/
+npm run build:frontend   # vite build → frontend/dist/
+
+# Production
+npm start                # Alias for backend production start (node dist/main.js)
+npm run server:start     # Start backend production server only
+npm run client:start     # Preview frontend production build (vite preview)
+
+# Code quality
+npm run lint             # Lint both frontend and backend
+npm run lint:fix         # Lint + auto-fix both
+npm run format           # Prettier format both
+npm run format:check     # Prettier check both (no write)
 ```
 
 ESLint and Prettier are configured per service. Frontend uses React plugins + browser globals. Backend uses Node.js globals.
@@ -52,11 +62,12 @@ ESLint and Prettier are configured per service. Frontend uses React plugins + br
 ## Environment Variables
 
 Put environment variables in `backend/.env`.
-`backend/.env.local` can be used for local overrides.
+`backend/.env.local` can be used for local overrides (loaded first by NestJS ConfigModule).
 
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
 - `ANTHROPIC_API_KEY` — Anthropic API key for Claude Sonnet analysis
 - `PORT` — Server port (default: 3000)
+- `CLIENT_DOMAIN` — Production frontend origin for CORS (e.g. `https://larpscan.com`). Localhost is always allowed.
 
 ## Architecture
 
@@ -74,44 +85,55 @@ React App (frontend/src/) → GET /api/v1/tokens/:address/check → backend/src/
   4. Return { token, tier1, twitter } via SSE stream
 ```
 
+**SSE protocol:** Both endpoints stream responses as Server-Sent Events. The backend `withSse()` helper (in `utils/sse.ts`) sends events in this format:
+- `{ type: "log", message: string }` — progress messages displayed to the user during processing
+- `{ type: "result", data: T }` — final payload, sent once at the end
+
+The frontend `sseRequest<T>()` helper (in `api/sse.ts`) parses these events, forwards logs via an `onLog` callback, and resolves with the `result` data.
+
 **Backend (`backend/src/`):**
-- `main.ts` — Nest bootstrap for API server + dotenv loading. Registers global pipes and filters.
-- `app.module.ts` — Nest wiring for controllers and providers.
+
+NestJS with dependency injection. All services are registered as providers in `app.module.ts`. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
+
+- `main.ts` — Nest bootstrap, CORS config, global prefix (`api/v1`), global pipes and filters.
+- `app.module.ts` — Nest wiring for controllers and providers. Uses `ConfigModule.forRoot()` for env loading.
 - `controllers/token-check.controller.ts` — `GET /api/v1/tokens/:address/check`, calls service via `withSse()`.
 - `controllers/browser-verifications.controller.ts` — `POST /api/v1/browser-verifications`, calls service via `withSse()`.
 - `validators/token-check.dto.ts` — DTO for the `:address` route param (trim + non-empty).
 - `validators/browser-verification.dto.ts` — DTOs for the browser-verifications body (url + validated claim objects).
 - `services/token-check.service.ts` — Main token-check orchestration flow.
 - `services/token-metadata.service.ts` — DexScreener + pump.fun fetch logic.
-- `services/browser/` — shared browser infrastructure for lifecycle and runtime.
-- `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction).
-- `services/browser-agent/` — Browser agent package (Playwright + Claude verification).
+- `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction). Entry: `twitter-agent.service.ts`.
+- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Investigator. Entry: `browser-agent.service.ts`.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
-- `services/browser/browser-lifecycle.service.ts` — application shutdown cleanup for Chromium.
-- `types/token.ts` — shared token metadata type.
-- `types/twitter.ts` — shared X/Twitter analysis types.
-- `types/verification.ts` — shared browser verification types.
-- `utils/domain.ts` — domain classification helper (`runTier1`).
+- `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium.
+- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `common.ts`.
+- `utils/domain.ts` — Domain classification helper (`runTier1`).
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper for automatic error handling.
-- `utils/global-exception.filter.ts` — global exception filter for non-SSE routes (HttpException vs unexpected).
-- `utils/api-validation.pipe.ts` — global DTO validation + error formatting.
-- `utils/twitter.ts` — shared twitter URL and handle helpers.
+- `utils/global-exception.filter.ts` — Global exception filter for non-SSE routes.
+- `utils/api-validation.pipe.ts` — Global DTO validation + error formatting.
+- `utils/twitter.ts` — Shared twitter URL and handle helpers.
+- `utils/load-env.ts` — Dotenv loading (imported side-effect in `main.ts`).
 
-**Frontend (`frontend/src/`):** React + Vite + Tailwind CSS v4. Dark theme with pulsating brand-colored gradient spheres, styled after stream-dot-fun patterns.
-- `App.tsx` — Page layout, form, state management, pulsating background spheres
-- `components/TokenCard.tsx` — Token info card (image, name, badges, links, meta)
-- `components/TwitterClaims.tsx` — X claims bullet list section
-- `components/DomainBadge.tsx` — Domain quality pill badge (Custom/Dev/Rejected)
-- `api/client.ts` — Centralized API client with typed responses
-- `constants/api.ts` — API URL constants
-- `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd)
-- `index.css` — Tailwind v4 `@import` + `@theme` with brand colors and animations
+**Frontend (`frontend/src/`):**
 
-**Dev setup:** Frontend (5173) calls backend directly through `VITE_API_BASE_URL` (default: `http://localhost:3000/api/v1`). Both run via `concurrently`.
-**Prod setup:** Backend and frontend are independent artifacts.
-- Backend build output: `backend/dist`
-- Frontend build output: `frontend/dist`
-- Backend serves API only (no static frontend serving).
+React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing).
+
+- **Routing:** TanStack Router with file-based route generation. Routes live in `routes/`, auto-generated tree in `routeTree.gen.ts`. The Vite plugin (`@tanstack/router-plugin/vite`) regenerates the route tree on file changes.
+  - `routes/__root.tsx` — Root route, renders `RootLayout`
+  - `routes/index.tsx` — Home page, renders `ScanPage` (unified scan pipeline)
+- **Layouts:** `layouts/RootLayout.tsx` — Shared layout with centered brand name, background spheres (no nav — single page app)
+- **Pages:** `pages/ScanPage.tsx` — Unified scan page: address input → token check → claim extraction → browser verification
+- **Features:** Feature-based organization under `features/`:
+  - `features/scan/` — Scan pipeline: `hooks/useScan.ts` (state machine hook chaining both SSE calls), `components/ScanForm.tsx` (address input), `components/ScanLogPanel.tsx` (unified log panel)
+- **Shared components:** `components/TokenCard.tsx`, `components/TwitterClaims.tsx`, `components/DomainBadge.tsx`, `components/ClaimVerification.tsx`
+- **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/` (typed endpoint functions), `api/types/` (response types). Barrel export from `api/index.ts`.
+- **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
+- **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd)
+- **Styles:** `index.css` — Tailwind v4 `@import` + `@theme` with brand colors and animations
+
+**Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. Both run via `concurrently`.
+**Prod setup:** Backend and frontend are independent artifacts. Backend serves API only (no static frontend serving).
 
 ## Code Style
 
@@ -130,10 +152,12 @@ Match the commenting style already present in the codebase — section headers w
 - LLM: Claude Sonnet (`claude-sonnet-4-5-20250929`) with structured JSON prompt, strips markdown fences before parsing
 - Solana-only — every address is treated as a Solana token (no chain detection)
 - Domain blocklists in `utils/domain.ts` are core business logic — social domains, aggregator domains, free builder suffixes, and developer platform suffixes
-- TypeScript strict mode enabled, target ES2022, output to `dist/`
+- TypeScript strict mode enabled in both packages; backend targets ES2022 (CommonJS), frontend targets ES2020 (ESNext/bundler)
 - Server runs on port 3000 (configurable via PORT env var)
-- Tailwind CSS v4 — uses `@import "tailwindcss"` + `@theme` block in `index.css` (not tailwind.config.js)
+- Tailwind CSS v4 — uses `@import "tailwindcss"` + `@theme` block in `index.css` (not tailwind.config.js). Vite plugin: `@tailwindcss/vite`
 - Brand color: `#7c5cfc` (purple), available as `bg-brand`, `text-brand`, etc.
 - Surface colors: `surface-0` through `surface-3` for dark theme layering
 - Components use `React.FC<Props>` arrow function pattern with named exports
-- Prettier (printWidth: 120) + ESLint configured, matching stream-dot-fun conventions
+- Prettier (printWidth: 120) + ESLint configured per service
+- Frontend uses `prettier-plugin-tailwindcss` for class sorting and `prettier-plugin-classnames` for class wrapping
+- Browser agent tools live in `services/browser-agent/tools/` — each tool is a separate file registered in `tools/registry.ts`

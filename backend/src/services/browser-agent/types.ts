@@ -27,13 +27,15 @@ export interface RefEntry {
   nth: number; // 0-indexed position among same role+name matches
 }
 
-// Return type from extractDOM — full snapshot + compact ref JSON + map.
-// The full snapshot is sent on first visit or when content changes.
+// Return type from extractDOM — full snapshot + interactive-only + compact ref JSON + map.
+// The full snapshot is sent on first visit to a URL.
+// The interactive-only snapshot is sent on revisited URLs with content changes (saves ~60-70% tokens).
 // The compact JSON is sent on repeat visits when content is unchanged.
 // The refs map is used internally to resolve @eN refs in tool calls.
 export interface SnapshotResult {
-  full: string; // Annotated YAML with [ref=@e1] markers (for first visit / content change)
-  compactJSON: { ref: string; role: string; name: string }[]; // JSON array for LLM context (cheaper than full YAML)
+  full: string; // Annotated YAML with [ref=@e1] markers (for first visit)
+  interactiveOnly: string; // Filtered YAML: only interactive + status + structural parent roles (for revisited URLs)
+  compactJSON: { ref: string; role: string; name: string }[]; // JSON array for LLM context (cheapest)
   refs: Map<string, RefEntry>; // Lookup map for resolving refs in click/typeText tool calls
   hash: string; // Quick hash of interactive elements for SPA change detection
 }

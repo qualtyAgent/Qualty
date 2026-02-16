@@ -5,16 +5,16 @@ import type { ClaimInstruction, CostBreakdown, ExtractedClaim, TwitterAnalysis }
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
   // Optional: when provided, shows a "Send to Browser Agent" button that
-  // passes the structured claims (with verify hints) to the browser verification UI.
+  // passes the structured claims (with pass conditions) to the browser verification UI.
   onSendToAgent?: (claims: ClaimInstruction[], website: string) => void;
   // The token's website URL — needed to pre-fill the browser agent test form.
   website?: string;
 }
 
-// Renders a list of structured claims. Each claim shows the feature name,
-// mention count, expandable verify instruction, and optional sub-feature details.
+// Renders a list of structured claims. Each claim shows the feature name
+// and an expandable pass condition.
 const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
-  // Track which claim's verify instruction is expanded (null = all collapsed)
+  // Track which claim's pass condition is expanded (null = all collapsed)
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
 
   if (!claims || claims.length === 0) {
@@ -25,16 +25,10 @@ const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
     <ul className="flex flex-col gap-2">
       {claims.map((c, i) => (
         <li key={i} className="flex flex-col gap-0.5">
-          {/* Claim header row: bullet + claim text + mention count */}
+          {/* Claim header row: bullet + claim text */}
           <div className="flex items-start gap-2 text-[13px] leading-relaxed text-gray-300">
             <span className="bg-brand mt-1.75 h-1.5 w-1.5 shrink-0 rounded-full" />
-            <span className="flex-1">
-              {c.claim}
-              {/* Mention count badge */}
-              {c.mentions > 0 ? (
-                <span className="ml-1.5 rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-gray-500">x{c.mentions}</span>
-              ) : null}
-            </span>
+            <span className="flex-1">{c.claim}</span>
             {/* Toggle to show/hide the verification test instruction */}
             <button
               onClick={() => setExpandedIdx(expandedIdx === i ? null : i)}
@@ -44,24 +38,13 @@ const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
               {expandedIdx === i ? "hide" : "test"}
             </button>
           </div>
-          {/* Sub-features / details listed under the parent claim */}
-          {c.details && c.details.length > 0 && (
-            <ul className="ml-5 flex flex-col gap-0.5">
-              {c.details.map((d, j) => (
-                <li key={j} className="flex items-start gap-1.5 text-[11px] leading-relaxed text-gray-500">
-                  <span className="mt-1.75 h-0.5 w-0.5 shrink-0 rounded-full bg-gray-600" />
-                  {d}
-                </li>
-              ))}
-            </ul>
-          )}
-          {/* Expanded verification instruction */}
+          {/* Expanded pass condition */}
           {expandedIdx === i && (
             <p
               className="bg-surface-3/40 mt-1 ml-3.5 rounded-lg px-3 py-2 text-[11px] leading-relaxed text-gray-500
                 italic"
             >
-              {c.verify}
+              {c.pass_condition}
             </p>
           )}
         </li>
@@ -124,7 +107,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
           {/* Copy claims as plain text — one per line, paste-friendly for the test textarea */}
           <button
             onClick={() => {
-              const lines = twitter.claims.map((c) => c.verify);
+              const lines = twitter.claims.map((c) => c.pass_condition);
               navigator.clipboard.writeText(lines.join("\n"));
               setCopied("text");
               setTimeout(() => setCopied(false), 2000);
@@ -138,7 +121,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
           {/* Copy the claims as JSON — formatted for the browser verification endpoint */}
           <button
             onClick={() => {
-              const claimsJson = twitter.claims.map((c) => ({ claim: c.claim, verify: c.verify }));
+              const claimsJson = twitter.claims.map((c) => ({ claim: c.claim, pass_condition: c.pass_condition }));
               navigator.clipboard.writeText(JSON.stringify(claimsJson, null, 2));
               setCopied("json");
               setTimeout(() => setCopied(false), 2000);
@@ -153,7 +136,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
           {onSendToAgent && website && (
             <button
               onClick={() => {
-                const structured = twitter.claims.map((c) => ({ claim: c.claim, verify: c.verify }));
+                const structured = twitter.claims.map((c) => ({ claim: c.claim, pass_condition: c.pass_condition }));
                 onSendToAgent(structured, website);
               }}
               className="bg-brand rounded-lg px-3 py-1.5 text-[11px] font-medium text-white transition-colors

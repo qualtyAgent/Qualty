@@ -1,8 +1,8 @@
 // Input to the browser verification agent — pairs a short claim label
-// with a navigation hint so the agent knows WHAT to look for and WHERE.
+// with a pass condition so the agent knows WHAT to prove.
 export interface VerifyClaim {
   claim: string; // Short label, e.g. "Token swap aggregator"
-  verify: string; // Navigation hint, e.g. "Click Swap in nav, check for token input fields"
+  pass_condition: string; // Observable outcome that proves the claim, e.g. "Swap returns a price quote after entering amounts"
 }
 
 export type ClaimStatus = 'verified' | 'larp' | 'inconclusive';

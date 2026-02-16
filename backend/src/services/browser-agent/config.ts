@@ -130,3 +130,20 @@ export const INTERACTIVE_ROLES = new Set([
   'spinbutton',
   'option',
 ]);
+
+// --- Context pruning (investigator conversation history) ---
+// The investigator's messages array grows ~2,500 tokens per step. Without
+// pruning, step 6+ hits 17,000+ input tokens → 30+ second API responses.
+// These constants control a two-phase pruning strategy:
+//   Phase 1 (shrink): Replace DOM YAML and truncate old text in-place
+//   Phase 2 (remove): Replace very old exchanges with a step log summary
+
+// Messages to leave completely untouched. 6 messages ≈ 2 complete exchanges
+// (each exchange = user context + assistant response + user tool results).
+export const PRUNE_KEEP_RECENT = 6;
+
+// Start Phase 1 (in-place shrinking) once this many messages accumulate.
+export const PRUNE_SHRINK_AFTER = 6;
+
+// Start Phase 2 (old message removal) once this many messages accumulate.
+export const PRUNE_REMOVE_AFTER = 18;

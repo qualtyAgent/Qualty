@@ -9,14 +9,8 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as XClaimsRouteImport } from './routes/x-claims'
 import { Route as IndexRouteImport } from './routes/index'
 
-const XClaimsRoute = XClaimsRouteImport.update({
-  id: '/x-claims',
-  path: '/x-claims',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -25,39 +19,28 @@ const IndexRoute = IndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/x-claims': typeof XClaimsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/x-claims': typeof XClaimsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/x-claims': typeof XClaimsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/x-claims'
+  fullPaths: '/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/x-claims'
-  id: '__root__' | '/' | '/x-claims'
+  to: '/'
+  id: '__root__' | '/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  XClaimsRoute: typeof XClaimsRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/x-claims': {
-      id: '/x-claims'
-      path: '/x-claims'
-      fullPath: '/x-claims'
-      preLoaderRoute: typeof XClaimsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/': {
       id: '/'
       path: '/'
@@ -70,7 +53,6 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  XClaimsRoute: XClaimsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

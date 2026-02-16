@@ -27,6 +27,9 @@ import {
   NO_PROGRESS_LIMIT,
   OPUS_MODEL,
   OPUS_TIMEOUT,
+  PRUNE_KEEP_RECENT,
+  PRUNE_REMOVE_AFTER,
+  PRUNE_SHRINK_AFTER,
   SONNET_MODEL,
   STEP_TIMEOUT,
 } from './config';
@@ -40,6 +43,7 @@ import {
   capturePreUnlockState,
   detectInputGate,
   InputGateDetection,
+  InputGateResolution,
   resolveValue,
   verifyUnlock,
 } from './utils/inputGate';
@@ -388,6 +392,141 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VerifyLogger):
   return false;
 }
 
+// ============================================
+// pruneMessages — Keep the conversation context bounded
+// ============================================
+// Without pruning, the messages array grows ~2,500 tokens per step.
+// By step 6, Sonnet sees 17,000+ input tokens → 30+ second responses.
+// This function runs at the top of each step to cap context at ~10,000 tokens.
+//
+// Phase 2 (removal) runs first:
+//   When messages exceed PRUNE_REMOVE_AFTER, find a safe exchange boundary
+//   (a user message that isn't a tool_result), remove everything between
+//   messages[0] and that boundary, and insert a step log summary.
+//
+// Phase 1 (shrinking) runs second on whatever remains:
+//   For messages older than the last PRUNE_KEEP_RECENT:
+//   - DOM YAML sections → "[omitted]" (saves ~800-1400 tokens each)
+//   - Tool result strings > 200 chars → truncated to 150 chars
+//   - Assistant text blocks > 200 chars → truncated to 200 chars
+//   Tool_use blocks are never modified (required by Anthropic API).
+function pruneMessages(
+  messages: Anthropic.Messages.MessageParam[],
+  stepLog: string[],
+  vlog: VerifyLogger,
+): void {
+  // --- Phase 2 first: Remove very old exchanges ---
+  // Runs before Phase 1 so we don't waste effort shrinking doomed messages.
+  if (messages.length > PRUNE_REMOVE_AFTER) {
+    // Find a safe boundary: the first user message in the "keep" region
+    // that is NOT a tool_result. This ensures we don't orphan tool_result
+    // blocks whose corresponding assistant tool_use was removed.
+    const targetIndex = messages.length - PRUNE_KEEP_RECENT;
+    let boundary = -1;
+
+    for (let i = targetIndex; i < messages.length; i++) {
+      const msg = messages[i];
+      if (msg.role !== 'user') continue;
+
+      // A tool_result message has array content with tool_result blocks
+      const isToolResult =
+        Array.isArray(msg.content) &&
+        (msg.content as Array<{ type: string }>).some((b) => b.type === 'tool_result');
+
+      if (!isToolResult) {
+        boundary = i;
+        break;
+      }
+    }
+
+    // Replace messages[1..boundary-1] with a single step log summary.
+    // messages[0] is always kept (first step's page context).
+    if (boundary > 1) {
+      const summary =
+        stepLog.length > 0
+          ? `[HISTORY] ${stepLog.join(' | ')}`
+          : '[HISTORY] Earlier investigation steps omitted.';
+
+      const removeCount = boundary - 1;
+      messages.splice(1, removeCount, { role: 'assistant', content: summary });
+      vlog.log(`[PRUNE] Phase 2: replaced ${removeCount} old messages with step log summary`);
+    }
+  }
+
+  // --- Phase 1: Shrink old content in-place ---
+  if (messages.length <= PRUNE_SHRINK_AFTER) return;
+
+  const shrinkBoundary = messages.length - PRUNE_KEEP_RECENT;
+  let shrunkCount = 0;
+
+  // Start at index 1 — messages[0] (initial context) is always kept intact.
+  for (let i = 1; i < shrinkBoundary; i++) {
+    const msg = messages[i];
+
+    // --- User messages with array content (screenshot + DOM, or tool results) ---
+    if (msg.role === 'user' && Array.isArray(msg.content)) {
+      const blocks = msg.content as Array<Record<string, any>>;
+
+      for (const block of blocks) {
+        // Replace DOM YAML with placeholder (saves ~800-1400 tokens per snapshot).
+        // The DOM section runs from "DOM:\n" or "DOM (interactive only):\n" until
+        // the next "\n\nEvidence state" or "\n\nNew evidence" delimiter, or end of string.
+        // Must match both Tier 1 (full YAML) and Tier 2 (interactive-only) formats.
+        if (
+          block.type === 'text' &&
+          typeof block.text === 'string' &&
+          (block.text.includes('DOM:\n') || block.text.includes('DOM (interactive only):\n'))
+        ) {
+          const before = block.text.length;
+          block.text = block.text.replace(
+            /DOM(?: \(interactive only\))?:\n[\s\S]*?(?=\n\nEvidence state|\n\nNew evidence|$)/,
+            'DOM: [omitted]',
+          );
+          if (block.text.length < before) shrunkCount++;
+        }
+
+        // Truncate long tool_result content strings
+        if (block.type === 'tool_result' && typeof block.content === 'string' && block.content.length > 200) {
+          block.content = block.content.slice(0, 150) + ' [...]';
+          shrunkCount++;
+        }
+      }
+    }
+
+    // --- User messages with plain string content (non-visual steps, nudges) ---
+    // Same dual-format match as above — handles both full YAML and interactive-only DOM.
+    if (
+      msg.role === 'user' &&
+      typeof msg.content === 'string' &&
+      (msg.content.includes('DOM:\n') || msg.content.includes('DOM (interactive only):\n'))
+    ) {
+      const before = msg.content.length;
+      msg.content = msg.content.replace(
+        /DOM(?: \(interactive only\))?:\n[\s\S]*?(?=\n\nEvidence state|\n\nNew evidence|$)/,
+        'DOM: [omitted]',
+      );
+      if (msg.content.length < before) shrunkCount++;
+    }
+
+    // --- Assistant messages: truncate text, keep tool_use blocks intact ---
+    if (msg.role === 'assistant' && Array.isArray(msg.content)) {
+      const blocks = msg.content as Array<Record<string, any>>;
+
+      for (const block of blocks) {
+        if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 200) {
+          block.text = block.text.slice(0, 200) + ' [...]';
+          shrunkCount++;
+        }
+        // tool_use blocks are NEVER modified — Anthropic API requires them intact
+      }
+    }
+  }
+
+  if (shrunkCount > 0) {
+    vlog.log(`[PRUNE] Phase 1: shrunk ${shrunkCount} blocks in messages[1..${shrinkBoundary - 1}]`);
+  }
+}
+
 export async function runInvestigatorLoop(
   page: Page,
   context: BrowserContext,
@@ -468,17 +607,35 @@ export async function runInvestigatorLoop(
   let authBlocked = false;
   let authType: AuthType | null = null;
 
+  // --- Step log for context pruning ---
+  // Records a short summary of each step's actions + outcomes. Used by
+  // pruneMessages() to build a history summary when old messages are removed.
+  // Includes outcomes (URL changed, evidence found, no change) so the agent
+  // knows what worked and what didn't even after old messages are pruned.
+  const stepLog: string[] = [];
+
   // --- Lean context state ---
   // Tracks the current snapshot so we can detect content changes (SPA detection)
-  // and provide compact refs on repeat visits instead of the full YAML tree.
+  // and provide the right DOM format on each step.
+  //
+  // Three-tier DOM strategy (saves ~2,000-3,000 tokens across a 6-step investigation):
+  //   Tier 1: First visit to a URL → full annotated YAML (agent learns the page layout)
+  //   Tier 2: Revisited URL with content change → interactive-only YAML (~60-70% smaller)
+  //   Tier 3: Same URL, same content → compact JSON refs (cheapest)
   let currentSnapshot: SnapshotResult | null = null;
   let lastSnapshotUrl = ''; // URL when the last full snapshot was sent
   let lastSnapshotHash = ''; // Content hash for detecting SPA changes
   let lastEvidenceIndex = 0; // Index into evidence[] for delta tracking
+  const visitedUrls = new Set<string>(); // URLs where a full YAML was already sent
+
+  // Token address fetched by the LLM via fetch_token_address tool.
+  // When set, the input gate fast path uses this instead of SAFE_DEFAULTS.
+  // Cleared after use — one-shot per tool call.
+  let fetchedTokenAddress: string | null = null;
 
   let needsScreenshot = messages.length === 0; // First message always gets a screenshot
 
-  // Build system message with strategy
+  // Build system message with strategy and pass condition
   const systemMessage = `\
 ${INVESTIGATOR_PROMPT}
 
@@ -486,7 +643,9 @@ STRATEGY FROM STRATEGIST:
 ${strategy}
 
 CLAIM TO INVESTIGATE: ${claim.claim}
-VERIFICATION HINT: ${claim.verify}`;
+PASS CONDITION: ${claim.pass_condition}
+Your investigation succeeds ONLY when you observe this condition. Do NOT report real_output_observed or \
+execution_succeeded until the pass condition is clearly met.`;
 
   for (let step = 0; step < maxSteps + bonusGranted; step++) {
     // Check wall-clock timeout
@@ -510,6 +669,11 @@ VERIFICATION HINT: ${claim.verify}`;
     stepsUsed = step + 1;
     const totalBudget = maxSteps + bonusGranted;
     vlog.log(`--- Investigator step ${stepsUsed}/${totalBudget} ---`);
+
+    // --- Prune old conversation messages to keep context bounded ---
+    // Runs every step but only activates once enough messages accumulate.
+    // Phase 1 shrinks DOM/text in old messages; Phase 2 removes very old exchanges.
+    pruneMessages(messages, stepLog, vlog);
 
     // --- Build evidence context (delta + state summary) ---
     // Instead of sending the full evidence list every step, we send:
@@ -584,17 +748,29 @@ hash=${snapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}`);
         }
       }
 
-      // Decide: full annotated snapshot (new page / content change) vs compact JSON refs
+      // --- Three-tier DOM strategy ---
+      // Tier 1: First visit to a URL → full annotated YAML (agent learns the page layout)
+      // Tier 2: Revisited URL with content change → interactive-only YAML (~60-70% smaller)
+      // Tier 3: Same URL, same content → compact JSON refs (cheapest)
       let userText: string;
       if (urlChanged || contentChanged) {
-        // New page or SPA content change → full annotated YAML with [ref=@eN] markers
-        // This gives the LLM the full DOM tree to understand the page structure.
-        userText = `\
+        if (visitedUrls.has(currentUrl)) {
+          // Tier 2: Revisited URL — agent already saw the full layout for this URL.
+          // Send interactive-only YAML (interactive + status + structural parents only).
+          // Saves ~60-70% tokens compared to full snapshot on pages the agent already knows.
+          userText = `\
+Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM (interactive only):\n${snapshot.interactiveOnly}\n\n${evidenceState}`;
+        } else {
+          // Tier 1: First visit — full annotated YAML with [ref=@eN] markers.
+          // Agent needs the complete DOM tree to understand page structure.
+          visitedUrls.add(currentUrl);
+          userText = `\
 Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snapshot.full}\n\n${evidenceState}`;
+        }
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
       } else {
-        // Same page, same content → compact JSON refs (much cheaper)
-        // The LLM already saw the full DOM — just remind it of the interactive elements.
+        // Tier 3: Same page, same content → compact JSON refs (much cheaper)
+        // The LLM already saw the DOM — just remind it of the interactive elements.
         userText = `\
 Step ${stepsUsed}/${totalBudget}${timeNote}
 URL: ${currentUrl}
@@ -770,6 +946,17 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         vlog.log(`Snapshot refreshed via ${toolUse.name} (hash=${result.updatedSnapshot.hash})`);
       }
 
+      // If the LLM called fetch_token_address, capture the first mint address
+      // so the input gate fast path can use it instead of SAFE_DEFAULTS.
+      // The result text format is: "1. <mint> — <name> ($<symbol>)"
+      if (toolUse.name === 'fetch_token_address' && !result.text.startsWith('fetch_token_address failed')) {
+        const mintMatch = result.text.match(/\d+\.\s+([1-9A-HJ-NP-Za-km-z]{32,44})\s+—/);
+        if (mintMatch) {
+          fetchedTokenAddress = mintMatch[1];
+          vlog.log(`[FETCH_TOKEN] captured mint for fast path: ${fetchedTokenAddress.slice(0, 20)}...`);
+        }
+      }
+
       if (result.guidanceRequested) {
         guidanceRequested = true;
         guidanceTried = ((toolUse.input as Record<string, unknown>).tried as string) || '';
@@ -784,6 +971,57 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     // Track progress
     const currentUrl = page.url();
     const currentEvidenceCount = evidence.length;
+
+    // --- Record step log entry (used by pruneMessages for history summaries) ---
+    // Must include enough detail to prevent the LLM from redoing actions after
+    // old messages are pruned. Each entry records:
+    //   - The URL where the action was taken (stripped to path for brevity)
+    //   - What was done: tool name + key argument (ref, text, URL, evidence stage)
+    //   - What happened: URL change, evidence count change, or "no visible change"
+    //
+    // Example output:
+    //   Step 1 [/]: click(@e3) → navigated to /swap
+    //   Step 2 [/swap]: type_text(@e5,"ETH"), click(@e8) → 2 new evidence
+    //   Step 3 [/swap]: report_evidence(execution_succeeded) → 1 new evidence
+    const stepActions = toolUses
+      .map((t) => {
+        const input = t.input as Record<string, unknown>;
+        // Include the most identifying argument for each tool type so the LLM
+        // knows exactly what was done (not just "click" but "click(@e3)")
+        if (t.name === 'click' && input.ref) return `click(${input.ref})`;
+        if (t.name === 'type_text' && input.ref) {
+          // Include first 20 chars of typed text — enough to recognize the value
+          const text = String(input.text || '').slice(0, 20);
+          return `type_text(${input.ref},"${text}")`;
+        }
+        if (t.name === 'navigate' && input.url) {
+          // Strip domain from URL for brevity
+          return `navigate(${String(input.url).replace(/https?:\/\/[^/]+/, '')})`;
+        }
+        if (t.name === 'report_evidence') return `report_evidence(${input.stage || ''})`;
+        if (t.name === 'run_javascript') return 'run_javascript';
+        if (t.name === 'http_request' && input.url) {
+          return `http_request(${String(input.url).replace(/https?:\/\/[^/]+/, '').slice(0, 30)})`;
+        }
+        return t.name;
+      })
+      .join(', ');
+
+    // Record the URL where this step's actions were taken (stripped to path)
+    const stepUrl = lastUrl.replace(/https?:\/\/[^/]+/, '') || '/';
+
+    let stepOutcome: string;
+    if (currentUrl !== lastUrl) {
+      // URL changed — record the destination path
+      stepOutcome = `→ navigated to ${currentUrl.replace(/https?:\/\/[^/]+/, '')}`;
+    } else if (currentEvidenceCount > lastEvidenceCount) {
+      // Same URL but new evidence was gathered
+      stepOutcome = `→ ${currentEvidenceCount - lastEvidenceCount} new evidence`;
+    } else {
+      // Nothing observable changed
+      stepOutcome = '→ no visible change';
+    }
+    stepLog.push(`Step ${stepsUsed} [${stepUrl}]: ${stepActions} ${stepOutcome}`);
 
     // Track consecutive steps on the same URL (used by input gate detection).
     // Reset when the URL changes — distinct from noProgressCount which tracks
@@ -886,8 +1124,28 @@ Feature UI exists but requires authentication.`,
         // exactly what evidence was captured during the deterministic actions.
         const preGateEvidenceCount = evidence.length;
 
-        // --- Deterministic resolution: find value to type without LLM ---
-        const resolution = await resolveValue(page, gate, vlog);
+        // --- Resolution: prefer LLM-fetched token, then deterministic resolveValue ---
+        // If the LLM called fetch_token_address this step and we're looking for a
+        // solana_address, use the fetched token directly. Otherwise fall back to
+        // resolveValue() which tries on-page extraction → SAFE_DEFAULTS.
+        let resolution: InputGateResolution | null = null;
+
+        if (fetchedTokenAddress && gate.classifiedType === 'solana_address') {
+          // LLM reasoned about context and fetched a specific token — use it
+          vlog.log(`[INPUT_GATE] using LLM-fetched token: ${fetchedTokenAddress.slice(0, 20)}...`);
+          resolution = {
+            value: fetchedTokenAddress,
+            source: 'onpage' as const, // Treat as "found a value" (not a blind default)
+            submitRef: gate.submitRef,
+            submitLabel: gate.submitLabel,
+            ctaRef: gate.disabledCtaRefs[0] ?? null,
+            ctaLabel: gate.disabledCtaLabels[0] ?? '',
+          };
+          fetchedTokenAddress = null; // One-shot — don't reuse stale tokens
+        } else {
+          // No fetched token (or wrong input type) — use deterministic resolution
+          resolution = await resolveValue(page, gate, vlog);
+        }
 
         if (resolution) {
           // Capture pre-unlock state BEFORE typing (for unlock verification).

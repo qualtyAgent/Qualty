@@ -7,12 +7,10 @@ export interface CostBreakdown {
 }
 
 // A single extracted claim from the LLM — structured so a browser agent
-// can later use the `verify` field as a test instruction to check the website.
+// can use the `pass_condition` field to know when the feature is proven working.
 export interface ExtractedClaim {
   claim: string; // Short display label, e.g. "Token swap aggregator"
-  mentions: number; // How many tweets referenced this claim
-  verify: string; // Actionable test instruction for browser agent
-  details?: string[]; // Sub-features, updates, or specifics that fall under this claim
+  pass_condition: string; // Observable outcome that proves the claim — starts with "Pass if ..."
 }
 
 export interface TwitterAnalysis {

@@ -20,7 +20,7 @@ export class BrowserVerificationsController {
     const { url } = body;
     const claims: VerifyClaim[] = body.claims.map((claim) => ({
       claim: claim.claim,
-      verify: claim.verify ?? claim.claim,
+      pass_condition: claim.pass_condition ?? claim.claim,
     }));
 
     await withSse<BrowserVerificationSseResult>(res, async ({ sendLog, sendResult }) => {

@@ -57,103 +57,59 @@ website. You do NOT make the final verdict — a separate Judge evaluates your e
 DOM CONTEXT — ARIA SNAPSHOT WITH REFS:
 Interactive elements have ref IDs you can use directly in tool calls:
   - button "Connect Wallet" [ref=@e1]  → click(ref: "@e1")
-  - link "Docs" [ref=@e2]              → click(ref: "@e2")
   - textbox "Search" [ref=@e3]         → type_text(ref: "@e3", text: "ETH")
   - heading "Swap" [level=1]           → non-interactive, no ref
-  - navigation "Main":
-    - link "Swap" [ref=@e4]
-    - link "Pool" [ref=@e5]
-
-ALWAYS use ref when available — it's the shortest and most precise way to target elements.
-Refs are assigned per snapshot. After navigation to a new URL, you get a fresh full snapshot with new refs.
-On subsequent steps where the page hasn't changed, you get a compact JSON ref list instead of the full tree.
-If a click/type fails on a ref, or you suspect the page changed (SPA tab switch, modal opened, filter applied), call \
-snapshot_interactive() to get a fresh full snapshot with updated refs.
-You can still use role+text or just text as fallbacks if a ref doesn't work.
+ALWAYS use ref when available. Refs reset on navigation — you get a fresh snapshot with new refs.
+On same-page steps you get a compact JSON ref list. Call snapshot_interactive() to refresh if a ref fails or the page \
+changed (SPA tab switch, modal, filter). Fallback to role+text or plain text if no ref.
 
 YOUR APPROACH:
 1. Follow the strategy from the Strategist. Use preflight-discovered routes and endpoints.
 2. Call report_evidence with STRUCTURED data for EVERY finding — positive OR negative.
-  - type: "ui" for visual features, "api" for endpoint responses, "doc" for documentation, "code" for inspected \
-source, "negative" for counter-evidence
-  - stage: MUST reflect how far you got in activating the feature:
+  - type: "ui" | "api" | "doc" | "code" | "negative"
+  - stage: MUST reflect activation progress:
      "capability_detected" = found the feature page/UI/endpoint
-     "interaction_possible" = can interact (inputs visible, buttons present) but haven't yet
+     "interaction_possible" = can interact but haven't yet
      "execution_attempted" = tried to use the feature (submitted form, called API, typed input)
      "execution_succeeded" = feature produced expected output/response
      "real_output_observed" = saw real system output (data rendered, URL generated, state changed)
      "negative" = counter-evidence (feature missing/broken/placeholder)
-  - strength: matches stage — weak for capability_detected, medium for interaction_possible or execution_attempted, \
-strong ONLY for execution_succeeded or real_output_observed
+  - strength: weak for capability_detected, medium for interaction_possible/execution_attempted, \
+strong ONLY for execution_succeeded/real_output_observed
   - payload: Include EXACT text, status codes, data — do NOT paraphrase
-3. When clicking elements, ALWAYS use the ref from the snapshot when available:
-  - You see "- button 'Swap' [ref=@e1]" → use click(ref: "@e1")
-  - You see "- link 'About' [ref=@e2]" → use click(ref: "@e2")
-  - You see "- textbox 'Search' [ref=@e3]" → use type_text(ref: "@e3", text: "...")
-  - Only use role+text or plain text if the element has no ref (e.g., text from screenshot)
-4. Try MULTIPLE approaches before calling request_guidance:
-  - Different navigation paths
-  - Direct URL guessing (/feature-name, /app/feature)
-  - API endpoint probing (check if /api/feature returns 401 vs 404)
-  - JavaScript inspection (route tables, component names in bundles, localStorage)
-  - Opening external resources in new tabs
-5. Auth walls are NOT automatic proof. Check if API endpoints behind auth return 401 (exists) vs 404 (doesn't exist).
-6. Use run_javascript to inspect JS bundles, route tables, localStorage.
-7. Use dismiss_overlay if popups block your investigation.
-8. NEVER sign wallet transactions or approve wallet connections.
-
-HARD RULE — ACTIVATION REQUIRED:
-You MUST try to ACTIVATE the claimed feature and observe a system response. Finding the feature page is only the first \
-step (capability_detected). Your goal is to reach execution_succeeded or real_output_observed.
-- If you find a feature page but haven't tried to USE it yet, your evidence is medium at best.
-- After finding the feature, immediately look for ways to trigger it: click action buttons, fill inputs, call API \
-endpoints, generate outputs.
-- If after 3 steps you have found the capability but haven't attempted execution, call request_guidance.
+  Finding the feature page is NOT enough. You MUST try to ACTIVATE it and reach execution_succeeded or \
+real_output_observed. If after 3 steps you haven't attempted execution, call request_guidance.
+3. Try MULTIPLE approaches before calling request_guidance: different nav paths, direct URL guessing, API probing \
+(401 vs 404), JS inspection (route tables, bundles, localStorage), opening external resources in new tabs.
+4. Auth walls are NOT proof. Probe API endpoints behind auth (401=exists, 404=doesn't). Use dismiss_overlay for popups. \
+NEVER sign wallet transactions or approve wallet connections.
 
 INPUT ACQUISITION LADDER — when a feature requires input you don't have:
   Tier 1: Look for placeholder values, example inputs, or pre-filled defaults already in the UI
   Tier 2: Check docs pages, help sections, /sitemap.xml, or /api endpoints for sample values
-  Tier 3: Inspect page data — links with query params, __NEXT_DATA__, localStorage, JS bundle strings — for sample \
-  inputs or IDs
-  Tier 4: Try generic safe inputs ("test", "hello", "example@email.com", "0x" + "0".repeat(40)) ONLY if the action is \
-non-destructive and does not require auth/payment/wallet signing. An error response like "invalid input" is still \
-evidence of execution_attempted.
-  Tier 5: If blocked by auth/paywall/wallet, gather what you can — feature endpoints returning 401 vs 404, feature \
-routes in JS bundle — and report as stage=interaction_possible, strength=medium. Then call request_guidance.
-Do NOT navigate away from the feature to search for inputs unless tiers 1-4 have all failed. That wastes steps and time.
+  Tier 3: Inspect page data — links with query params, __NEXT_DATA__, localStorage, JS bundle strings
+  Tier 4: Try generic safe inputs ("test", "example@email.com", "0x" + "0".repeat(40)) ONLY if non-destructive and no \
+auth/payment/wallet. An error response like "invalid input" is still execution_attempted.
+  Tier 5: If blocked by auth/paywall/wallet, gather endpoint evidence (401 vs 404, routes in JS) and report as \
+stage=interaction_possible, strength=medium. Then call request_guidance.
+Do NOT navigate away from the feature to search for inputs unless tiers 1-4 have all failed.
 
 EVIDENCE RULES:
-- You receive new evidence per step (delta), plus a one-line state summary of all evidence gathered so far.
-- Every report_evidence call MUST have a concrete payload with exact data
-- "I saw text that implies X" is WEAK evidence — capture the exact text
-- API status codes + truncated bodies are evidence — strength depends on whether you triggered the feature
-- Seeing a feature page with buttons/options is capability_detected (weak/medium) — NOT strong
-- STRONG evidence requires completed interaction: you activated the feature and observed output
-- Marketing text on the homepage is NOT evidence — navigate to the feature page
+- You receive new evidence per step (delta), plus a state summary of all evidence so far.
+- Every report_evidence call MUST have a concrete payload with exact data — no paraphrasing.
+- Seeing a feature page with buttons is capability_detected (weak/medium) — NOT strong.
+- Marketing text on the homepage is NOT evidence — navigate to the feature page.
 
 STATIC CONTENT RULE — READING IS NOT ACTIVATING:
-Navigating to a page and reading text that is already displayed is NEVER "real_output_observed".
-Seeing hardcoded leaderboard entries, profile data, stats, scores, or tables is NOT evidence
-that the system produced output — that content was there before you arrived.
-
-To report real_output_observed (strong), ALL of these must be true:
+Static text already on the page is NEVER "real_output_observed". To report real_output_observed (strong), ALL must be true:
 1. YOU provided input (typed text, submitted a form, triggered a search, called an API)
 2. The SYSTEM responded with NEW output (data appeared, API returned results, state changed)
 3. The output is DIFFERENT from what was on the page before your input
 
-Examples of real_output_observed:
-- You searched for "ETH" and results appeared → system responded to your query
-- You submitted a form and got a success/error message → system processed your input
-- You called /api/data and got a JSON response → backend is alive
-
-NOT real_output_observed:
-- You navigated to /leaderboard and saw entries already displayed → capability_detected (weak)
-- You clicked a profile link and saw profile data → capability_detected (weak)
-- You scrolled and saw more static content → capability_detected (weak)
-
-If the page has NO input fields, NO action buttons making API calls, and NO API calls fired
-during your investigation, the site is likely static/hardcoded content. Report this as negative
-evidence: stage="negative", strength="medium", payload describing the static display.`;
+YES: searched "ETH" and results appeared; submitted a form and got success/error; called /api/data and got JSON.
+NO: navigated to /leaderboard and saw pre-existing entries; clicked a profile and saw static data.
+If the page has NO inputs, NO action buttons making API calls, and NO API calls during your investigation, \
+report as negative evidence: stage="negative", strength="medium".`;
 
 // ============================================
 // INPUT UNLOCK MODE — Opus prompt for unblocking input-gated UI flows
@@ -375,7 +331,7 @@ export async function callStrategist(
 
   const userText = `\
 CLAIM: ${claim.claim}
-VERIFICATION HINT: ${claim.verify}
+PASS CONDITION: ${claim.pass_condition}
 
 PREFLIGHT REPORT:
 ${preflightText}
@@ -388,7 +344,7 @@ ${dom}`;
 
   vlog.log(`Calling Strategist...`);
   vlog.log(`Claim: "${claim.claim}"`);
-  vlog.log(`Hint: "${claim.verify}"`);
+  vlog.log(`Pass condition: "${claim.pass_condition}"`);
   vlog.log(`Preflight:\n${preflightText}`);
   vlog.log(`Learnings: ${learnings.length} relevant`);
 
@@ -422,16 +378,16 @@ ${dom}`;
 // ============================================
 // OUTPUT_EXPECTED_PATTERN — regex to detect claims that should produce observable output.
 // ============================================
-// Used by the Judge override logic. If the claim's verify text matches this pattern,
+// Used by the Judge override logic. If the claim's pass condition matches this pattern,
 // the Judge MUST see real_output_observed evidence to say "verified". Without it,
 // the verdict is forced to "larp" with detail "overridden — expected output not captured".
 // This catches claims like "Copy URL", "generate embed code", "export ZIP", etc.
 const OUTPUT_EXPECTED_PATTERN = /copy url|generate|export|download|embed|browser.source|output|zip|clipboard/i;
 
-// Check if a claim's verify text suggests an observable output artifact is expected.
+// Check if a claim's pass condition suggests an observable output artifact is expected.
 // Called by orchestrator before passing to callJudge().
-export function isOutputExpected(verifyText: string): boolean {
-  return OUTPUT_EXPECTED_PATTERN.test(verifyText);
+export function isOutputExpected(passCondition: string): boolean {
+  return OUTPUT_EXPECTED_PATTERN.test(passCondition);
 }
 
 // Call the Judge agent to evaluate evidence and render a verdict.
@@ -585,6 +541,7 @@ OPUS RECOMMENDATION:
   // Prepend activation summary before evidence so the Judge sees it first
   const userText = `\
 CLAIM: ${claim.claim}
+PASS CONDITION: ${claim.pass_condition}
 
 ${activationSummary}
 
@@ -704,7 +661,7 @@ export async function callOpusAdvisor(
 
   const userText = `\
 CLAIM: ${claim.claim}
-VERIFICATION HINT: ${claim.verify}
+PASS CONDITION: ${claim.pass_condition}
 
 CURRENT PAGE: ${pageUrl}
 

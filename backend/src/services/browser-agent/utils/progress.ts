@@ -6,7 +6,13 @@
 
 // Tools that don't change the visible page — skip screenshot after these.
 // Used by the Investigator loop to optimize API calls (fewer screenshots = smaller payloads).
-export const NON_VISUAL_TOOLS = new Set(['report_evidence', 'request_guidance', 'http_request', 'run_javascript']);
+export const NON_VISUAL_TOOLS = new Set([
+  'report_evidence',
+  'request_guidance',
+  'http_request',
+  'run_javascript',
+  'fetch_token_address',
+]);
 
 // Error prefixes that indicate a tool call FAILED (not real progress).
 // Used to distinguish successful non-visual tool execution from errors.
