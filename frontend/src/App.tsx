@@ -222,9 +222,11 @@ const App: React.FC = () => {
               <textarea
                 value={testClaims}
                 onChange={(e) => setTestClaims(e.target.value)}
-                placeholder={
-                  "One claim per line, e.g.:\nLook for a swap interface where users can trade tokens\nCheck if there is a staking or yield farming feature\nVerify the site has a working bridge between chains"
-                }
+                placeholder={`\
+One claim per line, e.g.:
+Look for a swap interface where users can trade tokens
+Check if there is a staking or yield farming feature
+Verify the site has a working bridge between chains`}
                 rows={5}
                 required
                 className="input-glow bg-surface-2 focus:border-brand/40 resize-none rounded-xl border

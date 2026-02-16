@@ -40,6 +40,6 @@ export default defineConfig({
   build: {
     // Output the built files to dist/client/ so they sit alongside
     // the compiled backend JS in dist/. Express serves from dist/client/.
-    outDir: "dist/client",
+    outDir: "../dist/client",
   },
 });

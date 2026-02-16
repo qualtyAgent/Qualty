@@ -5,20 +5,22 @@
     "lib": [
       "ES2022"
     ],
-    "outDir": "dist",
-    "rootDir": "backend",
+    "outDir": "../dist",
+    "rootDir": ".",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "declaration": true
+    "declaration": true,
+    "sourceMap": true,
+    "incremental": true,
+    "moduleResolution": "node"
   },
   "include": [
-    "backend/**/*"
+    "./**/*"
   ],
   "exclude": [
-    "node_modules",
-    "dist"
+    "node_modules"
   ]
 }

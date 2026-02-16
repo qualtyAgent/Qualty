@@ -2,6 +2,28 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Monorepo Structure
+
+This is an **npm workspaces** monorepo with two services:
+
+```
+larpscan/
+├── package.json          # Root workspace orchestrator
+├── frontend/             # React + Vite + Tailwind (port 5173)
+│   ├── package.json
+│   ├── vite.config.ts
+│   ├── tsconfig.json
+│   ├── eslint.config.js
+│   ├── .prettierrc
+│   ├── index.html
+│   └── src/
+└── backend/              # Express API server (port 3000)
+    ├── package.json
+    ├── tsconfig.json
+    ├── eslint.config.mjs
+    └── ... (source files)
+```
+
 ## Commands
 
 ```bash
@@ -10,13 +32,14 @@ npm run server:dev   # Start Express backend only
 npm run client:dev   # Start Vite React frontend only
 npm run build        # Compile TypeScript backend + Vite React frontend
 npm start            # Run production build from dist/index.js
+npm run lint         # Lint both frontend and backend
 ```
 
-ESLint and Prettier are configured for the frontend (`src/`).
+ESLint and Prettier are configured per-workspace. Frontend uses React plugins + browser globals. Backend uses Node.js globals.
 
 ## Environment Variables
 
-Required in `.env` (both optional — X analysis is skipped without them):
+Required in `.env` at the repo root (both optional — X analysis is skipped without them):
 
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
 - `ANTHROPIC_API_KEY` — Anthropic API key for Claude Sonnet analysis
@@ -29,7 +52,7 @@ LarpScan is a Solana token larp detector. Users paste a Solana token contract ad
 **Request flow:**
 
 ```
-React App (src/) → GET /api/check/:address → backend/index.ts
+React App (frontend/src/) → GET /api/check/:address → backend/index.ts
   1. Fetch token data from DexScreener API (Solana, highest-liquidity pair)
   1b. If missing or no social links, fallback to pump.fun API
   2. Run domain classification via runTier1() from domainCheck.ts
@@ -45,9 +68,8 @@ React App (src/) → GET /api/check/:address → backend/index.ts
 - `types.ts` — `Token`, `TwitterAnalysis`, `VerifyClaim`, `VerificationResult` interfaces
 - `browser.ts` — Playwright browser singleton (lazy-launched Chromium, shared across agents)
 - `browserAgent/` — Multi-agent browser verification (Strategist → Investigator → Judge). Uses aria snapshots for page understanding and role-based element targeting. Only used by the test-verify endpoint.
-- `_archived/` — Disabled v1 and v2 browser agents (kept for reference, excluded from compilation)
 
-**Frontend (`src/`):** React + Vite + Tailwind CSS v4. Dark theme with pulsating brand-colored gradient spheres, styled after stream-dot-fun patterns.
+**Frontend (`frontend/src/`):** React + Vite + Tailwind CSS v4. Dark theme with pulsating brand-colored gradient spheres, styled after stream-dot-fun patterns.
 - `App.tsx` — Page layout, form, state management, pulsating background spheres
 - `components/TokenCard.tsx` — Token info card (image, name, badges, links, meta)
 - `components/TwitterClaims.tsx` — X claims bullet list section

@@ -1,24 +1,23 @@
 # LarpScan
 
-On-demand larp detector for Solana & Base tokens. Paste a contract address, get a domain quality check and AI-powered X/Twitter claim extraction — find out if a token project is building real utility or just larping.
+On-demand larp detector for Solana tokens. Paste a contract address, get a domain quality check and AI-powered X/Twitter claim extraction — find out if a token project is building real utility or just larping.
 
 ## How It Works
 
-1. **Paste a contract address** (Solana or Base) or an X/Twitter link
+1. **Paste a contract address** (Solana) or an X/Twitter link
 2. LarpScan fetches token metadata from [DexScreener](https://dexscreener.com)
 3. The linked website is classified against domain blocklists (social links, link aggregators, free site builders)
-4. If the token has a linked X/Twitter account, tweets are fetched via [SocialData](https://socialdata.tools) and analyzed by Claude Sonnet to extract concrete utility claims
+4. If the token has a linked X/Twitter account, tweets are fetched via [SocialData](https://socialdata.tools) and analyzed by Claude to extract concrete utility claims
 5. Results show the token info, domain quality badge, and a list of claimed features with verification hints
 
 ### Request Flow
 
 ```
 React UI → GET /api/check/:address → Express backend
-  1. Detect chain from address format (0x → Base, otherwise Solana)
-  2. Fetch token data from DexScreener API (pick highest-liquidity pair)
-  3. Classify website domain via runTier1() blocklists
-  4. If X/Twitter linked → fetch profile + tweets → Claude Sonnet claim extraction
-  5. Stream progress via SSE, return final { token, tier1, twitter } result
+  1. Fetch token data from DexScreener API (pick highest-liquidity pair)
+  2. Classify website domain via runTier1() blocklists
+  3. If X/Twitter linked → fetch profile + tweets → Claude claim extraction
+  4. Stream progress via SSE, return final { token, tier1, twitter } result
 ```
 
 ### Domain Classification
@@ -38,19 +37,18 @@ Websites are classified into categories that indicate how serious a project is:
 When a token has a linked X account, LarpScan:
 
 1. Fetches the profile via SocialData API
-2. Fetches tweets using parallel date-range search chunks (4 concurrent time windows) with cursor pagination
-3. Filters out retweets/quotes, scores tweets by signal keywords (feature, widget, tool, launch...) vs noise (gm, lfg, airdrop...)
-4. Sends the top 50 highest-scoring tweets + bio to Claude Sonnet
-5. Sonnet returns structured claims: `{ claim, mentions, verify, details[] }` — each with a browser-agent-friendly verification hint
+2. Fetches tweets using parallel date-range search chunks with cursor pagination
+3. Sends all tweet text + bio to Claude for structured claim extraction
+4. Returns claims: `{ claim, mentions, verify, details[] }` — each with a browser-agent-friendly verification hint
 
 ### Browser Verification Agent (Experimental)
 
-LarpScan includes an experimental browser agent that can visit a project's website and verify whether claimed features actually exist. There are three agent versions (v1, v2, v3) accessible through the "Test Browser Agent" UI. The v3 agent uses a multi-agent architecture:
+LarpScan includes an experimental browser agent that can visit a project's website and verify whether claimed features actually exist. The agent uses a multi-agent architecture:
 
 - **Preflight** — Quick HTTP checks before launching the browser
-- **Strategist** — Plans navigation strategy using Claude Sonnet
+- **Strategist** — Plans navigation strategy using Claude
 - **Investigator** — Drives Playwright browser with tool calls (click, type, scroll, read page, take screenshots)
-- **Judge** — Evaluates collected evidence with Claude Opus
+- **Judge** — Evaluates collected evidence with Claude
 - **Learnings** — Cross-claim knowledge transfer between investigations
 
 ## Tech Stack
@@ -59,7 +57,7 @@ LarpScan includes an experimental browser agent that can visit a project's websi
 |---|---|
 | Frontend | React 19, Vite 7, Tailwind CSS v4, TypeScript |
 | Backend | Express 4, TypeScript (ES2022), Node.js |
-| AI | Claude Sonnet 4.5 (claim extraction), Claude Opus (browser agent judge) |
+| AI | Claude (claim extraction + browser agent) |
 | APIs | DexScreener (token data), SocialData (X/Twitter data) |
 | Browser Automation | Playwright (Chromium) |
 | Dev Tools | ESLint, Prettier, tsx (dev runner), concurrently |
@@ -76,13 +74,15 @@ LarpScan includes an experimental browser agent that can visit a project's websi
 git clone <repo-url>
 cd larpscan
 
-# Install dependencies
-npm install
+# Install dependencies for each service
+cd backend && npm install && cd ..
+cd frontend && npm install && cd ..
+npm install  # root (installs concurrently for dev script)
 ```
 
 ### Environment Variables
 
-Create a `.env` file in the project root:
+Create a `.env` file in `backend/`:
 
 ```env
 # Required for X/Twitter analysis (skip these to run without X analysis)
@@ -103,12 +103,18 @@ Get your API keys:
 
 ## Commands
 
+From the repo root:
+
 ```bash
 npm run dev          # Start both servers: Express (3000) + Vite (5173)
 npm run server:dev   # Start Express backend only (via tsx)
 npm run client:dev   # Start Vite React frontend only
 npm run build        # Compile TypeScript backend + Vite React frontend
 npm start            # Run production build from dist/index.js
+npm run lint         # Lint both frontend and backend
+npm run lint:fix     # Lint and auto-fix both
+npm run format       # Format both with Prettier
+npm run format:check # Check formatting without writing
 ```
 
 ### Development
@@ -138,72 +144,74 @@ npm start
 
 ```
 larpscan/
-├── backend/                    # Express server (TypeScript, compiles to dist/)
+├── package.json                # Root — convenience scripts, concurrently
+├── backend/                    # Express server (independent service)
+│   ├── package.json            # Backend dependencies and scripts
+│   ├── package-lock.json
+│   ├── tsconfig.json           # TypeScript config (ES2022, strict)
+│   ├── tsconfig.build.json     # Build config (excludes test files)
+│   ├── eslint.config.mjs       # ESLint (Node globals, TypeScript)
+│   ├── .prettierrc             # Prettier (single quotes, 120 width)
+│   ├── .gitignore              # Ignores node_modules/, logs/, data/, .env
+│   ├── .env                    # API keys (not committed)
 │   ├── index.ts                # Server entry — routes, DexScreener fetch, SSE streaming
 │   ├── domainCheck.ts          # runTier1() — domain classification against blocklists
-│   ├── xCheck.ts               # analyzeTwitter() — SocialData fetch + Claude Sonnet claims
 │   ├── types.ts                # Shared TypeScript interfaces (Token, TwitterAnalysis, etc.)
 │   ├── browser.ts              # Playwright browser singleton (lazy-launched Chromium)
-│   ├── _archived/              # Disabled v1/v2 browser agents (excluded from build)
-│   │   ├── browserAgent-v1.ts  # v1 browser agent (archived)
-│   │   └── browserAgent-v2.ts  # v2 browser agent (archived)
-│   └── browserAgent3/          # v3 multi-agent browser verification (active)
-│       ├── orchestrator.ts     # Main pipeline: Preflight → Strategist → Investigator → Judge
-│       ├── agents.ts           # Strategist + Judge agent prompts and LLM calls
-│       ├── investigator.ts     # Browser-driving agent with tool-use loop
-│       ├── preflight.ts        # HTTP pre-checks before browser launch
-│       ├── learnings.ts        # Cross-claim knowledge transfer
-│       ├── config.ts           # Step limits, timeouts, LLM cost rates
-│       ├── logger.ts           # Structured logging utility
-│       ├── types.ts            # Agent-specific type definitions
-│       ├── tools/              # Playwright tool implementations
-│       │   ├── click.ts        # Click elements by selector
-│       │   ├── typeText.ts     # Type into input fields
-│       │   ├── scrollDown.ts   # Scroll the page
-│       │   ├── readPageText.ts # Extract visible text content
-│       │   ├── gotoUrl.ts      # Navigate to URLs
-│       │   ├── openTab.ts      # Open new browser tabs
-│       │   ├── httpRequest.ts  # Direct HTTP requests
-│       │   ├── runJavascript.ts# Execute JS in page context
-│       │   ├── reportEvidence.ts  # Submit evidence artifacts
-│       │   ├── requestGuidance.ts # Ask strategist for help
-│       │   ├── dismissOverlay.ts  # Close popups/modals
-│       │   ├── executeTool.ts  # Tool dispatch router
-│       │   └── registry.ts     # Tool definitions for LLM function calling
-│       └── utils/              # Helper utilities
-│           ├── screenshot.ts   # Screenshot capture
-│           ├── domSummary.ts   # DOM content summarization
-│           ├── progress.ts     # Progress tracking
-│           └── safeUrl.ts      # URL validation
-├── src/                        # React frontend (Vite, builds to dist/client/)
-│   ├── App.tsx                 # Main page — form, state, SSE log, results
-│   ├── main.tsx                # React entry point
-│   ├── index.css               # Tailwind v4 @import + @theme (brand colors, animations)
-│   ├── api/
-│   │   └── client.ts           # API client — SSE stream reader, typed responses
-│   ├── components/
-│   │   ├── TokenCard.tsx       # Token info card (image, name, chain badge, links, market data)
-│   │   ├── TwitterClaims.tsx   # X claims list with "Send to Browser Agent" button
-│   │   ├── ClaimVerification.tsx # Browser agent results (verified/unverified/inconclusive)
-│   │   ├── ChainBadge.tsx      # Solana (purple) / Base (blue) pill badge
-│   │   └── DomainBadge.tsx     # Domain quality badge (Custom/Developer/Rejected)
-│   ├── constants/
-│   │   └── api.ts              # API URL constants
-│   └── utils.ts                # Display helpers (cleanUrl, shortenAddress, formatUsd)
-├── vite.config.ts              # Vite config — React plugin, Tailwind v4 plugin, API proxy
-├── tsconfig.json               # Backend TypeScript config (ES2022, strict, → dist/)
-├── tsconfig.app.json           # Frontend TypeScript config (used by Vite)
-├── package.json                # Dependencies and scripts
-├── .env                        # API keys (not committed)
-├── .gitignore                  # Ignores node_modules/, dist/, .env, logs/
-└── CLAUDE.md                   # AI assistant instructions for this codebase
+│   ├── twitterAgent/           # X/Twitter claim extraction pipeline
+│   │   ├── index.ts            # analyzeTwitter() entry point
+│   │   ├── config.ts           # API keys, cost rates
+│   │   ├── types.ts            # Agent-specific types
+│   │   ├── socialData.ts       # SocialData API integration
+│   │   ├── scoring.ts          # Tweet processing
+│   │   ├── prompt.ts           # Claude prompt template
+│   │   └── utils.ts            # Utilities
+│   ├── browserAgent/           # Multi-agent browser verification
+│   │   ├── orchestrator.ts     # Pipeline: Preflight → Strategist → Investigator → Judge
+│   │   ├── agents.ts           # Strategist + Judge prompts and LLM calls
+│   │   ├── investigator.ts     # Browser-driving agent with tool-use loop
+│   │   ├── preflight.ts        # HTTP pre-checks before browser launch
+│   │   ├── learnings.ts        # Cross-claim knowledge transfer
+│   │   ├── config.ts           # Step limits, timeouts, LLM cost rates
+│   │   ├── logger.ts           # Structured logging utility
+│   │   ├── types.ts            # Agent-specific type definitions
+│   │   ├── tools/              # Playwright tool implementations
+│   │   └── utils/              # Helper utilities
+│   ├── logs/                   # Browser agent verification logs (not committed)
+│   └── data/                   # Persistent data (learnings JSON, not committed)
+├── frontend/                   # React app (independent service)
+│   ├── package.json            # Frontend dependencies and scripts
+│   ├── package-lock.json
+│   ├── tsconfig.json           # TypeScript config (ESNext, JSX, noEmit)
+│   ├── vite.config.ts          # Vite — React plugin, Tailwind v4, API proxy
+│   ├── eslint.config.js        # ESLint (React hooks, browser globals)
+│   ├── .prettierrc             # Prettier (double quotes, Tailwind plugin)
+│   ├── .gitignore              # Ignores node_modules/, .env
+│   ├── index.html              # Vite HTML entry point
+│   └── src/
+│       ├── App.tsx             # Main page — form, state, SSE log, results
+│       ├── main.tsx            # React entry point
+│       ├── index.css           # Tailwind v4 @import + @theme (brand colors, animations)
+│       ├── api/
+│       │   └── client.ts       # API client — SSE stream reader, typed responses
+│       ├── components/
+│       │   ├── TokenCard.tsx    # Token info card (image, name, links, market data)
+│       │   ├── TwitterClaims.tsx # X claims list
+│       │   ├── ClaimVerification.tsx # Browser agent results
+│       │   └── DomainBadge.tsx  # Domain quality badge (Custom/Developer/Rejected)
+│       ├── constants/
+│       │   └── api.ts          # API URL constants
+│       └── utils.ts            # Display helpers (cleanUrl, shortenAddress, formatUsd)
+└── dist/                       # Build output (not committed)
+    ├── *.js                    # Compiled backend
+    └── client/                 # Vite-built frontend
 ```
 
 ## API Endpoints
 
 ### `GET /api/check/:address`
 
-Main endpoint. Accepts a Solana/Base token contract address or an X/Twitter URL. Returns results via Server-Sent Events (SSE).
+Main endpoint. Accepts a Solana token contract address or an X/Twitter URL. Returns results via Server-Sent Events (SSE).
 
 **SSE event types:**
 - `{ type: "log", message: "..." }` — progress updates (streamed as each step completes)
@@ -219,7 +227,6 @@ curl -N http://localhost:3000/api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofE
 {
   "token": {
     "address": "2EYvsk...",
-    "chain": "solana",
     "name": "streamdotfun",
     "symbol": "STREAM",
     "image": "https://...",
@@ -249,7 +256,7 @@ curl -N http://localhost:3000/api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofE
     ],
     "cost": {
       "socialData": 0.1002,
-      "sonnet": 0.0234,
+      "llm": 0.0234,
       "total": 0.1236
     }
   }
@@ -258,7 +265,7 @@ curl -N http://localhost:3000/api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofE
 
 ### `POST /api/test-verify`
 
-Testing endpoint for the v3 browser verification agent. Bypasses the full token check pipeline.
+Testing endpoint for the browser verification agent. Bypasses the full token check pipeline.
 
 **Request body:**
 ```json
@@ -288,7 +295,7 @@ Each token check with X analysis costs approximately:
 |---|---|
 | DexScreener | Free (no API key needed) |
 | SocialData | ~$0.10 (profile + ~500 tweets at $0.0002/item) |
-| Claude Sonnet | ~$0.01-0.03 (depends on tweet volume) |
+| Claude | ~$0.01-0.03 (depends on tweet volume) |
 | **Total** | **~$0.11-0.13** |
 
-Browser agent verification (when used separately) adds ~$0.05-0.50 depending on complexity and agent version.
+Browser agent verification (when used separately) adds ~$0.05-0.50 depending on complexity.

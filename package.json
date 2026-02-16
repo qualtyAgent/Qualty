@@ -1,43 +1,20 @@
 {
   "name": "larpscan",
+  "private": true,
   "version": "1.0.0",
   "description": "On-demand larp detector for Solana & Base tokens — domain quality check + X/Twitter AI analysis",
-  "main": "backend/index.ts",
   "scripts": {
     "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
-    "server:dev": "tsx backend/index.ts",
-    "client:dev": "vite",
-    "build": "tsc && vite build",
-    "start": "node dist/index.js"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^0.74.0",
-    "dotenv": "^17.2.4",
-    "express": "^4.21.0",
-    "playwright": "^1.58.2",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4"
+    "server:dev": "cd backend && npm run dev",
+    "client:dev": "cd frontend && npm run dev",
+    "build": "cd backend && npm run build && cd ../frontend && npm run build",
+    "start": "node dist/index.js",
+    "lint": "cd frontend && npm run lint && cd ../backend && npm run lint",
+    "lint:fix": "cd frontend && npm run lint:fix && cd ../backend && npm run lint:fix",
+    "format": "cd frontend && npm run format && cd ../backend && npm run format",
+    "format:check": "cd frontend && npm run format:check && cd ../backend && npm run format:check"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.2",
-    "@tailwindcss/vite": "^4.1.18",
-    "@types/express": "^5.0.0",
-    "@types/react": "^19.2.13",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^5.1.3",
-    "concurrently": "^9.2.1",
-    "eslint": "^9.39.2",
-    "eslint-plugin-react-hooks": "^5.2.0",
-    "eslint-plugin-react-refresh": "^0.4.26",
-    "globals": "^16.5.0",
-    "prettier": "^3.8.1",
-    "prettier-plugin-classnames": "^0.7.9",
-    "prettier-plugin-merge": "^0.7.4",
-    "prettier-plugin-tailwindcss": "^0.6.14",
-    "tailwindcss": "^4.1.18",
-    "tsx": "^4.19.0",
-    "typescript": "^5.6.0",
-    "typescript-eslint": "^8.55.0",
-    "vite": "^7.3.1"
+    "concurrently": "^9.2.1"
   }
 }

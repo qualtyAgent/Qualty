@@ -84,8 +84,8 @@ export const OPUS_OUTPUT_COST = 75;
 export const MAX_LEARNINGS = 50;
 
 // Path to the learnings JSON file (persists across runs).
-// __dirname at runtime = dist/browserAgent3/, so go up two levels to project root.
-export const LEARNINGS_FILE = path.resolve(__dirname, "..", "..", "data", "browser-agent-learnings.json");
+// __dirname at runtime = dist/browserAgent/, so go up two levels to repo root, then into backend/data/.
+export const LEARNINGS_FILE = path.resolve(__dirname, "..", "..", "backend", "data", "browser-agent-learnings.json");
 
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();

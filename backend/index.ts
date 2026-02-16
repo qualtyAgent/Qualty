@@ -27,16 +27,16 @@
 // Load environment variables from the .env file FIRST, before anything else.
 // This reads .env and puts the values into process.env so other modules
 // (like xCheck.ts) can access SOCIALDATA_API_KEY and ANTHROPIC_API_KEY.
-// The "dotenv/config" import does this automatically on import.
-import "dotenv/config";
+// We use dotenv.config() with an explicit path so it works regardless of
+// where the process is started from (backend/ in dev, repo root in prod).
+// __dirname at runtime = dist/ (compiled output), so ../backend/.env points to backend/.env.
+import dotenv from "dotenv";
+import path from "path";
+dotenv.config({ path: path.resolve(__dirname, "..", "backend", ".env") });
 
 // Express is a web framework for Node.js. It handles HTTP requests,
 // routing (which URL goes to which function), and serving files.
 import express from "express";
-
-// path is a built-in Node.js module for working with file paths.
-// We use it to construct the absolute path to the dist/client/ folder.
-import path from "path";
 
 // Import our domain classification function from domainCheck.ts.
 // runTier1() checks if a website domain is a real custom domain,
