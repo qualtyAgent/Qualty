@@ -20,6 +20,7 @@ import {
   JUDGE_RETRY_STEPS,
   OPUS_BONUS_STEPS,
   CLAIM_TIMEOUT,
+  MIN_CLAIM_TIMEOUT,
   TOTAL_TIMEOUT,
   PAGE_LOAD_TIMEOUT,
   SONNET_INPUT_COST,
@@ -38,7 +39,7 @@ import {
   ClaimVerification,
   VerificationResult,
   VerifyClaim,
-  isStrongExecution,
+  PreflightReport,
 } from "./types";
 
 // Logger
@@ -50,8 +51,8 @@ import { loadLearnings, saveLearning, findRelevantLearnings, updateLearningScore
 // Preflight
 import { runPreflight } from "./preflight";
 
-// Agent calls
-import { callStrategist, callJudge, callOpusAdvisor } from "./agents";
+// Agent calls — isOutputExpected checks if claim.verify mentions output artifacts
+import { callStrategist, callJudge, callOpusAdvisor, isOutputExpected } from "./agents";
 
 // Investigator loop
 import { runInvestigatorLoop } from "./investigator";
@@ -60,6 +61,11 @@ import { runInvestigatorLoop } from "./investigator";
 import { takeScreenshot } from "./utils/screenshot";
 import { extractDOM } from "./utils/domSummary";
 import { ensureHttps } from "./utils/safeUrl";
+
+// Ambient page monitors — passive console error + network request tracking.
+// Attached once at page creation, collect signals throughout the investigation.
+// No LLM calls, no latency — just background listeners.
+import { ConsoleMonitor, NetworkMonitor, PageMonitors } from "./utils/pageMonitors";
 
 // ============================================
 // verifySingleClaim — full orchestration for one claim
@@ -73,6 +79,9 @@ async function verifySingleClaim(
   baseUrl: string,
   learnings: Learning[],
   vlog: VerifyLogger,
+  cachedPreflight?: PreflightReport, // Hoisted preflight from verifyClaims — skip re-running if provided
+  claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget for this claim (defaults to global CLAIM_TIMEOUT)
+  monitors?: PageMonitors, // Ambient console + network monitors (attached in verifyClaims)
 ): Promise<SingleClaimResult> {
   const claimStartTime = Date.now();
 
@@ -103,23 +112,48 @@ async function verifySingleClaim(
   let opusResponse: OpusResponse | null = null;
   let usedLearningIds: string[] = [];
 
+  // Determine if this claim expects an observable output artifact (Copy URL, generate, export, etc.).
+  // Used by the Judge override logic — "verified" requires real_output_observed when true.
+  const outputExpected = isOutputExpected(claim.verify);
+
+  // Auth gate state — set by the Investigator when it hits a login/wallet/paywall wall.
+  // Passed to the Judge for the deterministic override (no "verified" without auth bypass).
+  let authBlocked = false;
+  let authType: string | null = null;
+
   try {
-    // ---- 1. Navigate to base URL ----
+    // ---- 1. Navigate to base URL (with same-site reuse) ----
     vlog.section(`CLAIM: "${claim.claim}"`);
-    vlog.log(`Navigating to base URL: ${baseUrl}`);
 
     const parsed = new URL(ensureHttps(baseUrl));
-    await page.goto(parsed.href, { waitUntil: "domcontentloaded", timeout: PAGE_LOAD_TIMEOUT });
 
-    // Freeze animations for stable screenshots
-    await page.addStyleTag({
-      content:
-        "*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }",
-    });
-    await page.waitForTimeout(300);
+    // Check if the browser is already on the same hostname at the base URL.
+    // If so, skip the full page.goto() to save 3-5s per claim.
+    // Only navigate if we're on a different host or a deep sub-page.
+    let currentHost = "";
+    try { currentHost = new URL(page.url()).hostname; } catch { /* ignore */ }
+    const alreadyOnBase = currentHost === parsed.hostname && page.url() === parsed.href;
+
+    if (alreadyOnBase) {
+      vlog.log(`Same-site reuse: already at ${parsed.href} — skipping navigation`);
+    } else {
+      vlog.log(`Navigating to base URL: ${baseUrl}`);
+      await page.goto(parsed.href, { waitUntil: "domcontentloaded", timeout: PAGE_LOAD_TIMEOUT });
+    }
+
+    // Freeze animations for stable screenshots (only if not already injected by verifyClaims)
+    if (!cachedPreflight) {
+      await page.addStyleTag({
+        content:
+          "*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }",
+      });
+      await page.waitForTimeout(300);
+    }
 
     // ---- 2. Preflight analysis ----
-    const preflight = await runPreflight(page, baseUrl, vlog);
+    // Use cached preflight from verifyClaims() if available (same site, already ran once).
+    // Only run fresh preflight for the first claim or standalone calls.
+    const preflight = cachedPreflight ?? await runPreflight(page, baseUrl, vlog);
 
     // If Cloudflare blocks access, return inconclusive immediately
     if (preflight.cloudflare) {
@@ -144,6 +178,8 @@ async function verifySingleClaim(
         opusAdvisorOutputTokens: 0,
         opusAdvisorCalls: 0,
         usedLearningIds: [],
+        authBlocked: false,
+        authType: undefined,
       };
     }
 
@@ -203,6 +239,8 @@ async function verifySingleClaim(
       claimStartTime,
       [],
       vlog,
+      claimTimeout,
+      monitors,
     );
     // Split tokens by model AND purpose — Sonnet steps go to Sonnet,
     // Opus input unlock and fallback go to their respective categories.
@@ -215,6 +253,12 @@ async function verifySingleClaim(
     opusFallbackInputTokens += investigatorResult.opusFallbackInputTokens;
     opusFallbackOutputTokens += investigatorResult.opusFallbackOutputTokens;
     opusFallbackCalls += investigatorResult.opusFallbackCalls;
+
+    // Capture auth gate state from the Investigator — passed to Judge for override logic
+    if (investigatorResult.authBlocked) {
+      authBlocked = true;
+      authType = investigatorResult.authType;
+    }
 
     // ---- 7. Handle Opus escalation if requested ----
     if (investigatorResult.guidanceRequested) {
@@ -253,6 +297,8 @@ async function verifySingleClaim(
           claimStartTime,
           extendedMessages,
           vlog,
+          claimTimeout,
+          monitors,
         );
         sonnetInputTokens += postOpusResult.sonnetInputTokens;
         sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
@@ -267,11 +313,44 @@ async function verifySingleClaim(
       }
     }
 
+    // ---- 7b. Ambient monitor summary — inject before Judge ----
+    // Append high-level signals from the passive console + network monitors.
+    // WebSocket detection is strong positive evidence of live/real-time functionality.
+    // Excessive console errors suggest a broken app.
+    if (monitors) {
+      if (monitors.network.hasWebSocket()) {
+        evidence.push({
+          type: "api",
+          stage: "real_output_observed",
+          claim_fragment: claim.claim,
+          location: page.url(),
+          payload: "Active WebSocket connection detected — live data streaming confirmed",
+          strength: "strong",
+        });
+        vlog.log(`[MONITOR] WebSocket connection detected — strong positive signal`);
+      }
+      // Only flag excessive errors (>5) — a few console warnings are normal
+      const totalConsoleErrors = monitors.console.getErrors().filter(
+        (e) => e.type === "error" || e.type === "pageerror"
+      );
+      if (totalConsoleErrors.length > 5) {
+        evidence.push({
+          type: "negative",
+          stage: "execution_attempted",
+          claim_fragment: claim.claim,
+          location: page.url(),
+          payload: `${totalConsoleErrors.length} console errors during investigation: ${totalConsoleErrors.slice(0, 3).map((e) => e.text.slice(0, 80)).join("; ")}`,
+          strength: "medium",
+        });
+        vlog.log(`[MONITOR] ${totalConsoleErrors.length} console errors detected — possible broken app`);
+      }
+    }
+
     // ---- 8. Judge (first evaluation) ----
     // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
     const [judgeScreenshot, judgeSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
-    const judgeResult = await callJudge(claim, evidence, judgeScreenshot, judgeSnapshot.full, false, opusResponse, vlog);
+    const judgeResult = await callJudge(claim, evidence, judgeScreenshot, judgeSnapshot.full, false, opusResponse, vlog, outputExpected, authBlocked, authType);
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
     sonnetCalls++;
@@ -314,6 +393,8 @@ async function verifySingleClaim(
         claimStartTime,
         retryMessages,
         vlog,
+        claimTimeout,
+        monitors,
       );
       sonnetInputTokens += retryResult.sonnetInputTokens;
       sonnetOutputTokens += retryResult.sonnetOutputTokens;
@@ -366,6 +447,8 @@ async function verifySingleClaim(
             claimStartTime,
             postEscalationMessages,
             vlog,
+            claimTimeout,
+            monitors,
           );
           sonnetInputTokens += postEscalationResult.sonnetInputTokens;
           sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
@@ -379,7 +462,7 @@ async function verifySingleClaim(
         }
       }
 
-      const retryJudgeResult = await callJudge(claim, evidence, retryJudgeScreenshot, retryJudgeSnapshot.full, true, opusResponse, vlog);
+      const retryJudgeResult = await callJudge(claim, evidence, retryJudgeScreenshot, retryJudgeSnapshot.full, true, opusResponse, vlog, outputExpected, authBlocked, authType);
       sonnetInputTokens += retryJudgeResult.inputTokens;
       sonnetOutputTokens += retryJudgeResult.outputTokens;
       sonnetCalls++;
@@ -415,6 +498,8 @@ async function verifySingleClaim(
       opusAdvisorOutputTokens,
       opusAdvisorCalls,
       usedLearningIds,
+      authBlocked: authBlocked || undefined,
+      authType: authType || undefined,
     };
   } catch (err: any) {
     // Error during verification — return inconclusive with error info
@@ -440,6 +525,8 @@ async function verifySingleClaim(
       opusAdvisorOutputTokens,
       opusAdvisorCalls,
       usedLearningIds,
+      authBlocked: authBlocked || undefined,
+      authType: authType || undefined,
     };
   }
 }
@@ -528,6 +615,46 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     // Dismiss dialogs automatically
     page.on("dialog", (dialog) => dialog.dismiss().catch(() => {}));
 
+    // ---- Ambient page monitors: console errors + network API calls ----
+    // Attach once — they passively collect signals throughout the entire session.
+    // No LLM calls, no added latency. Evidence is emitted by executeTool after
+    // action button clicks (console errors, API success/failure, WebSocket detection).
+    const consoleMonitor = new ConsoleMonitor();
+    const networkMonitor = new NetworkMonitor();
+    consoleMonitor.attach(page);
+    networkMonitor.attach(page);
+    const pageMonitors: PageMonitors = { console: consoleMonitor, network: networkMonitor };
+
+    // ---- Hoisted preflight: run once for the entire site ----
+    // Navigate to base URL, inject animation freeze CSS, and run preflight.
+    // All subsequent claims reuse this preflight result (same site, same tech stack).
+    vlog.section("PREFLIGHT (hoisted)");
+    vlog.log(`Navigating to base URL: ${parsed.href}`);
+    await page.goto(parsed.href, { waitUntil: "domcontentloaded", timeout: PAGE_LOAD_TIMEOUT });
+
+    // Inject animation freeze CSS once — persists across navigations on the same page
+    await page.addStyleTag({
+      content:
+        "*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }",
+    });
+    await page.waitForTimeout(300);
+
+    const cachedPreflight = await runPreflight(page, parsed.href, vlog);
+
+    // If Cloudflare blocks access, mark all claims as inconclusive immediately
+    if (cachedPreflight.cloudflare) {
+      vlog.log("Cloudflare detected — all claims inconclusive");
+      return {
+        verified: claims.map((c) => ({
+          claim: c.claim,
+          status: "inconclusive" as ClaimStatus,
+          evidence: "Website behind Cloudflare protection — could not access",
+        })),
+        stepsUsed: 0,
+        totalTimeMs: Date.now() - startTime,
+      };
+    }
+
     // ---- Process each claim sequentially ----
     for (let i = 0; i < claims.length; i++) {
       // Check total timeout
@@ -546,8 +673,18 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
       vlog.section(`CLAIM ${i + 1}/${claims.length}`);
 
+      // Compute dynamic time budget for this claim.
+      // Divides remaining time equally among remaining claims, clamped between
+      // MIN_CLAIM_TIMEOUT and CLAIM_TIMEOUT. This ensures every claim gets investigated
+      // instead of the first 2 claims hogging all the time.
+      const elapsed = Date.now() - startTime;
+      const remaining = TOTAL_TIMEOUT - elapsed;
+      const remainingClaims = claims.length - i;
+      const dynamicTimeout = Math.max(MIN_CLAIM_TIMEOUT, Math.min(CLAIM_TIMEOUT, remaining / remainingClaims));
+      vlog.log(`Dynamic timeout: ${Math.round(dynamicTimeout / 1000)}s (${remainingClaims} claims remaining, ${Math.round(remaining / 1000)}s total remaining)`);
+
       // Verify this single claim
-      const claimResult = await verifySingleClaim(page, browserContext, claims[i], parsed.href, learnings, vlog);
+      const claimResult = await verifySingleClaim(page, browserContext, claims[i], parsed.href, learnings, vlog, cachedPreflight, dynamicTimeout, pageMonitors);
 
       // Record result
       results.push(claimResult.result);
@@ -577,10 +714,12 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       // The activation model requires execution_succeeded or real_output_observed with
       // strength=strong — mere UI presence (capability_detected) is not worth saving.
       // This ensures learnings capture actual activation patterns, not just "found a page".
+      // Relaxed save gate: save Opus strategies even without strong execution evidence.
+      // This lets us capture learnings from auth-gated sites, partially tested features, etc.
+      // Old gate required isStrongExecution — too strict, resulting in 0 learnings across 19 runs.
       if (
         claimResult.opusUsed &&
         claimResult.opusResponse?.learnable &&
-        claimResult.evidence.some(isStrongExecution) &&
         (claimResult.result.status === "verified" || claimResult.result.status === "unverified")
       ) {
         // Build proof sketch from strong evidence

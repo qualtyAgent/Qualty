@@ -19,6 +19,15 @@ export async function executeRunJavascript(
   const code = toolInput.code as string;
   const writeReason = toolInput.write_reason as string | undefined;
 
+  // Guard: LLMs occasionally omit the code parameter or pass an empty object.
+  // Without this check, the dangerous-string filter below would crash on undefined.
+  if (!code || typeof code !== "string" || code.trim().length === 0) {
+    return {
+      text: "Error: 'code' parameter is required and must be a non-empty string.",
+      guidanceRequested: false,
+    };
+  }
+
   // Security: block dangerous operations
   const dangerous = ["document.cookie", "fetch(", "XMLHttpRequest", "eval(", "Function("];
   if (!writeReason && dangerous.some((d) => code.includes(d))) {

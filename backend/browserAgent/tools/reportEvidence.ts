@@ -20,6 +20,21 @@ export function executeReportEvidence(
   const type = toolInput.type as EvidenceArtifact["type"];
   const strength = toolInput.strength as EvidenceArtifact["strength"];
 
+  // Guard: LLMs occasionally omit required fields or pass undefined values.
+  // Without this, downstream code crashes on .slice() or .includes() of undefined.
+  if (!type || !strength || !toolInput.claim_fragment || !toolInput.payload) {
+    const missing = [
+      !type && "type",
+      !strength && "strength",
+      !toolInput.claim_fragment && "claim_fragment",
+      !toolInput.payload && "payload",
+    ].filter(Boolean).join(", ");
+    return {
+      text: `Error: report_evidence requires type, strength, claim_fragment, and payload. Missing: ${missing}`,
+      guidanceRequested: false,
+    };
+  }
+
   // Resolve the stage field — use the LLM's value if provided, otherwise infer
   // from type+strength for backward compatibility with older prompts/calls.
   const rawStage = toolInput.stage as EvidenceStage | undefined;

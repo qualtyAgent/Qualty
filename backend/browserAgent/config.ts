@@ -39,6 +39,10 @@ export const MAX_OPUS_INPUT_STEPS = 3;
 // Wall-clock timeout per claim. Even with steps remaining, stop after this.
 export const CLAIM_TIMEOUT = 120_000; // 2 minutes
 
+// Minimum claim timeout for dynamic time-budget allocation.
+// Even with many claims remaining, each claim gets at least this much time.
+export const MIN_CLAIM_TIMEOUT = 30_000; // 30 seconds
+
 // Total timeout across ALL claims in a single verifyClaims() call.
 export const TOTAL_TIMEOUT = 300_000; // 5 minutes
 
@@ -61,8 +65,13 @@ export const MAX_DOM_ELEMENTS = 50;
 // Maximum number of characters for the aria snapshot YAML string.
 // Large pages (e.g. DeFi dashboards with hundreds of token rows) can produce
 // enormous snapshots. We truncate to this length and append a "[truncated]" marker.
-// 6000 chars is roughly 1500–2000 tokens — fits comfortably alongside a screenshot.
-export const MAX_ARIA_SNAPSHOT_CHARS = 6000;
+// 4500 chars is roughly 1100–1400 tokens — fits comfortably alongside a screenshot.
+// The investigator can always call snapshot_interactive for a fresh full snapshot if needed.
+export const MAX_ARIA_SNAPSHOT_CHARS = 4500;
+
+// Snapshots larger than this threshold get an extended Sonnet timeout (45s vs 30s).
+// Large pages (DeFi dashboards, token lists) produce bigger payloads that take longer to process.
+export const LARGE_SNAPSHOT_THRESHOLD = 4000;
 
 // --- Model IDs ---
 export const SONNET_MODEL = "claude-sonnet-4-5-20250929";
@@ -87,6 +96,13 @@ export const anthropic = new Anthropic();
 
 // Verbose logging: set VERIFY_VERBOSE=true in .env to also print to console.
 export const VERBOSE = process.env.VERIFY_VERBOSE === "true";
+
+// --- Auth gate configuration ---
+// When AUTH_ENABLED is true and the detected auth type is in AUTH_TYPES_ALLOWED,
+// the Investigator will attempt to authenticate instead of early-stopping.
+// Currently disabled — set to true when wallet-connect or login automation is implemented.
+export const AUTH_ENABLED = false;
+export const AUTH_TYPES_ALLOWED: string[] = []; // e.g., ["wallet-connect"] when ready
 
 // --- Ref-based snapshot system ---
 // Interactive ARIA roles that receive ref IDs in the snapshot.

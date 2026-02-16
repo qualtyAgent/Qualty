@@ -205,4 +205,6 @@ export interface SingleClaimResult {
   opusAdvisorCalls: number;
   sonnetCalls: number; // Number of Sonnet API calls
   usedLearningIds: string[]; // Which learnings were used
+  authBlocked?: boolean; // Whether the feature was behind an auth wall
+  authType?: string; // Type of auth wall: "wallet-connect", "email-oauth", "paywall", "unknown"
 }

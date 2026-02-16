@@ -8,13 +8,28 @@
 // Used by the Investigator loop to optimize API calls (fewer screenshots = smaller payloads).
 export const NON_VISUAL_TOOLS = new Set(["report_evidence", "request_guidance", "http_request", "run_javascript"]);
 
+// Error prefixes that indicate a tool call FAILED (not real progress).
+// Used to distinguish successful non-visual tool execution from errors.
+const ERROR_PREFIXES = ["Error:", "Blocked:", "JavaScript error:", "Unknown tool:", "Could not find", "Tool crash"];
+
+// Check if a tool result text represents a successful execution (not an error).
+// Used to count non-visual tool successes as progress so the agent isn't killed
+// for running run_javascript or http_request to investigate (e.g., probing APIs,
+// searching JS bundles, checking localStorage).
+export function isSuccessfulToolResult(resultText: string): boolean {
+  return !ERROR_PREFIXES.some((prefix) => resultText.startsWith(prefix));
+}
+
 // Check if progress was made this step by comparing current vs previous state.
-// Progress = new URL visited OR new evidence reported.
+// Progress = new URL visited OR new evidence reported OR successful non-visual tool.
+// The nonVisualToolSucceeded param prevents the NO_PROGRESS_LIMIT from killing runs
+// where the agent is actively investigating via run_javascript / http_request.
 export function checkProgress(
   currentUrl: string,
   lastUrl: string,
   currentEvidenceCount: number,
   lastEvidenceCount: number,
+  nonVisualToolSucceeded?: boolean,
 ): boolean {
-  return currentUrl !== lastUrl || currentEvidenceCount > lastEvidenceCount;
+  return currentUrl !== lastUrl || currentEvidenceCount > lastEvidenceCount || nonVisualToolSucceeded === true;
 }

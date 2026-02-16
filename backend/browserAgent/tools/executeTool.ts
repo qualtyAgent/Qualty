@@ -33,6 +33,10 @@ import { isActionLabel, runPostActionProbe } from "./postActionProbe";
 // so we can capture the copied string without needing clipboard read permissions
 import { isCopyAction, injectClipboardHook, readCapturedClipboard } from "./clipboardHook";
 
+// Ambient page monitors — passive console error + network request tracking.
+// After action button clicks, we check for new errors and API activity.
+import { PageMonitors, isCrashError, isHandledError, classifyNetworkResult } from "../utils/pageMonitors";
+
 // Tool result type — includes optional updatedSnapshot for snapshot_interactive.
 // When present, the investigator loop should update its current refs and hash.
 export interface ToolResult {
@@ -49,7 +53,12 @@ export async function executeTool(
   evidence: EvidenceArtifact[],
   refMap: Map<string, RefEntry>,
   vlog: VerifyLogger,
+  monitors?: PageMonitors, // Ambient console + network monitors (optional — not available in Opus mini-loop)
 ): Promise<ToolResult> {
+  // Global safety net: catch any unexpected crash from tool handlers.
+  // LLMs occasionally pass malformed inputs that individual handlers don't guard against.
+  // Without this, an unhandled error kills the entire claim verification mid-run.
+  try {
   switch (toolName) {
     case "click": {
       // Log how the LLM targeted the element — ref, role, or text
@@ -71,6 +80,10 @@ export async function executeTool(
       }
       // Capture URL before click for post-action probe URL-change detection
       const urlBeforeClick = page.url();
+
+      // Mark monitor positions before click — used after to detect new errors/API calls
+      const consoleMark = monitors?.console.mark();
+      const networkMark = monitors?.network.mark();
 
       // --- Clipboard hook (FIX 4) ---
       // If the click target looks like a Copy button, inject the clipboard.writeText
@@ -109,6 +122,135 @@ export async function executeTool(
         : clickText || "";
       if (clickSucceeded && actionLabel && isActionLabel(actionLabel)) {
         await runPostActionProbe(page, evidence, urlBeforeClick, actionLabel, vlog);
+      }
+
+      // --- Ambient monitor analysis (after action button clicks) ---
+      // If monitors are attached and this was an action button click, check what
+      // happened at the console + network level. This catches:
+      // - JS crashes after clicking (TypeError, etc.) → negative evidence
+      // - API calls that succeeded (2xx) → strong positive evidence
+      // - API calls with client errors (4xx "not found") → still positive (backend works!)
+      // - API calls with server errors (5xx) → negative evidence (broken server)
+      // - No API calls at all → weak negative (dead button / possible larp)
+      if (monitors && clickSucceeded && actionLabel && isActionLabel(actionLabel)) {
+        // Small delay to let async network requests complete
+        await page.waitForTimeout(300);
+
+        const newErrors = monitors.console.getNewSince(consoleMark!);
+        const newApiCalls = monitors.network.getNewApiCallsSince(networkMark!);
+
+        // --- Console crash detection ---
+        // Filter to real crash errors (TypeError, uncaught, etc.) — skip warnings
+        const crashErrors = newErrors.filter((e) => isCrashError(e.text));
+        if (crashErrors.length > 0) {
+          evidence.push({
+            type: "negative",
+            stage: "execution_attempted",
+            claim_fragment: actionLabel,
+            location: page.url(),
+            payload: `JS crash after "${actionLabel}": ${crashErrors.map((e) => e.text).join("; ").slice(0, 300)}`,
+            strength: "medium",
+          });
+          vlog.log(`  [MONITOR] ${crashErrors.length} crash error(s) after "${actionLabel}"`);
+        }
+
+        // --- Network activity classification ---
+        if (newApiCalls.length > 0) {
+          const serverErrors = newApiCalls.filter((c) => c.status >= 500);
+          const clientErrors = newApiCalls.filter((c) => c.status >= 400 && c.status < 500);
+          const successes = newApiCalls.filter((c) => c.status >= 200 && c.status < 400);
+
+          if (serverErrors.length > 0) {
+            // 5xx = server is crashing — broken, not larp
+            evidence.push({
+              type: "negative",
+              stage: "execution_attempted",
+              claim_fragment: actionLabel,
+              location: page.url(),
+              payload: `Server error after "${actionLabel}": ${serverErrors.map((c) => `${c.method} ${c.url} → ${c.status}`).join("; ").slice(0, 300)}`,
+              strength: "medium",
+            });
+            vlog.log(`  [MONITOR] Server error(s): ${serverErrors.map((c) => `${c.status}`).join(", ")}`);
+          }
+          if (clientErrors.length > 0) {
+            // 4xx = backend exists and validated input — POSITIVE evidence!
+            // "Not found", "Invalid input", "Insufficient balance" = feature works.
+            evidence.push({
+              type: "api",
+              stage: "execution_succeeded",
+              claim_fragment: actionLabel,
+              location: page.url(),
+              payload: `Backend validated input after "${actionLabel}": ${clientErrors.map((c) => `${c.method} ${c.url} → ${c.status}`).join("; ").slice(0, 300)}`,
+              strength: "strong",
+            });
+            vlog.log(`  [MONITOR] Backend validation (4xx): ${clientErrors.map((c) => `${c.status}`).join(", ")} — positive evidence`);
+          }
+          if (successes.length > 0) {
+            // 2xx/3xx = API call succeeded — strong positive
+            evidence.push({
+              type: "api",
+              stage: "execution_succeeded",
+              claim_fragment: actionLabel,
+              location: page.url(),
+              payload: `API call succeeded after "${actionLabel}": ${successes.map((c) => `${c.method} ${c.url} → ${c.status}`).join("; ").slice(0, 300)}`,
+              strength: "strong",
+            });
+            vlog.log(`  [MONITOR] API success: ${successes.length} call(s) — ${successes.map((c) => `${c.status}`).join(", ")}`);
+          }
+
+          // --- Handled error detection (combines network + UI text) ---
+          // If we got a 4xx AND the post-action probe detected a toast with a handled
+          // error message ("not found", "invalid", etc.), that's extra confirmation
+          // the feature is functional — the backend correctly rejected the input.
+          const networkVerdict = classifyNetworkResult(newApiCalls);
+          if (networkVerdict === "functional_negative" || networkVerdict === "functional") {
+            // Check recent toasts for handled error patterns
+            // Re-read toasts quickly (postActionProbe may have already captured them)
+            try {
+              const toastTexts: string[] = await page.evaluate(`
+                (() => {
+                  const sels = ['[role="alert"]', '[role="status"]', '[aria-live="polite"]', '[aria-live="assertive"]'];
+                  const texts = new Set();
+                  for (const sel of sels) {
+                    try {
+                      document.querySelectorAll(sel).forEach(el => {
+                        const t = (el.textContent || '').trim();
+                        if (t && t.length > 0 && t.length < 200) texts.add(t);
+                      });
+                    } catch {}
+                  }
+                  return [...texts].slice(0, 5);
+                })()
+              `);
+              const handledToast = toastTexts.find((t) => isHandledError(t));
+              if (handledToast) {
+                evidence.push({
+                  type: "api",
+                  stage: "execution_succeeded",
+                  claim_fragment: actionLabel,
+                  location: page.url(),
+                  payload: `Feature "${actionLabel}" is functional — backend returned handled response: "${handledToast.slice(0, 120)}"`,
+                  strength: "strong",
+                });
+                vlog.log(`  [MONITOR] Handled error toast: "${handledToast.slice(0, 60)}" — feature is functional`);
+              }
+            } catch {
+              // Toast re-read failed — skip, postActionProbe already captured what it could
+            }
+          }
+        } else {
+          // No API calls fired after action button click — suspicious
+          // Only emit as weak signal — some actions are purely client-side
+          evidence.push({
+            type: "negative",
+            stage: "execution_attempted",
+            claim_fragment: actionLabel,
+            location: page.url(),
+            payload: `No API calls detected after clicking "${actionLabel}"`,
+            strength: "weak",
+          });
+          vlog.log(`  [MONITOR] No API calls after "${actionLabel}" — weak negative signal`);
+        }
       }
 
       // --- Clipboard capture (FIX 4) ---
@@ -214,5 +356,11 @@ export async function executeTool(
 
     default:
       return { text: `Unknown tool: ${toolName}`, guidanceRequested: false };
+  }
+  } catch (err: any) {
+    // Safety net: log the crash and return a graceful error instead of crashing the run.
+    // This prevents a single malformed tool input from killing a $0.50+ verification.
+    vlog.log(`  [TOOL_CRASH] ${toolName}: ${err.message}`);
+    return { text: `Tool crash (${toolName}): ${err.message}`, guidanceRequested: false };
   }
 }

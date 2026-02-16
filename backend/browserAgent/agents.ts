@@ -10,7 +10,7 @@ import Anthropic from "@anthropic-ai/sdk";
 // Config constants
 import { anthropic, SONNET_MODEL, OPUS_MODEL, OPUS_TIMEOUT } from "./config";
 
-// Internal types
+// Internal types — includes computeActivationState for deterministic Judge overrides
 import {
   EvidenceArtifact,
   PreflightReport,
@@ -19,6 +19,7 @@ import {
   JudgeVerdict,
   ClaimStatus,
   VerifyClaim,
+  computeActivationState,
 } from "./types";
 
 // Logger for debug output
@@ -142,14 +143,15 @@ Follow this order:
    - URLs or query parameters containing sample values
    - __NEXT_DATA__, inline JSON, or script tags with sample data
 
-2. If nothing obvious exists on the page:
-   - Infer the required format from the field label, placeholder, or surrounding context
-   - Generate a syntactically valid value matching the format. Examples:
-     - Base58 string (32-44 chars) for Solana addresses
-     - 0x followed by 40 hex chars for Ethereum addresses
-     - Standard email format for email fields
-     - Numeric ID for number fields
-     - Any plausible short string for general text fields
+2. If nothing obvious exists on the page, use these SAFE DEFAULTS based on input type:
+   - Solana/token/mint/contract address → So11111111111111111111111111111111111111112 (Wrapped SOL)
+   - Ethereum/EVM/wallet/0x address → 0x0000000000000000000000000000000000000000
+   - URL/link/website/embed → https://example.com
+   - Email → test@example.com
+   - Search/query/filter → test
+   - Numeric/amount/price → 1
+   - Username/handle → test
+   - General text → test
 
 3. Perform ONLY the minimum steps:
    - type_text(ref, value) into the input field
@@ -197,6 +199,7 @@ You MUST always set the "detail" field to explain nuance:
 - "coming soon" — placeholder only
 - "exists but broken" — activation was attempted but failed
 - "exists but not as claimed" — feature exists but claim exaggerates
+- "auth-gated" — feature UI found but requires authentication (wallet-connect, login, paywall). Cannot verify without credentials.
 - "behind auth with evidence" — gated but API/route evidence confirms existence (401 on feature endpoints)
 
 EVIDENCE STAGE INTERPRETATION:
@@ -349,8 +352,25 @@ export async function callStrategist(
   };
 }
 
+// ============================================
+// OUTPUT_EXPECTED_PATTERN — regex to detect claims that should produce observable output.
+// ============================================
+// Used by the Judge override logic. If the claim's verify text matches this pattern,
+// the Judge MUST see real_output_observed evidence to say "verified". Without it,
+// the verdict is forced to "unverified" with detail "overridden — expected output not captured".
+// This catches claims like "Copy URL", "generate embed code", "export ZIP", etc.
+const OUTPUT_EXPECTED_PATTERN = /copy url|generate|export|download|embed|browser.source|output|zip|clipboard/i;
+
+// Check if a claim's verify text suggests an observable output artifact is expected.
+// Called by orchestrator before passing to callJudge().
+export function isOutputExpected(verifyText: string): boolean {
+  return OUTPUT_EXPECTED_PATTERN.test(verifyText);
+}
+
 // Call the Judge agent to evaluate evidence and render a verdict.
 // Returns a JudgeVerdict with status, evidence summary, detail, and optional feedback.
+// outputExpected: true if the claim mentions output artifacts (Copy URL, generate, export).
+// authBlocked/authType: set by the auth gate detector when the feature requires login/wallet.
 export async function callJudge(
   claim: VerifyClaim,
   evidence: EvidenceArtifact[],
@@ -359,19 +379,94 @@ export async function callJudge(
   isRetry: boolean,
   opusRecommendation: OpusResponse | null,
   vlog: VerifyLogger,
+  outputExpected: boolean = false,
+  authBlocked: boolean = false,
+  authType: string | null = null,
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
   vlog.section(isRetry ? "JUDGE (retry — MUST decide)" : "JUDGE");
 
+  // ---- Compute deterministic activation state from evidence ----
+  // This summary is prepended to the Judge's input so it can't hallucinate
+  // activation progress that doesn't exist in the evidence.
+  const activation = computeActivationState(evidence);
+
+  // Count artifacts at each activation level for the summary
+  const capabilityCount = evidence.filter(
+    (e) => e.stage !== "negative",
+  ).length;
+  const attemptCount = evidence.filter(
+    (e) => e.stage === "execution_attempted" || e.stage === "execution_succeeded" || e.stage === "real_output_observed",
+  ).length;
+  const successCount = evidence.filter(
+    (e) => e.stage === "execution_succeeded" || e.stage === "real_output_observed",
+  ).length;
+  // Check if any evidence has real_output_observed stage (needed for output-expected override)
+  const hasRealOutput = evidence.some((e) => e.stage === "real_output_observed");
+
+  // Build the activation summary block — deterministic, not LLM-generated
+  let activationSummary = `ACTIVATION SUMMARY (computed, not LLM-generated):
+  hasCapability: ${activation.hasCapability} (${capabilityCount} artifacts)
+  hasAttempt: ${activation.hasAttempt} (${attemptCount} artifacts)
+  hasSuccessOrRealOutput: ${activation.hasSuccessOrRealOutput} (${successCount} artifacts)
+  authBlocked: ${authBlocked}${authType ? ` (${authType})` : ""}
+  outputExpected: ${outputExpected}
+  outputCaptured: ${hasRealOutput}`;
+
+  // Add warning lines when activation state conflicts with a "verified" verdict
+  if (!activation.hasAttempt) {
+    activationSummary += `\n⚠ hasAttempt is FALSE → verdict MUST be "unverified" or "retry" per rules.`;
+  }
+  if (authBlocked && !activation.hasSuccessOrRealOutput) {
+    activationSummary += `\n⚠ authBlocked is TRUE with no execution evidence → verdict MUST be "unverified" or "retry".`;
+  }
+  if (outputExpected && !hasRealOutput) {
+    activationSummary += `\n⚠ outputExpected is TRUE but outputCaptured is FALSE → no real output was observed.`;
+  }
+
+  // --- Evidence quality filter ---
+  // Keep all evidence with strength >= "medium" OR stage >= "execution_attempted".
+  // Weak capability_detected evidence floods the Judge with noise (e.g., "Found a page called Widgets").
+  // Summarize filtered-out artifacts in one line. Hard cap: max 8 artifacts to Judge.
+  const MAX_JUDGE_EVIDENCE = 8;
+  const strongEvidence = evidence.filter(
+    (e) => e.strength !== "weak" || e.stage === "execution_attempted" || e.stage === "execution_succeeded" || e.stage === "real_output_observed" || e.stage === "negative",
+  );
+  const filteredCount = evidence.length - strongEvidence.length;
+
+  // If more than MAX_JUDGE_EVIDENCE, keep strongest + most recent
+  let judgeEvidence = strongEvidence;
+  if (judgeEvidence.length > MAX_JUDGE_EVIDENCE) {
+    // Sort by priority: strong strength first, then by stage depth, then keep recent
+    const stagePriority: Record<string, number> = {
+      real_output_observed: 5, execution_succeeded: 4, execution_attempted: 3,
+      interaction_possible: 2, capability_detected: 1, negative: 3,
+    };
+    judgeEvidence.sort((a, b) => {
+      const strengthDiff = (a.strength === "strong" ? 2 : a.strength === "medium" ? 1 : 0) -
+        (b.strength === "strong" ? 2 : b.strength === "medium" ? 1 : 0);
+      if (strengthDiff !== 0) return -strengthDiff; // Strong first
+      return (stagePriority[b.stage] ?? 0) - (stagePriority[a.stage] ?? 0); // Deeper stages first
+    });
+    judgeEvidence = judgeEvidence.slice(0, MAX_JUDGE_EVIDENCE);
+  }
+  const cappedCount = strongEvidence.length - judgeEvidence.length;
+  const totalFiltered = filteredCount + cappedCount;
+
   // Format evidence for the prompt
-  const evidenceText =
-    evidence.length > 0
-      ? evidence
+  let evidenceText =
+    judgeEvidence.length > 0
+      ? judgeEvidence
           .map(
             (e, i) =>
-              `[${i}] type=${e.type} strength=${e.strength}\n    fragment: ${e.claim_fragment}\n    location: ${e.location}\n    payload: ${e.payload.slice(0, 500)}`,
+              `[${i}] type=${e.type} stage=${e.stage} strength=${e.strength}\n    fragment: ${e.claim_fragment}\n    location: ${e.location}\n    payload: ${e.payload.slice(0, 500)}`,
           )
           .join("\n")
       : "No evidence gathered.";
+
+  // Append a note about filtered evidence so the Judge knows the full count
+  if (totalFiltered > 0) {
+    evidenceText += `\n\n(Additionally, ${totalFiltered} weak/capability_detected artifacts omitted — page navigation, homepage text.)`;
+  }
 
   // Format Opus recommendation if present
   const opusText = opusRecommendation
@@ -383,7 +478,8 @@ export async function callJudge(
     ? "\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose 'verified' or 'unverified'. 'retry' is NOT allowed."
     : "";
 
-  const userText = `CLAIM: ${claim.claim}\n\nSTRUCTURED EVIDENCE:\n${evidenceText}${opusText}\n\nDOM:\n${dom}${retryNote}`;
+  // Prepend activation summary before evidence so the Judge sees it first
+  const userText = `CLAIM: ${claim.claim}\n\n${activationSummary}\n\nSTRUCTURED EVIDENCE:\n${evidenceText}${opusText}\n\nDOM:\n${dom}${retryNote}`;
 
   vlog.log(`Calling Judge (${evidence.length} evidence artifacts)...`);
   vlog.log(`Evidence summary:\n${evidenceText}`);
@@ -423,6 +519,34 @@ export async function callJudge(
     vlog.log("Judge tried 'retry' on second evaluation — forcing 'unverified'");
     verdict.status = "unverified";
     verdict.detail = "insufficient evidence after retry";
+  }
+
+  // ---- Programmatic post-parse overrides ----
+  // These are safety nets that catch false positives the LLM Judge might produce.
+  // They enforce the activation model deterministically — no "verified" without proof.
+
+  // Override 1: No execution attempt → cannot be verified
+  // Catches: Judge says "verified" based on UI presence alone (e.g., homepage text, nav links).
+  if (verdict.status === "verified" && !activation.hasAttempt) {
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "unverified" (no execution attempt in evidence)`);
+    verdict.status = "unverified";
+    verdict.detail = "overridden — no execution attempt in evidence";
+  }
+
+  // Override 2: Auth-gated feature without execution evidence → cannot be verified
+  // Catches: Judge says "verified" for a feature behind a login/wallet wall.
+  if (verdict.status === "verified" && authBlocked && !activation.hasSuccessOrRealOutput) {
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "unverified" (auth-gated without execution)`);
+    verdict.status = "unverified";
+    verdict.detail = "overridden — auth-gated without execution";
+  }
+
+  // Override 3: Expected output artifact not captured → cannot be verified
+  // Catches: Claim says "Copy URL" / "generate" / "export" but no real_output_observed evidence.
+  if (verdict.status === "verified" && outputExpected && !hasRealOutput) {
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "unverified" (expected output not captured)`);
+    verdict.status = "unverified";
+    verdict.detail = "overridden — expected output not captured";
   }
 
   vlog.log(`Verdict: ${verdict.status} — ${verdict.evidence}`);

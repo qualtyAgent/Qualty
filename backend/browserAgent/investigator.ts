@@ -29,6 +29,7 @@ import {
   MAX_BONUS,
   BONUS_BATCH,
   MAX_OPUS_INPUT_STEPS,
+  LARGE_SNAPSHOT_THRESHOLD,
 } from "./config";
 
 // Internal types — includes activation state helpers for tracking goal progress
@@ -47,12 +48,32 @@ import { executeTool } from "./tools/executeTool";
 // Utils
 import { takeScreenshot } from "./utils/screenshot";
 import { extractDOM } from "./utils/domSummary";
-import { NON_VISUAL_TOOLS, checkProgress } from "./utils/progress";
+import { NON_VISUAL_TOOLS, checkProgress, isSuccessfulToolResult } from "./utils/progress";
 
-// Input gate detector — deterministic detection of input-gated UI states.
-// Checks for textbox + disabled CTA buttons matching /(copy url|generate|submit|...)/i.
-// When detected, we escalate to Opus for a focused input-unlock mini-loop.
-import { detectInputGate, InputGateResult } from "./utils/inputGateDetector";
+// Input gate resolver — deterministic detection, classification, resolution, and
+// verification of input-gated UI states. Handles the full pipeline without LLM calls:
+// detect gate → classify input type → resolve value (on-page or safe default) →
+// verify unlock succeeded. Falls back to Opus callOpusInputUnlock only when
+// deterministic resolution fails.
+import {
+  detectInputGate,
+  resolveValue,
+  verifyUnlock,
+  capturePreUnlockState,
+  InputGateDetection,
+  InputGateResolution,
+} from "./utils/inputGate";
+
+// Auth gate detector — detects login/wallet/paywall walls and classifies the auth type.
+// When detected, the Investigator stops wasting steps and auto-emits evidence.
+import { detectAuthGate, AuthType } from "./utils/authGate";
+
+// Ambient page monitors — passive console error + network request tracking.
+// Passed through to executeTool for post-action evidence emission.
+import { PageMonitors } from "./utils/pageMonitors";
+
+// Auth gate config — extension point for future wallet/login automation
+import { AUTH_ENABLED, AUTH_TYPES_ALLOWED } from "./config";
 
 // ============================================
 // callOpusInputUnlock — Opus mini-loop for input-gated UI flows
@@ -73,7 +94,7 @@ async function callOpusInputUnlock(
   claim: VerifyClaim,
   evidence: EvidenceArtifact[],
   snapshot: SnapshotResult,
-  gate: InputGateResult,
+  gate: InputGateDetection,
   vlog: VerifyLogger,
 ): Promise<{
   resolved: boolean; // Whether the gate was unblocked
@@ -83,7 +104,9 @@ async function callOpusInputUnlock(
   llmCalls: number;
   updatedSnapshot: SnapshotResult; // Latest snapshot after Opus actions
 }> {
-  const bestRef = gate.textboxRefs[0];
+  // Map from new InputGateDetection fields to what Opus needs:
+  // textboxRef is the best ref (was textboxRefs[0] in old type)
+  const bestRef = gate.textboxRef || gate.allTextboxRefs[0];
   const ctaLabels = gate.disabledCtaLabels.join(", ");
 
   vlog.log(`[ESCALATE_OPUS_INPUT] using ref=${bestRef}`);
@@ -123,6 +146,21 @@ async function callOpusInputUnlock(
   let iTokens = 0;
   let oTokens = 0;
   let calls = 0;
+
+  // Capture initial disabled button count for unlock detection.
+  // After Opus actions, we compare to see if buttons became enabled.
+  let initialDisabledCount = 0;
+  try {
+    initialDisabledCount = (await page.evaluate(`
+      (() => {
+        let count = 0;
+        document.querySelectorAll("button").forEach(btn => {
+          if (btn.disabled || btn.getAttribute("aria-disabled") === "true") count++;
+        });
+        return count;
+      })()
+    `)) as number;
+  } catch { /* ignore */ }
 
   // Run up to MAX_OPUS_INPUT_STEPS turns, max 3 tool calls total
   for (let opusStep = 0; opusStep < MAX_OPUS_INPUT_STEPS; opusStep++) {
@@ -242,14 +280,14 @@ async function callOpusInputUnlock(
   }
   return disabled;
 })()`;
-    let disabledAfter = gate.disabledButtonCount;
+    let disabledAfter = initialDisabledCount;
     try {
       disabledAfter = (await page.evaluate(RECHECK_JS)) as number;
     } catch {
       // Ignore — use original count as fallback
     }
 
-    const buttonsEnabled = disabledAfter < gate.disabledButtonCount;
+    const buttonsEnabled = disabledAfter < initialDisabledCount;
 
     // Check for new strong evidence emitted during the Opus tools
     const newStrongEvidence = evidence.slice(evidenceCountBefore).some(
@@ -262,7 +300,7 @@ async function callOpusInputUnlock(
       signal = `URL changed: ${urlBefore} → ${urlAfter}`;
       resolved = true;
     } else if (buttonsEnabled) {
-      signal = `disabledButtons decreased: ${gate.disabledButtonCount} → ${disabledAfter}`;
+      signal = `disabledButtons decreased: ${initialDisabledCount} → ${disabledAfter}`;
       resolved = true;
     } else if (newStrongEvidence) {
       signal = "clipboard capture or execution_succeeded evidence";
@@ -324,6 +362,8 @@ export async function runInvestigatorLoop(
   claimStartTime: number,
   existingMessages: Anthropic.Messages.MessageParam[],
   vlog: VerifyLogger,
+  claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget — passed from orchestrator
+  monitors?: PageMonitors, // Ambient console + network monitors (from orchestrator)
 ): Promise<{
   messages: Anthropic.Messages.MessageParam[];
   guidanceRequested: boolean;
@@ -339,6 +379,8 @@ export async function runInvestigatorLoop(
   opusFallbackInputTokens: number;
   opusFallbackOutputTokens: number;
   opusFallbackCalls: number;
+  authBlocked: boolean; // Whether an auth wall was detected
+  authType: AuthType | null; // Type of auth wall if detected
 }> {
   // Conversation history — continues from any existing messages
   const messages: Anthropic.Messages.MessageParam[] = [...existingMessages];
@@ -383,6 +425,13 @@ export async function runInvestigatorLoop(
   let guidanceTried = "";
   let guidanceStuckReason = "";
 
+  // --- Auth gate state ---
+  // Tracks whether an auth wall was detected during investigation.
+  // When set, the Investigator stops wasting steps and the Judge
+  // renders an appropriate "auth-gated" verdict.
+  let authBlocked = false;
+  let authType: AuthType | null = null;
+
   // --- Lean context state ---
   // Tracks the current snapshot so we can detect content changes (SPA detection)
   // and provide compact refs on repeat visits instead of the full YAML tree.
@@ -398,7 +447,7 @@ export async function runInvestigatorLoop(
 
   for (let step = 0; step < maxSteps + bonusGranted; step++) {
     // Check wall-clock timeout
-    if (Date.now() - claimStartTime > CLAIM_TIMEOUT) {
+    if (Date.now() - claimStartTime > claimTimeout) {
       vlog.log("Wall-clock timeout reached for this claim");
       break;
     }
@@ -437,7 +486,7 @@ export async function runInvestigatorLoop(
     // prioritize quick actions (activate the feature NOW) over slow ones
     // (navigate to a different page to find input data).
     const elapsedMs = Date.now() - claimStartTime;
-    const remainingMs = Math.max(0, CLAIM_TIMEOUT - elapsedMs);
+    const remainingMs = Math.max(0, claimTimeout - elapsedMs);
     const remainingSeconds = Math.round(remainingMs / 1000);
 
     // If time is low (under 30s), append an urgency note to the step header.
@@ -509,15 +558,20 @@ export async function runInvestigatorLoop(
     }
 
     // Call Sonnet (with Opus fallback on timeout)
-    // If Sonnet times out (STEP_TIMEOUT), retry the same step once with Opus
-    // (longer OPUS_TIMEOUT). If Opus also fails, end the run.
+    // If Sonnet times out, retry the same step once with Opus (longer timeout).
+    // If Opus also fails or there isn't enough time left, end the run.
     // usedOpusFallback tracks which model responded so tokens go to the right bucket.
+    //
+    // Adaptive timeout: large snapshots (>4000 chars) get 45s instead of 30s
+    // because they produce bigger payloads that take longer for the model to process.
+    const snapshotSize = currentSnapshot?.full.length ?? 0;
+    const adaptiveStepTimeout = snapshotSize > LARGE_SNAPSHOT_THRESHOLD ? 45_000 : STEP_TIMEOUT;
     const tApiStart = Date.now();
     let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
     let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     try {
       const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Sonnet timeout")), STEP_TIMEOUT),
+        setTimeout(() => reject(new Error("Sonnet timeout")), adaptiveStepTimeout),
       );
       response = await Promise.race([
         anthropic.messages.create({
@@ -534,7 +588,15 @@ export async function runInvestigatorLoop(
       // If Sonnet timed out, retry this exact step with Opus.
       // Opus uses the same system prompt, tools, and conversation history.
       if (err.message === "Sonnet timeout") {
-        vlog.log(`[SONNET_TIMEOUT] retrying with Opus`);
+        // Short-circuit: check if enough claim time remains for an Opus call.
+        // If not, skip Opus and proceed to Judge with current evidence.
+        const claimRemainingMs = claimTimeout - (Date.now() - claimStartTime);
+        if (claimRemainingMs < OPUS_TIMEOUT) {
+          vlog.log(`[SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining (need ${OPUS_TIMEOUT / 1000}s)`);
+          break; // Proceed to Judge with current evidence
+        }
+
+        vlog.log(`[SONNET_TIMEOUT] retrying with Opus (${Math.round(claimRemainingMs / 1000)}s remaining)`);
         try {
           const opusTimeoutPromise = new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error("Opus timeout")), OPUS_TIMEOUT),
@@ -606,6 +668,10 @@ export async function runInvestigatorLoop(
     // Execute tool calls — pass the current refMap so click/typeText can resolve @eN refs
     const toolResults: Anthropic.Messages.ToolResultBlockParam[] = [];
     let anyVisualTool = false;
+    // Track whether any non-visual tool (run_javascript, http_request, etc.) executed
+    // successfully this step. Used by checkProgress() to prevent the NO_PROGRESS_LIMIT
+    // from killing runs where the agent is actively investigating via JS probes / API calls.
+    let nonVisualToolSucceeded = false;
 
     for (const toolUse of toolUses) {
       const result = await executeTool(
@@ -616,11 +682,19 @@ export async function runInvestigatorLoop(
         evidence,
         currentSnapshot?.refs ?? new Map(),
         vlog,
+        monitors,
       );
 
       toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: result.text });
 
       if (!NON_VISUAL_TOOLS.has(toolUse.name)) anyVisualTool = true;
+
+      // Track non-visual tool success — if run_javascript / http_request / etc.
+      // returned a non-error result, count it as progress so the agent isn't killed
+      // by NO_PROGRESS_LIMIT while actively probing APIs or JS bundles.
+      if (NON_VISUAL_TOOLS.has(toolUse.name) && isSuccessfulToolResult(result.text)) {
+        nonVisualToolSucceeded = true;
+      }
 
       // If any tool returned an updated snapshot (snapshot_interactive, or stale-ref
       // recovery in click/type_text), update our snapshot state so subsequent steps
@@ -656,7 +730,7 @@ export async function runInvestigatorLoop(
       samePageStepCount = 0;
     }
 
-    if (checkProgress(currentUrl, lastUrl, currentEvidenceCount, lastEvidenceCount)) {
+    if (checkProgress(currentUrl, lastUrl, currentEvidenceCount, lastEvidenceCount, nonVisualToolSucceeded)) {
       // Progress made — reset counter, grant bonus steps
       noProgressCount = 0;
       lastUrl = currentUrl;
@@ -699,48 +773,239 @@ export async function runInvestigatorLoop(
     // Update for next step comparison
     lastActivationState = currentActivation;
 
-    // --- Input gate detection (A) + Opus input unlock (B) + resume Sonnet (C) ---
-    // Deterministic check: textbox exists + disabled CTA matching gate pattern +
-    // same URL >= 1 step or feature flow URL. When detected, call Opus to fill
-    // the input and click the blocked CTA, then resume Sonnet.
-    if (!guidanceRequested && inputUnlockUsedOnUrl !== currentUrl) {
+    // --- Auth gate detection ---
+    // Check if the page has an auth wall (login, wallet connect, paywall).
+    // When detected: auto-emit evidence, stop wasting steps (early-stop),
+    // and let the Judge render a clean "auth-gated" verdict.
+    // Skip if auth automation is enabled and this auth type is supported.
+    if (!authBlocked && !guidanceRequested) {
+      const authGate = await detectAuthGate(page, evidence, vlog);
+      if (authGate.detected) {
+        // Check if we should attempt auth (future extension point)
+        const canAutoAuth = AUTH_ENABLED && AUTH_TYPES_ALLOWED.includes(authGate.authType);
+        if (!canAutoAuth) {
+          authBlocked = true;
+          authType = authGate.authType;
+
+          // Auto-emit evidence: feature UI exists but requires authentication
+          evidence.push({
+            type: "ui",
+            stage: "interaction_possible",
+            claim_fragment: claim.claim,
+            location: page.url(),
+            payload: `Auth gate detected: "${authGate.trigger}". Auth type: ${authGate.authType}. Feature UI exists but requires authentication.`,
+            strength: "medium",
+          });
+
+          // Set noProgressCount high so the agent gets at most 1 more step
+          // before stopping. Don't waste steps trying to log in.
+          noProgressCount = NO_PROGRESS_LIMIT - 1;
+          vlog.log(`[AUTH_GATE] early-stop triggered — noProgressCount set to ${noProgressCount}`);
+        }
+      }
+    }
+
+    // --- Input gate detection + deterministic resolution + Opus fallback ---
+    // New pipeline: detect → classify → resolve (deterministic) → type + click →
+    // verify unlock. Only falls back to Opus if deterministic resolution fails.
+    if (!guidanceRequested && !authBlocked && inputUnlockUsedOnUrl !== currentUrl) {
       // Run deterministic input gate detection (no LLM calls — snapshot + JS probe)
       const gate = await detectInputGate(page, currentSnapshot, samePageStepCount, vlog);
 
-      if (gate.detected) {
-        vlog.log(
-          `[INPUT_GATE] url=${currentUrl} textboxRefs=${gate.textboxRefs.length} disabledButtons=${gate.disabledButtonCount}`,
-        );
-
-        // Mark this URL as having been input-unlocked (prevents re-entry)
+      if (gate.detected && gate.textboxRef) {
+        // Mark this URL as having been input-unlocked (prevents re-entry on same URL)
         inputUnlockUsedOnUrl = currentUrl;
 
-        // Call Opus to fill the input and click the blocked CTA
-        const unlockResult = await callOpusInputUnlock(
-          page, context, claim, evidence, currentSnapshot!, gate, vlog,
-        );
+        // Track evidence count before the fast path so we can later tell the LLM
+        // exactly what evidence was captured during the deterministic actions.
+        const preGateEvidenceCount = evidence.length;
 
-        // Update token tracking — Opus input unlock tokens go to unlock counters
-        opusUnlockInputTokens += unlockResult.inputTokens;
-        opusUnlockOutputTokens += unlockResult.outputTokens;
-        opusUnlockCalls += unlockResult.llmCalls;
+        // --- Deterministic resolution: find value to type without LLM ---
+        const resolution = await resolveValue(page, gate, vlog);
 
-        // Update snapshot state from Opus actions
-        currentSnapshot = unlockResult.updatedSnapshot;
-        lastSnapshotHash = unlockResult.updatedSnapshot.hash;
-        lastSnapshotUrl = page.url();
+        if (resolution) {
+          // Capture pre-unlock state BEFORE typing (for unlock verification).
+          // We track disabled button count AND toast/alert count so we can
+          // detect changes caused by our actions (not pre-existing elements).
+          let preDisabledCount = 0;
+          try {
+            preDisabledCount = await page.evaluate(`
+              (() => {
+                let count = 0;
+                document.querySelectorAll("button").forEach(btn => {
+                  if (btn.disabled || btn.getAttribute("aria-disabled") === "true") count++;
+                });
+                return count;
+              })()
+            `) as number;
+          } catch { /* ignore */ }
+          const preToastCount = await capturePreUnlockState(page);
+          const preUrl = page.url();
 
-        // If Opus resolved the gate, update activation state
-        if (unlockResult.resolved) {
-          const postActivation = computeActivationState(evidence);
-          lastActivationState = postActivation;
-          goalNoProgressCount = 0;
+          // Execute type_text deterministically — no LLM call needed
+          vlog.log(`[FAST_PATH] deterministic action: type_text ${gate.textboxRef} value="${resolution.value.slice(0, 40)}..."`);
+          const typeResult = await executeTool(
+            page, context, "type_text",
+            { ref: gate.textboxRef, text: resolution.value },
+            evidence, currentSnapshot?.refs ?? new Map(), vlog, monitors,
+          );
+
+          // If type succeeded, click buttons in order: submit first (if present), then CTA.
+          // Many input-gated UIs have a two-step flow: Type value → Click "Set Token" →
+          // Disabled CTAs (Copy URL, Generate, etc.) become enabled.
+          const typeSucceeded = !typeResult.text.startsWith("Error:") && !typeResult.text.startsWith("Could not find");
+
+          if (typeSucceeded && resolution.submitRef) {
+            // Step 1: Click the intermediate submit button (e.g., "Set Token")
+            vlog.log(`[FAST_PATH] deterministic action: click submit ${resolution.submitRef} ("${resolution.submitLabel}")`);
+            const submitResult = await executeTool(
+              page, context, "click",
+              { ref: resolution.submitRef },
+              evidence, currentSnapshot?.refs ?? new Map(), vlog, monitors,
+            );
+
+            // Update snapshot after submit click
+            if (submitResult.updatedSnapshot) {
+              currentSnapshot = submitResult.updatedSnapshot;
+              lastSnapshotHash = submitResult.updatedSnapshot.hash;
+              lastSnapshotUrl = page.url();
+            }
+
+            // Small delay to let the UI react to the submit (enable CTAs, update URL, etc.)
+            await page.waitForTimeout(500);
+          }
+
+          if (typeSucceeded && resolution.ctaRef) {
+            // Step 2: Click the final CTA button (e.g., "Copy URL")
+            // If submit was clicked first, the CTA should now be enabled.
+            vlog.log(`[FAST_PATH] deterministic action: click CTA ${resolution.ctaRef} ("${resolution.ctaLabel}")`);
+            const clickResult = await executeTool(
+              page, context, "click",
+              { ref: resolution.ctaRef },
+              evidence, currentSnapshot?.refs ?? new Map(), vlog, monitors,
+            );
+
+            // Update snapshot if click returned one (stale-ref recovery)
+            if (clickResult.updatedSnapshot) {
+              currentSnapshot = clickResult.updatedSnapshot;
+              lastSnapshotHash = clickResult.updatedSnapshot.hash;
+              lastSnapshotUrl = page.url();
+            }
+          }
+
+          // Verify the unlock succeeded (disabled buttons dropped, URL changed, or NEW toast)
+          const unlocked = await verifyUnlock(page, preDisabledCount, preUrl, preToastCount, vlog);
+
+          if (unlocked) {
+            // Success — update activation state and continue with Sonnet
+            const postActivation = computeActivationState(evidence);
+            lastActivationState = postActivation;
+            goalNoProgressCount = 0;
+            vlog.log(`[INPUT_GATE] deterministic unlock succeeded (source=${resolution.source})`);
+          } else if (resolution.source !== "llm") {
+            // Deterministic resolution didn't work — fall back to Opus
+            vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
+            const unlockResult = await callOpusInputUnlock(
+              page, context, claim, evidence, currentSnapshot!, gate, vlog,
+            );
+
+            // Track Opus tokens
+            opusUnlockInputTokens += unlockResult.inputTokens;
+            opusUnlockOutputTokens += unlockResult.outputTokens;
+            opusUnlockCalls += unlockResult.llmCalls;
+
+            // Update snapshot from Opus actions
+            currentSnapshot = unlockResult.updatedSnapshot;
+            lastSnapshotHash = unlockResult.updatedSnapshot.hash;
+            lastSnapshotUrl = page.url();
+
+            if (unlockResult.resolved) {
+              const postActivation = computeActivationState(evidence);
+              lastActivationState = postActivation;
+              goalNoProgressCount = 0;
+
+              // Context injection for Opus path — same purpose as the deterministic
+              // fast path injection below. Without this, the LLM doesn't know what
+              // Opus did and may redo the same actions.
+              const opusEvidence = evidence.slice(preGateEvidenceCount);
+              const opusEvidenceSummary = opusEvidence.length > 0
+                ? opusEvidence.map((e) =>
+                    `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`,
+                  ).join("\n")
+                : "- No output evidence captured yet";
+
+              messages.push({ role: "user", content: [
+                "[INPUT GATE RESOLVED VIA OPUS — do not repeat these actions]",
+                `Input field "${gate.textboxName}" was filled and submitted.`,
+                "",
+                "Evidence captured:",
+                opusEvidenceSummary,
+                "",
+                "Continue verifying from the current page state.",
+                "- If a URL was copied, open it and check that real content is displayed",
+                "- If output appeared on the page, confirm it contains actual data",
+                "- Report final evidence based on what you observe",
+              ].join("\n") });
+              vlog.log(`[OPUS_PATH] injected context message for LLM (${opusEvidence.length} evidence items)`);
+            }
+          }
+
+          // --- Context injection: tell the LLM what the fast path did ---
+          // Without this, the LLM sees the post-unlock state but has no idea
+          // the fast path already typed a value, clicked submit, and clicked the CTA.
+          // It would redo all of those actions, wasting 3-4 steps and ~$0.20.
+          //
+          // We capture evidence emitted during the fast path (clipboard captures,
+          // post-action probe results) and include them in the summary so the LLM
+          // knows exactly what outputs were already observed.
+          const fastPathEvidence = evidence.slice(preGateEvidenceCount);
+          const evidenceSummary = fastPathEvidence.length > 0
+            ? fastPathEvidence.map((e) =>
+                `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`,
+              ).join("\n")
+            : "- No output evidence captured yet";
+
+          // Build action summary lines (generic — no site-specific terms)
+          const actionLines: string[] = [
+            `Typed "${resolution.value.slice(0, 50)}" into "${gate.textboxName}" (${gate.textboxRef})`,
+          ];
+          if (resolution.submitRef) {
+            actionLines.push(
+              `Clicked "${resolution.submitLabel}" (${resolution.submitRef}) — value submitted`,
+            );
+          }
+          if (resolution.ctaRef) {
+            actionLines.push(
+              `Clicked "${resolution.ctaLabel}" (${resolution.ctaRef})`,
+            );
+          }
+          actionLines.push(
+            unlocked
+              ? "Result: UI unlocked (disabled buttons are now enabled)"
+              : "Result: Unlock not confirmed (buttons may still be disabled)",
+          );
+
+          const fastPathMessage = [
+            "[DETERMINISTIC ACTIONS COMPLETED — do not repeat]",
+            ...actionLines.map((line, i) => `${i + 1}. ${line}`),
+            "",
+            "Evidence captured during these actions:",
+            evidenceSummary,
+            "",
+            "Continue from the current page state. Focus on VERIFYING the output:",
+            "- If a URL was copied, open it and check that real content is displayed",
+            "- If output appeared on the page, confirm it contains actual data",
+            "- Report final evidence based on what you observe",
+          ].join("\n");
+
+          messages.push({ role: "user", content: fastPathMessage });
+          vlog.log(`[FAST_PATH] injected context message for LLM (${fastPathEvidence.length} evidence items)`);
+
+          // Take fresh snapshot so Sonnet sees the post-unlock state
+          needsScreenshot = true;
+          lastSnapshotHash = ""; // Force full DOM on next step
+          continue; // Skip to next main loop iteration
         }
-
-        // Resume Sonnet (C) — take fresh screenshot so Sonnet sees current state
-        needsScreenshot = true;
-        lastSnapshotHash = ""; // Force full DOM on next step
-        continue; // Skip to next main loop iteration
       }
     }
 
@@ -782,5 +1047,7 @@ export async function runInvestigatorLoop(
     opusFallbackInputTokens,
     opusFallbackOutputTokens,
     opusFallbackCalls,
+    authBlocked,
+    authType,
   };
 }
