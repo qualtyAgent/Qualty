@@ -10,8 +10,9 @@
 // context to gather signals, then pushes evidence into the evidence array.
 
 import { Page } from 'playwright';
-import { EvidenceArtifact } from '../types';
+
 import { VerifyLogger } from '../logger';
+import { EvidenceArtifact } from '../types';
 
 // --- Action keywords that trigger the post-action probe ---
 // If the clicked element's resolved name/text contains any of these (case-insensitive),

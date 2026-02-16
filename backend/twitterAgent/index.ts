@@ -14,26 +14,13 @@
 //   7. Return structured TwitterAnalysis result
 
 // Config constants
-import { SOCIALDATA_KEY, SOCIALDATA_COST_PER_ITEM, SONNET_INPUT_RATE, SONNET_OUTPUT_RATE } from './config';
-
-// Local types — re-export LogFn so backend/index.ts can import it from here
-import { LogFn, noop } from './types';
-export type { LogFn };
-
-// Utilities
-import { extractHandle } from './utils';
-
-// SocialData API layer
-import { fetchProfile, fetchAllTweets } from './socialData';
-
-// Tweet scoring and filtering
-import { processTweets } from './scoring';
-
-// LLM claim extraction
+import { CostBreakdown, TwitterAnalysis } from '../types';
+import { SOCIALDATA_COST_PER_ITEM, SOCIALDATA_KEY, SONNET_INPUT_RATE, SONNET_OUTPUT_RATE } from './config';
 import { buildUserMessage, extractClaimsWithModel } from './prompt';
-
-// Shared types from the backend root
-import { TwitterAnalysis, CostBreakdown } from '../types';
+import { processTweets } from './scoring';
+import { fetchAllTweets, fetchProfile } from './socialData';
+import { LogFn, noop } from './types';
+import { extractHandle } from './utils';
 
 // ============================================
 // analyzeTwitter — Main export

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 
 import { Tier1Result, Token } from "../api/client";
-import { cleanUrl, formatUsd, shortenAddress } from "../utils";
+import { cleanUrl, formatUsd, shortenAddress } from "../utils/string";
 import { DomainBadge } from "./DomainBadge";
 
 interface TokenCardProps {

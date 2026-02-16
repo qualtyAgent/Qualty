@@ -24,41 +24,17 @@
 // 1. Imports
 // ============================================
 
-// Load environment variables from the .env file FIRST, before anything else.
-// This reads .env and puts the values into process.env so other modules
-// (like xCheck.ts) can access SOCIALDATA_API_KEY and ANTHROPIC_API_KEY.
-// We use dotenv.config() with an explicit path so it works regardless of
-// where the process is started from (backend/ in dev, repo root in prod).
-// __dirname at runtime = dist/ (compiled output), so ../backend/.env points to backend/.env.
 import dotenv from 'dotenv';
-import path from 'path';
-dotenv.config({ path: path.resolve(__dirname, '..', 'backend', '.env') });
-
-// Express is a web framework for Node.js. It handles HTTP requests,
-// routing (which URL goes to which function), and serving files.
 import express from 'express';
+import path from 'path';
 
-// Import our domain classification function from domainCheck.ts.
-// runTier1() checks if a website domain is a real custom domain,
-// a developer platform, or junk (social link / link aggregator / free builder).
-import { runTier1 } from './domainCheck';
-
-// Import our X/Twitter analysis function from twitterAgent/.
-// analyzeTwitter() fetches tweets via SocialData API, then uses Claude Sonnet
-// to extract structured utility claims from the tweets.
-import { analyzeTwitter } from './twitterAgent';
-
-// Import the browser verification agent.
-// Used ONLY by the test-verify endpoint — the main check endpoint
-// does NOT run browser verification automatically.
-import { verifyClaims } from './browserAgent/index';
-
-// Import the browser cleanup function — called on server shutdown
-// to properly close the Chromium process and free system resources.
 import { closeBrowser } from './browser';
-
-// Import types for TypeScript type checking
+import { verifyClaims } from './browserAgent/index';
+import { runTier1 } from './domainCheck';
+import { analyzeTwitter } from './twitterAgent';
 import { Token, VerifyClaim } from './types';
+
+dotenv.config({ path: path.resolve(__dirname, '..', 'backend', '.env') });
 
 // ============================================
 // 2. Constants
@@ -517,7 +493,9 @@ app.post('/api/test-verify', async (req, res) => {
     const verification = await verifyClaims(structured, url);
 
     sendLog(
-      `Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps (${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`,
+      `\
+Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps \
+(${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`,
     );
     sendResult({ verification });
   } catch (err: any) {

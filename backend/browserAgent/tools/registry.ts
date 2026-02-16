@@ -11,8 +11,10 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 1. click — click an element by ref (preferred), role+name, or visible text
   {
     name: 'click',
-    description:
-      'Click a button, link, tab, or other interactive element. PREFERRED: use "ref" from the aria snapshot (e.g., ref="@e3"). Alternatively, provide "role" + "text" for role-based targeting, or just "text" for partial text matching.',
+    description: `\
+Click a button, link, tab, or other interactive element. PREFERRED: use "ref" from the aria snapshot \
+(e.g., ref="@e3"). Alternatively, provide "role" + "text" for role-based targeting, or just "text" for partial text \
+matching.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -27,8 +29,8 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
         },
         role: {
           type: 'string',
-          description:
-            'Optional ARIA role from the snapshot (e.g., "button", "link", "tab"). Used with text for role-based targeting.',
+          description: `\
+Optional ARIA role from the snapshot (e.g., "button", "link", "tab"). Used with text for role-based targeting.`,
         },
       },
       required: [],
@@ -37,8 +39,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 2. type_text — type into an input field, targeted by ref (preferred), role, or field name
   {
     name: 'type_text',
-    description:
-      'Type text into an input field. PREFERRED: use "ref" from the aria snapshot (e.g., ref="@e4"). Alternatively, provide "role" + "field" or just "field" to identify by placeholder/label. Clears existing value first.',
+    description: `\
+Type text into an input field. PREFERRED: use "ref" from the aria snapshot (e.g., ref="@e4"). Alternatively, provide \
+"role" + "field" or just "field" to identify by placeholder/label. Clears existing value first.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -51,8 +54,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
         text: { type: 'string', description: 'The text to type' },
         role: {
           type: 'string',
-          description:
-            'Optional ARIA role from the snapshot (e.g., "textbox", "searchbox", "spinbutton"). Used with field for role-based targeting.',
+          description: `\
+Optional ARIA role from the snapshot (e.g., "textbox", "searchbox", "spinbutton"). Used with field for role-based \
+targeting.`,
         },
       },
       required: ['text'],
@@ -80,8 +84,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 5. read_page_text — read visible text from the page
   {
     name: 'read_page_text',
-    description:
-      "Read visible text from the page. Without 'near', returns full page text (truncated). With 'near', returns text from the container element matching that fragment.",
+    description: `\
+Read visible text from the page. Without 'near', returns full page text (truncated). With 'near', returns text from \
+the container element matching that fragment.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -93,8 +98,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 6. http_request — make HTTP GET/POST to any URL
   {
     name: 'http_request',
-    description:
-      'Make an HTTP request to any public URL. Returns status code + response body (truncated to 8KB). Use for checking API endpoints, verifying URLs load, testing webhooks.',
+    description: `\
+Make an HTTP request to any public URL. Returns status code + response body (truncated to 8KB). Use for checking API \
+endpoints, verifying URLs load, testing webhooks.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -108,8 +114,10 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 7. run_javascript — execute JS in the page context
   {
     name: 'run_javascript',
-    description:
-      'Execute JavaScript in the page context. READ-ONLY by default — DOM inspection, localStorage reads, computed styles, checking route tables, inspecting JS bundles. For write operations (setting form values), provide write_reason. Never use for signing transactions or modifying credentials.',
+    description: `\
+Execute JavaScript in the page context. READ-ONLY by default — DOM inspection, localStorage reads, computed styles, \
+checking route tables, inspecting JS bundles. For write operations (setting form values), provide write_reason. Never \
+use for signing transactions or modifying credentials.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -122,8 +130,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 8. open_tab — open a URL in a new tab, read content, auto-close
   {
     name: 'open_tab',
-    description:
-      'Open a URL in a new browser tab, read its visible text content + title, then auto-close the tab. Useful for cross-referencing external resources, checking if generated URLs work, reading docs pages.',
+    description: `\
+Open a URL in a new browser tab, read its visible text content + title, then auto-close the tab. Useful for \
+cross-referencing external resources, checking if generated URLs work, reading docs pages.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -135,8 +144,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 9. dismiss_overlay — dismiss cookie banners, modals, popups
   {
     name: 'dismiss_overlay',
-    description:
-      'Dismiss cookie banners, modals, consent dialogs, or any overlay blocking the page. Call this proactively when you see overlays blocking your investigation.',
+    description: `\
+Dismiss cookie banners, modals, consent dialogs, or any overlay blocking the page. Call this proactively when you see \
+overlays blocking your investigation.`,
     input_schema: { type: 'object' as const, properties: {} },
   },
   // 10. report_evidence — record structured evidence for the Judge
@@ -144,16 +154,19 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   //   capability_detected → interaction_possible → execution_attempted → execution_succeeded / real_output_observed
   {
     name: 'report_evidence',
-    description:
-      'Record a piece of structured evidence about the claim. The Judge evaluates these to make the final verdict. Call this whenever you find something relevant — positive OR negative. You MUST set the stage field to indicate how far you got in activating the feature.',
+    description: `\
+Record a piece of structured evidence about the claim. The Judge evaluates these to make the final verdict. Call this \
+whenever you find something relevant — positive OR negative. You MUST set the stage field to indicate how far you got \
+in activating the feature.`,
     input_schema: {
       type: 'object' as const,
       properties: {
         type: {
           type: 'string',
           enum: ['ui', 'api', 'doc', 'code', 'negative'],
-          description:
-            'Evidence type: ui=visual feature, api=endpoint response, doc=documentation, code=inspected source code, negative=counter-evidence',
+          description: `\
+Evidence type: ui=visual feature, api=endpoint response, doc=documentation, code=inspected source code, \
+negative=counter-evidence`,
         },
         stage: {
           type: 'string',
@@ -165,8 +178,11 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
             'real_output_observed',
             'negative',
           ],
-          description:
-            "How far you progressed in activating this feature: capability_detected=found feature page/UI/endpoint, interaction_possible=can interact but haven't yet, execution_attempted=tried to use the feature, execution_succeeded=feature produced expected output, real_output_observed=saw real system output/data/state change, negative=counter-evidence",
+          description: `\
+How far you progressed in activating this feature: capability_detected=found feature page/UI/endpoint, \
+interaction_possible=can interact but haven't yet, execution_attempted=tried to use the feature, \
+execution_succeeded=feature produced expected output, real_output_observed=saw real system output/data/state change, \
+negative=counter-evidence`,
         },
         claim_fragment: { type: 'string', description: 'Which part of the claim this evidence addresses' },
         location: { type: 'string', description: 'URL + how to reproduce (click path or CSS selector)' },
@@ -177,8 +193,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
         strength: {
           type: 'string',
           enum: ['strong', 'medium', 'weak'],
-          description:
-            'strong=completed workflow with real output (form submitted + result received, API returned data, feature produced result), medium=feature page/UI exists but workflow not completed, weak=marketing text or nav link only',
+          description: `\
+strong=completed workflow with real output (form submitted + result received, API returned data, feature produced \
+result), medium=feature page/UI exists but workflow not completed, weak=marketing text or nav link only`,
         },
       },
       required: ['type', 'claim_fragment', 'location', 'payload', 'strength'],
@@ -187,8 +204,9 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 11. request_guidance — escalate to Opus Advisor
   {
     name: 'request_guidance',
-    description:
-      "Escalate to an expert advisor (Opus) when you're stuck and have tried multiple approaches. Explain what you tried and why you're stuck. The advisor will suggest creative strategies.",
+    description: `\
+Escalate to an expert advisor (Opus) when you're stuck and have tried multiple approaches. Explain what you tried and \
+why you're stuck. The advisor will suggest creative strategies.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -201,8 +219,11 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
   // 12. snapshot_interactive — request a fresh full aria snapshot
   {
     name: 'snapshot_interactive',
-    description:
-      'Request a fresh aria snapshot of the current page with interactive element refs. Use when: (1) you suspect the page content changed without URL change (SPA tab switch, modal opened, filter applied), (2) a click/type failed and you need to see the current state, or (3) you need the full DOM tree instead of the compact ref list. The compact ref JSON is auto-included each step, so you only need this for a FULL snapshot refresh.',
+    description: `\
+Request a fresh aria snapshot of the current page with interactive element refs. Use when: (1) you suspect the page \
+content changed without URL change (SPA tab switch, modal opened, filter applied), (2) a click/type failed and you \
+need to see the current state, or (3) you need the full DOM tree instead of the compact ref list. The compact ref JSON \
+is auto-included each step, so you only need this for a FULL snapshot refresh.`,
     input_schema: { type: 'object' as const, properties: {} },
   },
 ];

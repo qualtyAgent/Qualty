@@ -8,20 +8,15 @@
 // SocialData is a paid API that provides X/Twitter data —
 // user profiles, tweets, and search results. It charges per item returned.
 
-// Config constants
 import {
+  FALLBACK_MAX_PAGES,
+  FETCH_TIMEOUT,
+  PAGES_PER_CHUNK,
+  PARALLEL_CHUNKS,
   SOCIALDATA_API,
   SOCIALDATA_KEY,
-  FETCH_TIMEOUT,
-  PARALLEL_CHUNKS,
-  PAGES_PER_CHUNK,
-  FALLBACK_MAX_PAGES,
 } from './config';
-
-// Local types
-import { SocialDataUser, SocialDataTweet, SocialDataPage, FetchResult, LogFn } from './types';
-
-// Retry wrapper for transient failures
+import { FetchResult, LogFn, SocialDataPage, SocialDataTweet, SocialDataUser } from './types';
 import { withRetry } from './utils';
 
 // ============================================

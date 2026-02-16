@@ -17,14 +17,10 @@
 // if the hash changes between steps (even on the same URL), the investigator
 // gets a fresh full snapshot instead of just the compact JSON.
 
-// Playwright Page type for the parameter
 import { Page } from 'playwright';
 
-// Config for the max snapshot character length and interactive role set
-import { MAX_ARIA_SNAPSHOT_CHARS, INTERACTIVE_ROLES } from '../config';
-
-// Types for the return value
-import { SnapshotResult, RefEntry } from '../types';
+import { INTERACTIVE_ROLES, MAX_ARIA_SNAPSHOT_CHARS } from '../config';
+import { RefEntry, SnapshotResult } from '../types';
 
 // ============================================
 // Simple string hash — deterministic, fast, no crypto dependency

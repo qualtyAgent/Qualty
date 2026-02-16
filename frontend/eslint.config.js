@@ -61,6 +61,8 @@ export default defineConfig([
       ...reactHooks.configs.recommended.rules,
       // Warn when components aren't exported in a way that supports fast refresh
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      // Require explicit return types on exported functions
+      "@typescript-eslint/explicit-module-boundary-types": "error",
       // Match the backend's line length limit for consistency across the monorepo
       "max-len": ["error", { code: 120 }],
       // Allow `any` — used in several places for API responses

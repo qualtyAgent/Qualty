@@ -5,37 +5,25 @@
 // Returns the tool result text, whether guidance was requested,
 // and optionally an updated SnapshotResult (from snapshot_interactive).
 
-import { Page, BrowserContext } from 'playwright';
+import { BrowserContext, Page } from 'playwright';
 
-// Types and logger
-import { EvidenceArtifact, RefEntry, SnapshotResult } from '../types';
 import { VerifyLogger } from '../logger';
-
-// Individual tool handlers
+import { EvidenceArtifact, RefEntry, SnapshotResult } from '../types';
+import { classifyNetworkResult, isCrashError, isHandledError, PageMonitors } from '../utils/pageMonitors';
 import { executeClick } from './click';
-import { executeTypeText } from './typeText';
-import { executeScrollDown } from './scrollDown';
-import { executeGotoUrl } from './gotoUrl';
-import { executeReadPageText } from './readPageText';
-import { executeHttpRequest } from './httpRequest';
-import { executeRunJavascript } from './runJavascript';
-import { executeOpenTab } from './openTab';
+import { injectClipboardHook, isCopyAction, readCapturedClipboard } from './clipboardHook';
 import { executeDismissOverlay } from './dismissOverlay';
+import { executeGotoUrl } from './gotoUrl';
+import { executeHttpRequest } from './httpRequest';
+import { executeOpenTab } from './openTab';
+import { isActionLabel, runPostActionProbe } from './postActionProbe';
+import { executeReadPageText } from './readPageText';
 import { executeReportEvidence } from './reportEvidence';
 import { executeRequestGuidance } from './requestGuidance';
+import { executeRunJavascript } from './runJavascript';
+import { executeScrollDown } from './scrollDown';
 import { executeSnapshotInteractive } from './snapshotInteractive';
-
-// Post-action probe — runs deterministic checks after clicking action buttons
-// (Set, Save, Submit, Generate, Create, Copy, Export, Connect, Start)
-import { isActionLabel, runPostActionProbe } from './postActionProbe';
-
-// Clipboard hook — intercepts navigator.clipboard.writeText for Copy buttons
-// so we can capture the copied string without needing clipboard read permissions
-import { isCopyAction, injectClipboardHook, readCapturedClipboard } from './clipboardHook';
-
-// Ambient page monitors — passive console error + network request tracking.
-// After action button clicks, we check for new errors and API activity.
-import { PageMonitors, isCrashError, isHandledError, classifyNetworkResult } from '../utils/pageMonitors';
+import { executeTypeText } from './typeText';
 
 // Tool result type — includes optional updatedSnapshot for snapshot_interactive.
 // When present, the investigator loop should update its current refs and hash.
@@ -190,7 +178,8 @@ export async function executeTool(
                 strength: 'strong',
               });
               vlog.log(
-                `  [MONITOR] Backend validation (4xx): ${clientErrors.map((c) => `${c.status}`).join(', ')} — positive evidence`,
+                `\
+  [MONITOR] Backend validation (4xx): ${clientErrors.map((c) => `${c.status}`).join(', ')} — positive evidence`,
               );
             }
             if (successes.length > 0) {
@@ -207,7 +196,8 @@ export async function executeTool(
                 strength: 'strong',
               });
               vlog.log(
-                `  [MONITOR] API success: ${successes.length} call(s) — ${successes.map((c) => `${c.status}`).join(', ')}`,
+                `\
+  [MONITOR] API success: ${successes.length} call(s) — ${successes.map((c) => `${c.status}`).join(', ')}`,
               );
             }
 
@@ -242,7 +232,8 @@ export async function executeTool(
                     stage: 'execution_succeeded',
                     claim_fragment: actionLabel,
                     location: page.url(),
-                    payload: `Feature "${actionLabel}" is functional — backend returned handled response: "${handledToast.slice(0, 120)}"`,
+                    payload: `\
+Feature "${actionLabel}" is functional — backend returned handled response: "${handledToast.slice(0, 120)}"`,
                     strength: 'strong',
                   });
                   vlog.log(`  [MONITOR] Handled error toast: "${handledToast.slice(0, 60)}" — feature is functional`);
@@ -362,7 +353,9 @@ export async function executeTool(
         vlog.log(`  [snapshot_interactive] Taking fresh aria snapshot`);
         const snapshotResult = await executeSnapshotInteractive(page);
         vlog.log(
-          `  [snapshot_interactive] ${snapshotResult.updatedSnapshot.refs.size} interactive refs, hash=${snapshotResult.updatedSnapshot.hash}`,
+          `\
+  [snapshot_interactive] ${snapshotResult.updatedSnapshot.refs.size} interactive refs, \
+hash=${snapshotResult.updatedSnapshot.hash}`,
         );
         return snapshotResult;
       }

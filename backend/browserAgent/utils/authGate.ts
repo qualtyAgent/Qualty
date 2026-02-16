@@ -17,8 +17,9 @@
 // point for future wallet-connect or login automation.
 
 import { Page } from 'playwright';
-import { EvidenceArtifact } from '../types';
+
 import { VerifyLogger } from '../logger';
+import { EvidenceArtifact } from '../types';
 
 // ============================================
 // Types

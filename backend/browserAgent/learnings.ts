@@ -5,14 +5,10 @@
 // Learnings are saved only on strong evidence with proof sketches,
 // scored with decay on failure, and pruned when score drops too low.
 
-// Node.js file system for reading/writing the learnings JSON file
 import fs from 'fs';
 import path from 'path';
 
-// Config constants
-import { MAX_LEARNINGS, LEARNINGS_FILE } from './config';
-
-// Learning type definition
+import { LEARNINGS_FILE, MAX_LEARNINGS } from './config';
 import { Learning } from './types';
 
 // Load all learnings from the JSON file. Returns empty array if file doesn't exist.

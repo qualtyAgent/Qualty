@@ -17,15 +17,9 @@
 
 import { Page } from 'playwright';
 
-// RefEntry type for resolving @eN refs to Playwright locators
-// SnapshotResult returned when a stale-ref refresh happens
-import { RefEntry, SnapshotResult } from '../types';
-
-// extractDOM for stale-ref auto-recovery
-import { extractDOM } from '../utils/domSummary';
-
-// VerifyLogger for logging stale-ref recovery events
 import { VerifyLogger } from '../logger';
+import { RefEntry, SnapshotResult } from '../types';
+import { extractDOM } from '../utils/domSummary';
 
 // TypeText result type — extends the base tool result with optional updatedSnapshot.
 export interface TypeTextResult {

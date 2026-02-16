@@ -7,7 +7,6 @@
 
 import { Page } from 'playwright';
 
-// Logger for auto-logging JS execution
 import { VerifyLogger } from '../logger';
 
 // Execute the "run_javascript" tool — execute JavaScript in the page context.
@@ -32,7 +31,9 @@ export async function executeRunJavascript(
   const dangerous = ['document.cookie', 'fetch(', 'XMLHttpRequest', 'eval(', 'Function('];
   if (!writeReason && dangerous.some((d) => code.includes(d))) {
     return {
-      text: `Blocked: code contains potentially dangerous operations (${dangerous.filter((d) => code.includes(d)).join(', ')}). Provide write_reason to override for non-dangerous writes.`,
+      text: `\
+Blocked: code contains potentially dangerous operations (${dangerous.filter((d) => code.includes(d)).join(', ')}). \
+Provide write_reason to override for non-dangerous writes.`,
       guidanceRequested: false,
     };
   }

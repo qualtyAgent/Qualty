@@ -4,10 +4,7 @@
 // All tunable parameters for the v3 multi-agent verification system.
 // Imported by every other module in browserAgent3/.
 
-// Anthropic SDK for calling Claude Sonnet (investigation) and Opus (advisory)
 import Anthropic from '@anthropic-ai/sdk';
-
-// Node.js path for computing the learnings file location
 import path from 'path';
 
 // --- Step budgets ---

@@ -7,9 +7,8 @@
 // Playwright Page type
 import { Page } from 'playwright';
 
-// Internal types and logger
-import { PreflightReport } from './types';
 import { VerifyLogger } from './logger';
+import { PreflightReport } from './types';
 import { ensureHttps } from './utils/safeUrl';
 
 export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogger): Promise<PreflightReport> {
@@ -47,7 +46,8 @@ export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogg
 
       // Tech signals: look for framework-specific markers
       // Next.js injects __NEXT_DATA__ script, React has data-reactroot, Vue has __vue__
-      if (document.querySelector("#__next") || document.querySelector("script#__NEXT_DATA__")) result.tech.push("Next.js");
+      if (document.querySelector("#__next") || document.querySelector("script#__NEXT_DATA__")) \
+result.tech.push("Next.js");
       if (document.querySelector("[data-reactroot]") || document.querySelector("#root")) result.tech.push("React");
       if (document.querySelector("[data-v-]")) result.tech.push("Vue");
 

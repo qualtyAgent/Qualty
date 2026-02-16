@@ -4,7 +4,6 @@
 
 import { BrowserContext } from 'playwright';
 
-// Config for page load timeout
 import { PAGE_LOAD_TIMEOUT } from '../config';
 
 // Execute the "open_tab" tool — open a URL in a new browser tab,
@@ -28,7 +27,11 @@ export async function executeOpenTab(
       const text = (await newPage.evaluate("(document.body?.innerText || '').slice(0, 4000)")) as string;
 
       return {
-        text: `Tab opened: ${url}\nHTTP ${status}, Title: "${title}"\nContent (${text.length} chars):\n${text.slice(0, 4000)}`,
+        text: `\
+Tab opened: ${url}
+HTTP ${status}, Title: "${title}"
+Content (${text.length} chars):
+${text.slice(0, 4000)}`,
         guidanceRequested: false,
       };
     } finally {

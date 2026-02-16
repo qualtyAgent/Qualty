@@ -5,8 +5,8 @@
 // Handles the "stage" field: if the LLM provides it, use it directly.
 // If missing (backward compat), infer from type+strength via inferStage().
 
-import { EvidenceArtifact, EvidenceStage, inferStage } from '../types';
 import { VerifyLogger } from '../logger';
+import { EvidenceArtifact, EvidenceStage, inferStage } from '../types';
 
 // Execute the "report_evidence" tool — record a piece of structured evidence.
 // Pushes the artifact into the evidence array and logs it.
@@ -73,7 +73,9 @@ export function executeReportEvidence(
   // Log with stage for visibility — helps debug activation progress in logs
   const inferred = rawStage ? '' : ' (inferred)';
   vlog.log(
-    `  [evidence] type=${artifact.type} strength=${artifact.strength} stage=${artifact.stage}${inferred} fragment="${artifact.claim_fragment}"`,
+    `\
+  [evidence] type=${artifact.type} strength=${artifact.strength} \
+stage=${artifact.stage}${inferred} fragment="${artifact.claim_fragment}"`,
   );
   vlog.log(`    location: ${artifact.location}`);
   vlog.log(`    payload: ${artifact.payload.slice(0, 300)}`);

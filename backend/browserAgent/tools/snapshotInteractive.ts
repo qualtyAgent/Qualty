@@ -13,11 +13,8 @@
 // Playwright Page type
 import { Page } from 'playwright';
 
-// extractDOM returns the full SnapshotResult with refs, compact JSON, etc.
-import { extractDOM } from '../utils/domSummary';
-
-// SnapshotResult type for the return value
 import { SnapshotResult } from '../types';
+import { extractDOM } from '../utils/domSummary';
 
 // Execute the "snapshot_interactive" tool — take a fresh aria snapshot.
 // Returns the full annotated YAML + an updatedSnapshot that the
@@ -32,7 +29,8 @@ export async function executeSnapshotInteractive(
   // The investigator loop will also pick up the updatedSnapshot to
   // refresh its currentRefs and lastSnapshotHash for change detection.
   return {
-    text: `Fresh snapshot taken (${snapshot.refs.size} interactive elements, hash=${snapshot.hash}).\n\n${snapshot.full}`,
+    text: `\
+Fresh snapshot taken (${snapshot.refs.size} interactive elements, hash=${snapshot.hash}).\n\n${snapshot.full}`,
     guidanceRequested: false,
     updatedSnapshot: snapshot,
   };

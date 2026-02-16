@@ -18,7 +18,7 @@
 // Import Playwright types. Browser is the main browser instance,
 // BrowserContext is an isolated "incognito window", and Page is a
 // single tab within a context.
-import { chromium, Browser, BrowserContext, Page } from 'playwright';
+import { Browser, BrowserContext, chromium, Page } from 'playwright';
 
 // ============================================
 // Debug mode — watch the browser agent in real time
@@ -47,8 +47,8 @@ let browser: Browser | null = null;
 // A realistic user-agent string so websites don't detect us as a bot.
 // Some sites block requests from headless browsers — a normal-looking
 // user-agent helps avoid that. This is Chrome 120 on macOS.
-const USER_AGENT =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const USER_AGENT = `\
+Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36`;
 
 // ============================================
 // getPage() — Get a fresh browser page

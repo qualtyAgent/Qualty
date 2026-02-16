@@ -18,15 +18,9 @@
 
 import { Page } from 'playwright';
 
-// RefEntry type for resolving @eN refs to Playwright locators
-// SnapshotResult returned when a stale-ref refresh happens
-import { RefEntry, SnapshotResult } from '../types';
-
-// extractDOM for stale-ref auto-recovery — takes a fresh aria snapshot
-import { extractDOM } from '../utils/domSummary';
-
-// VerifyLogger for logging stale-ref recovery events
 import { VerifyLogger } from '../logger';
+import { RefEntry, SnapshotResult } from '../types';
+import { extractDOM } from '../utils/domSummary';
 
 // Click result type — extends the base tool result with optional updatedSnapshot.
 // When a stale ref triggers a snapshot refresh, updatedSnapshot is set so the
@@ -89,7 +83,8 @@ export async function executeClick(
       // Extra short wait for dynamic content that loads after DOM is ready
       await page.waitForTimeout(300);
       return {
-        text: `Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page updated. Current URL: ${page.url()}`,
+        text: `\
+Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page updated. Current URL: ${page.url()}`,
         guidanceRequested: false,
         updatedSnapshot,
       };

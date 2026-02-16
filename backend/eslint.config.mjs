@@ -5,16 +5,16 @@
 // FlatCompat bridges legacy plugin configs (e.g. @typescript-eslint/recommended)
 // into the new flat config format.
 
-import { defineConfig, globalIgnores } from 'eslint/config';
 import { fixupConfigRules, fixupPluginRules } from '@eslint/compat';
+import { FlatCompat } from '@eslint/eslintrc';
+import js from '@eslint/js';
 import typescriptEslintPlugin from '@typescript-eslint/eslint-plugin';
-import simpleImportSort from 'eslint-plugin-simple-import-sort';
-import globals from 'globals';
 import tsParser from '@typescript-eslint/parser';
+import simpleImportSort from 'eslint-plugin-simple-import-sort';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import globals from 'globals';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import js from '@eslint/js';
-import { FlatCompat } from '@eslint/eslintrc';
 
 // __dirname isn't available in ESM — recreate it from import.meta.url
 const __filename = fileURLToPath(import.meta.url);
@@ -65,6 +65,8 @@ export default defineConfig([
       'max-len': ['error', { code: 120 }],
       // Allow `any` — the codebase uses it in several places for API responses
       '@typescript-eslint/no-explicit-any': 'off',
+      // Require explicit return types on exported functions
+      '@typescript-eslint/explicit-module-boundary-types': 'error',
       // Auto-sort import statements for consistent ordering
       'simple-import-sort/imports': 'error',
       // Run Prettier as an ESLint rule — lint:fix also formats

@@ -5,17 +5,10 @@
 // the message builder, and the function that calls Claude and parses
 // the response into validated ExtractedClaim objects.
 
-// Config constants
-import { anthropic, LLM_TIMEOUT } from './config';
-
-// Local types
-import { RawClaim, ModelResult } from './types';
-
-// Retry wrapper for transient LLM failures
-import { withRetry } from './utils';
-
-// Shared types from the backend root
 import { ExtractedClaim } from '../types';
+import { anthropic, LLM_TIMEOUT } from './config';
+import { ModelResult, RawClaim } from './types';
+import { withRetry } from './utils';
 
 // ============================================
 // System prompt for Claude Sonnet
@@ -29,7 +22,9 @@ import { ExtractedClaim } from '../types';
 // - Each distinct product/tool gets its own claim (no umbrella claims)
 // - Max 10 claims, ranked by mention count
 // - Verification hints are written for the browser agent
-const SYSTEM_PROMPT = `You extract concrete, already-live utility claims from a crypto project's X/Twitter account. Given a bio and recent tweets, list ONLY features that are already usable right now — skip anything announced, teased, or planned.
+const SYSTEM_PROMPT = `\
+You extract concrete, already-live utility claims from a crypto project's X/Twitter account. Given a bio and recent \
+tweets, list ONLY features that are already usable right now - skip anything announced, teased, or planned.
 
 Respond with JSON only, no markdown fences:
 
@@ -213,7 +208,7 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
       // Set up a timeout — if Claude takes longer than LLM_TIMEOUT,
       // we reject the promise rather than waiting indefinitely.
       let timer: ReturnType<typeof setTimeout>;
-      const timeoutPromise = new Promise<never>((_, reject) => {
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new Error(`${model} timed out after ${LLM_TIMEOUT}ms`)), LLM_TIMEOUT);
       });
 

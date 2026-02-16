@@ -5,49 +5,54 @@
 // call the Anthropic API for each agent. Also includes parseJSON helper.
 
 // Anthropic SDK for calling Claude
-import Anthropic from '@anthropic-ai/sdk';
 
 // Config constants
-import { anthropic, SONNET_MODEL, OPUS_MODEL, OPUS_TIMEOUT } from './config';
-
-// Internal types — includes computeActivationState for deterministic Judge overrides
-import {
-  EvidenceArtifact,
-  PreflightReport,
-  Learning,
-  OpusResponse,
-  JudgeVerdict,
-  ClaimStatus,
-  VerifyClaim,
-  computeActivationState,
-  InteractivityAnalysis,
-} from './types';
-
+import { anthropic, OPUS_MODEL, OPUS_TIMEOUT, SONNET_MODEL } from './config';
 // Logger for debug output
 import { VerifyLogger } from './logger';
+// Internal types — includes computeActivationState for deterministic Judge overrides
+import {
+  computeActivationState,
+  EvidenceArtifact,
+  InteractivityAnalysis,
+  JudgeVerdict,
+  Learning,
+  OpusResponse,
+  PreflightReport,
+  VerifyClaim,
+} from './types';
 
 // ============================================
 // System prompts for each agent
 // ============================================
 
 // Strategist: plans the investigation
-const STRATEGIST_PROMPT = `You are a verification strategist for a crypto project larp detector. Given a claim about a crypto project, a preflight analysis of their website, and learnings from past investigations, plan how to investigate whether the claim is true.
+const STRATEGIST_PROMPT = `\
+You are a verification strategist for a crypto project larp detector. Given a claim about a crypto project, a \
+preflight analysis of their website, and learnings from past investigations, plan how to investigate whether the claim \
+is true.
 
-The DOM context you receive is an aria snapshot — a YAML accessibility tree showing every interactive element on the page with its role and name. Interactive elements have ref IDs (e.g., "- button 'Swap' [ref=@e1]") that the investigator can use for precise element targeting.
+The DOM context you receive is an aria snapshot — a YAML accessibility tree showing every interactive element on the \
+page with its role and name. Interactive elements have ref IDs (e.g., "- button 'Swap' [ref=@e1]") that the \
+investigator can use for precise element targeting.
 
 Output a strategy (3-6 sentences) describing:
 - Where to navigate on the site to find the feature (use preflight nav links and discovered endpoints)
 - What evidence to look for (functional UI, API responses, real data)
 - How to functionally test the feature if possible (what data to use, what to type, what output to expect)
-- What alternative approaches to try if the main path is blocked (API probing, JavaScript inspection, direct URL guessing)
+- What alternative approaches to try if the main path is blocked (API probing, JavaScript inspection, direct URL \
+guessing)
 - Any relevant learnings from past runs to apply
 
-Be specific and actionable. The investigator following your strategy has browser tools (click, type, navigate, read text, make HTTP requests, run JavaScript, open tabs).`;
+Be specific and actionable. The investigator following your strategy has browser tools (click, type, navigate, read \
+text, make HTTP requests, run JavaScript, open tabs).`;
 
 // Investigator: gathers evidence autonomously with activation-based verification.
 // The key principle: finding a feature page is NOT enough — you must ACTIVATE the
 // feature and observe a system response to produce strong evidence.
-export const INVESTIGATOR_PROMPT = `You are a web investigator gathering STRUCTURED evidence about whether a claimed feature exists on a crypto project's website. You do NOT make the final verdict — a separate Judge evaluates your evidence.
+export const INVESTIGATOR_PROMPT = `\
+You are a web investigator gathering STRUCTURED evidence about whether a claimed feature exists on a crypto project's \
+website. You do NOT make the final verdict — a separate Judge evaluates your evidence.
 
 DOM CONTEXT — ARIA SNAPSHOT WITH REFS:
 Interactive elements have ref IDs you can use directly in tool calls:
@@ -62,50 +67,59 @@ Interactive elements have ref IDs you can use directly in tool calls:
 ALWAYS use ref when available — it's the shortest and most precise way to target elements.
 Refs are assigned per snapshot. After navigation to a new URL, you get a fresh full snapshot with new refs.
 On subsequent steps where the page hasn't changed, you get a compact JSON ref list instead of the full tree.
-If a click/type fails on a ref, or you suspect the page changed (SPA tab switch, modal opened, filter applied), call snapshot_interactive() to get a fresh full snapshot with updated refs.
+If a click/type fails on a ref, or you suspect the page changed (SPA tab switch, modal opened, filter applied), call \
+snapshot_interactive() to get a fresh full snapshot with updated refs.
 You can still use role+text or just text as fallbacks if a ref doesn't work.
 
 YOUR APPROACH:
 1. Follow the strategy from the Strategist. Use preflight-discovered routes and endpoints.
 2. Call report_evidence with STRUCTURED data for EVERY finding — positive OR negative.
-   - type: "ui" for visual features, "api" for endpoint responses, "doc" for documentation, "code" for inspected source, "negative" for counter-evidence
-   - stage: MUST reflect how far you got in activating the feature:
+  - type: "ui" for visual features, "api" for endpoint responses, "doc" for documentation, "code" for inspected \
+source, "negative" for counter-evidence
+  - stage: MUST reflect how far you got in activating the feature:
      "capability_detected" = found the feature page/UI/endpoint
      "interaction_possible" = can interact (inputs visible, buttons present) but haven't yet
      "execution_attempted" = tried to use the feature (submitted form, called API, typed input)
      "execution_succeeded" = feature produced expected output/response
      "real_output_observed" = saw real system output (data rendered, URL generated, state changed)
      "negative" = counter-evidence (feature missing/broken/placeholder)
-   - strength: matches stage — weak for capability_detected, medium for interaction_possible or execution_attempted, strong ONLY for execution_succeeded or real_output_observed
-   - payload: Include EXACT text, status codes, data — do NOT paraphrase
+  - strength: matches stage — weak for capability_detected, medium for interaction_possible or execution_attempted, \
+strong ONLY for execution_succeeded or real_output_observed
+  - payload: Include EXACT text, status codes, data — do NOT paraphrase
 3. When clicking elements, ALWAYS use the ref from the snapshot when available:
-   - You see "- button 'Swap' [ref=@e1]" → use click(ref: "@e1")
-   - You see "- link 'About' [ref=@e2]" → use click(ref: "@e2")
-   - You see "- textbox 'Search' [ref=@e3]" → use type_text(ref: "@e3", text: "...")
-   - Only use role+text or plain text if the element has no ref (e.g., text from screenshot)
+  - You see "- button 'Swap' [ref=@e1]" → use click(ref: "@e1")
+  - You see "- link 'About' [ref=@e2]" → use click(ref: "@e2")
+  - You see "- textbox 'Search' [ref=@e3]" → use type_text(ref: "@e3", text: "...")
+  - Only use role+text or plain text if the element has no ref (e.g., text from screenshot)
 4. Try MULTIPLE approaches before calling request_guidance:
-   - Different navigation paths
-   - Direct URL guessing (/feature-name, /app/feature)
-   - API endpoint probing (check if /api/feature returns 401 vs 404)
-   - JavaScript inspection (route tables, component names in bundles, localStorage)
-   - Opening external resources in new tabs
+  - Different navigation paths
+  - Direct URL guessing (/feature-name, /app/feature)
+  - API endpoint probing (check if /api/feature returns 401 vs 404)
+  - JavaScript inspection (route tables, component names in bundles, localStorage)
+  - Opening external resources in new tabs
 5. Auth walls are NOT automatic proof. Check if API endpoints behind auth return 401 (exists) vs 404 (doesn't exist).
 6. Use run_javascript to inspect JS bundles, route tables, localStorage.
 7. Use dismiss_overlay if popups block your investigation.
 8. NEVER sign wallet transactions or approve wallet connections.
 
 HARD RULE — ACTIVATION REQUIRED:
-You MUST try to ACTIVATE the claimed feature and observe a system response. Finding the feature page is only the first step (capability_detected). Your goal is to reach execution_succeeded or real_output_observed.
+You MUST try to ACTIVATE the claimed feature and observe a system response. Finding the feature page is only the first \
+step (capability_detected). Your goal is to reach execution_succeeded or real_output_observed.
 - If you find a feature page but haven't tried to USE it yet, your evidence is medium at best.
-- After finding the feature, immediately look for ways to trigger it: click action buttons, fill inputs, call API endpoints, generate outputs.
+- After finding the feature, immediately look for ways to trigger it: click action buttons, fill inputs, call API \
+endpoints, generate outputs.
 - If after 3 steps you have found the capability but haven't attempted execution, call request_guidance.
 
 INPUT ACQUISITION LADDER — when a feature requires input you don't have:
   Tier 1: Look for placeholder values, example inputs, or pre-filled defaults already in the UI
   Tier 2: Check docs pages, help sections, /sitemap.xml, or /api endpoints for sample values
-  Tier 3: Inspect page data — links with query params, __NEXT_DATA__, localStorage, JS bundle strings — for sample inputs or IDs
-  Tier 4: Try generic safe inputs ("test", "hello", "example@email.com", "0x" + "0".repeat(40)) ONLY if the action is non-destructive and does not require auth/payment/wallet signing. An error response like "invalid input" is still evidence of execution_attempted.
-  Tier 5: If blocked by auth/paywall/wallet, gather what you can — feature endpoints returning 401 vs 404, feature routes in JS bundle — and report as stage=interaction_possible, strength=medium. Then call request_guidance.
+  Tier 3: Inspect page data — links with query params, __NEXT_DATA__, localStorage, JS bundle strings — for sample \
+  inputs or IDs
+  Tier 4: Try generic safe inputs ("test", "hello", "example@email.com", "0x" + "0".repeat(40)) ONLY if the action is \
+non-destructive and does not require auth/payment/wallet signing. An error response like "invalid input" is still \
+evidence of execution_attempted.
+  Tier 5: If blocked by auth/paywall/wallet, gather what you can — feature endpoints returning 401 vs 404, feature \
+routes in JS bundle — and report as stage=interaction_possible, strength=medium. Then call request_guidance.
 Do NOT navigate away from the feature to search for inputs unless tiers 1-4 have all failed. That wastes steps and time.
 
 EVIDENCE RULES:
@@ -198,7 +212,9 @@ Report evidence with stage="execution_attempted" and note "Input required but no
 // Judge: strict final arbiter using activation-based verification model.
 // VERIFIED requires three things: capability detected + execution attempted + success/real output.
 // UI presence alone is NEVER enough for VERIFIED.
-const JUDGE_PROMPT = `You are a strict verification judge. You are the FINAL ARBITER of every claim. Based on the structured evidence gathered by an investigator, determine whether the claim is TRUE or FALSE.
+const JUDGE_PROMPT = `\
+You are a strict verification judge. You are the FINAL ARBITER of every claim. Based on the structured evidence \
+gathered by an investigator, determine whether the claim is TRUE or FALSE.
 
 UNIVERSAL VERIFICATION MODEL:
 Evidence has a "stage" field showing activation progress:
@@ -210,21 +226,30 @@ A claim is only VERIFIED if ALL three conditions are met:
   3. execution succeeded OR real output observed — system responded with expected output
 
 HARD RULES:
-- NEVER output "verified" if execution_attempted is missing from the evidence. Finding a feature page is NOT verification.
-- "verified" ONLY if at least one evidence artifact has stage execution_succeeded or real_output_observed with strong strength
+- NEVER output "verified" if execution_attempted is missing from the evidence. Finding a feature page is NOT \
+verification.
+- "verified" ONLY if at least one evidence artifact has stage execution_succeeded or real_output_observed with strong \
+strength
 - "larp" if the feature doesn't exist, is placeholder, broken, or fundamentally different from the claim
 - "larp" if only capability_detected evidence exists (UI pages found but never tested)
-- "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and check if output appears", "call the API endpoint with sample data"). Do NOT make domain-specific assumptions — keep instructions generic.
-- IMPORTANT: feedback must NEVER contain ref IDs like @e14, @e3, etc. Refs are per-snapshot and become stale after any page change. Describe targets semantically (e.g., "the token input field", "the Copy URL button in a template card", "the Set button next to the address field").
+- "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide \
+SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and \
+check if output appears", "call the API endpoint with sample data"). Do NOT make domain-specific assumptions — keep \
+instructions generic
+- IMPORTANT: feedback must NEVER contain ref IDs like @e14, @e3, etc. Refs are per-snapshot and become stale after any \
+page change. Describe targets semantically (e.g., "the token input field", "the Copy URL button in a template card", \
+"the Set button next to the address field").
 
 You MUST always set the "detail" field to explain nuance:
-- "fully functional" — feature was activated end-to-end and produced expected output (execution_succeeded/real_output_observed)
+- "fully functional" — feature was activated end-to-end and produced expected output \
+(execution_succeeded/real_output_observed)
 - "ui exists but untested" — feature page/UI found but the workflow was never completed
 - "not found" — no trace of the feature
 - "coming soon" — placeholder only
 - "exists but broken" — activation was attempted but failed
 - "exists but not as claimed" — feature exists but claim exaggerates
-- "auth-gated" — feature UI found but requires authentication (wallet-connect, login, paywall). Cannot verify without credentials.
+- "auth-gated" — feature UI found but requires authentication (wallet-connect, login, paywall). Cannot verify without \
+credentials
 - "behind auth with evidence" — gated but API/route evidence confirms existence (401 on feature endpoints)
 
 EVIDENCE STAGE INTERPRETATION:
@@ -234,13 +259,16 @@ EVIDENCE STAGE INTERPRETATION:
 - stage=execution_succeeded + strong strength → feature works → verified
 - stage=real_output_observed + strong strength → saw real system output → verified
 - stage=negative → counter-evidence, weighs against verification
-- IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat as medium. Stage overrides strength when they conflict.
+- IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat \
+as medium. Stage overrides strength when they conflict.
 
 Output ONLY a JSON object:
-{"status":"verified|larp|retry","evidence":"1-2 sentence reasoning for the verdict","detail":"nuance description","feedback":"specific retry instructions if retry"}`;
+{"status":"verified|larp|retry","evidence":"1-2 sentence reasoning for the verdict","detail":"nuance description",\
+"feedback":"specific retry instructions if retry"}`;
 
 // Opus Advisor: creative problem-solving when stuck
-const OPUS_ADVISOR_PROMPT = `You are a senior verification strategist. A junior agent (Sonnet) is trying to verify a claim about a crypto project's website and has gotten stuck.
+const OPUS_ADVISOR_PROMPT = `You are a senior verification strategist. A junior agent (Sonnet) is trying to verify a \
+claim about a crypto project's website and has gotten stuck.
 
 Review what it tried, the evidence gathered so far, and suggest a concrete next strategy. Think creatively:
 - Could it try a different URL pattern? (e.g., /app/feature, /dashboard/feature)
@@ -250,12 +278,15 @@ Review what it tried, the evidence gathered so far, and suggest a concrete next 
 - Is there an alternative way to confirm this feature exists?
 - Should it check external resources (GitHub repos, documentation sites)?
 
-If you genuinely believe the claim CANNOT be verified through any browser-based approach (e.g., purely backend feature with no observable output), say so clearly and recommend "larp" with reasoning.
+If you genuinely believe the claim CANNOT be verified through any browser-based approach (e.g., purely backend feature \
+with no observable output), say so clearly and recommend "larp" with reasoning.
 
 Output ONLY a JSON object:
-{"strategy":"what to try next","steps":["specific action 1","specific action 2"],"verdict_recommendation":null,"reasoning":"why this should work","learnable":true,"learning_summary":"generic pattern for future use"}
+{"strategy":"what to try next","steps":["specific action 1","specific action 2"],"verdict_recommendation":null,\
+"reasoning":"why this should work","learnable":true,"learning_summary":"generic pattern for future use"}
 
-Set verdict_recommendation to "verified" or "larp" ONLY if the existing evidence clearly supports that verdict. Otherwise keep it null.`;
+Set verdict_recommendation to "verified" or "larp" ONLY if the existing evidence clearly supports that verdict. \
+Otherwise keep it null.`;
 
 // ============================================
 // Parse JSON from LLM response (handles markdown fences)
@@ -342,7 +373,18 @@ export async function callStrategist(
           .join('\n')
       : 'No relevant learnings from past runs.';
 
-  const userText = `CLAIM: ${claim.claim}\nVERIFICATION HINT: ${claim.verify}\n\nPREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\nDOM:\n${dom}`;
+  const userText = `\
+CLAIM: ${claim.claim}
+VERIFICATION HINT: ${claim.verify}
+
+PREFLIGHT REPORT:
+${preflightText}
+
+LEARNINGS:
+${learningsText}
+
+DOM:
+${dom}`;
 
   vlog.log(`Calling Strategist...`);
   vlog.log(`Claim: "${claim.claim}"`);
@@ -451,12 +493,18 @@ export async function callJudge(
   // Append interactivity analysis — tells the Judge what the page allows users to DO.
   // inputCount=0 + apiCallCount=0 means no way to fill inputs AND no backend communication.
   if (interactivity) {
-    activationSummary += `\n  interactivity: inputs=${interactivity.inputCount} actions=${interactivity.actionCount} navigation=${interactivity.navigationCount}`;
+    activationSummary += `\n  \
+interactivity:\
+ inputs=${interactivity.inputCount}\
+ actions=${interactivity.actionCount}\
+ navigation=${interactivity.navigationCount}`;
     activationSummary += `\n  apiCallsObserved: ${apiCallCount >= 0 ? apiCallCount : 'unknown'}`;
 
     // Warn when zero inputs + zero API calls → classic stale UI / larp pattern
     if (interactivity.inputCount === 0 && apiCallCount === 0) {
-      activationSummary += `\n⚠ STALE UI: zero inputs + zero API calls → page shows only static/hardcoded content. Verdict SHOULD be "larp" with detail "stale ui only".`;
+      activationSummary += `
+⚠ STALE UI: zero inputs + zero API calls → page shows only static/hardcoded content. Verdict SHOULD be "larp" with \
+detail "stale ui only".`;
     }
   }
 
@@ -505,19 +553,28 @@ export async function callJudge(
       ? judgeEvidence
           .map(
             (e, i) =>
-              `[${i}] type=${e.type} stage=${e.stage} strength=${e.strength}\n    fragment: ${e.claim_fragment}\n    location: ${e.location}\n    payload: ${e.payload.slice(0, 500)}`,
+              `\
+[${i}] type=${e.type} stage=${e.stage} strength=${e.strength}
+    fragment: ${e.claim_fragment}
+    location: ${e.location}
+    payload: ${e.payload.slice(0, 500)}`,
           )
           .join('\n')
       : 'No evidence gathered.';
 
   // Append a note about filtered evidence so the Judge knows the full count
   if (totalFiltered > 0) {
-    evidenceText += `\n\n(Additionally, ${totalFiltered} weak/capability_detected artifacts omitted — page navigation, homepage text.)`;
+    evidenceText += `\n\n\
+(Additionally, ${totalFiltered} weak/capability_detected artifacts omitted — page navigation, homepage text.)`;
   }
 
   // Format Opus recommendation if present
   const opusText = opusRecommendation
-    ? `\nOPUS RECOMMENDATION:\n  Strategy: ${opusRecommendation.strategy}\n  Verdict suggestion: ${opusRecommendation.verdict_recommendation || 'none'}\n  Reasoning: ${opusRecommendation.reasoning}`
+    ? `
+OPUS RECOMMENDATION:
+  Strategy: ${opusRecommendation.strategy}
+  Verdict suggestion: ${opusRecommendation.verdict_recommendation || 'none'}
+  Reasoning: ${opusRecommendation.reasoning}`
     : '';
 
   // On retry, the Judge MUST decide — no more "retry" allowed
@@ -526,7 +583,16 @@ export async function callJudge(
     : '';
 
   // Prepend activation summary before evidence so the Judge sees it first
-  const userText = `CLAIM: ${claim.claim}\n\n${activationSummary}\n\nSTRUCTURED EVIDENCE:\n${evidenceText}${opusText}\n\nDOM:\n${dom}${retryNote}`;
+  const userText = `\
+CLAIM: ${claim.claim}
+
+${activationSummary}
+
+STRUCTURED EVIDENCE:
+${evidenceText}${opusText}
+
+DOM:
+${dom}${retryNote}`;
 
   vlog.log(`Calling Judge (${evidence.length} evidence artifacts)...`);
   vlog.log(`Evidence summary:\n${evidenceText}`);
@@ -636,14 +702,27 @@ export async function callOpusAdvisor(
       ? evidence.map((e) => `[${e.type}/${e.strength}] ${e.claim_fragment}: ${e.payload.slice(0, 200)}`).join('\n')
       : 'No evidence gathered yet.';
 
-  const userText = `CLAIM: ${claim.claim}\nVERIFICATION HINT: ${claim.verify}\n\nCURRENT PAGE: ${pageUrl}\n\nWHAT WAS TRIED:\n${tried}\n\nWHY STUCK:\n${stuckReason}\n\nEVIDENCE SO FAR:\n${evidenceText}`;
+  const userText = `\
+CLAIM: ${claim.claim}
+VERIFICATION HINT: ${claim.verify}
+
+CURRENT PAGE: ${pageUrl}
+
+WHAT WAS TRIED:
+${tried}
+
+WHY STUCK:
+${stuckReason}
+
+EVIDENCE SO FAR:
+${evidenceText}`;
 
   vlog.log(`Calling Opus Advisor...`);
   vlog.log(`Tried: ${tried}`);
   vlog.log(`Stuck: ${stuckReason}`);
   vlog.log(`Evidence: ${evidence.length} artifacts`);
 
-  const timeoutPromise = new Promise<never>((_, reject) =>
+  const timeoutPromise = new Promise<never>((_resolve, reject) =>
     setTimeout(() => reject(new Error('Opus timeout')), OPUS_TIMEOUT),
   );
 

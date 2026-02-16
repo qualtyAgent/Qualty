@@ -11,69 +11,41 @@
 // - Evidence: delta of new items + one-line state summary (no full dump every step)
 // - Old screenshots replaced with "[previous screenshot]" to keep context lean
 
-// Anthropic SDK types
 import Anthropic from '@anthropic-ai/sdk';
+import { BrowserContext, Page } from 'playwright';
 
-// Playwright types
-import { Page, BrowserContext } from 'playwright';
-
-// Config constants
+import { INPUT_UNLOCK_PROMPT, INVESTIGATOR_PROMPT } from './agents';
 import {
   anthropic,
-  SONNET_MODEL,
-  OPUS_MODEL,
-  STEP_TIMEOUT,
-  OPUS_TIMEOUT,
-  CLAIM_TIMEOUT,
-  NO_PROGRESS_LIMIT,
-  MAX_BONUS,
+  AUTH_ENABLED,
+  AUTH_TYPES_ALLOWED,
   BONUS_BATCH,
-  MAX_OPUS_INPUT_STEPS,
+  CLAIM_TIMEOUT,
   LARGE_SNAPSHOT_THRESHOLD,
+  MAX_BONUS,
+  MAX_OPUS_INPUT_STEPS,
+  NO_PROGRESS_LIMIT,
+  OPUS_MODEL,
+  OPUS_TIMEOUT,
+  SONNET_MODEL,
+  STEP_TIMEOUT,
 } from './config';
-
-// Internal types — includes activation state helpers for tracking goal progress
-import { EvidenceArtifact, VerifyClaim, SnapshotResult, ActivationState, computeActivationState } from './types';
-
-// Logger
 import { VerifyLogger } from './logger';
-
-// Investigator prompt + Opus INPUT UNLOCK MODE prompt for input-gated escalation
-import { INVESTIGATOR_PROMPT, INPUT_UNLOCK_PROMPT } from './agents';
-
-// Tool registry and executor
-import { TOOLS } from './tools/registry';
 import { executeTool } from './tools/executeTool';
-
-// Utils
-import { takeScreenshot } from './utils/screenshot';
+import { TOOLS } from './tools/registry';
+import { ActivationState, computeActivationState, EvidenceArtifact, SnapshotResult, VerifyClaim } from './types';
+import { AuthType, detectAuthGate } from './utils/authGate';
 import { extractDOM } from './utils/domSummary';
-import { NON_VISUAL_TOOLS, checkProgress, isSuccessfulToolResult } from './utils/progress';
-
-// Input gate resolver — deterministic detection, classification, resolution, and
-// verification of input-gated UI states. Handles the full pipeline without LLM calls:
-// detect gate → classify input type → resolve value (on-page or safe default) →
-// verify unlock succeeded. Falls back to Opus callOpusInputUnlock only when
-// deterministic resolution fails.
 import {
+  capturePreUnlockState,
   detectInputGate,
+  InputGateDetection,
   resolveValue,
   verifyUnlock,
-  capturePreUnlockState,
-  InputGateDetection,
-  InputGateResolution,
 } from './utils/inputGate';
-
-// Auth gate detector — detects login/wallet/paywall walls and classifies the auth type.
-// When detected, the Investigator stops wasting steps and auto-emits evidence.
-import { detectAuthGate, AuthType } from './utils/authGate';
-
-// Ambient page monitors — passive console error + network request tracking.
-// Passed through to executeTool for post-action evidence emission.
 import { PageMonitors } from './utils/pageMonitors';
-
-// Auth gate config — extension point for future wallet/login automation
-import { AUTH_ENABLED, AUTH_TYPES_ALLOWED } from './config';
+import { checkProgress, isSuccessfulToolResult, NON_VISUAL_TOOLS } from './utils/progress';
+import { takeScreenshot } from './utils/screenshot';
 
 // ============================================
 // callOpusInputUnlock — Opus mini-loop for input-gated UI flows
@@ -93,7 +65,6 @@ async function callOpusInputUnlock(
   context: BrowserContext,
   claim: VerifyClaim,
   evidence: EvidenceArtifact[],
-  snapshot: SnapshotResult,
   gate: InputGateDetection,
   vlog: VerifyLogger,
   monitors?: PageMonitors, // Ambient console + network monitors — forwarded to executeTool for post-action probes
@@ -173,7 +144,7 @@ async function callOpusInputUnlock(
     const tStart = Date.now();
     let opusResponse: Anthropic.Messages.Message;
     try {
-      const timeoutPromise = new Promise<never>((_, reject) =>
+      const timeoutPromise = new Promise<never>((_resolve, reject) =>
         setTimeout(() => reject(new Error('Opus input timeout')), OPUS_TIMEOUT),
       );
       opusResponse = await Promise.race([
@@ -508,7 +479,14 @@ export async function runInvestigatorLoop(
   let needsScreenshot = messages.length === 0; // First message always gets a screenshot
 
   // Build system message with strategy
-  const systemMessage = `${INVESTIGATOR_PROMPT}\n\nSTRATEGY FROM STRATEGIST:\n${strategy}\n\nCLAIM TO INVESTIGATE: ${claim.claim}\nVERIFICATION HINT: ${claim.verify}`;
+  const systemMessage = `\
+${INVESTIGATOR_PROMPT}
+
+STRATEGY FROM STRATEGIST:
+${strategy}
+
+CLAIM TO INVESTIGATE: ${claim.claim}
+VERIFICATION HINT: ${claim.verify}`;
 
   for (let step = 0; step < maxSteps + bonusGranted; step++) {
     // Check wall-clock timeout
@@ -588,9 +566,9 @@ export async function runInvestigatorLoop(
       // Log snapshot info for debugging
       const snapshotChars = snapshot.full.length;
       const isTruncated = snapshot.full.includes('[... truncated');
-      vlog.log(
-        `Aria snapshot: ${snapshotChars} chars, ${snapshot.refs.size} interactive refs, hash=${snapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}`,
-      );
+      vlog.log(`\
+Aria snapshot: ${snapshotChars} chars, ${snapshot.refs.size} interactive refs, \
+hash=${snapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}`);
       vlog.log(`URL changed: ${urlChanged}, content changed: ${contentChanged}`);
 
       // Update tracking for next comparison
@@ -611,12 +589,19 @@ export async function runInvestigatorLoop(
       if (urlChanged || contentChanged) {
         // New page or SPA content change → full annotated YAML with [ref=@eN] markers
         // This gives the LLM the full DOM tree to understand the page structure.
-        userText = `Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snapshot.full}\n\n${evidenceState}`;
+        userText = `\
+Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snapshot.full}\n\n${evidenceState}`;
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
       } else {
         // Same page, same content → compact JSON refs (much cheaper)
         // The LLM already saw the full DOM — just remind it of the interactive elements.
-        userText = `Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nInteractive elements:\n${JSON.stringify(snapshot.compactJSON)}\n\n${evidenceState}`;
+        userText = `\
+Step ${stepsUsed}/${totalBudget}${timeNote}
+URL: ${currentUrl}
+
+Interactive elements:\n${JSON.stringify(snapshot.compactJSON)}
+
+${evidenceState}`;
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
       }
 
@@ -647,7 +632,7 @@ export async function runInvestigatorLoop(
     let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
     let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     try {
-      const timeoutPromise = new Promise<never>((_, reject) =>
+      const timeoutPromise = new Promise<never>((_resolve, reject) =>
         setTimeout(() => reject(new Error('Sonnet timeout')), adaptiveStepTimeout),
       );
       response = await Promise.race([
@@ -669,15 +654,15 @@ export async function runInvestigatorLoop(
         // If not, skip Opus and proceed to Judge with current evidence.
         const claimRemainingMs = claimTimeout - (Date.now() - claimStartTime);
         if (claimRemainingMs < OPUS_TIMEOUT) {
-          vlog.log(
-            `[SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining (need ${OPUS_TIMEOUT / 1000}s)`,
-          );
+          vlog.log(`\
+[SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining \
+(need ${OPUS_TIMEOUT / 1000}s)`);
           break; // Proceed to Judge with current evidence
         }
 
         vlog.log(`[SONNET_TIMEOUT] retrying with Opus (${Math.round(claimRemainingMs / 1000)}s remaining)`);
         try {
-          const opusTimeoutPromise = new Promise<never>((_, reject) =>
+          const opusTimeoutPromise = new Promise<never>((_resolve, reject) =>
             setTimeout(() => reject(new Error('Opus timeout')), OPUS_TIMEOUT),
           );
           response = await Promise.race([
@@ -713,9 +698,9 @@ export async function runInvestigatorLoop(
       sonnetInputTokens += response.usage?.input_tokens || 0;
       sonnetOutputTokens += response.usage?.output_tokens || 0;
     }
-    vlog.log(
-      `LLM responded (${Date.now() - tApiStart}ms, ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`,
-    );
+    vlog.log(`\
+LLM responded (${Date.now() - tApiStart}ms, \
+${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`);
 
     // Log response
     for (const block of response.content) {
@@ -842,9 +827,9 @@ export async function runInvestigatorLoop(
     if (goalProgress) {
       // Reset goal stall counter — we made activation progress
       goalNoProgressCount = 0;
-      vlog.log(
-        `Activation progress: capability=${currentActivation.hasCapability} attempt=${currentActivation.hasAttempt} success=${currentActivation.hasSuccessOrRealOutput}`,
-      );
+      vlog.log(`\
+Activation progress: capability=${currentActivation.hasCapability} attempt=${currentActivation.hasAttempt} \
+success=${currentActivation.hasSuccessOrRealOutput}`);
     } else {
       goalNoProgressCount++;
     }
@@ -872,7 +857,9 @@ export async function runInvestigatorLoop(
             stage: 'interaction_possible',
             claim_fragment: claim.claim,
             location: page.url(),
-            payload: `Auth gate detected: "${authGate.trigger}". Auth type: ${authGate.authType}. Feature UI exists but requires authentication.`,
+            payload: `\
+Auth gate detected: "${authGate.trigger}". Auth type: ${authGate.authType}. \
+Feature UI exists but requires authentication.`,
             strength: 'medium',
           });
 
@@ -924,9 +911,8 @@ export async function runInvestigatorLoop(
           const preUrl = page.url();
 
           // Execute type_text deterministically — no LLM call needed
-          vlog.log(
-            `[FAST_PATH] deterministic action: type_text ${gate.textboxRef} value="${resolution.value.slice(0, 40)}..."`,
-          );
+          vlog.log(`\
+[FAST_PATH] deterministic action: type_text ${gate.textboxRef} value="${resolution.value.slice(0, 40)}..."`);
           const typeResult = await executeTool(
             page,
             context,
@@ -1005,16 +991,7 @@ export async function runInvestigatorLoop(
           } else if (resolution.source !== 'llm') {
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
-            const unlockResult = await callOpusInputUnlock(
-              page,
-              context,
-              claim,
-              evidence,
-              currentSnapshot!,
-              gate,
-              vlog,
-              monitors,
-            );
+            const unlockResult = await callOpusInputUnlock(page, context, claim, evidence, gate, vlog, monitors);
 
             // Track Opus tokens
             opusUnlockInputTokens += unlockResult.inputTokens;
@@ -1124,8 +1101,8 @@ export async function runInvestigatorLoop(
     ) {
       vlog.log('Activation stall: capability found but no execution attempt after 3 steps — auto-requesting guidance');
       guidanceRequested = true;
-      guidanceTried =
-        'Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted';
+      guidanceTried = `\
+Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted`;
       guidanceStuckReason =
         'Feature page found but cannot determine how to trigger/test the feature with available inputs';
       break;

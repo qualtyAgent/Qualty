@@ -5,69 +5,45 @@
 // Each claim gets its own isolated investigation with the full
 // Preflight → Strategist → Investigator → Judge pipeline.
 
-// Anthropic SDK types (for message building)
 import Anthropic from '@anthropic-ai/sdk';
+import { BrowserContext, Page } from 'playwright';
 
-// Playwright types
-import { Page, BrowserContext } from 'playwright';
-
-// Our Playwright browser management (lazy singleton)
-import { getPage, closePage } from '../browser';
-
-// Config constants
+import { closePage, getPage } from '../browser';
+import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
 import {
   BASE_STEPS,
-  JUDGE_RETRY_STEPS,
-  OPUS_BONUS_STEPS,
   CLAIM_TIMEOUT,
+  JUDGE_RETRY_STEPS,
   MIN_CLAIM_TIMEOUT,
-  TOTAL_TIMEOUT,
-  PAGE_LOAD_TIMEOUT,
-  SONNET_INPUT_COST,
-  SONNET_OUTPUT_COST,
+  OPUS_BONUS_STEPS,
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
+  PAGE_LOAD_TIMEOUT,
   SKIP_STRATEGIST,
+  SONNET_INPUT_COST,
+  SONNET_OUTPUT_COST,
+  TOTAL_TIMEOUT,
 } from './config';
-
-// Internal types — includes activation helpers for the learning save gate
+import { runInvestigatorLoop } from './investigator';
+import { findRelevantLearnings, loadLearnings, randomId, saveLearning, updateLearningScore } from './learnings';
+import { VerifyLogger } from './logger';
+import { runPreflight } from './preflight';
 import {
-  EvidenceArtifact,
-  OpusResponse,
-  SingleClaimResult,
-  Learning,
+  analyzeInteractivity,
   ClaimStatus,
   ClaimVerification,
+  EvidenceArtifact,
+  Learning,
+  OpusResponse,
+  PreflightReport,
+  SingleClaimResult,
   VerificationResult,
   VerifyClaim,
-  PreflightReport,
-  analyzeInteractivity,
 } from './types';
-
-// Logger
-import { VerifyLogger } from './logger';
-
-// Learning system
-import { loadLearnings, saveLearning, findRelevantLearnings, updateLearningScore, randomId } from './learnings';
-
-// Preflight
-import { runPreflight } from './preflight';
-
-// Agent calls — isOutputExpected checks if claim.verify mentions output artifacts
-import { callStrategist, callJudge, callOpusAdvisor, isOutputExpected } from './agents';
-
-// Investigator loop
-import { runInvestigatorLoop } from './investigator';
-
-// Utils
-import { takeScreenshot } from './utils/screenshot';
 import { extractDOM } from './utils/domSummary';
-import { ensureHttps } from './utils/safeUrl';
-
-// Ambient page monitors — passive console error + network request tracking.
-// Attached once at page creation, collect signals throughout the investigation.
-// No LLM calls, no latency — just background listeners.
 import { ConsoleMonitor, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
+import { ensureHttps } from './utils/safeUrl';
+import { takeScreenshot } from './utils/screenshot';
 
 // ============================================
 // verifySingleClaim — full orchestration for one claim
@@ -150,8 +126,8 @@ async function verifySingleClaim(
     // Freeze animations for stable screenshots (only if not already injected by verifyClaims)
     if (!cachedPreflight) {
       await page.addStyleTag({
-        content:
-          '*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }',
+        content: `\
+*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }`,
       });
       await page.waitForTimeout(300);
     }
@@ -200,9 +176,9 @@ async function verifySingleClaim(
     const snapshotChars = initialDOM.length;
     const isTruncated = initialDOM.includes('[... truncated');
     const isUnavailable = initialDOM.includes('[aria snapshot unavailable]');
-    vlog.log(
-      `Aria snapshot: ${snapshotChars} chars, ${snapshotLines} lines, ${initialSnapshot.refs.size} interactive refs, hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable ? ' (UNAVAILABLE)' : ''}`,
-    );
+    vlog.log(`\
+Aria snapshot: ${snapshotChars} chars, ${snapshotLines} lines, ${initialSnapshot.refs.size} interactive refs, \
+hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable ? ' (UNAVAILABLE)' : ''}`);
     // Log a compact preview — first 5 meaningful YAML lines (skip Page/URL header)
     const snapshotPreview = initialDOM
       .split('\n')
@@ -351,7 +327,12 @@ async function verifySingleClaim(
           // Inject Opus guidance into the conversation
           const guidanceMessage: Anthropic.Messages.MessageParam = {
             role: 'user',
-            content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\nContinue your investigation following this guidance.`,
+            content: `\
+EXPERT GUIDANCE: ${opusResponse.strategy}
+
+Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}
+
+Continue your investigation following this guidance.`,
           };
           const extendedMessages = [...investigatorResult.messages, guidanceMessage];
 
@@ -484,7 +465,12 @@ async function verifySingleClaim(
       // Build the retry message with sanitized feedback + fresh DOM context
       const feedbackMessage: Anthropic.Messages.MessageParam = {
         role: 'user',
-        content: `JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${sanitizedFeedback}\n\nFresh DOM snapshot (refs updated):\n${retrySnapshot.full}\n\nGather additional evidence addressing this feedback.`,
+        content: `\
+JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${sanitizedFeedback}
+
+Fresh DOM snapshot (refs updated):\n${retrySnapshot.full}
+
+Gather additional evidence addressing this feedback.`,
       };
       const retryMessages = [...(investigatorResult?.messages ?? []), feedbackMessage];
 
@@ -538,7 +524,10 @@ async function verifySingleClaim(
           vlog.section('INVESTIGATOR (post-Opus auto-escalation)');
           const guidanceMessage: Anthropic.Messages.MessageParam = {
             role: 'user',
-            content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
+            content: `\
+EXPERT GUIDANCE: ${opusResponse.strategy}
+
+Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
           };
           const postEscalationMessages = [...retryResult.messages, guidanceMessage];
 
@@ -756,8 +745,8 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
     // Inject animation freeze CSS once — persists across navigations on the same page
     await page.addStyleTag({
-      content:
-        '*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }',
+      content: `\
+*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }`,
     });
     await page.waitForTimeout(300);
 
@@ -803,9 +792,9 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       const remaining = TOTAL_TIMEOUT - elapsed;
       const remainingClaims = claims.length - i;
       const dynamicTimeout = Math.max(MIN_CLAIM_TIMEOUT, Math.min(CLAIM_TIMEOUT, remaining / remainingClaims));
-      vlog.log(
-        `Dynamic timeout: ${Math.round(dynamicTimeout / 1000)}s (${remainingClaims} claims remaining, ${Math.round(remaining / 1000)}s total remaining)`,
-      );
+      vlog.log(`\
+Dynamic timeout: ${Math.round(dynamicTimeout / 1000)}s (${remainingClaims} claims remaining, \
+${Math.round(remaining / 1000)}s total remaining)`);
 
       // Verify this single claim
       const claimResult = await verifySingleClaim(
@@ -935,24 +924,24 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
   vlog.log('');
   vlog.log(`Total: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims`);
-  vlog.log(
-    `Sonnet: ${totalSonnetCalls} calls, ${totalSonnetInputTokens} in + ${totalSonnetOutputTokens} out tokens, $${sonnetCost.toFixed(4)}`,
-  );
+  vlog.log(`\
+Sonnet: ${totalSonnetCalls} calls, ${totalSonnetInputTokens} in + ${totalSonnetOutputTokens} out tokens, \
+$${sonnetCost.toFixed(4)}`);
   // Only log Opus categories that were actually used (skip 0-call lines)
   if (totalOpusUnlockCalls > 0) {
-    vlog.log(
-      `Opus Input Unlock: ${totalOpusUnlockCalls} calls, ${totalOpusUnlockInputTokens} in + ${totalOpusUnlockOutputTokens} out tokens, $${opusUnlockCost.toFixed(4)}`,
-    );
+    vlog.log(`\
+Opus Input Unlock: ${totalOpusUnlockCalls} calls, ${totalOpusUnlockInputTokens} in + ${totalOpusUnlockOutputTokens} \
+out tokens, $${opusUnlockCost.toFixed(4)}`);
   }
   if (totalOpusFallbackCalls > 0) {
-    vlog.log(
-      `Opus Fallback: ${totalOpusFallbackCalls} calls, ${totalOpusFallbackInputTokens} in + ${totalOpusFallbackOutputTokens} out tokens, $${opusFallbackCost.toFixed(4)}`,
-    );
+    vlog.log(`\
+Opus Fallback: ${totalOpusFallbackCalls} calls, ${totalOpusFallbackInputTokens} in + ${totalOpusFallbackOutputTokens} \
+out tokens, $${opusFallbackCost.toFixed(4)}`);
   }
   if (totalOpusAdvisorCalls > 0) {
-    vlog.log(
-      `Opus Advisor: ${totalOpusAdvisorCalls} calls, ${totalOpusAdvisorInputTokens} in + ${totalOpusAdvisorOutputTokens} out tokens, $${opusAdvisorCost.toFixed(4)}`,
-    );
+    vlog.log(`\
+Opus Advisor: ${totalOpusAdvisorCalls} calls, ${totalOpusAdvisorInputTokens} in + ${totalOpusAdvisorOutputTokens} out \
+tokens, $${opusAdvisorCost.toFixed(4)}`);
   }
   vlog.log(`Opus total: ${totalOpusCalls} calls, $${totalOpusCost.toFixed(4)}`);
   vlog.log(`Total cost: $${totalCost.toFixed(4)}`);

@@ -4,12 +4,10 @@
 // Each verification run writes a timestamped log file with full
 // agent prompts, tool calls, evidence, and timing information.
 
-// Node.js file system for writing log files
 import fs from 'fs';
 import path from 'path';
 
-// Config constants
-import { BASE_STEPS, MAX_BONUS, CLAIM_TIMEOUT, TOTAL_TIMEOUT, VERBOSE } from './config';
+import { BASE_STEPS, CLAIM_TIMEOUT, MAX_BONUS, TOTAL_TIMEOUT, VERBOSE } from './config';
 
 // ============================================
 // VerifyLogger — detailed debug logs per run
@@ -30,14 +28,13 @@ export class VerifyLogger {
     this.startTime = Date.now();
     this.log(`=== Verification Log (v3 — Multi-Agent Team): ${url} ===`);
     this.log(`Started: ${new Date().toISOString()}`);
-    this.log(
-      `Budget: ${BASE_STEPS} base + ${MAX_BONUS} bonus steps, ${CLAIM_TIMEOUT / 1000}s/claim, ${TOTAL_TIMEOUT / 1000}s total`,
-    );
+    this.log(`\
+Budget: ${BASE_STEPS} base + ${MAX_BONUS} bonus steps, ${CLAIM_TIMEOUT / 1000}s/claim, ${TOTAL_TIMEOUT / 1000}s total`);
     this.log('');
   }
 
   // Log a timestamped line
-  log(text: string) {
+  log(text: string): void {
     const elapsed = ((Date.now() - this.startTime) / 1000).toFixed(1);
     const line = `[${elapsed}s] ${text}`;
     this.lines.push(line);
@@ -45,7 +42,7 @@ export class VerifyLogger {
   }
 
   // Log a section header
-  section(title: string) {
+  section(title: string): void {
     this.lines.push('');
     this.lines.push(`${'='.repeat(60)}`);
     this.lines.push(`  ${title}  (${((Date.now() - this.startTime) / 1000).toFixed(1)}s elapsed)`);
@@ -54,7 +51,7 @@ export class VerifyLogger {
   }
 
   // Write all buffered lines to the log file
-  flush() {
+  flush(): void {
     try {
       fs.writeFileSync(this.file, this.lines.join('\n') + '\n');
       console.log(`[Verify-v3] Full log written to: ${this.file}`);

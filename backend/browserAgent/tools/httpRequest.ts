@@ -2,7 +2,6 @@
 // tools/httpRequest.ts — Make HTTP GET/POST to any URL
 // ============================================
 
-// Config for HTTP timeout
 import { HTTP_TIMEOUT } from '../config';
 
 // Execute the "http_request" tool — make an HTTP request.
@@ -38,7 +37,10 @@ export async function executeHttpRequest(
     const truncated = responseBody.slice(0, 8000);
 
     return {
-      text: `HTTP ${res.status} ${method} ${parsed.pathname}\nHeaders: content-type=${res.headers.get('content-type') || 'unknown'}\nBody (${responseBody.length} chars, truncated to 8KB):\n${truncated}`,
+      text: `\
+HTTP ${res.status} ${method} ${parsed.pathname}
+Headers: content-type=${res.headers.get('content-type') || 'unknown'}
+Body (${responseBody.length} chars, truncated to 8KB):\n${truncated}`,
       guidanceRequested: false,
     };
   } catch (err: any) {

@@ -13,8 +13,9 @@
 // the deterministic resolver can't handle the input type.
 
 import { Page } from 'playwright';
-import { SnapshotResult } from '../types';
+
 import { VerifyLogger } from '../logger';
+import { SnapshotResult } from '../types';
 
 // ============================================
 // Types
@@ -75,6 +76,7 @@ export interface InputGateResult {
 // Expanded CTA gate pattern — specific action labels that indicate an input-gated workflow.
 // These buttons typically start disabled and become enabled after filling an input.
 const CTA_GATE_PATTERN =
+  // eslint-disable-next-line max-len
   /(copy url|generate|submit|continue|set token|preview|export|create|save|confirm|connect|start|swap|send|mint|bridge|set$)/i;
 
 // Intermediate submit button pattern — ENABLED buttons that must be clicked AFTER
@@ -569,7 +571,8 @@ export async function verifyUnlock(
 
   // Count current toast/alert elements (we compare against preToastCount
   // to detect only NEW toasts that appeared after our action)
-  const alerts = document.querySelectorAll("[role=alert], [aria-live=polite], [aria-live=assertive], .toast, .notification");
+  const alerts = \
+document.querySelectorAll("[role=alert], [aria-live=polite], [aria-live=assertive], .toast, .notification");
   const toastCount = alerts.length;
 
   return { disabledCount, toastCount };
