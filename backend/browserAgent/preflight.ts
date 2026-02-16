@@ -108,12 +108,15 @@ export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogg
   ];
 
   for (const ep of endpointsToProbe) {
+    // Declare timeout outside try so finally can always clean it up.
+    // Without this, if fetch() throws before returning, the abort timer
+    // stays in the event loop — a small leak that accumulates across 7 probes.
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const url = `${parsed.origin}${ep}`;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
+      timeout = setTimeout(() => controller.abort(), 3000);
       const res = await fetch(url, { method: "HEAD", signal: controller.signal });
-      clearTimeout(timeout);
       // Only record if the endpoint exists (not 404/405)
       if (res.status !== 404 && res.status !== 405) {
         report.knownEndpoints.push({ url: ep, status: res.status });
@@ -121,6 +124,8 @@ export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogg
       }
     } catch {
       // Timeout or network error — endpoint doesn't exist or is blocked
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   }
 

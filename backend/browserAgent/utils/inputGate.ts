@@ -95,9 +95,23 @@ const PREFERRED_INPUT_PATTERN = /(token|mint|address|contract|id|symbol|email|ur
 // Feature flow URL patterns — URLs where input gates are expected.
 // When matched, we trigger detection even on the first step (no samePageSteps >= 1 wait).
 const FEATURE_FLOW_PATTERNS = [
-  /\/widgets?\//i, /\/gallery/i, /\/builder/i, /\/generate/i, /\/create/i,
-  /\/embed/i, /\/app\//i, /\/dashboard/i, /\/swap/i, /\/pool/i, /\/stake/i,
-  /\/bridge/i, /\/trade/i, /\/mint/i, /\/launch/i, /\/tools?\//i, /\/deploy/i,
+  /\/widgets?\//i,
+  /\/gallery/i,
+  /\/builder/i,
+  /\/generate/i,
+  /\/create/i,
+  /\/embed/i,
+  /\/app\//i,
+  /\/dashboard/i,
+  /\/swap/i,
+  /\/pool/i,
+  /\/stake/i,
+  /\/bridge/i,
+  /\/trade/i,
+  /\/mint/i,
+  /\/launch/i,
+  /\/tools?\//i,
+  /\/deploy/i,
 ];
 
 // ============================================
@@ -220,14 +234,14 @@ export async function detectInputGate(
   // "Enter a value" when both are present.
   const SPECIFICITY_SCORES: Record<InputType, number> = {
     solana_address: 10, // Strongest: crypto-specific, always gates crypto CTAs
-    evm_address: 10,    // Strongest: crypto-specific
-    url: 7,             // Medium: gates embed/preview CTAs
-    email: 5,           // Medium: gates account-related CTAs
-    numeric: 4,         // Lower: could be amount/price, less specific
-    username: 3,        // Lower: could be any user field
-    generic: 1,         // Weakest: no clear signal
-    search: 0,          // Already filtered out above — included for completeness
-    chat: 0,            // Already filtered out above — included for completeness
+    evm_address: 10, // Strongest: crypto-specific
+    url: 7, // Medium: gates embed/preview CTAs
+    email: 5, // Medium: gates account-related CTAs
+    numeric: 4, // Lower: could be amount/price, less specific
+    username: 3, // Lower: could be any user field
+    generic: 1, // Weakest: no clear signal
+    search: 0, // Already filtered out above — included for completeness
+    chat: 0, // Already filtered out above — included for completeness
   };
 
   // Sort by specificity (highest first), keeping original order as tiebreaker
@@ -292,7 +306,10 @@ export async function detectInputGate(
   // We need the ref to click after typing the value.
   const ctaRefs: string[] = [];
   for (const el of snapshot.compactJSON) {
-    if (el.role === "button" && matchingCtaLabels.some((label) => el.name.toLowerCase().includes(label.toLowerCase()))) {
+    if (
+      el.role === "button" &&
+      matchingCtaLabels.some((label) => el.name.toLowerCase().includes(label.toLowerCase()))
+    ) {
       ctaRefs.push(el.ref);
     }
   }
@@ -391,11 +408,7 @@ export async function resolveValue(
 // Runs a JS probe that searches URL params, __NEXT_DATA__, localStorage,
 // and visible text for values matching the classified input type.
 // Returns the first valid match, or null if nothing found.
-async function tryOnPageExtraction(
-  page: Page,
-  classifiedType: InputType,
-  vlog: VerifyLogger,
-): Promise<string | null> {
+async function tryOnPageExtraction(page: Page, classifiedType: InputType, vlog: VerifyLogger): Promise<string | null> {
   // Build the extraction JS based on classified type.
   // For Solana addresses: look for Base58 strings of 32-44 chars.
   // For EVM addresses: look for 0x-prefixed 42-char hex strings.
@@ -572,9 +585,7 @@ export async function verifyUnlock(
 
     // Success signal 1: disabled buttons decreased
     if (postState.disabledCount < preDisabledCount) {
-      vlog.log(
-        `[INPUT_GATE] unlock success: disabled buttons ${preDisabledCount}→${postState.disabledCount}`,
-      );
+      vlog.log(`[INPUT_GATE] unlock success: disabled buttons ${preDisabledCount}→${postState.disabledCount}`);
       return true;
     }
 
@@ -588,9 +599,7 @@ export async function verifyUnlock(
     // We compare against the pre-unlock count to avoid false positives
     // from pre-existing aria-live regions or persistent notifications.
     if (postState.toastCount > preToastCount) {
-      vlog.log(
-        `[INPUT_GATE] unlock success: new toast/alert detected (${preToastCount}→${postState.toastCount})`,
-      );
+      vlog.log(`[INPUT_GATE] unlock success: new toast/alert detected (${preToastCount}→${postState.toastCount})`);
       return true;
     }
 

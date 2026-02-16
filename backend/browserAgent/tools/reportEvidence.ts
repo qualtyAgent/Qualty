@@ -20,6 +20,23 @@ export function executeReportEvidence(
   const type = toolInput.type as EvidenceArtifact["type"];
   const strength = toolInput.strength as EvidenceArtifact["strength"];
 
+  // Validate that type and strength are valid enum values, not arbitrary strings.
+  // LLMs occasionally pass unexpected values like type="video" — truthy but invalid.
+  const VALID_TYPES = new Set(["ui", "api", "doc", "code", "negative"]);
+  const VALID_STRENGTHS = new Set(["strong", "medium", "weak"]);
+  if (type && !VALID_TYPES.has(type)) {
+    return {
+      text: `Error: invalid evidence type "${type}". Must be one of: ui, api, doc, code, negative`,
+      guidanceRequested: false,
+    };
+  }
+  if (strength && !VALID_STRENGTHS.has(strength)) {
+    return {
+      text: `Error: invalid evidence strength "${strength}". Must be one of: strong, medium, weak`,
+      guidanceRequested: false,
+    };
+  }
+
   // Guard: LLMs occasionally omit required fields or pass undefined values.
   // Without this, downstream code crashes on .slice() or .includes() of undefined.
   if (!type || !strength || !toolInput.claim_fragment || !toolInput.payload) {
@@ -28,7 +45,9 @@ export function executeReportEvidence(
       !strength && "strength",
       !toolInput.claim_fragment && "claim_fragment",
       !toolInput.payload && "payload",
-    ].filter(Boolean).join(", ");
+    ]
+      .filter(Boolean)
+      .join(", ");
     return {
       text: `Error: report_evidence requires type, strength, claim_fragment, and payload. Missing: ${missing}`,
       guidanceRequested: false,

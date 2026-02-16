@@ -95,9 +95,7 @@ export async function analyzeTwitter(twitterUrl: string, log: LogFn = noop): Pro
 
   log("Sending tweets to Opus 4.6...");
   const llmResult = await extractClaimsWithModel("claude-opus-4-6", userMessage);
-  log(
-    `Opus: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`,
-  );
+  log(`Opus: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`);
 
   // ---- 5. Build cost breakdown ----
   // SocialData charges per ITEM returned: $0.0002 per tweet + $0.0002 for the profile.

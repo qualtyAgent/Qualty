@@ -69,9 +69,7 @@ export async function executeClick(
       const freshSnapshot = await extractDOM(page);
       updatedSnapshot = freshSnapshot;
       activeRefMap = freshSnapshot.refs;
-      vlog.log(
-        `  [click] Fresh snapshot: ${freshSnapshot.refs.size} refs, hash=${freshSnapshot.hash}`,
-      );
+      vlog.log(`  [click] Fresh snapshot: ${freshSnapshot.refs.size} refs, hash=${freshSnapshot.hash}`);
     } catch (err: any) {
       vlog.log(`  [click] REF_STALE_REFRESH failed: ${err.message}`);
     }

@@ -52,6 +52,13 @@ export async function executeTypeText(
   const text = toolInput.text as string;
   const role = toolInput.role as string | undefined;
 
+  // Guard: LLM occasionally omits the required 'text' parameter.
+  // Without this, locator.fill(undefined) crashes and — combined with the
+  // executeTool safety net — would kill the investigation instead of recovering.
+  if (!text) {
+    return { text: "Error: type_text requires a 'text' parameter with the value to type", guidanceRequested: false };
+  }
+
   // Track whether we refreshed the snapshot (for returning updatedSnapshot)
   let updatedSnapshot: SnapshotResult | undefined;
 
@@ -67,9 +74,7 @@ export async function executeTypeText(
       const freshSnapshot = await extractDOM(page);
       updatedSnapshot = freshSnapshot;
       activeRefMap = freshSnapshot.refs;
-      vlog.log(
-        `  [type_text] Fresh snapshot: ${freshSnapshot.refs.size} refs, hash=${freshSnapshot.hash}`,
-      );
+      vlog.log(`  [type_text] Fresh snapshot: ${freshSnapshot.refs.size} refs, hash=${freshSnapshot.hash}`);
     } catch (err: any) {
       vlog.log(`  [type_text] REF_STALE_REFRESH failed: ${err.message}`);
     }
@@ -111,9 +116,7 @@ export async function executeTypeText(
     // --- Strategy 5: CSS attribute selector ---
     // Direct CSS match on placeholder attribute (case-insensitive).
     if (!locator) {
-      const candidate = page
-        .locator(`input[placeholder*="${field}" i], textarea[placeholder*="${field}" i]`)
-        .first();
+      const candidate = page.locator(`input[placeholder*="${field}" i], textarea[placeholder*="${field}" i]`).first();
       if ((await candidate.count()) > 0) locator = candidate;
     }
 

@@ -27,6 +27,7 @@ import {
   SONNET_OUTPUT_COST,
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
+  SKIP_STRATEGIST,
 } from "./config";
 
 // Internal types — includes activation helpers for the learning save gate
@@ -40,6 +41,7 @@ import {
   VerificationResult,
   VerifyClaim,
   PreflightReport,
+  analyzeInteractivity,
 } from "./types";
 
 // Logger
@@ -131,7 +133,11 @@ async function verifySingleClaim(
     // If so, skip the full page.goto() to save 3-5s per claim.
     // Only navigate if we're on a different host or a deep sub-page.
     let currentHost = "";
-    try { currentHost = new URL(page.url()).hostname; } catch { /* ignore */ }
+    try {
+      currentHost = new URL(page.url()).hostname;
+    } catch {
+      /* ignore */
+    }
     const alreadyOnBase = currentHost === parsed.hostname && page.url() === parsed.href;
 
     if (alreadyOnBase) {
@@ -153,7 +159,7 @@ async function verifySingleClaim(
     // ---- 2. Preflight analysis ----
     // Use cached preflight from verifyClaims() if available (same site, already ran once).
     // Only run fresh preflight for the first claim or standalone calls.
-    const preflight = cachedPreflight ?? await runPreflight(page, baseUrl, vlog);
+    const preflight = cachedPreflight ?? (await runPreflight(page, baseUrl, vlog));
 
     // If Cloudflare blocks access, return inconclusive immediately
     if (preflight.cloudflare) {
@@ -212,145 +218,235 @@ async function verifySingleClaim(
       vlog.log(`Relevant learnings: ${relevantLearnings.map((l) => l.site_pattern).join(", ")}`);
     }
 
-    // ---- 5. Call Strategist ----
-    const strategistResult = await callStrategist(
-      claim,
-      initialScreenshot,
-      initialDOM,
-      preflight,
-      relevantLearnings,
-      vlog,
-    );
-    sonnetInputTokens += strategistResult.inputTokens;
-    sonnetOutputTokens += strategistResult.outputTokens;
-    sonnetCalls++;
+    // ---- 4b. Stale UI short-circuit ----
+    // If the page has zero inputs, zero API endpoints, and zero tech framework,
+    // it's static HTML with nothing to investigate. Skip the Investigator entirely
+    // and go straight to Judge with negative evidence. Saves ~$0.11 + 25 seconds.
+    // Hoist strategy + investigatorResult declarations so they're accessible
+    // in the retry path below. In the stale UI path they stay at defaults.
+    let strategy: string = "";
+    let investigatorResult: Awaited<ReturnType<typeof runInvestigatorLoop>> | null = null;
 
-    const strategy = strategistResult.strategy;
+    const initialInteractivity = analyzeInteractivity(initialSnapshot.refs);
+    const isStaleUI =
+      initialInteractivity.inputCount === 0 &&
+      preflight.knownEndpoints.length === 0 &&
+      preflight.techSignals.length === 0;
 
-    // ---- 6. Investigator loop (first run) ----
-    vlog.section("INVESTIGATOR (first run)");
-    let investigatorResult = await runInvestigatorLoop(
-      page,
-      context,
-      claim,
-      strategy,
-      evidence,
-      BASE_STEPS,
-      claimStartTime,
-      [],
-      vlog,
-      claimTimeout,
-      monitors,
-    );
-    // Split tokens by model AND purpose — Sonnet steps go to Sonnet,
-    // Opus input unlock and fallback go to their respective categories.
-    sonnetInputTokens += investigatorResult.sonnetInputTokens;
-    sonnetOutputTokens += investigatorResult.sonnetOutputTokens;
-    sonnetCalls += investigatorResult.sonnetLlmCalls;
-    opusUnlockInputTokens += investigatorResult.opusUnlockInputTokens;
-    opusUnlockOutputTokens += investigatorResult.opusUnlockOutputTokens;
-    opusUnlockCalls += investigatorResult.opusUnlockCalls;
-    opusFallbackInputTokens += investigatorResult.opusFallbackInputTokens;
-    opusFallbackOutputTokens += investigatorResult.opusFallbackOutputTokens;
-    opusFallbackCalls += investigatorResult.opusFallbackCalls;
-
-    // Capture auth gate state from the Investigator — passed to Judge for override logic
-    if (investigatorResult.authBlocked) {
-      authBlocked = true;
-      authType = investigatorResult.authType;
-    }
-
-    // ---- 7. Handle Opus escalation if requested ----
-    if (investigatorResult.guidanceRequested) {
-      opusUsed = true;
-      const opusResult = await callOpusAdvisor(
-        claim,
-        evidence,
-        investigatorResult.guidanceTried,
-        investigatorResult.guidanceStuckReason,
-        page.url(),
-        vlog,
+    if (isStaleUI) {
+      // No inputs to fill, no API endpoints, no JS framework → static HTML page.
+      // No point running the Investigator — it would just scroll around reading text.
+      vlog.section("STALE UI SHORT-CIRCUIT");
+      vlog.log(
+        `Skipping Investigator — inputs=${initialInteractivity.inputCount} ` +
+          `endpoints=${preflight.knownEndpoints.length} tech=${preflight.techSignals.length}`,
       );
-      opusAdvisorInputTokens += opusResult.inputTokens;
-      opusAdvisorOutputTokens += opusResult.outputTokens;
-      opusAdvisorCalls++;
-      opusResponse = opusResult.response;
 
-      // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
-      // If Opus has a strategy, give the Investigator more steps with guidance
-      if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-        vlog.section("INVESTIGATOR (post-Opus guidance)");
-        // Inject Opus guidance into the conversation
-        const guidanceMessage: Anthropic.Messages.MessageParam = {
-          role: "user",
-          content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nContinue your investigation following this guidance.`,
-        };
-        const extendedMessages = [...investigatorResult.messages, guidanceMessage];
+      // Inject strong negative evidence — deterministic, no LLM needed
+      evidence.push({
+        type: "negative",
+        stage: "negative",
+        claim_fragment: claim.claim,
+        location: page.url(),
+        payload:
+          "Stale UI detected: zero input fields, zero API endpoints, " +
+          "no JavaScript framework. Page displays only static/hardcoded content " +
+          "with no way to fill inputs, trigger actions, or connect to a backend.",
+        strength: "strong",
+      });
+    } else {
+      // ---- 5. Call Strategist (or bypass with raw preflight) ----
+      // When SKIP_STRATEGIST is true, pass raw preflight + learnings directly
+      // to the Investigator instead of making an LLM call. Saves ~$0.022 + 12s.
+      if (SKIP_STRATEGIST) {
+        // Build raw context from preflight + learnings — same data the Strategist
+        // would have read, but without the LLM synthesis step. The Investigator's
+        // 66-line system prompt already contains detailed activation instructions,
+        // input acquisition ladder, and evidence rules.
+        const preflightText = [
+          `Tech: ${preflight.techSignals.join(", ") || "unknown"}`,
+          `Nav links: ${preflight.navLinks.join(" | ") || "none"}`,
+          `Footer links: ${preflight.footerLinks.join(" | ") || "none"}`,
+          `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(", ") || "none"}`,
+          `Auth hints: ${preflight.authHints.join(", ") || "none"}`,
+          `Cloudflare: ${preflight.cloudflare ? "YES — may be blocked" : "no"}`,
+        ].join("\n");
 
-        const postOpusResult = await runInvestigatorLoop(
-          page,
-          context,
+        const learningsText =
+          relevantLearnings.length > 0
+            ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join("\n")
+            : "No relevant learnings.";
+
+        strategy = `PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}`;
+        vlog.section("STRATEGIST (skipped — raw preflight)");
+        vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
+      } else {
+        const strategistResult = await callStrategist(
           claim,
-          strategy,
-          evidence,
-          OPUS_BONUS_STEPS,
-          claimStartTime,
-          extendedMessages,
+          initialScreenshot,
+          initialDOM,
+          preflight,
+          relevantLearnings,
           vlog,
-          claimTimeout,
-          monitors,
         );
-        sonnetInputTokens += postOpusResult.sonnetInputTokens;
-        sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
-        sonnetCalls += postOpusResult.sonnetLlmCalls;
-        opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
-        opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
-        opusUnlockCalls += postOpusResult.opusUnlockCalls;
-        opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
-        opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
-        opusFallbackCalls += postOpusResult.opusFallbackCalls;
-        investigatorResult = postOpusResult;
+        sonnetInputTokens += strategistResult.inputTokens;
+        sonnetOutputTokens += strategistResult.outputTokens;
+        sonnetCalls++;
+        strategy = strategistResult.strategy;
       }
-    }
 
-    // ---- 7b. Ambient monitor summary — inject before Judge ----
-    // Append high-level signals from the passive console + network monitors.
-    // WebSocket detection is strong positive evidence of live/real-time functionality.
-    // Excessive console errors suggest a broken app.
-    if (monitors) {
-      if (monitors.network.hasWebSocket()) {
-        evidence.push({
-          type: "api",
-          stage: "real_output_observed",
-          claim_fragment: claim.claim,
-          location: page.url(),
-          payload: "Active WebSocket connection detected — live data streaming confirmed",
-          strength: "strong",
-        });
-        vlog.log(`[MONITOR] WebSocket connection detected — strong positive signal`);
-      }
-      // Only flag excessive errors (>5) — a few console warnings are normal
-      const totalConsoleErrors = monitors.console.getErrors().filter(
-        (e) => e.type === "error" || e.type === "pageerror"
+      // ---- 6. Investigator loop (first run) ----
+      vlog.section("INVESTIGATOR (first run)");
+      investigatorResult = await runInvestigatorLoop(
+        page,
+        context,
+        claim,
+        strategy,
+        evidence,
+        BASE_STEPS,
+        claimStartTime,
+        [],
+        vlog,
+        claimTimeout,
+        monitors,
       );
-      if (totalConsoleErrors.length > 5) {
-        evidence.push({
-          type: "negative",
-          stage: "execution_attempted",
-          claim_fragment: claim.claim,
-          location: page.url(),
-          payload: `${totalConsoleErrors.length} console errors during investigation: ${totalConsoleErrors.slice(0, 3).map((e) => e.text.slice(0, 80)).join("; ")}`,
-          strength: "medium",
-        });
-        vlog.log(`[MONITOR] ${totalConsoleErrors.length} console errors detected — possible broken app`);
+      // Split tokens by model AND purpose — Sonnet steps go to Sonnet,
+      // Opus input unlock and fallback go to their respective categories.
+      sonnetInputTokens += investigatorResult.sonnetInputTokens;
+      sonnetOutputTokens += investigatorResult.sonnetOutputTokens;
+      sonnetCalls += investigatorResult.sonnetLlmCalls;
+      opusUnlockInputTokens += investigatorResult.opusUnlockInputTokens;
+      opusUnlockOutputTokens += investigatorResult.opusUnlockOutputTokens;
+      opusUnlockCalls += investigatorResult.opusUnlockCalls;
+      opusFallbackInputTokens += investigatorResult.opusFallbackInputTokens;
+      opusFallbackOutputTokens += investigatorResult.opusFallbackOutputTokens;
+      opusFallbackCalls += investigatorResult.opusFallbackCalls;
+
+      // Capture auth gate state from the Investigator — passed to Judge for override logic
+      if (investigatorResult.authBlocked) {
+        authBlocked = true;
+        authType = investigatorResult.authType;
       }
-    }
+
+      // ---- 7. Handle Opus escalation if requested ----
+      if (investigatorResult.guidanceRequested) {
+        opusUsed = true;
+        const opusResult = await callOpusAdvisor(
+          claim,
+          evidence,
+          investigatorResult.guidanceTried,
+          investigatorResult.guidanceStuckReason,
+          page.url(),
+          vlog,
+        );
+        opusAdvisorInputTokens += opusResult.inputTokens;
+        opusAdvisorOutputTokens += opusResult.outputTokens;
+        opusAdvisorCalls++;
+        opusResponse = opusResult.response;
+
+        // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
+        // If Opus has a strategy, give the Investigator more steps with guidance
+        if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
+          vlog.section("INVESTIGATOR (post-Opus guidance)");
+          // Inject Opus guidance into the conversation
+          const guidanceMessage: Anthropic.Messages.MessageParam = {
+            role: "user",
+            content: `EXPERT GUIDANCE: ${opusResponse.strategy}\n\nSuggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nContinue your investigation following this guidance.`,
+          };
+          const extendedMessages = [...investigatorResult.messages, guidanceMessage];
+
+          const postOpusResult = await runInvestigatorLoop(
+            page,
+            context,
+            claim,
+            strategy,
+            evidence,
+            OPUS_BONUS_STEPS,
+            claimStartTime,
+            extendedMessages,
+            vlog,
+            claimTimeout,
+            monitors,
+          );
+          sonnetInputTokens += postOpusResult.sonnetInputTokens;
+          sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
+          sonnetCalls += postOpusResult.sonnetLlmCalls;
+          opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
+          opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
+          opusUnlockCalls += postOpusResult.opusUnlockCalls;
+          opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
+          opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
+          opusFallbackCalls += postOpusResult.opusFallbackCalls;
+          investigatorResult = postOpusResult;
+        }
+      }
+
+      // ---- 7b. Ambient monitor summary — inject before Judge ----
+      // Append high-level signals from the passive console + network monitors.
+      // WebSocket detection is strong positive evidence of live/real-time functionality.
+      // Excessive console errors suggest a broken app.
+      if (monitors) {
+        if (monitors.network.hasWebSocket()) {
+          evidence.push({
+            type: "api",
+            stage: "real_output_observed",
+            claim_fragment: claim.claim,
+            location: page.url(),
+            payload: "Active WebSocket connection detected — live data streaming confirmed",
+            strength: "strong",
+          });
+          vlog.log(`[MONITOR] WebSocket connection detected — strong positive signal`);
+        }
+        // Only flag excessive errors (>5) — a few console warnings are normal
+        const totalConsoleErrors = monitors.console
+          .getErrors()
+          .filter((e) => e.type === "error" || e.type === "pageerror");
+        if (totalConsoleErrors.length > 5) {
+          evidence.push({
+            type: "negative",
+            stage: "execution_attempted",
+            claim_fragment: claim.claim,
+            location: page.url(),
+            payload: `${totalConsoleErrors.length} console errors during investigation: ${totalConsoleErrors
+              .slice(0, 3)
+              .map((e) => e.text.slice(0, 80))
+              .join("; ")}`,
+            strength: "medium",
+          });
+          vlog.log(`[MONITOR] ${totalConsoleErrors.length} console errors detected — possible broken app`);
+        }
+      }
+    } // end of non-stale-UI path (else block from step 4b)
 
     // ---- 8. Judge (first evaluation) ----
     // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
     const [judgeScreenshot, judgeSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
 
-    const judgeResult = await callJudge(claim, evidence, judgeScreenshot, judgeSnapshot.full, false, opusResponse, vlog, outputExpected, authBlocked, authType);
+    // Compute interactivity analysis from the snapshot's refs Map.
+    // Classifies interactive elements into inputs (textbox, searchbox, etc.),
+    // actions (button, checkbox, etc.), and navigation (link, tab, etc.).
+    // Combined with API call count, this detects stale UI / static sites.
+    const interactivity = analyzeInteractivity(judgeSnapshot.refs);
+    const apiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
+    vlog.log(
+      `Interactivity: inputs=${interactivity.inputCount} actions=${interactivity.actionCount} ` +
+        `nav=${interactivity.navigationCount} apiCalls=${apiCallCount}`,
+    );
+
+    const judgeResult = await callJudge(
+      claim,
+      evidence,
+      judgeScreenshot,
+      judgeSnapshot.full,
+      false,
+      opusResponse,
+      vlog,
+      outputExpected,
+      authBlocked,
+      authType,
+      interactivity,
+      apiCallCount,
+    );
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
     sonnetCalls++;
@@ -358,6 +454,17 @@ async function verifySingleClaim(
     let finalVerdict = judgeResult.verdict;
 
     // ---- 9. Handle Judge retry ----
+    // Stale UI pages have nothing to investigate — retry would waste steps scrolling
+    // around the same static page with no context. Force larp immediately.
+    if (isStaleUI && finalVerdict.status === "retry") {
+      vlog.log("Judge tried 'retry' on stale UI page — forcing 'larp'");
+      finalVerdict = {
+        status: "larp",
+        evidence: finalVerdict.evidence,
+        detail: "stale ui — no investigation possible",
+      };
+    }
+
     if (finalVerdict.status === "retry" && finalVerdict.feedback) {
       vlog.section("INVESTIGATOR (Judge retry)");
 
@@ -372,16 +479,14 @@ async function verifySingleClaim(
       // page state than where the Investigator left off.
       vlog.log("Refreshing snapshot before retry steps");
       const retrySnapshot = await extractDOM(page);
-      vlog.log(
-        `Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`,
-      );
+      vlog.log(`Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`);
 
       // Build the retry message with sanitized feedback + fresh DOM context
       const feedbackMessage: Anthropic.Messages.MessageParam = {
         role: "user",
         content: `JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${sanitizedFeedback}\n\nFresh DOM snapshot (refs updated):\n${retrySnapshot.full}\n\nGather additional evidence addressing this feedback.`,
       };
-      const retryMessages = [...investigatorResult.messages, feedbackMessage];
+      const retryMessages = [...(investigatorResult?.messages ?? []), feedbackMessage];
 
       const retryResult = await runInvestigatorLoop(
         page,
@@ -462,7 +567,24 @@ async function verifySingleClaim(
         }
       }
 
-      const retryJudgeResult = await callJudge(claim, evidence, retryJudgeScreenshot, retryJudgeSnapshot.full, true, opusResponse, vlog, outputExpected, authBlocked, authType);
+      // Recompute interactivity from the retry snapshot — page may have changed
+      const retryInteractivity = analyzeInteractivity(retryJudgeSnapshot.refs);
+      const retryApiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
+
+      const retryJudgeResult = await callJudge(
+        claim,
+        evidence,
+        retryJudgeScreenshot,
+        retryJudgeSnapshot.full,
+        true,
+        opusResponse,
+        vlog,
+        outputExpected,
+        authBlocked,
+        authType,
+        retryInteractivity,
+        retryApiCallCount,
+      );
       sonnetInputTokens += retryJudgeResult.inputTokens;
       sonnetOutputTokens += retryJudgeResult.outputTokens;
       sonnetCalls++;
@@ -681,10 +803,22 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       const remaining = TOTAL_TIMEOUT - elapsed;
       const remainingClaims = claims.length - i;
       const dynamicTimeout = Math.max(MIN_CLAIM_TIMEOUT, Math.min(CLAIM_TIMEOUT, remaining / remainingClaims));
-      vlog.log(`Dynamic timeout: ${Math.round(dynamicTimeout / 1000)}s (${remainingClaims} claims remaining, ${Math.round(remaining / 1000)}s total remaining)`);
+      vlog.log(
+        `Dynamic timeout: ${Math.round(dynamicTimeout / 1000)}s (${remainingClaims} claims remaining, ${Math.round(remaining / 1000)}s total remaining)`,
+      );
 
       // Verify this single claim
-      const claimResult = await verifySingleClaim(page, browserContext, claims[i], parsed.href, learnings, vlog, cachedPreflight, dynamicTimeout, pageMonitors);
+      const claimResult = await verifySingleClaim(
+        page,
+        browserContext,
+        claims[i],
+        parsed.href,
+        learnings,
+        vlog,
+        cachedPreflight,
+        dynamicTimeout,
+        pageMonitors,
+      );
 
       // Record result
       results.push(claimResult.result);
@@ -720,7 +854,7 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       if (
         claimResult.opusUsed &&
         claimResult.opusResponse?.learnable &&
-        (claimResult.result.status === "verified" || claimResult.result.status === "unverified")
+        (claimResult.result.status === "verified" || claimResult.result.status === "larp")
       ) {
         // Build proof sketch from strong evidence
         const proofSketch = claimResult.evidence

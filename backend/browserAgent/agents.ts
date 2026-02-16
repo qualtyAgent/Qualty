@@ -20,6 +20,7 @@ import {
   ClaimStatus,
   VerifyClaim,
   computeActivationState,
+  InteractivityAnalysis,
 } from "./types";
 
 // Logger for debug output
@@ -114,7 +115,31 @@ EVIDENCE RULES:
 - API status codes + truncated bodies are evidence — strength depends on whether you triggered the feature
 - Seeing a feature page with buttons/options is capability_detected (weak/medium) — NOT strong
 - STRONG evidence requires completed interaction: you activated the feature and observed output
-- Marketing text on the homepage is NOT evidence — navigate to the feature page`;
+- Marketing text on the homepage is NOT evidence — navigate to the feature page
+
+STATIC CONTENT RULE — READING IS NOT ACTIVATING:
+Navigating to a page and reading text that is already displayed is NEVER "real_output_observed".
+Seeing hardcoded leaderboard entries, profile data, stats, scores, or tables is NOT evidence
+that the system produced output — that content was there before you arrived.
+
+To report real_output_observed (strong), ALL of these must be true:
+1. YOU provided input (typed text, submitted a form, triggered a search, called an API)
+2. The SYSTEM responded with NEW output (data appeared, API returned results, state changed)
+3. The output is DIFFERENT from what was on the page before your input
+
+Examples of real_output_observed:
+- You searched for "ETH" and results appeared → system responded to your query
+- You submitted a form and got a success/error message → system processed your input
+- You called /api/data and got a JSON response → backend is alive
+
+NOT real_output_observed:
+- You navigated to /leaderboard and saw entries already displayed → capability_detected (weak)
+- You clicked a profile link and saw profile data → capability_detected (weak)
+- You scrolled and saw more static content → capability_detected (weak)
+
+If the page has NO input fields, NO action buttons making API calls, and NO API calls fired
+during your investigation, the site is likely static/hardcoded content. Report this as negative
+evidence: stage="negative", strength="medium", payload describing the static display.`;
 
 // ============================================
 // INPUT UNLOCK MODE — Opus prompt for unblocking input-gated UI flows
@@ -187,8 +212,8 @@ A claim is only VERIFIED if ALL three conditions are met:
 HARD RULES:
 - NEVER output "verified" if execution_attempted is missing from the evidence. Finding a feature page is NOT verification.
 - "verified" ONLY if at least one evidence artifact has stage execution_succeeded or real_output_observed with strong strength
-- "unverified" if the feature doesn't exist, is placeholder, broken, or fundamentally different from the claim
-- "unverified" if only capability_detected evidence exists (UI pages found but never tested)
+- "larp" if the feature doesn't exist, is placeholder, broken, or fundamentally different from the claim
+- "larp" if only capability_detected evidence exists (UI pages found but never tested)
 - "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and check if output appears", "call the API endpoint with sample data"). Do NOT make domain-specific assumptions — keep instructions generic.
 - IMPORTANT: feedback must NEVER contain ref IDs like @e14, @e3, etc. Refs are per-snapshot and become stale after any page change. Describe targets semantically (e.g., "the token input field", "the Copy URL button in a template card", "the Set button next to the address field").
 
@@ -212,7 +237,7 @@ EVIDENCE STAGE INTERPRETATION:
 - IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat as medium. Stage overrides strength when they conflict.
 
 Output ONLY a JSON object:
-{"status":"verified|unverified|retry","evidence":"concise summary under 150 chars","detail":"nuance description","feedback":"specific retry instructions if retry"}`;
+{"status":"verified|larp|retry","evidence":"1-2 sentence reasoning for the verdict","detail":"nuance description","feedback":"specific retry instructions if retry"}`;
 
 // Opus Advisor: creative problem-solving when stuck
 const OPUS_ADVISOR_PROMPT = `You are a senior verification strategist. A junior agent (Sonnet) is trying to verify a claim about a crypto project's website and has gotten stuck.
@@ -225,12 +250,12 @@ Review what it tried, the evidence gathered so far, and suggest a concrete next 
 - Is there an alternative way to confirm this feature exists?
 - Should it check external resources (GitHub repos, documentation sites)?
 
-If you genuinely believe the claim CANNOT be verified through any browser-based approach (e.g., purely backend feature with no observable output), say so clearly and recommend "unverified" with reasoning.
+If you genuinely believe the claim CANNOT be verified through any browser-based approach (e.g., purely backend feature with no observable output), say so clearly and recommend "larp" with reasoning.
 
 Output ONLY a JSON object:
 {"strategy":"what to try next","steps":["specific action 1","specific action 2"],"verdict_recommendation":null,"reasoning":"why this should work","learnable":true,"learning_summary":"generic pattern for future use"}
 
-Set verdict_recommendation to "verified" or "unverified" ONLY if the existing evidence clearly supports that verdict. Otherwise keep it null.`;
+Set verdict_recommendation to "verified" or "larp" ONLY if the existing evidence clearly supports that verdict. Otherwise keep it null.`;
 
 // ============================================
 // Parse JSON from LLM response (handles markdown fences)
@@ -357,7 +382,7 @@ export async function callStrategist(
 // ============================================
 // Used by the Judge override logic. If the claim's verify text matches this pattern,
 // the Judge MUST see real_output_observed evidence to say "verified". Without it,
-// the verdict is forced to "unverified" with detail "overridden — expected output not captured".
+// the verdict is forced to "larp" with detail "overridden — expected output not captured".
 // This catches claims like "Copy URL", "generate embed code", "export ZIP", etc.
 const OUTPUT_EXPECTED_PATTERN = /copy url|generate|export|download|embed|browser.source|output|zip|clipboard/i;
 
@@ -382,6 +407,8 @@ export async function callJudge(
   outputExpected: boolean = false,
   authBlocked: boolean = false,
   authType: string | null = null,
+  interactivity: InteractivityAnalysis | null = null, // Page interactivity classification (inputs/actions/nav counts)
+  apiCallCount: number = -1, // Total API calls observed by NetworkMonitor (-1 = unknown)
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
   vlog.section(isRetry ? "JUDGE (retry — MUST decide)" : "JUDGE");
 
@@ -391,9 +418,7 @@ export async function callJudge(
   const activation = computeActivationState(evidence);
 
   // Count artifacts at each activation level for the summary
-  const capabilityCount = evidence.filter(
-    (e) => e.stage !== "negative",
-  ).length;
+  const capabilityCount = evidence.filter((e) => e.stage !== "negative").length;
   const attemptCount = evidence.filter(
     (e) => e.stage === "execution_attempted" || e.stage === "execution_succeeded" || e.stage === "real_output_observed",
   ).length;
@@ -414,13 +439,25 @@ export async function callJudge(
 
   // Add warning lines when activation state conflicts with a "verified" verdict
   if (!activation.hasAttempt) {
-    activationSummary += `\n⚠ hasAttempt is FALSE → verdict MUST be "unverified" or "retry" per rules.`;
+    activationSummary += `\n⚠ hasAttempt is FALSE → verdict MUST be "larp" or "retry" per rules.`;
   }
   if (authBlocked && !activation.hasSuccessOrRealOutput) {
-    activationSummary += `\n⚠ authBlocked is TRUE with no execution evidence → verdict MUST be "unverified" or "retry".`;
+    activationSummary += `\n⚠ authBlocked is TRUE with no execution evidence → verdict MUST be "larp" or "retry".`;
   }
   if (outputExpected && !hasRealOutput) {
     activationSummary += `\n⚠ outputExpected is TRUE but outputCaptured is FALSE → no real output was observed.`;
+  }
+
+  // Append interactivity analysis — tells the Judge what the page allows users to DO.
+  // inputCount=0 + apiCallCount=0 means no way to fill inputs AND no backend communication.
+  if (interactivity) {
+    activationSummary += `\n  interactivity: inputs=${interactivity.inputCount} actions=${interactivity.actionCount} navigation=${interactivity.navigationCount}`;
+    activationSummary += `\n  apiCallsObserved: ${apiCallCount >= 0 ? apiCallCount : "unknown"}`;
+
+    // Warn when zero inputs + zero API calls → classic stale UI / larp pattern
+    if (interactivity.inputCount === 0 && apiCallCount === 0) {
+      activationSummary += `\n⚠ STALE UI: zero inputs + zero API calls → page shows only static/hardcoded content. Verdict SHOULD be "larp" with detail "stale ui only".`;
+    }
   }
 
   // --- Evidence quality filter ---
@@ -429,7 +466,12 @@ export async function callJudge(
   // Summarize filtered-out artifacts in one line. Hard cap: max 8 artifacts to Judge.
   const MAX_JUDGE_EVIDENCE = 8;
   const strongEvidence = evidence.filter(
-    (e) => e.strength !== "weak" || e.stage === "execution_attempted" || e.stage === "execution_succeeded" || e.stage === "real_output_observed" || e.stage === "negative",
+    (e) =>
+      e.strength !== "weak" ||
+      e.stage === "execution_attempted" ||
+      e.stage === "execution_succeeded" ||
+      e.stage === "real_output_observed" ||
+      e.stage === "negative",
   );
   const filteredCount = evidence.length - strongEvidence.length;
 
@@ -438,11 +480,16 @@ export async function callJudge(
   if (judgeEvidence.length > MAX_JUDGE_EVIDENCE) {
     // Sort by priority: strong strength first, then by stage depth, then keep recent
     const stagePriority: Record<string, number> = {
-      real_output_observed: 5, execution_succeeded: 4, execution_attempted: 3,
-      interaction_possible: 2, capability_detected: 1, negative: 3,
+      real_output_observed: 5,
+      execution_succeeded: 4,
+      execution_attempted: 3,
+      interaction_possible: 2,
+      capability_detected: 1,
+      negative: 3,
     };
     judgeEvidence.sort((a, b) => {
-      const strengthDiff = (a.strength === "strong" ? 2 : a.strength === "medium" ? 1 : 0) -
+      const strengthDiff =
+        (a.strength === "strong" ? 2 : a.strength === "medium" ? 1 : 0) -
         (b.strength === "strong" ? 2 : b.strength === "medium" ? 1 : 0);
       if (strengthDiff !== 0) return -strengthDiff; // Strong first
       return (stagePriority[b.stage] ?? 0) - (stagePriority[a.stage] ?? 0); // Deeper stages first
@@ -475,7 +522,7 @@ export async function callJudge(
 
   // On retry, the Judge MUST decide — no more "retry" allowed
   const retryNote = isRetry
-    ? "\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose 'verified' or 'unverified'. 'retry' is NOT allowed."
+    ? "\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose 'verified' or 'larp'. 'retry' is NOT allowed."
     : "";
 
   // Prepend activation summary before evidence so the Judge sees it first
@@ -504,20 +551,20 @@ export async function callJudge(
   const raw =
     textBlock && textBlock.type === "text"
       ? textBlock.text
-      : '{"status":"unverified","evidence":"No response from Judge","detail":"error"}';
+      : '{"status":"larp","evidence":"No response from Judge","detail":"error"}';
 
   let verdict: JudgeVerdict;
   try {
     verdict = parseJSON<JudgeVerdict>(raw);
   } catch {
-    // Failed to parse — default to unverified
-    verdict = { status: "unverified", evidence: "Judge response could not be parsed", detail: "parse error" };
+    // Failed to parse — default to larp
+    verdict = { status: "larp", evidence: "Judge response could not be parsed", detail: "parse error" };
   }
 
   // On retry, force a decision if Judge still tries to say "retry"
   if (isRetry && verdict.status === "retry") {
-    vlog.log("Judge tried 'retry' on second evaluation — forcing 'unverified'");
-    verdict.status = "unverified";
+    vlog.log("Judge tried 'retry' on second evaluation — forcing 'larp'");
+    verdict.status = "larp";
     verdict.detail = "insufficient evidence after retry";
   }
 
@@ -528,25 +575,37 @@ export async function callJudge(
   // Override 1: No execution attempt → cannot be verified
   // Catches: Judge says "verified" based on UI presence alone (e.g., homepage text, nav links).
   if (verdict.status === "verified" && !activation.hasAttempt) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "unverified" (no execution attempt in evidence)`);
-    verdict.status = "unverified";
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (no execution attempt in evidence)`);
+    verdict.status = "larp";
     verdict.detail = "overridden — no execution attempt in evidence";
   }
 
   // Override 2: Auth-gated feature without execution evidence → cannot be verified
   // Catches: Judge says "verified" for a feature behind a login/wallet wall.
   if (verdict.status === "verified" && authBlocked && !activation.hasSuccessOrRealOutput) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "unverified" (auth-gated without execution)`);
-    verdict.status = "unverified";
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (auth-gated without execution)`);
+    verdict.status = "larp";
     verdict.detail = "overridden — auth-gated without execution";
   }
 
   // Override 3: Expected output artifact not captured → cannot be verified
   // Catches: Claim says "Copy URL" / "generate" / "export" but no real_output_observed evidence.
   if (verdict.status === "verified" && outputExpected && !hasRealOutput) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "unverified" (expected output not captured)`);
-    verdict.status = "unverified";
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (expected output not captured)`);
+    verdict.status = "larp";
     verdict.detail = "overridden — expected output not captured";
+  }
+
+  // Override 4: Stale UI — zero inputs + zero API calls = static display page
+  // Catches: Judge says "verified" for a page that only shows hardcoded HTML content.
+  // A site with no inputs to fill AND no API calls during the entire investigation
+  // has no backend functionality — any "real_output_observed" evidence was just reading
+  // pre-existing text, not observing a system response. Buttons like "Mute Music"
+  // don't count — if they make no API calls, they're cosmetic.
+  if (verdict.status === "verified" && interactivity && interactivity.inputCount === 0 && apiCallCount === 0) {
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (stale UI — zero inputs, zero API calls)`);
+    verdict.status = "larp";
+    verdict.detail = "overridden — stale ui only";
   }
 
   vlog.log(`Verdict: ${verdict.status} — ${verdict.evidence}`);

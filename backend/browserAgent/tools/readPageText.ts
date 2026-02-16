@@ -13,7 +13,10 @@ export async function executeReadPageText(
 ): Promise<{ text: string; guidanceRequested: boolean }> {
   const near = toolInput.near as string | undefined;
   try {
-    const escapedNear = near ? JSON.stringify(near) : "null";
+    // JSON.stringify escapes quotes and control characters, but does NOT escape
+    // backticks or ${. Both can break template literals. We manually escape them
+    // so the resulting string is safe to interpolate into page.evaluate().
+    const escapedNear = near ? JSON.stringify(near).replace(/`/g, "\\`").replace(/\$\{/g, "\\${") : "null";
     const text = (await page.evaluate(`
       (() => {
         const near = ${escapedNear};

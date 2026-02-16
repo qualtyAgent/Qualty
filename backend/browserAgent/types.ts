@@ -115,11 +115,7 @@ export function computeActivationState(evidence: EvidenceArtifact[]): Activation
     hasCapability = true;
 
     // execution_attempted and deeper stages count as an attempt
-    if (
-      e.stage === "execution_attempted" ||
-      e.stage === "execution_succeeded" ||
-      e.stage === "real_output_observed"
-    ) {
+    if (e.stage === "execution_attempted" || e.stage === "execution_succeeded" || e.stage === "real_output_observed") {
       hasAttempt = true;
     }
 
@@ -136,10 +132,70 @@ export function computeActivationState(evidence: EvidenceArtifact[]): Activation
 // Used by the learning save gate — only save learnings when we have
 // concrete execution evidence, not just UI presence.
 export function isStrongExecution(e: EvidenceArtifact): boolean {
-  return (
-    e.strength === "strong" &&
-    (e.stage === "execution_succeeded" || e.stage === "real_output_observed")
-  );
+  return e.strength === "strong" && (e.stage === "execution_succeeded" || e.stage === "real_output_observed");
+}
+
+// ============================================
+// Interactivity analysis — classifies page interactive elements
+// ============================================
+// Used by the Judge to detect "stale UI" pages that show hardcoded content
+// with no way to fill inputs, DO actions, or connect wallets.
+// The refs Map from extractDOM() already has every interactive element's role.
+// We classify each into three buckets:
+//   - INPUT: things you can FILL (textbox, searchbox, combobox, slider, spinbutton)
+//   - ACTION: things you can DO (buttons, checkboxes, radios, switches)
+//   - NAVIGATION: things that just move between pages (link, tab, menuitem, option)
+//
+// The stale UI rule: if inputCount === 0 AND apiCallCount === 0 → it's a larp.
+// Buttons like "Mute Music" don't count — they make no API calls.
+
+// The result of analyzing a page's interactive elements.
+// Computed from the SnapshotResult.refs Map — no LLM calls, pure classification.
+export interface InteractivityAnalysis {
+  inputCount: number; // textbox, searchbox, combobox, slider, spinbutton
+  actionCount: number; // button, checkbox, radio, switch
+  navigationCount: number; // link, tab, menuitem, option
+  totalInteractive: number; // sum of all three
+}
+
+// ARIA roles that represent INPUT elements — things users FILL with data.
+// A page with zero inputs has nothing to "fill" — strongest signal of static site.
+const INPUT_ROLES = new Set(["textbox", "searchbox", "combobox", "slider", "spinbutton"]);
+
+// ARIA roles that represent ACTION elements — things users DO (not navigate).
+// Counted for context, but the stale UI rule only checks inputs + API calls.
+// A "Mute Music" button is an action, but it doesn't prove backend functionality.
+const ACTION_ROLES = new Set(["button", "checkbox", "radio", "switch"]);
+
+// ARIA roles that represent NAVIGATION — just moving between pages/tabs.
+// Not evidence of functionality. A site with only nav links is static display.
+const NAVIGATION_ROLES = new Set(["link", "tab", "menuitem", "option"]);
+
+// Compute the interactivity analysis from a refs Map (from SnapshotResult.refs).
+// No LLM calls — pure classification of the existing snapshot data.
+// Called by the orchestrator before passing evidence to the Judge.
+export function analyzeInteractivity(refs: Map<string, RefEntry>): InteractivityAnalysis {
+  let inputCount = 0;
+  let actionCount = 0;
+  let navigationCount = 0;
+
+  // Iterate every interactive element on the page and classify by role
+  for (const [, entry] of refs) {
+    if (INPUT_ROLES.has(entry.role)) {
+      inputCount++;
+    } else if (ACTION_ROLES.has(entry.role)) {
+      actionCount++;
+    } else if (NAVIGATION_ROLES.has(entry.role)) {
+      navigationCount++;
+    }
+  }
+
+  return {
+    inputCount,
+    actionCount,
+    navigationCount,
+    totalInteractive: inputCount + actionCount + navigationCount,
+  };
 }
 
 // Deterministic analysis of the website before any LLM calls.
@@ -180,7 +236,7 @@ export interface OpusResponse {
 
 // Output from the Judge agent.
 export interface JudgeVerdict {
-  status: "verified" | "unverified" | "retry"; // The verdict
+  status: "verified" | "larp" | "retry"; // The verdict
   evidence: string; // Concise summary (under 150 chars)
   detail: string; // Nuance: "fully functional", "exists but broken", etc.
   feedback?: string; // If retry: specific instructions for the Investigator

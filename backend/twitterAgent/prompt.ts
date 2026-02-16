@@ -184,8 +184,6 @@ If there are no concrete live features:
 Return:
 { "claims": [] }`;
 
-
-
 // ============================================
 // buildUserMessage — Format bio + tweets for the LLM
 // ============================================

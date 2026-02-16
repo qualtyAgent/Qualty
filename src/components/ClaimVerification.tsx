@@ -11,8 +11,8 @@ const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
     label: "Verified",
     classes: "bg-green-500/10 text-green-400 border-green-500/20",
   },
-  unverified: {
-    label: "Unverified",
+  larp: {
+    label: "LARP",
     classes: "bg-red-500/10 text-red-400 border-red-500/20",
   },
   inconclusive: {

@@ -285,7 +285,9 @@ export async function fetchAllTweets(
 
   const dupes = searchTweets.length + timelineTweets.length - merged.length;
   if (dupes > 0) log(`Deduped: ${dupes} duplicate tweet${dupes === 1 ? "" : "s"} removed after merge`);
-  console.log(`[X] Merged: ${merged.length} unique tweets (search: ${searchTweets.length}, timeline: ${timelineTweets.length})`);
+  console.log(
+    `[X] Merged: ${merged.length} unique tweets (search: ${searchTweets.length}, timeline: ${timelineTweets.length})`,
+  );
 
   return { tweets: merged };
 }

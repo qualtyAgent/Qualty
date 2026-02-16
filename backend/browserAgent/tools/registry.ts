@@ -181,7 +181,7 @@ export const TOOLS: Anthropic.Messages.Tool[] = [
             "strong=completed workflow with real output (form submitted + result received, API returned data, feature produced result), medium=feature page/UI exists but workflow not completed, weak=marketing text or nav link only",
         },
       },
-      required: ["type", "stage", "claim_fragment", "location", "payload", "strength"],
+      required: ["type", "claim_fragment", "location", "payload", "strength"],
     },
   },
   // 11. request_guidance — escalate to Opus Advisor

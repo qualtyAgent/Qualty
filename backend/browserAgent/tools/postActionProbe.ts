@@ -17,9 +17,7 @@ import { VerifyLogger } from "../logger";
 // If the clicked element's resolved name/text contains any of these (case-insensitive),
 // the probe fires after the click settles. These are generic action verbs, not
 // domain-specific (no "mint", "swap", "stake" — those are for the LLM to handle).
-const ACTION_KEYWORDS = [
-  "set", "save", "submit", "generate", "create", "copy", "export", "connect", "start",
-];
+const ACTION_KEYWORDS = ["set", "save", "submit", "generate", "create", "copy", "export", "connect", "start"];
 
 // Check if a given label (the element's accessible name or visible text) matches
 // any of the action keywords. Uses case-insensitive substring matching.
@@ -114,7 +112,7 @@ export async function runPostActionProbe(
 
   let probe: ProbeResult;
   try {
-    probe = await page.evaluate(PROBE_JS) as ProbeResult;
+    probe = (await page.evaluate(PROBE_JS)) as ProbeResult;
   } catch (err: any) {
     vlog.log(`  [POST_ACTION_PROBE] JS execution failed: ${err.message}`);
     // Still emit execution_attempted even if probe fails — we know the click happened

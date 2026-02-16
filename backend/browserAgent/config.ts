@@ -58,10 +58,6 @@ export const STEP_TIMEOUT = 30_000;
 // Timeout for Opus API calls (advisory escalation — Opus needs more time to think).
 export const OPUS_TIMEOUT = 60_000;
 
-// Maximum number of DOM elements to extract per category in extractDOM.
-// (Legacy — kept for backward compatibility, no longer used by domSummary.ts)
-export const MAX_DOM_ELEMENTS = 50;
-
 // Maximum number of characters for the aria snapshot YAML string.
 // Large pages (e.g. DeFi dashboards with hundreds of token rows) can produce
 // enormous snapshots. We truncate to this length and append a "[truncated]" marker.
@@ -96,6 +92,14 @@ export const anthropic = new Anthropic();
 
 // Verbose logging: set VERIFY_VERBOSE=true in .env to also print to console.
 export const VERBOSE = process.env.VERIFY_VERBOSE === "true";
+
+// --- Strategist experiment ---
+// When true, skip the Strategist LLM call and pass raw preflight + learnings
+// directly to the Investigator. Saves ~$0.022 + 12 seconds per claim.
+// The Investigator already has a detailed system prompt with activation instructions,
+// input acquisition ladder, and evidence rules — it just needs the site-specific
+// context (nav links, endpoints, patterns) which preflight provides.
+export const SKIP_STRATEGIST = true;
 
 // --- Auth gate configuration ---
 // When AUTH_ENABLED is true and the detected auth type is in AUTH_TYPES_ALLOWED,

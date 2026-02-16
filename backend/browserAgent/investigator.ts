@@ -96,6 +96,7 @@ async function callOpusInputUnlock(
   snapshot: SnapshotResult,
   gate: InputGateDetection,
   vlog: VerifyLogger,
+  monitors?: PageMonitors, // Ambient console + network monitors — forwarded to executeTool for post-action probes
 ): Promise<{
   resolved: boolean; // Whether the gate was unblocked
   signal: string; // What success signal was detected
@@ -160,7 +161,9 @@ async function callOpusInputUnlock(
         return count;
       })()
     `)) as number;
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 
   // Run up to MAX_OPUS_INPUT_STEPS turns, max 3 tool calls total
   for (let opusStep = 0; opusStep < MAX_OPUS_INPUT_STEPS; opusStep++) {
@@ -245,6 +248,7 @@ async function callOpusInputUnlock(
         evidence,
         latestSnapshot.refs,
         vlog,
+        monitors, // Forward monitors so Opus-driven clicks get post-action probes
       );
 
       opusToolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: result.text });
@@ -290,11 +294,11 @@ async function callOpusInputUnlock(
     const buttonsEnabled = disabledAfter < initialDisabledCount;
 
     // Check for new strong evidence emitted during the Opus tools
-    const newStrongEvidence = evidence.slice(evidenceCountBefore).some(
-      (e) =>
-        (e.stage === "real_output_observed" || e.stage === "execution_succeeded") &&
-        e.strength === "strong",
-    );
+    const newStrongEvidence = evidence
+      .slice(evidenceCountBefore)
+      .some(
+        (e) => (e.stage === "real_output_observed" || e.stage === "execution_succeeded") && e.strength === "strong",
+      );
 
     if (urlChanged) {
       signal = `URL changed: ${urlBefore} → ${urlAfter}`;
@@ -390,9 +394,7 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VerifyLogger):
   //   so we require at least 2 corroborating signals.
   if (activation.hasCapability && activation.hasAttempt && activation.hasSuccessOrRealOutput) {
     const strongSuccess = evidence.filter(
-      (e) =>
-        e.strength === "strong" &&
-        (e.stage === "execution_succeeded" || e.stage === "real_output_observed"),
+      (e) => e.strength === "strong" && (e.stage === "execution_succeeded" || e.stage === "real_output_observed"),
     );
 
     if (strongSuccess.length >= 2) {
@@ -667,7 +669,9 @@ export async function runInvestigatorLoop(
         // If not, skip Opus and proceed to Judge with current evidence.
         const claimRemainingMs = claimTimeout - (Date.now() - claimStartTime);
         if (claimRemainingMs < OPUS_TIMEOUT) {
-          vlog.log(`[SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining (need ${OPUS_TIMEOUT / 1000}s)`);
+          vlog.log(
+            `[SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining (need ${OPUS_TIMEOUT / 1000}s)`,
+          );
           break; // Proceed to Judge with current evidence
         }
 
@@ -904,7 +908,7 @@ export async function runInvestigatorLoop(
           // detect changes caused by our actions (not pre-existing elements).
           let preDisabledCount = 0;
           try {
-            preDisabledCount = await page.evaluate(`
+            preDisabledCount = (await page.evaluate(`
               (() => {
                 let count = 0;
                 document.querySelectorAll("button").forEach(btn => {
@@ -912,17 +916,26 @@ export async function runInvestigatorLoop(
                 });
                 return count;
               })()
-            `) as number;
-          } catch { /* ignore */ }
+            `)) as number;
+          } catch {
+            /* ignore */
+          }
           const preToastCount = await capturePreUnlockState(page);
           const preUrl = page.url();
 
           // Execute type_text deterministically — no LLM call needed
-          vlog.log(`[FAST_PATH] deterministic action: type_text ${gate.textboxRef} value="${resolution.value.slice(0, 40)}..."`);
+          vlog.log(
+            `[FAST_PATH] deterministic action: type_text ${gate.textboxRef} value="${resolution.value.slice(0, 40)}..."`,
+          );
           const typeResult = await executeTool(
-            page, context, "type_text",
+            page,
+            context,
+            "type_text",
             { ref: gate.textboxRef, text: resolution.value },
-            evidence, currentSnapshot?.refs ?? new Map(), vlog, monitors,
+            evidence,
+            currentSnapshot?.refs ?? new Map(),
+            vlog,
+            monitors,
           );
 
           // If type succeeded, click buttons in order: submit first (if present), then CTA.
@@ -932,11 +945,18 @@ export async function runInvestigatorLoop(
 
           if (typeSucceeded && resolution.submitRef) {
             // Step 1: Click the intermediate submit button (e.g., "Set Token")
-            vlog.log(`[FAST_PATH] deterministic action: click submit ${resolution.submitRef} ("${resolution.submitLabel}")`);
+            vlog.log(
+              `[FAST_PATH] deterministic action: click submit ${resolution.submitRef} ("${resolution.submitLabel}")`,
+            );
             const submitResult = await executeTool(
-              page, context, "click",
+              page,
+              context,
+              "click",
               { ref: resolution.submitRef },
-              evidence, currentSnapshot?.refs ?? new Map(), vlog, monitors,
+              evidence,
+              currentSnapshot?.refs ?? new Map(),
+              vlog,
+              monitors,
             );
 
             // Update snapshot after submit click
@@ -955,9 +975,14 @@ export async function runInvestigatorLoop(
             // If submit was clicked first, the CTA should now be enabled.
             vlog.log(`[FAST_PATH] deterministic action: click CTA ${resolution.ctaRef} ("${resolution.ctaLabel}")`);
             const clickResult = await executeTool(
-              page, context, "click",
+              page,
+              context,
+              "click",
               { ref: resolution.ctaRef },
-              evidence, currentSnapshot?.refs ?? new Map(), vlog, monitors,
+              evidence,
+              currentSnapshot?.refs ?? new Map(),
+              vlog,
+              monitors,
             );
 
             // Update snapshot if click returned one (stale-ref recovery)
@@ -981,7 +1006,14 @@ export async function runInvestigatorLoop(
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
             const unlockResult = await callOpusInputUnlock(
-              page, context, claim, evidence, currentSnapshot!, gate, vlog,
+              page,
+              context,
+              claim,
+              evidence,
+              currentSnapshot!,
+              gate,
+              vlog,
+              monitors,
             );
 
             // Track Opus tokens
@@ -1003,24 +1035,26 @@ export async function runInvestigatorLoop(
               // fast path injection below. Without this, the LLM doesn't know what
               // Opus did and may redo the same actions.
               const opusEvidence = evidence.slice(preGateEvidenceCount);
-              const opusEvidenceSummary = opusEvidence.length > 0
-                ? opusEvidence.map((e) =>
-                    `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`,
-                  ).join("\n")
-                : "- No output evidence captured yet";
+              const opusEvidenceSummary =
+                opusEvidence.length > 0
+                  ? opusEvidence.map((e) => `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`).join("\n")
+                  : "- No output evidence captured yet";
 
-              messages.push({ role: "user", content: [
-                "[INPUT GATE RESOLVED VIA OPUS — do not repeat these actions]",
-                `Input field "${gate.textboxName}" was filled and submitted.`,
-                "",
-                "Evidence captured:",
-                opusEvidenceSummary,
-                "",
-                "Continue verifying from the current page state.",
-                "- If a URL was copied, open it and check that real content is displayed",
-                "- If output appeared on the page, confirm it contains actual data",
-                "- Report final evidence based on what you observe",
-              ].join("\n") });
+              messages.push({
+                role: "user",
+                content: [
+                  "[INPUT GATE RESOLVED VIA OPUS — do not repeat these actions]",
+                  `Input field "${gate.textboxName}" was filled and submitted.`,
+                  "",
+                  "Evidence captured:",
+                  opusEvidenceSummary,
+                  "",
+                  "Continue verifying from the current page state.",
+                  "- If a URL was copied, open it and check that real content is displayed",
+                  "- If output appeared on the page, confirm it contains actual data",
+                  "- Report final evidence based on what you observe",
+                ].join("\n"),
+              });
               vlog.log(`[OPUS_PATH] injected context message for LLM (${opusEvidence.length} evidence items)`);
             }
           }
@@ -1034,25 +1068,20 @@ export async function runInvestigatorLoop(
           // post-action probe results) and include them in the summary so the LLM
           // knows exactly what outputs were already observed.
           const fastPathEvidence = evidence.slice(preGateEvidenceCount);
-          const evidenceSummary = fastPathEvidence.length > 0
-            ? fastPathEvidence.map((e) =>
-                `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`,
-              ).join("\n")
-            : "- No output evidence captured yet";
+          const evidenceSummary =
+            fastPathEvidence.length > 0
+              ? fastPathEvidence.map((e) => `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`).join("\n")
+              : "- No output evidence captured yet";
 
           // Build action summary lines (generic — no site-specific terms)
           const actionLines: string[] = [
             `Typed "${resolution.value.slice(0, 50)}" into "${gate.textboxName}" (${gate.textboxRef})`,
           ];
           if (resolution.submitRef) {
-            actionLines.push(
-              `Clicked "${resolution.submitLabel}" (${resolution.submitRef}) — value submitted`,
-            );
+            actionLines.push(`Clicked "${resolution.submitLabel}" (${resolution.submitRef}) — value submitted`);
           }
           if (resolution.ctaRef) {
-            actionLines.push(
-              `Clicked "${resolution.ctaLabel}" (${resolution.ctaRef})`,
-            );
+            actionLines.push(`Clicked "${resolution.ctaLabel}" (${resolution.ctaRef})`);
           }
           actionLines.push(
             unlocked
@@ -1095,8 +1124,10 @@ export async function runInvestigatorLoop(
     ) {
       vlog.log("Activation stall: capability found but no execution attempt after 3 steps — auto-requesting guidance");
       guidanceRequested = true;
-      guidanceTried = "Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted";
-      guidanceStuckReason = "Feature page found but cannot determine how to trigger/test the feature with available inputs";
+      guidanceTried =
+        "Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted";
+      guidanceStuckReason =
+        "Feature page found but cannot determine how to trigger/test the feature with available inputs";
       break;
     }
 

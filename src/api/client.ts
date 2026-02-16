@@ -46,7 +46,7 @@ export interface TwitterAnalysis {
   cost?: CostBreakdown; // Per-check cost breakdown (present when APIs were called)
 }
 
-export type ClaimStatus = "verified" | "unverified" | "inconclusive";
+export type ClaimStatus = "verified" | "larp" | "inconclusive";
 
 export interface ClaimVerification {
   claim: string;
