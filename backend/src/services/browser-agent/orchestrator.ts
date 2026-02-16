@@ -8,7 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { BrowserContext, Page } from 'playwright';
 
-import { closePage, getPage } from '../browser';
+import { closePage, getPage } from '../browser/browser.runtime';
 import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
 import {
   BASE_STEPS,

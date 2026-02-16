@@ -5,7 +5,7 @@
 // and the LogFn callback type used across all twitter agent files.
 
 // Import shared types from the backend root
-import { ExtractedClaim } from '../types';
+import { ExtractedClaim } from '../../types/twitter';
 
 // ============================================
 // SocialData API response types
@@ -67,14 +67,3 @@ export interface ModelResult {
   inputTokens: number;
   outputTokens: number;
 }
-
-// ============================================
-// Logging callback type
-// ============================================
-
-// Optional log callback — when provided, analyzeTwitter sends progress
-// updates that the server can stream to the frontend via SSE.
-export type LogFn = (message: string) => void;
-
-// No-op logger used when no callback is provided (keeps code clean).
-export const noop: LogFn = () => {};

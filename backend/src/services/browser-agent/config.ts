@@ -5,6 +5,7 @@
 // Imported by every other module in browserAgent3/.
 
 import Anthropic from '@anthropic-ai/sdk';
+import { existsSync } from 'fs';
 import path from 'path';
 
 // --- Step budgets ---
@@ -81,8 +82,12 @@ export const OPUS_OUTPUT_COST = 75;
 export const MAX_LEARNINGS = 50;
 
 // Path to the learnings JSON file (persists across runs).
-// __dirname at runtime = dist/browserAgent/, so go up two levels to repo root, then into backend/data/.
-export const LEARNINGS_FILE = path.resolve(__dirname, '..', '..', 'backend', 'data', 'browser-agent-learnings.json');
+const learningsCandidates = [
+  path.resolve(process.cwd(), 'data', 'browser-agent-learnings.json'),
+  path.resolve(process.cwd(), 'backend', 'data', 'browser-agent-learnings.json'),
+];
+export const LEARNINGS_FILE =
+  learningsCandidates.find((candidate) => existsSync(path.dirname(candidate))) ?? learningsCandidates[0];
 
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();

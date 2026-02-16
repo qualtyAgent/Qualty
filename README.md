@@ -13,7 +13,7 @@ On-demand larp detector for Solana tokens. Paste a contract address, get a domai
 ### Request Flow
 
 ```
-React UI → GET /api/check/:address → Express backend
+React UI → GET /api/v1/tokens/:address/check → NestJS backend
   1. Fetch token data from DexScreener API (pick highest-liquidity pair)
   2. Classify website domain via runTier1() blocklists
   3. If X/Twitter linked → fetch profile + tweets → Claude claim extraction
@@ -56,7 +56,7 @@ LarpScan includes an experimental browser agent that can visit a project's websi
 | Layer | Technology |
 |---|---|
 | Frontend | React 19, Vite 7, Tailwind CSS v4, TypeScript |
-| Backend | Express 4, TypeScript (ES2022), Node.js |
+| Backend | NestJS 11 (Express adapter), TypeScript (ES2022), Node.js |
 | AI | Claude (claim extraction + browser agent) |
 | APIs | DexScreener (token data), SocialData (X/Twitter data) |
 | Browser Automation | Playwright (Chromium) |
@@ -90,7 +90,7 @@ SOCIALDATA_API_KEY=your_socialdata_api_key
 ANTHROPIC_API_KEY=your_anthropic_api_key
 
 # Optional
-PORT=3000                # Express server port (default: 3000)
+PORT=3000                # Nest server port (default: 3000)
 ```
 
 - Without `SOCIALDATA_API_KEY` — X/Twitter analysis is skipped, you still get DexScreener data + domain check
@@ -106,11 +106,15 @@ Get your API keys:
 From the repo root:
 
 ```bash
-npm run dev          # Start both servers: Express (3000) + Vite (5173)
-npm run server:dev   # Start Express backend only (via tsx)
+npm run dev          # Start both servers: Nest (3000) + Vite (5173)
+npm run server:dev   # Start Nest backend only (via tsx)
 npm run client:dev   # Start Vite React frontend only
-npm run build        # Compile TypeScript backend + Vite React frontend
-npm start            # Run production build from dist/index.js
+npm run build        # Build backend and frontend (separate artifacts)
+npm run build:backend
+npm run build:frontend
+npm start            # Alias for backend production start
+npm run server:start # Start backend production server only
+npm run client:start # Preview frontend production build only
 npm run lint         # Lint both frontend and backend
 npm run lint:fix     # Lint and auto-fix both
 npm run format       # Format both with Prettier
@@ -125,27 +129,28 @@ npm run dev
 
 This starts two servers concurrently:
 - **Vite** on `http://localhost:5173` — serves the React frontend with hot reload
-- **Express** on `http://localhost:3000` — API server
+- **NestJS** on `http://localhost:3000` — API server
 
-Vite proxies all `/api/*` requests to Express, so you access the app at `http://localhost:5173` during development.
+Frontend calls the backend directly using `VITE_API_BASE_URL` (default: `http://localhost:3000/api/v1`), so you access the app at `http://localhost:5173` during development.
 
 ### Production
 
 ```bash
-npm run build
-npm start
+npm run build:backend
+npm run server:start
 ```
 
-- `npm run build` runs `tsc` (backend → `dist/`) and `vite build` (frontend → `dist/client/`)
-- `npm start` runs `node dist/index.js` — Express serves the frontend from `dist/client/` and handles API requests
-- Access the app at `http://localhost:3000`
+- Backend is fully standalone and only serves API routes
+- Backend build output: `backend/dist`
+- Frontend build output: `frontend/dist`
+- Backend default URL: `http://localhost:3000`
 
 ## Project Structure
 
 ```
 larpscan/
 ├── package.json                # Root — convenience scripts, concurrently
-├── backend/                    # Express server (independent service)
+├── backend/                    # NestJS server (independent service)
 │   ├── package.json            # Backend dependencies and scripts
 │   ├── package-lock.json
 │   ├── tsconfig.json           # TypeScript config (ES2022, strict)
@@ -154,40 +159,46 @@ larpscan/
 │   ├── .prettierrc             # Prettier (single quotes, 120 width)
 │   ├── .gitignore              # Ignores node_modules/, logs/, data/, .env
 │   ├── .env                    # API keys (not committed)
-│   ├── index.ts                # Server entry — routes, DexScreener fetch, SSE streaming
-│   ├── domainCheck.ts          # runTier1() — domain classification against blocklists
-│   ├── types.ts                # Shared TypeScript interfaces (Token, TwitterAnalysis, etc.)
-│   ├── browser.ts              # Playwright browser singleton (lazy-launched Chromium)
-│   ├── twitterAgent/           # X/Twitter claim extraction pipeline
-│   │   ├── index.ts            # analyzeTwitter() entry point
-│   │   ├── config.ts           # API keys, cost rates
-│   │   ├── types.ts            # Agent-specific types
-│   │   ├── socialData.ts       # SocialData API integration
-│   │   ├── scoring.ts          # Tweet processing
-│   │   ├── prompt.ts           # Claude prompt template
-│   │   └── utils.ts            # Utilities
-│   ├── browserAgent/           # Multi-agent browser verification
-│   │   ├── orchestrator.ts     # Pipeline: Preflight → Strategist → Investigator → Judge
-│   │   ├── agents.ts           # Strategist + Judge prompts and LLM calls
-│   │   ├── investigator.ts     # Browser-driving agent with tool-use loop
-│   │   ├── preflight.ts        # HTTP pre-checks before browser launch
-│   │   ├── learnings.ts        # Cross-claim knowledge transfer
-│   │   ├── config.ts           # Step limits, timeouts, LLM cost rates
-│   │   ├── logger.ts           # Structured logging utility
-│   │   ├── types.ts            # Agent-specific type definitions
-│   │   ├── tools/              # Playwright tool implementations
-│   │   └── utils/              # Helper utilities
+│   ├── dist/                   # Compiled backend JS output
+│   ├── src/
+│   │   ├── main.ts             # Nest bootstrap, global pipes + filters
+│   │   ├── app.module.ts       # Nest module wiring (controllers/providers)
+│   │   ├── controllers/
+│   │   │   ├── token-check.controller.ts   # GET /api/v1/tokens/:address/check
+│   │   │   └── browser-verifications.controller.ts # POST /api/v1/browser-verifications
+│   │   ├── validators/
+│   │   │   ├── token-check.dto.ts          # DTO for :address param
+│   │   │   └── browser-verification.dto.ts # DTOs for browser-verifications body
+│   │   ├── services/
+│   │   │   ├── browser/                    # Shared browser infrastructure (cross-agent)
+│   │   │   │   ├── browser.runtime.ts      # Playwright browser singleton runtime
+│   │   │   │   └── browser-lifecycle.service.ts # Shutdown hook that closes Chromium
+│   │   │   ├── token-check.service.ts      # Main pipeline orchestration
+│   │   │   ├── token-metadata.service.ts   # DexScreener + pump.fun fetch logic
+│   │   │   ├── twitter-agent/              # Twitter agent (SocialData + Claude)
+│   │   │   └── browser-agent/              # Browser agent (Playwright + Claude)
+│   │   ├── types/
+│   │   │   ├── token.ts                    # Shared token metadata type
+│   │   │   ├── twitter.ts                  # Shared X/Twitter analysis types
+│   │   │   └── verification.ts             # Shared browser verification types
+│   │   └── utils/
+│   │       ├── domain.ts                   # runTier1() domain classification
+│   │       ├── sse.ts                      # SSE helper + withSse() error wrapper
+│   │       ├── global-exception.filter.ts  # Global error handler (non-SSE routes)
+│   │       ├── api-validation.pipe.ts      # Global DTO validation + error formatting
+│   │       └── twitter.ts                  # twitter URL/handle helpers
 │   ├── logs/                   # Browser agent verification logs (not committed)
 │   └── data/                   # Persistent data (learnings JSON, not committed)
 ├── frontend/                   # React app (independent service)
 │   ├── package.json            # Frontend dependencies and scripts
 │   ├── package-lock.json
 │   ├── tsconfig.json           # TypeScript config (ESNext, JSX, noEmit)
-│   ├── vite.config.ts          # Vite — React plugin, Tailwind v4, API proxy
+│   ├── vite.config.ts          # Vite — React plugin + Tailwind v4
 │   ├── eslint.config.js        # ESLint (React hooks, browser globals)
 │   ├── .prettierrc             # Prettier (double quotes, Tailwind plugin)
 │   ├── .gitignore              # Ignores node_modules/, .env
 │   ├── index.html              # Vite HTML entry point
+│   ├── dist/                   # Production frontend bundle
 │   └── src/
 │       ├── App.tsx             # Main page — form, state, SSE log, results
 │       ├── main.tsx            # React entry point
@@ -201,15 +212,13 @@ larpscan/
 │       │   └── DomainBadge.tsx  # Domain quality badge (Custom/Developer/Rejected)
 │       ├── constants/
 │       │   └── api.ts          # API URL constants
-│       └── utils.ts            # Display helpers (cleanUrl, shortenAddress, formatUsd)
-└── dist/                       # Build output (not committed)
-    ├── *.js                    # Compiled backend
-    └── client/                 # Vite-built frontend
+│       └── utils/
+│           └── string.ts       # Display helpers (cleanUrl, shortenAddress, formatUsd)
 ```
 
 ## API Endpoints
 
-### `GET /api/check/:address`
+### `GET /api/v1/tokens/:address/check`
 
 Main endpoint. Accepts a Solana token contract address or an X/Twitter URL. Returns results via Server-Sent Events (SSE).
 
@@ -219,7 +228,7 @@ Main endpoint. Accepts a Solana token contract address or an X/Twitter URL. Retu
 
 **Example:**
 ```bash
-curl -N http://localhost:3000/api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump
+curl -N http://localhost:3000/api/v1/tokens/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump/check
 ```
 
 **Response data shape:**
@@ -263,7 +272,7 @@ curl -N http://localhost:3000/api/check/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofE
 }
 ```
 
-### `POST /api/test-verify`
+### `POST /api/v1/browser-verifications`
 
 Testing endpoint for the browser verification agent. Bypasses the full token check pipeline.
 

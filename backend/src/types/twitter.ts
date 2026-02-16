@@ -1,17 +1,3 @@
-export interface Token {
-  address: string;
-  name: string;
-  symbol: string;
-  image: string;
-  website: string;
-  websites: { url: string; label: string }[];
-  twitter?: string;
-  telegram?: string;
-  marketCap: number;
-  liquidity: number;
-  dexUrl: string;
-}
-
 // Cost breakdown for a single token check.
 // Tracks how much each API call cost so we can display it in the frontend.
 export interface CostBreakdown {
@@ -36,28 +22,4 @@ export interface TwitterAnalysis {
   claims: ExtractedClaim[]; // Sonnet-extracted claims with verification instructions
   tweetsUsed?: string[]; // All tweets sent to the LLM for claim extraction
   cost?: CostBreakdown; // Per-check cost breakdown (only present when APIs were called)
-}
-
-// Input to the browser verification agent — pairs a short claim label
-// with a navigation hint so the agent knows WHAT to look for and WHERE.
-export interface VerifyClaim {
-  claim: string; // Short label, e.g. "Token swap aggregator"
-  verify: string; // Navigation hint, e.g. "Click Swap in nav, check for token input fields"
-}
-
-export type ClaimStatus = 'verified' | 'larp' | 'inconclusive';
-
-export interface ClaimVerification {
-  claim: string;
-  status: ClaimStatus;
-  evidence: string;
-}
-
-export interface VerificationResult {
-  verified: ClaimVerification[];
-  stepsUsed: number;
-  totalTimeMs: number;
-  apiCost?: number; // Total LLM API cost in dollars
-  llmCalls?: number; // Number of LLM roundtrips
-  error?: string;
 }

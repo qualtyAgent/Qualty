@@ -8,6 +8,7 @@
 // SocialData is a paid API that provides X/Twitter data —
 // user profiles, tweets, and search results. It charges per item returned.
 
+import { LogFn } from '../../types/common';
 import {
   FALLBACK_MAX_PAGES,
   FETCH_TIMEOUT,
@@ -16,7 +17,7 @@ import {
   SOCIALDATA_API,
   SOCIALDATA_KEY,
 } from './config';
-import { FetchResult, LogFn, SocialDataPage, SocialDataTweet, SocialDataUser } from './types';
+import { FetchResult, SocialDataPage, SocialDataTweet, SocialDataUser } from './types';
 import { withRetry } from './utils';
 
 // ============================================

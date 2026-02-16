@@ -14,12 +14,12 @@
 //   7. Return structured TwitterAnalysis result
 
 // Config constants
-import { CostBreakdown, TwitterAnalysis } from '../types';
+import { LogFn, noop } from '../../types/common';
+import { CostBreakdown, TwitterAnalysis } from '../../types/twitter';
 import { SOCIALDATA_COST_PER_ITEM, SOCIALDATA_KEY, SONNET_INPUT_RATE, SONNET_OUTPUT_RATE } from './config';
 import { buildUserMessage, extractClaimsWithModel } from './prompt';
 import { processTweets } from './scoring';
 import { fetchAllTweets, fetchProfile } from './socialData';
-import { LogFn, noop } from './types';
 import { extractHandle } from './utils';
 
 // ============================================

@@ -31,7 +31,7 @@ const App: React.FC = () => {
   const [testClaims, setTestClaims] = useState("");
   const [testResult, setTestResult] = useState<{ verification?: any; error?: string } | null>(null);
 
-  // Structured claims from the X claims output — when set, the test-verify form
+  // Structured claims from the X claims output — when set, the browser verification form
   // uses these objects (with proper verify hints) instead of parsing the textarea.
   // Set by the "Send to Browser Agent" button in TwitterClaims.
   const [structuredClaims, setStructuredClaims] = useState<{ claim: string; verify: string }[] | null>(null);
@@ -230,17 +230,17 @@ Check if there is a staking or yield farming feature
 Verify the site has a working bridge between chains`}
                 rows={5}
                 required
-                className="input-glow bg-surface-2 focus:border-brand/40 resize-none rounded-xl border
-                  border-white/[0.08] px-4 py-3 text-sm leading-relaxed text-white placeholder-gray-500 transition-all
-                  duration-200 focus:outline-none"
+                className="input-glow bg-surface-2 focus:border-brand/40 resize-none rounded-xl border border-white/8
+                  px-4 py-3 text-sm leading-relaxed text-white placeholder-gray-500 transition-all duration-200
+                  focus:outline-none"
               />
             )}
             <button
               type="submit"
               disabled={loading}
               className="btn-glow bg-brand self-end rounded-xl px-6 py-3 text-sm font-semibold text-white transition-all
-                duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/[0.06]
-                disabled:text-gray-500 disabled:shadow-none"
+                duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/6 disabled:text-gray-500
+                disabled:shadow-none"
             >
               {loading ? "Testing..." : "Test"}
             </button>
@@ -250,8 +250,8 @@ Verify the site has a working bridge between chains`}
         {/* === Error message === */}
         {error && (
           <div
-            className="animate-fade-in mb-4 rounded-xl border border-red-500/20 bg-red-500/[0.08] p-4 text-center
-              text-sm text-red-400"
+            className="animate-fade-in mb-4 rounded-xl border border-red-500/20 bg-red-500/8 p-4 text-center text-sm
+              text-red-400"
           >
             {error}
           </div>

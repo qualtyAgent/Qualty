@@ -21,8 +21,8 @@ export class VerifyLogger {
     // Create a filename from the hostname and current timestamp
     const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const host = new URL(url.startsWith('http') ? url : 'https://' + url).hostname.replace(/\./g, '-');
-    // __dirname at runtime = dist/browserAgent/, so go up two levels to repo root, then into backend/logs/
-    const logsDir = path.resolve(__dirname, '..', '..', 'backend', 'logs');
+    const logsCandidates = [path.resolve(process.cwd(), 'logs'), path.resolve(process.cwd(), 'backend', 'logs')];
+    const logsDir = logsCandidates.find((candidate) => fs.existsSync(candidate)) ?? logsCandidates[0];
     if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir, { recursive: true });
     this.file = path.join(logsDir, `verify-v3-${host}-${ts}.log`);
     this.startTime = Date.now();

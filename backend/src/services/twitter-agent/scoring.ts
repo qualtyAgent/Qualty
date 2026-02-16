@@ -4,7 +4,8 @@
 // Extracts raw text from all fetched tweets (RTs, quotes, short tweets
 // included) and passes them through to the LLM with no filtering or scoring.
 
-import { LogFn, SocialDataTweet } from './types';
+import { LogFn } from '../../types/common';
+import { SocialDataTweet } from './types';
 
 // ============================================
 // processTweets — Extract text from all tweets

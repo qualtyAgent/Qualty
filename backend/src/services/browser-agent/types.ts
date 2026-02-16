@@ -6,7 +6,7 @@
 // are imported from the top-level types.ts.
 
 // Types shared across the verification system
-import { ClaimStatus, ClaimVerification, VerificationResult, VerifyClaim } from '../types';
+import { ClaimStatus, ClaimVerification, VerificationResult, VerifyClaim } from '../../types/verification';
 
 // Re-export shared types so other v3 modules can import from one place
 export type { ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult };

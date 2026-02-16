@@ -5,7 +5,7 @@ import { CostBreakdown, ExtractedClaim, TwitterAnalysis } from "../api/client";
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
   // Optional: when provided, shows a "Send to Browser Agent" button that
-  // passes the structured claims (with verify hints) to the test-verify UI.
+  // passes the structured claims (with verify hints) to the browser verification UI.
   onSendToAgent?: (claims: { claim: string; verify: string }[], website: string) => void;
   // The token's website URL — needed to pre-fill the browser agent test form.
   website?: string;
@@ -135,7 +135,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
             {copied === "text" ? "Copied!" : "Copy Claims"}
           </button>
 
-          {/* Copy the claims as JSON — formatted for the test-verify endpoint */}
+          {/* Copy the claims as JSON — formatted for the browser verification endpoint */}
           <button
             onClick={() => {
               const claimsJson = twitter.claims.map((c) => ({ claim: c.claim, verify: c.verify }));

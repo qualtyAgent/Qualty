@@ -5,7 +5,7 @@
 // the message builder, and the function that calls Claude and parses
 // the response into validated ExtractedClaim objects.
 
-import { ExtractedClaim } from '../types';
+import { ExtractedClaim } from '../../types/twitter';
 import { anthropic, LLM_TIMEOUT } from './config';
 import { ModelResult, RawClaim } from './types';
 import { withRetry } from './utils';

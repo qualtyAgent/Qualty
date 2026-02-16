@@ -1,4 +1,4 @@
-import { API_BASE } from "../constants/api";
+import { API_BASE_URL } from "../constants/api";
 
 export interface Token {
   address: string;
@@ -76,6 +76,100 @@ export interface TestVerifyResult {
   error?: string;
 }
 
+// ====================================================================
+// SSE-backed API client
+// ====================================================================
+// All backend endpoints stream responses as Server-Sent Events (SSE).
+// Each SSE message is a JSON object with a `type` field:
+//   - "log"    → progress update  (forwarded to an optional onLog callback)
+//   - "result" → final payload    (returned as the resolved value)
+//
+// `sseRequest` encapsulates the shared fetch + SSE-reading logic so
+// individual endpoint functions only need to describe *what* to call,
+// not *how* to consume the stream.
+// ====================================================================
+
+// Options accepted by every SSE request.
+// `onLog` is optional — when provided, every "log" event from the
+// backend is forwarded to it so the UI can display live progress.
+interface SseRequestOptions {
+  onLog?: (message: string) => void;
+}
+
+// Send a request to `path` (relative to API_BASE_URL) and consume the
+// SSE stream, returning the final "result" payload typed as `T`.
+//
+// How it works:
+//   1. Fire a fetch with the supplied RequestInit (method, body, etc.).
+//   2. If the response isn't OK or has no body, parse the JSON error.
+//   3. Otherwise read the body as an SSE stream line-by-line:
+//      - "log" events are forwarded to `onLog`.
+//      - The first "result" event is captured and returned.
+//   4. After the stream ends, throw if no result was received.
+const sseRequest = async <T>(
+  path: string,
+  fetchOptions: RequestInit = {},
+  { onLog }: SseRequestOptions = {},
+): Promise<T> => {
+  const res = await fetch(`${API_BASE_URL}${path}`, fetchOptions);
+
+  // If the response failed or has no streamable body, fall back to
+  // plain JSON parsing so we can surface the server's error message.
+  if (!res.ok || !res.body) {
+    const data = await res.json();
+    throw new Error(data.error || `Request to ${path} failed`);
+  }
+
+  // Read the SSE stream line by line using a ReadableStream reader.
+  // SSE format: "data: {json}\n\n" — we parse each JSON payload and
+  // dispatch log events to the UI or capture the final result.
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: T | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    // Append the new chunk to our buffer and process complete lines.
+    // SSE messages end with \n\n, so we split on newline boundaries.
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+
+    // Keep the last (possibly incomplete) line in the buffer for the
+    // next chunk — everything before it is a complete line.
+    buffer = lines.pop() || "";
+
+    for (const line of lines) {
+      // SSE lines start with "data: " — skip anything else (blank
+      // lines, comments, etc.) and strip the prefix to get raw JSON.
+      if (!line.startsWith("data: ")) continue;
+
+      try {
+        const event = JSON.parse(line.slice(6));
+
+        if (event.type === "log" && onLog) {
+          // Progress update — forward to the UI callback
+          onLog(event.message);
+        } else if (event.type === "result") {
+          // Final result — store it to return after the stream ends
+          result = event.data as T;
+        }
+      } catch {
+        // Skip malformed JSON lines (shouldn't happen but be safe)
+      }
+    }
+  }
+
+  if (!result) throw new Error("No result received from server");
+  return result;
+};
+
+// ====================================================================
+// Public endpoint functions
+// ====================================================================
+
 // Test the browser agent directly by passing a website URL and claim instructions.
 // Bypasses the full token check pipeline — useful for isolated agent testing.
 //
@@ -88,100 +182,27 @@ export const testVerify = async (
   claims: (string | { claim: string; verify: string })[],
   onLog?: (message: string) => void,
 ): Promise<TestVerifyResult> => {
-  const res = await fetch(`${API_BASE}/test-verify`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url, claims }),
-  });
-
-  if (!res.ok || !res.body) {
-    const data = await res.json();
-    throw new Error(data.error || "Test verify failed");
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let result: TestVerifyResult | null = null;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-
-    for (const line of lines) {
-      if (!line.startsWith("data: ")) continue;
-      try {
-        const event = JSON.parse(line.slice(6));
-        if (event.type === "log" && onLog) onLog(event.message);
-        else if (event.type === "result") result = event.data;
-      } catch {}
-    }
-  }
-
-  if (!result) throw new Error("No result received");
-  return result;
+  return sseRequest<TestVerifyResult>(
+    "/browser-verifications",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, claims }),
+    },
+    { onLog },
+  );
 };
 
 // Check a token by streaming SSE events from the backend.
 // The backend sends "log" events (progress updates) and a final "result" event.
 // onLog is called for each progress message so the UI can show live updates.
 export const checkToken = async (address: string, onLog?: (message: string) => void): Promise<CheckResult> => {
-  const res = await fetch(`${API_BASE}/check/${encodeURIComponent(address)}`);
+  const result = await sseRequest<CheckResult>(`/tokens/${encodeURIComponent(address)}/check`, {}, { onLog });
 
-  // If the response failed or isn't SSE, fall back to JSON parsing.
-  // Check res.ok first — a 500 error with a body would otherwise fall
-  // through to the SSE reader and produce a confusing "No result" error.
-  if (!res.ok || !res.body) {
-    const data = await res.json();
-    if (data.error && !data.token) throw new Error(data.error);
-    return data as CheckResult;
-  }
-
-  // Read the SSE stream line by line using a ReadableStream reader.
-  // SSE format: "data: {json}\n\n" — we parse each JSON payload and
-  // dispatch log events to the UI or resolve the final result.
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let result: CheckResult | null = null;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    // Append the new chunk to our buffer and process complete lines.
-    // SSE messages end with \n\n, so we split on that boundary.
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-
-    // Keep the last incomplete line in the buffer for the next chunk
-    buffer = lines.pop() || "";
-
-    for (const line of lines) {
-      // SSE lines start with "data: " — strip the prefix to get the JSON
-      if (!line.startsWith("data: ")) continue;
-      const json = line.slice(6);
-
-      try {
-        const event = JSON.parse(json);
-
-        if (event.type === "log" && onLog) {
-          // Progress update — forward to the UI
-          onLog(event.message);
-        } else if (event.type === "result") {
-          // Final result — store it to return after the stream ends
-          result = event.data as CheckResult;
-        }
-      } catch {
-        // Skip malformed JSON lines (shouldn't happen but be safe)
-      }
-    }
-  }
-
-  if (!result) throw new Error("No result received from server");
+  // Surface server-side errors that come back inside the result payload
+  // (e.g. token not found) — only throw when there's no token data at all,
+  // since partial results (token + error) are still useful to display.
   if (result.error && !result.token) throw new Error(result.error);
+
   return result;
 };
