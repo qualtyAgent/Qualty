@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
+import { HealthController } from './controllers/health.controller';
 import { MetricsController } from './controllers/metrics.controller';
 import { ClaimsController } from './controllers/claims.controller';
 import { VerificationsController } from './controllers/verifications.controller';
@@ -19,7 +20,7 @@ import { VerificationsService } from './services/verifications.service';
     }),
     PersistenceModule,
   ],
-  controllers: [ClaimsController, MetricsController, VerificationsController],
+  controllers: [ClaimsController, HealthController, MetricsController, VerificationsController],
   providers: [ClaimsService, TokenMetadataService, TwitterAgentService, VerificationsService, BrowserLifecycleService],
 })
 export class AppModule {}

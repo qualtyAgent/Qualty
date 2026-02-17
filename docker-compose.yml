@@ -21,30 +21,5 @@ services:
       timeout: 3s
       retries: 5
 
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-      target: deps # Stop at deps stage — nest start --watch compiles on the fly
-    image: qualty-backend
-    container_name: qualty-backend
-    command: npx nest start --watch
-    ports:
-      - "3000:3000"
-    env_file:
-      - ./.env
-    environment:
-      - DB_HOST=db # Override DB_HOST to point to the db container
-      - BROWSER_VISIBLE=false # No display server in Docker
-    volumes:
-      - ./backend/src:/app/src
-      - ./backend/nest-cli.json:/app/nest-cli.json
-      - ./backend/tsconfig.json:/app/tsconfig.json
-      - ./backend/tsconfig.build.json:/app/tsconfig.build.json
-      - /app/node_modules # Anonymous volume: preserve container's platform-specific deps
-    depends_on:
-      db:
-        condition: service_healthy
-
 volumes:
   pgdata:
