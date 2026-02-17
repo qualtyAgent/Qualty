@@ -131,6 +131,31 @@ export const INTERACTIVE_ROLES = new Set([
   'option',
 ]);
 
+// --- Parallel execution ---
+// Controls the LLM request scheduler and claim pool. These two layers
+// are independent: the pool controls how many claims run at once (browser tabs),
+// the scheduler controls how many LLM API calls are in flight at once.
+
+// Maximum concurrent LLM API calls dispatched to Anthropic.
+// 2 = good throughput without burst spikes that trigger rate limits.
+// Anthropic enforces RPM (requests per minute) and TPM (tokens per minute).
+export const LLM_MAX_INFLIGHT = 2;
+
+// Minimum delay (ms) between dispatching consecutive LLM calls.
+// Smooths the request pattern to avoid burst detection.
+export const LLM_BASE_SPACING = 300;
+
+// Random jitter (ms) added to spacing (0 to this value).
+// Prevents synchronized request waves when multiple claims dispatch simultaneously.
+export const LLM_MAX_JITTER = 150;
+
+// Maximum retries on 429 (rate limit) or 5xx (server error) before giving up.
+export const LLM_MAX_RETRIES = 3;
+
+// Delay (ms) between launching parallel claim pages.
+// Prevents simultaneous page loads that could trigger bot detection.
+export const CLAIM_STAGGER_MS = 200;
+
 // --- Context pruning (investigator conversation history) ---
 // The investigator's messages array grows ~2,500 tokens per step. Without
 // pruning, step 6+ hits 17,000+ input tokens → 30+ second API responses.

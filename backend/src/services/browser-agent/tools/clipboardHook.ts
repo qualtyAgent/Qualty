@@ -11,7 +11,7 @@
 
 import { Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 
 // Check if a click target label contains "Copy" (case-insensitive).
 // Used to decide whether to inject the clipboard hook before clicking.
@@ -22,7 +22,7 @@ export function isCopyAction(label: string): boolean {
 // Inject the clipboard.writeText monkeypatch BEFORE a Copy click.
 // Stores the last written string in window.__lastCopiedText so we can
 // read it after the click without needing clipboard read permissions.
-export async function injectClipboardHook(page: Page, vlog: VerifyLogger): Promise<void> {
+export async function injectClipboardHook(page: Page, vlog: VLog): Promise<void> {
   vlog.log('  [CLIPBOARD_HOOK_ENABLED] injecting writeText interceptor');
   try {
     await page.evaluate(`
@@ -53,7 +53,7 @@ export async function injectClipboardHook(page: Page, vlog: VerifyLogger): Promi
 
 // Read the captured clipboard text AFTER a Copy click.
 // Returns the captured string or null if nothing was written.
-export async function readCapturedClipboard(page: Page, vlog: VerifyLogger): Promise<string | null> {
+export async function readCapturedClipboard(page: Page, vlog: VLog): Promise<string | null> {
   try {
     const captured = await page.evaluate(`window.__lastCopiedText || null`);
     if (captured && typeof captured === 'string' && captured.length > 0) {

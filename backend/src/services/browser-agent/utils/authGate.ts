@@ -18,7 +18,7 @@
 
 import { Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 import { EvidenceArtifact } from '../types';
 
 // ============================================
@@ -95,7 +95,7 @@ function classifyAuthType(triggerText: string): AuthType {
 export async function detectAuthGate(
   page: Page,
   evidence: EvidenceArtifact[],
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<AuthGateDetection> {
   // Default: no auth gate detected
   const noGate: AuthGateDetection = {

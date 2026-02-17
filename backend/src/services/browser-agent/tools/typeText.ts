@@ -17,7 +17,7 @@
 
 import { Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 import { RefEntry, SnapshotResult } from '../types';
 import { extractDOM } from '../utils/domSummary';
 
@@ -39,7 +39,7 @@ export async function executeTypeText(
   page: Page,
   toolInput: Record<string, unknown>,
   refMap: Map<string, RefEntry>,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<TypeTextResult> {
   const ref = toolInput.ref as string | undefined;
   const field = toolInput.field as string;

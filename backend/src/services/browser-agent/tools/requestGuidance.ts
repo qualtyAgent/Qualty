@@ -2,13 +2,13 @@
 // tools/requestGuidance.ts — Escalate to Opus Advisor
 // ============================================
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 
 // Execute the "request_guidance" tool — escalate to Opus when stuck.
 // Returns guidanceRequested=true so the orchestrator knows to call Opus.
 export function executeRequestGuidance(
   toolInput: Record<string, unknown>,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): { text: string; guidanceRequested: boolean } {
   const tried = toolInput.tried as string;
   const stuckReason = toolInput.stuck_reason as string;

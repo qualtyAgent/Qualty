@@ -1,0 +1,225 @@
+// ============================================
+// llmScheduler.ts — Centralized rate-limited LLM request gateway
+// ============================================
+// ALL Anthropic API calls in the browser agent go through this scheduler.
+// It controls how many requests are in flight simultaneously (max_inflight)
+// and enforces minimum spacing between dispatches to avoid rate-limit bursts.
+//
+// The scheduler is created per verifyClaims() call via createScheduler().
+// Each claim's Investigator, Judge, and Opus Advisor calls are enqueued here.
+// When claims run in parallel, the scheduler ensures smooth API traffic.
+//
+// What the scheduler does:
+//   - Queue-based dispatch with concurrency control
+//   - Minimum spacing + jitter between consecutive API calls
+//   - Automatic retry with exponential backoff on 429/5xx errors
+//   - Temporary inflight reduction after rate-limit hits
+//
+// What it does NOT do:
+//   - Timeout management (caller wraps with Promise.race)
+//   - Model fallback (caller decides Sonnet → Opus retry)
+//   - Message construction (caller builds the full payload)
+
+import Anthropic from '@anthropic-ai/sdk';
+
+import { anthropic, LLM_BASE_SPACING, LLM_MAX_INFLIGHT, LLM_MAX_JITTER, LLM_MAX_RETRIES } from './config';
+
+// ============================================
+// Types
+// ============================================
+
+// Options passed by the caller for each LLM call.
+// Maps directly to anthropic.messages.create() parameters.
+export interface LLMCallOptions {
+  model: string;
+  max_tokens: number;
+  system: string | Anthropic.Messages.TextBlockParam[];
+  messages: Anthropic.Messages.MessageParam[];
+  tools?: Anthropic.Messages.Tool[];
+  // Label for debug logging (e.g., "investigator-step-3", "judge", "opus-advisor").
+  // Not used in API calls — only for scheduler-level logging.
+  label?: string;
+}
+
+// Internal queue item — wraps a call with its resolve/reject callbacks.
+interface QueueItem {
+  options: LLMCallOptions;
+  resolve: (value: Anthropic.Messages.Message) => void;
+  reject: (reason: unknown) => void;
+}
+
+// ============================================
+// LLMScheduler class
+// ============================================
+export class LLMScheduler {
+  // --- Internal state ---
+  private queue: QueueItem[] = [];
+  private inflight = 0;
+  private lastDispatchTime = 0;
+  private consecutiveErrors = 0;
+
+  // --- Tuning knobs (set from config constants) ---
+  private maxInflight: number;
+  private readonly baseMaxInflight: number; // Original value, used to recover after errors
+  private readonly baseSpacing: number;
+  private readonly maxJitter: number;
+  private readonly maxRetries: number;
+
+  constructor(
+    maxInflight = LLM_MAX_INFLIGHT,
+    baseSpacing = LLM_BASE_SPACING,
+    maxJitter = LLM_MAX_JITTER,
+    maxRetries = LLM_MAX_RETRIES,
+  ) {
+    this.maxInflight = maxInflight;
+    this.baseMaxInflight = maxInflight;
+    this.baseSpacing = baseSpacing;
+    this.maxJitter = maxJitter;
+    this.maxRetries = maxRetries;
+  }
+
+  // ============================================
+  // call() — Public API. Enqueue an LLM request and wait for the result.
+  // ============================================
+  // The caller awaits this promise. Under the hood, the request is queued
+  // and dispatched when a slot is available and spacing requirements are met.
+  async call(options: LLMCallOptions): Promise<Anthropic.Messages.Message> {
+    return new Promise<Anthropic.Messages.Message>((resolve, reject) => {
+      this.queue.push({ options, resolve, reject });
+      // Kick the queue processor — it will dispatch if a slot is available
+      this.processQueue();
+    });
+  }
+
+  // ============================================
+  // processQueue() — Internal dispatcher
+  // ============================================
+  // Called whenever a new item is enqueued or a slot frees up.
+  // Checks spacing + inflight limits before dispatching the next call.
+  private processQueue(): void {
+    // Nothing to dispatch
+    if (this.queue.length === 0) return;
+
+    // All slots are busy — wait for one to free up
+    if (this.inflight >= this.maxInflight) return;
+
+    // Enforce minimum spacing between dispatches.
+    // Adds random jitter (0 to maxJitter ms) to prevent synchronized waves
+    // when multiple claims queue calls at the same time.
+    const now = Date.now();
+    const timeSinceLast = now - this.lastDispatchTime;
+    const requiredSpacing = this.baseSpacing + Math.random() * this.maxJitter;
+
+    if (timeSinceLast < requiredSpacing) {
+      // Schedule a retry after the remaining spacing time
+      const waitMs = Math.ceil(requiredSpacing - timeSinceLast);
+      setTimeout(() => this.processQueue(), waitMs);
+      return;
+    }
+
+    // Dispatch the next item in the queue
+    const item = this.queue.shift()!;
+    this.inflight++;
+    this.lastDispatchTime = Date.now();
+
+    // Fire the API call asynchronously — don't block the queue processor
+    this.executeWithRetry(item.options, 0)
+      .then((result) => item.resolve(result))
+      .catch((err) => item.reject(err))
+      .finally(() => {
+        this.inflight--;
+        // Process the next queued item now that a slot freed up
+        this.processQueue();
+      });
+
+    // Try to dispatch more items if there are slots available
+    // (e.g., maxInflight=2 and only 1 was in flight)
+    if (this.queue.length > 0 && this.inflight < this.maxInflight) {
+      // Use setTimeout(0) to avoid stack overflow from recursive calls
+      setTimeout(() => this.processQueue(), 0);
+    }
+  }
+
+  // ============================================
+  // executeWithRetry() — Make the actual API call with retry logic
+  // ============================================
+  // Retries on 429 (rate limit) and 5xx (server errors) with exponential backoff.
+  // On rate-limit hits, temporarily reduces maxInflight to ease pressure.
+  // On success, gradually recovers maxInflight back to the original value.
+  private async executeWithRetry(
+    options: LLMCallOptions,
+    attempt: number,
+  ): Promise<Anthropic.Messages.Message> {
+    try {
+      const response = await anthropic.messages.create({
+        model: options.model,
+        max_tokens: options.max_tokens,
+        system: options.system,
+        messages: options.messages,
+        ...(options.tools ? { tools: options.tools } : {}),
+      });
+
+      // Success — recover from any previous error state
+      if (this.consecutiveErrors > 0) {
+        this.consecutiveErrors = Math.max(0, this.consecutiveErrors - 1);
+      }
+      // Gradually restore maxInflight after recovery
+      if (this.maxInflight < this.baseMaxInflight && this.consecutiveErrors === 0) {
+        this.maxInflight = this.baseMaxInflight;
+      }
+
+      return response;
+    } catch (err: any) {
+      const status = err?.status ?? err?.statusCode;
+      const isRetryable = status === 429 || (status >= 500 && status < 600);
+
+      if (isRetryable && attempt < this.maxRetries) {
+        this.consecutiveErrors++;
+
+        // Temporarily reduce concurrency to ease API pressure.
+        // Never go below 1 — we always need at least one in-flight slot.
+        if (status === 429 && this.maxInflight > 1) {
+          this.maxInflight = Math.max(1, this.maxInflight - 1);
+        }
+
+        // Exponential backoff: 1s, 2s, 4s (capped at 10s)
+        const backoffMs = Math.min(1000 * Math.pow(2, attempt), 10_000);
+        await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
+
+        return this.executeWithRetry(options, attempt + 1);
+      }
+
+      // Non-retryable error or max retries exhausted — let the caller handle it
+      throw err;
+    }
+  }
+}
+
+// ============================================
+// createScheduler() — Factory function
+// ============================================
+// Creates a fresh scheduler for each verifyClaims() call.
+// Each run gets its own queue, inflight counter, and error state.
+// This prevents one run's rate-limit issues from affecting another.
+export function createScheduler(): LLMScheduler {
+  return new LLMScheduler();
+}
+
+// ============================================
+// withTimeout — Race a promise against a timer, with cleanup
+// ============================================
+// Wraps Promise.race so the losing timer is always cleaned up.
+// Without this, setTimeout callbacks fire after the race resolves,
+// creating unhandled promise rejections in Node.js.
+//
+// Usage:
+//   const result = await withTimeout(scheduler.call({...}), 30_000, 'Sonnet timeout');
+export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  // .finally() runs regardless of which promise wins — clears the timer
+  // to prevent unhandled rejections from orphaned setTimeout callbacks.
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer!));
+}

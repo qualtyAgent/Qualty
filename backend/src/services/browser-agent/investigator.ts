@@ -16,7 +16,6 @@ import { BrowserContext, Page } from 'playwright';
 
 import { INPUT_UNLOCK_PROMPT, INVESTIGATOR_PROMPT } from './agents';
 import {
-  anthropic,
   AUTH_ENABLED,
   AUTH_TYPES_ALLOWED,
   BONUS_BATCH,
@@ -33,7 +32,10 @@ import {
   SONNET_MODEL,
   STEP_TIMEOUT,
 } from './config';
-import { VerifyLogger } from './logger';
+// LLM scheduler — all API calls go through this for rate limiting
+import { LLMScheduler, withTimeout } from './llmScheduler';
+// Logger — VLog interface accepted so both VerifyLogger and ClaimLogger work
+import { VLog } from './logger';
 import { executeTool } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
 import { ActivationState, computeActivationState, EvidenceArtifact, SnapshotResult, VerifyClaim } from './types';
@@ -70,7 +72,8 @@ async function callOpusInputUnlock(
   claim: VerifyClaim,
   evidence: EvidenceArtifact[],
   gate: InputGateDetection,
-  vlog: VerifyLogger,
+  vlog: VLog,
+  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   monitors?: PageMonitors, // Ambient console + network monitors — forwarded to executeTool for post-action probes
 ): Promise<{
   resolved: boolean; // Whether the gate was unblocked
@@ -148,19 +151,21 @@ async function callOpusInputUnlock(
     const tStart = Date.now();
     let opusResponse: Anthropic.Messages.Message;
     try {
-      const timeoutPromise = new Promise<never>((_resolve, reject) =>
-        setTimeout(() => reject(new Error('Opus input timeout')), OPUS_TIMEOUT),
-      );
-      opusResponse = await Promise.race([
-        anthropic.messages.create({
+      // Route through the LLM scheduler for rate-limited dispatch.
+      // withTimeout wraps Promise.race and cleans up the timer to prevent
+      // unhandled rejections from orphaned setTimeout callbacks.
+      opusResponse = await withTimeout(
+        scheduler.call({
           model: OPUS_MODEL,
           max_tokens: 1024,
           system: INPUT_UNLOCK_PROMPT,
           tools: TOOLS,
           messages: opusMessages,
+          label: 'opus-input-unlock',
         }),
-        timeoutPromise,
-      ]);
+        OPUS_TIMEOUT,
+        'Opus input timeout',
+      );
     } catch (err: any) {
       vlog.log(`[OPUS_INPUT] Call failed: ${err.message}`);
       break;
@@ -346,7 +351,7 @@ async function callOpusInputUnlock(
 //    is broken or missing — more steps won't change that.
 //
 // Returns false if evidence is ambiguous or insufficient (investigation continues).
-function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VerifyLogger): boolean {
+function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean {
   // Use existing activation state calculator from types.ts
   const activation = computeActivationState(evidence);
 
@@ -413,7 +418,7 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VerifyLogger):
 function pruneMessages(
   messages: Anthropic.Messages.MessageParam[],
   stepLog: string[],
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): void {
   // --- Phase 2 first: Remove very old exchanges ---
   // Runs before Phase 1 so we don't waste effort shrinking doomed messages.
@@ -536,7 +541,8 @@ export async function runInvestigatorLoop(
   maxSteps: number,
   claimStartTime: number,
   existingMessages: Anthropic.Messages.MessageParam[],
-  vlog: VerifyLogger,
+  vlog: VLog,
+  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget — passed from orchestrator
   monitors?: PageMonitors, // Ambient console + network monitors (from orchestrator)
 ): Promise<{
@@ -808,19 +814,21 @@ ${evidenceState}`;
     let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
     let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     try {
-      const timeoutPromise = new Promise<never>((_resolve, reject) =>
-        setTimeout(() => reject(new Error('Sonnet timeout')), adaptiveStepTimeout),
-      );
-      response = await Promise.race([
-        anthropic.messages.create({
+      // Route through the LLM scheduler for rate-limited dispatch.
+      // withTimeout wraps Promise.race and cleans up the timer to prevent
+      // unhandled rejections from orphaned setTimeout callbacks.
+      response = await withTimeout(
+        scheduler.call({
           model: SONNET_MODEL,
           max_tokens: 1024,
           system: systemMessage,
           tools: TOOLS,
           messages,
+          label: `investigator-step-${stepsUsed}`,
         }),
-        timeoutPromise,
-      ]);
+        adaptiveStepTimeout,
+        'Sonnet timeout',
+      );
     } catch (err: any) {
       // --- Sonnet timeout → Opus retry (D) ---
       // If Sonnet timed out, retry this exact step with Opus.
@@ -838,19 +846,19 @@ ${evidenceState}`;
 
         vlog.log(`[SONNET_TIMEOUT] retrying with Opus (${Math.round(claimRemainingMs / 1000)}s remaining)`);
         try {
-          const opusTimeoutPromise = new Promise<never>((_resolve, reject) =>
-            setTimeout(() => reject(new Error('Opus timeout')), OPUS_TIMEOUT),
-          );
-          response = await Promise.race([
-            anthropic.messages.create({
+          // Route Opus fallback through the LLM scheduler too
+          response = await withTimeout(
+            scheduler.call({
               model: OPUS_MODEL,
               max_tokens: 1024,
               system: systemMessage,
               tools: TOOLS,
               messages,
+              label: `investigator-step-${stepsUsed}-opus-fallback`,
             }),
-            opusTimeoutPromise,
-          ]);
+            OPUS_TIMEOUT,
+            'Opus timeout',
+          );
           usedOpusFallback = true; // Route tokens to Opus counters below
           vlog.log(`[SONNET_TIMEOUT] Opus succeeded (${Date.now() - tApiStart}ms)`);
         } catch (opusErr: any) {
@@ -1249,7 +1257,7 @@ Feature UI exists but requires authentication.`,
           } else if (resolution.source !== 'llm') {
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
-            const unlockResult = await callOpusInputUnlock(page, context, claim, evidence, gate, vlog, monitors);
+            const unlockResult = await callOpusInputUnlock(page, context, claim, evidence, gate, vlog, scheduler, monitors);
 
             // Track Opus tokens
             opusUnlockInputTokens += unlockResult.inputTokens;

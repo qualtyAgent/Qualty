@@ -7,11 +7,11 @@
 // Playwright Page type
 import { Page } from 'playwright';
 
-import { VerifyLogger } from './logger';
+import { VLog } from './logger';
 import { PreflightReport } from './types';
 import { ensureHttps } from './utils/safeUrl';
 
-export async function runPreflight(page: Page, baseUrl: string, vlog: VerifyLogger): Promise<PreflightReport> {
+export async function runPreflight(page: Page, baseUrl: string, vlog: VLog): Promise<PreflightReport> {
   vlog.section('PREFLIGHT (deterministic)');
 
   const report: PreflightReport = {

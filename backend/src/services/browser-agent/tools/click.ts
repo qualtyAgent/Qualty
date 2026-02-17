@@ -18,7 +18,7 @@
 
 import { Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 import { RefEntry, SnapshotResult } from '../types';
 import { extractDOM } from '../utils/domSummary';
 
@@ -41,7 +41,7 @@ export async function executeClick(
   page: Page,
   toolInput: Record<string, unknown>,
   refMap: Map<string, RefEntry>,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<ClickResult> {
   const ref = toolInput.ref as string | undefined;
   const text = toolInput.text as string | undefined;

@@ -5,7 +5,7 @@
 // Handles the "stage" field: if the LLM provides it, use it directly.
 // If missing (backward compat), infer from type+strength via inferStage().
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 import { EvidenceArtifact, EvidenceStage, inferStage } from '../types';
 
 // Execute the "report_evidence" tool — record a piece of structured evidence.
@@ -14,7 +14,7 @@ import { EvidenceArtifact, EvidenceStage, inferStage } from '../types';
 export function executeReportEvidence(
   toolInput: Record<string, unknown>,
   evidence: EvidenceArtifact[],
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): { text: string; guidanceRequested: boolean } {
   // Extract the standard fields from the tool input
   const type = toolInput.type as EvidenceArtifact['type'];

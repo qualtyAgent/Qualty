@@ -7,7 +7,7 @@
 
 import { BrowserContext, Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 import { EvidenceArtifact, RefEntry, SnapshotResult } from '../types';
 import { classifyNetworkResult, isCrashError, isHandledError, PageMonitors } from '../utils/pageMonitors';
 import { executeClick } from './click';
@@ -41,7 +41,7 @@ export async function executeTool(
   toolInput: Record<string, unknown>,
   evidence: EvidenceArtifact[],
   refMap: Map<string, RefEntry>,
-  vlog: VerifyLogger,
+  vlog: VLog,
   monitors?: PageMonitors, // Ambient console + network monitors (optional — not available in Opus mini-loop)
 ): Promise<ToolResult> {
   // Global safety net: catch any unexpected crash from tool handlers.

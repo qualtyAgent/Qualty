@@ -4,12 +4,15 @@
 // Contains system prompts for each agent role and the functions that
 // call the Anthropic API for each agent. Also includes parseJSON helper.
 
-// Anthropic SDK for calling Claude
+// Anthropic SDK types for response content blocks
+import Anthropic from '@anthropic-ai/sdk';
 
 // Config constants
-import { anthropic, OPUS_MODEL, OPUS_TIMEOUT, SONNET_MODEL } from './config';
-// Logger for debug output
-import { VerifyLogger } from './logger';
+import { OPUS_MODEL, OPUS_TIMEOUT, SONNET_MODEL } from './config';
+// LLM scheduler — all API calls go through this for rate limiting
+import { LLMScheduler, withTimeout } from './llmScheduler';
+// Logger for debug output — VLog interface accepted so both VerifyLogger and ClaimLogger work
+import { VLog } from './logger';
 // Internal types — includes computeActivationState for deterministic Judge overrides
 import {
   computeActivationState,
@@ -307,7 +310,8 @@ export async function callStrategist(
   dom: string,
   preflight: PreflightReport,
   learnings: Learning[],
-  vlog: VerifyLogger,
+  vlog: VLog,
+  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
 ): Promise<{ strategy: string; inputTokens: number; outputTokens: number }> {
   vlog.section('STRATEGIST');
 
@@ -348,7 +352,8 @@ ${dom}`;
   vlog.log(`Preflight:\n${preflightText}`);
   vlog.log(`Learnings: ${learnings.length} relevant`);
 
-  const response = await anthropic.messages.create({
+  // Route through the LLM scheduler for rate-limited dispatch
+  const response = await scheduler.call({
     model: SONNET_MODEL,
     max_tokens: 500,
     system: STRATEGIST_PROMPT,
@@ -361,9 +366,10 @@ ${dom}`;
         ],
       },
     ],
+    label: 'strategist',
   });
 
-  const textBlock = response.content.find((b) => b.type === 'text');
+  const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
   const strategy =
     textBlock && textBlock.type === 'text' ? textBlock.text : 'Navigate to the feature page and investigate.';
 
@@ -401,7 +407,8 @@ export async function callJudge(
   dom: string,
   isRetry: boolean,
   opusRecommendation: OpusResponse | null,
-  vlog: VerifyLogger,
+  vlog: VLog,
+  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   outputExpected: boolean = false,
   authBlocked: boolean = false,
   authType: string | null = null,
@@ -555,7 +562,8 @@ ${dom}${retryNote}`;
   vlog.log(`Evidence summary:\n${evidenceText}`);
   if (opusRecommendation) vlog.log(`Opus recommendation: ${opusRecommendation.verdict_recommendation || 'none'}`);
 
-  const response = await anthropic.messages.create({
+  // Route through the LLM scheduler for rate-limited dispatch
+  const response = await scheduler.call({
     model: SONNET_MODEL,
     max_tokens: 300,
     system: JUDGE_PROMPT,
@@ -568,9 +576,10 @@ ${dom}${retryNote}`;
         ],
       },
     ],
+    label: isRetry ? 'judge-retry' : 'judge',
   });
 
-  const textBlock = response.content.find((b) => b.type === 'text');
+  const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
   const raw =
     textBlock && textBlock.type === 'text'
       ? textBlock.text
@@ -650,7 +659,8 @@ export async function callOpusAdvisor(
   tried: string,
   stuckReason: string,
   pageUrl: string,
-  vlog: VerifyLogger,
+  vlog: VLog,
+  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
 ): Promise<{ response: OpusResponse; inputTokens: number; outputTokens: number }> {
   vlog.section('OPUS ADVISOR');
 
@@ -679,20 +689,22 @@ ${evidenceText}`;
   vlog.log(`Stuck: ${stuckReason}`);
   vlog.log(`Evidence: ${evidence.length} artifacts`);
 
-  const timeoutPromise = new Promise<never>((_resolve, reject) =>
-    setTimeout(() => reject(new Error('Opus timeout')), OPUS_TIMEOUT),
+  // Route through the LLM scheduler for rate-limited dispatch.
+  // withTimeout wraps Promise.race and cleans up the timer to prevent
+  // unhandled rejections from orphaned setTimeout callbacks.
+  const apiResponse = await withTimeout(
+    scheduler.call({
+      model: OPUS_MODEL,
+      max_tokens: 800,
+      system: OPUS_ADVISOR_PROMPT,
+      messages: [{ role: 'user', content: userText }],
+      label: 'opus-advisor',
+    }),
+    OPUS_TIMEOUT,
+    'Opus timeout',
   );
 
-  const apiPromise = anthropic.messages.create({
-    model: OPUS_MODEL,
-    max_tokens: 800,
-    system: OPUS_ADVISOR_PROMPT,
-    messages: [{ role: 'user', content: userText }],
-  });
-
-  const apiResponse = await Promise.race([apiPromise, timeoutPromise]);
-
-  const textBlock = apiResponse.content.find((b) => b.type === 'text');
+  const textBlock = apiResponse.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
   const raw = textBlock && textBlock.type === 'text' ? textBlock.text : '{}';
 
   let opusResponse: OpusResponse;

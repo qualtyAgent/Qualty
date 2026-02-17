@@ -11,7 +11,7 @@
 
 import { Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 import { EvidenceArtifact } from '../types';
 
 // --- Action keywords that trigger the post-action probe ---
@@ -107,7 +107,7 @@ export async function runPostActionProbe(
   evidence: EvidenceArtifact[],
   urlBefore: string,
   actionLabel: string,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<void> {
   vlog.log(`  [POST_ACTION_PROBE] triggered by action: "${actionLabel}"`);
 

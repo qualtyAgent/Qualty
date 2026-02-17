@@ -7,13 +7,13 @@
 
 import { Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 
 // Execute the "run_javascript" tool — execute JavaScript in the page context.
 export async function executeRunJavascript(
   page: Page,
   toolInput: Record<string, unknown>,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<{ text: string; guidanceRequested: boolean }> {
   const code = toolInput.code as string;
   const writeReason = toolInput.write_reason as string | undefined;

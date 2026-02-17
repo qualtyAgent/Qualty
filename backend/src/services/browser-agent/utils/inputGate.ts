@@ -14,7 +14,7 @@
 
 import { Page } from 'playwright';
 
-import { VerifyLogger } from '../logger';
+import { VLog } from '../logger';
 import { SnapshotResult } from '../types';
 
 // ============================================
@@ -177,7 +177,7 @@ export async function detectInputGate(
   page: Page,
   snapshot: SnapshotResult | null,
   samePageSteps: number,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<InputGateDetection> {
   // Default: no gate detected
   const noGate: InputGateDetection = {
@@ -382,7 +382,7 @@ export async function detectInputGate(
 export async function resolveValue(
   page: Page,
   detection: InputGateDetection,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<InputGateResolution | null> {
   const { classifiedType, submitRef, submitLabel, disabledCtaRefs, disabledCtaLabels } = detection;
 
@@ -410,7 +410,7 @@ export async function resolveValue(
 // Runs a JS probe that searches URL params, __NEXT_DATA__, localStorage,
 // and visible text for values matching the classified input type.
 // Returns the first valid match, or null if nothing found.
-async function tryOnPageExtraction(page: Page, classifiedType: InputType, vlog: VerifyLogger): Promise<string | null> {
+async function tryOnPageExtraction(page: Page, classifiedType: InputType, vlog: VLog): Promise<string | null> {
   // Build the extraction JS based on classified type.
   // For Solana addresses: look for Base58 strings of 32-44 chars.
   // For EVM addresses: look for 0x-prefixed 42-char hex strings.
@@ -554,7 +554,7 @@ export async function verifyUnlock(
   preDisabledCount: number,
   preUrl: string,
   preToastCount: number,
-  vlog: VerifyLogger,
+  vlog: VLog,
 ): Promise<boolean> {
   // Small delay to let UI react to the click
   await page.waitForTimeout(500);

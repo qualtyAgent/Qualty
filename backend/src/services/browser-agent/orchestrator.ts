@@ -8,13 +8,13 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { BrowserContext, Page } from 'playwright';
 
-import { closePage, getPage } from '../browser/browser.runtime';
+import { closePage, getContext } from '../browser/browser.runtime';
 import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
 import {
   BASE_STEPS,
+  CLAIM_STAGGER_MS,
   CLAIM_TIMEOUT,
   JUDGE_RETRY_STEPS,
-  MIN_CLAIM_TIMEOUT,
   OPUS_BONUS_STEPS,
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
@@ -22,11 +22,15 @@ import {
   SKIP_STRATEGIST,
   SONNET_INPUT_COST,
   SONNET_OUTPUT_COST,
-  TOTAL_TIMEOUT,
 } from './config';
+
 import { runInvestigatorLoop } from './investigator';
 import { findRelevantLearnings, loadLearnings, randomId, saveLearning, updateLearningScore } from './learnings';
-import { VerifyLogger } from './logger';
+// LLM scheduler — all API calls go through this for rate limiting
+import { createScheduler, LLMScheduler } from './llmScheduler';
+import { ClaimLogger, VerifyLogger, VLog } from './logger';
+// Pool for running claim pipelines concurrently
+import { PoolResult, runClaimPool } from './pool';
 import { runPreflight } from './preflight';
 import {
   analyzeInteractivity,
@@ -56,7 +60,8 @@ async function verifySingleClaim(
   claim: VerifyClaim,
   baseUrl: string,
   learnings: Learning[],
-  vlog: VerifyLogger,
+  vlog: VLog, // Accepts both VerifyLogger (unprefixed) and ClaimLogger (auto-prefixed with [CN])
+  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   cachedPreflight?: PreflightReport, // Hoisted preflight from verifyClaims — skip re-running if provided
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget for this claim (defaults to global CLAIM_TIMEOUT)
   monitors?: PageMonitors, // Ambient console + network monitors (attached in verifyClaims)
@@ -123,14 +128,15 @@ async function verifySingleClaim(
       await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
     }
 
-    // Freeze animations for stable screenshots (only if not already injected by verifyClaims)
-    if (!cachedPreflight) {
-      await page.addStyleTag({
-        content: `\
+    // Freeze animations for stable screenshots.
+    // Each claim page navigates independently, so CSS must be injected
+    // after navigation — page.goto() replaces the DOM and destroys any
+    // previously injected <style> tags (including from setupClaimPage).
+    await page.addStyleTag({
+      content: `\
 *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }`,
-      });
-      await page.waitForTimeout(300);
-    }
+    });
+    await page.waitForTimeout(300);
 
     // ---- 2. Preflight analysis ----
     // Use cached preflight from verifyClaims() if available (same site, already ran once).
@@ -264,6 +270,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
           preflight,
           relevantLearnings,
           vlog,
+          scheduler,
         );
         sonnetInputTokens += strategistResult.inputTokens;
         sonnetOutputTokens += strategistResult.outputTokens;
@@ -283,6 +290,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         claimStartTime,
         [],
         vlog,
+        scheduler,
         claimTimeout,
         monitors,
       );
@@ -314,6 +322,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
           investigatorResult.guidanceStuckReason,
           page.url(),
           vlog,
+          scheduler,
         );
         opusAdvisorInputTokens += opusResult.inputTokens;
         opusAdvisorOutputTokens += opusResult.outputTokens;
@@ -346,6 +355,7 @@ Continue your investigation following this guidance.`,
             claimStartTime,
             extendedMessages,
             vlog,
+            scheduler,
             claimTimeout,
             monitors,
           );
@@ -422,6 +432,7 @@ Continue your investigation following this guidance.`,
       false,
       opusResponse,
       vlog,
+      scheduler,
       outputExpected,
       authBlocked,
       authType,
@@ -484,6 +495,7 @@ Gather additional evidence addressing this feedback.`,
         claimStartTime,
         retryMessages,
         vlog,
+        scheduler,
         claimTimeout,
         monitors,
       );
@@ -513,6 +525,7 @@ Gather additional evidence addressing this feedback.`,
           'Judge asked for more evidence but investigation is stuck',
           page.url(),
           vlog,
+          scheduler,
         );
         opusAdvisorInputTokens += opusResult.inputTokens;
         opusAdvisorOutputTokens += opusResult.outputTokens;
@@ -541,6 +554,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
             claimStartTime,
             postEscalationMessages,
             vlog,
+            scheduler,
             claimTimeout,
             monitors,
           );
@@ -568,6 +582,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
         true,
         opusResponse,
         vlog,
+        scheduler,
         outputExpected,
         authBlocked,
         authType,
@@ -643,11 +658,79 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
 }
 
 // ============================================
+// setupClaimPage — Per-claim page setup helper
+// ============================================
+// Creates a new page from the shared context and configures it with:
+// - Route interception (block fonts, media, off-domain images)
+// - Dialog dismiss handler
+// - Fresh ambient monitors (console + network)
+//
+// NOTE: Animation freeze CSS is NOT injected here because page.goto()
+// in verifySingleClaim replaces the DOM, destroying any injected <style>.
+// CSS injection happens inside verifySingleClaim AFTER navigation.
+//
+// Each claim gets its own page + monitors to prevent cross-claim contamination.
+// The shared BrowserContext means cookies/localStorage are shared (important for
+// future wallet-connect auth sharing).
+async function setupClaimPage(
+  context: BrowserContext,
+  targetHost: string,
+  vlog: VLog, // Accepts ClaimLogger (auto-prefixed) during parallel execution
+): Promise<{ page: Page; monitors: PageMonitors }> {
+  // Open a new tab in the shared context
+  const page = await context.newPage();
+
+  // Block fonts, media, and off-domain images (same rules as before).
+  // page.route() persists across navigations — unlike addStyleTag(), route
+  // handlers are registered at the page level and survive page.goto().
+  await page.route('**/*', (route) => {
+    const type = route.request().resourceType();
+    if (type === 'font' || type === 'media') return route.abort();
+    if (type === 'image') {
+      try {
+        const imgHost = new URL(route.request().url()).hostname;
+        if (!imgHost.includes(targetHost) && !targetHost.includes(imgHost)) return route.abort();
+      } catch {
+        /* keep on parse failure */
+      }
+    }
+    return route.continue();
+  });
+
+  // Dismiss JS dialogs (alert/confirm/prompt) automatically.
+  // Event handlers persist across navigations (like routes).
+  page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
+
+  // Attach fresh per-claim monitors — each claim gets independent signal collection.
+  // No cross-claim contamination (e.g., claim 1's console errors don't affect claim 2's Judge).
+  const consoleMonitor = new ConsoleMonitor();
+  const networkMonitor = new NetworkMonitor();
+  consoleMonitor.attach(page);
+  networkMonitor.attach(page);
+  const monitors: PageMonitors = { console: consoleMonitor, network: networkMonitor };
+
+  vlog.log('Page setup complete (routes, monitors)');
+
+  return { page, monitors };
+}
+
+// ============================================
 // Main export: verifyClaims
 // ============================================
 // Orchestrates the full verification pipeline for all claims.
-// Each claim gets its own isolated investigation with the full
-// Preflight → Strategist → Investigator → Judge pipeline.
+// Claims run in PARALLEL on separate browser tabs (pages) within
+// a shared BrowserContext. A centralized LLM scheduler controls
+// API call throughput to avoid rate limits.
+//
+// Flow:
+//   1. Create shared BrowserContext (no page yet)
+//   2. Open preflight page → run preflight → close preflight page
+//   3. Create LLM scheduler for this run
+//   4. Run all claims in parallel via runClaimPool:
+//      - Each claim gets its own page via setupClaimPage()
+//      - Each claim runs verifySingleClaim() independently
+//      - All LLM calls go through the shared scheduler
+//   5. Aggregate results, save learnings (sequentially — no race conditions)
 export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): Promise<VerificationResult> {
   const startTime = Date.now();
   const vlog = new VerifyLogger(websiteUrl);
@@ -655,8 +738,10 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   vlog.log(`Claims to verify (${claims.length}):`);
   claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.pass_condition}"`));
 
-  // Aggregate results
-  const results: ClaimVerification[] = [];
+  // Aggregate results — pre-allocate to maintain original claim order
+  const results: ClaimVerification[] = new Array(claims.length);
+  // Pool results for post-pool processing (learning saves, cost aggregation)
+  let poolResults: PoolResult<SingleClaimResult>[] = [];
   let totalSteps = 0;
   // Sonnet totals
   let totalSonnetInputTokens = 0;
@@ -675,12 +760,11 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   let totalOpusAdvisorOutputTokens = 0;
   let totalOpusAdvisorCalls = 0;
 
-  // Load learnings
+  // Load learnings (read-only during parallel execution — saves happen after)
   const learnings = loadLearnings();
   vlog.log(`Loaded ${learnings.length} learnings from past runs`);
 
-  // Browser management
-  let page: Page | null = null;
+  // Browser management — context-level (pages created per-claim)
   let browserContext: BrowserContext | null = null;
 
   try {
@@ -699,17 +783,24 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       };
     }
 
-    // Launch browser
+    // ---- Launch browser context (no page yet) ----
+    // Pages are created per-claim via context.newPage(). The shared context
+    // means cookies/localStorage are shared — important for future wallet login.
     console.log(`[Verify-v3] Starting verification for ${websiteUrl} with ${claims.length} claims`);
     const tBrowser = Date.now();
-    const pageResult = await getPage();
-    page = pageResult.page;
-    browserContext = pageResult.context;
-    vlog.log(`Browser ready (${Date.now() - tBrowser}ms)`);
+    browserContext = await getContext();
+    vlog.log(`Browser context ready (${Date.now() - tBrowser}ms)`);
 
-    // Block fonts, media, and off-domain images (same as v1/v2)
     const targetHost = parsed.hostname;
-    await page.route('**/*', (route) => {
+
+    // ---- Hoisted preflight: run once on a temporary page ----
+    // Open a dedicated page for preflight, run it, then close the page.
+    // The preflight result (read-only) is shared across all parallel claims.
+    vlog.section('PREFLIGHT (hoisted)');
+    const preflightPage = await browserContext.newPage();
+
+    // Set up route blocking on the preflight page
+    await preflightPage.route('**/*', (route) => {
       const type = route.request().resourceType();
       if (type === 'font' || type === 'media') return route.abort();
       if (type === 'image') {
@@ -722,35 +813,23 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       }
       return route.continue();
     });
+    preflightPage.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
 
-    // Dismiss dialogs automatically
-    page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
-
-    // ---- Ambient page monitors: console errors + network API calls ----
-    // Attach once — they passively collect signals throughout the entire session.
-    // No LLM calls, no added latency. Evidence is emitted by executeTool after
-    // action button clicks (console errors, API success/failure, WebSocket detection).
-    const consoleMonitor = new ConsoleMonitor();
-    const networkMonitor = new NetworkMonitor();
-    consoleMonitor.attach(page);
-    networkMonitor.attach(page);
-    const pageMonitors: PageMonitors = { console: consoleMonitor, network: networkMonitor };
-
-    // ---- Hoisted preflight: run once for the entire site ----
-    // Navigate to base URL, inject animation freeze CSS, and run preflight.
-    // All subsequent claims reuse this preflight result (same site, same tech stack).
-    vlog.section('PREFLIGHT (hoisted)');
     vlog.log(`Navigating to base URL: ${parsed.href}`);
-    await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+    await preflightPage.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
 
-    // Inject animation freeze CSS once — persists across navigations on the same page
-    await page.addStyleTag({
+    // Inject animation freeze CSS for stable preflight screenshots
+    await preflightPage.addStyleTag({
       content: `\
 *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }`,
     });
-    await page.waitForTimeout(300);
+    await preflightPage.waitForTimeout(300);
 
-    const cachedPreflight = await runPreflight(page, parsed.href, vlog);
+    const cachedPreflight = await runPreflight(preflightPage, parsed.href, vlog);
+
+    // Close the preflight page — no longer needed. Claim pages navigate independently.
+    await preflightPage.close();
+    vlog.log('Preflight page closed — claim pages will navigate independently');
 
     // If Cloudflare blocks access, mark all claims as inconclusive immediately
     if (cachedPreflight.cloudflare) {
@@ -766,51 +845,88 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
       };
     }
 
-    // ---- Process each claim sequentially ----
-    for (let i = 0; i < claims.length; i++) {
-      // Check total timeout
-      if (Date.now() - startTime > TOTAL_TIMEOUT) {
-        vlog.log(`Total timeout reached after ${i} claims`);
-        // Mark remaining claims as inconclusive
-        for (let j = i; j < claims.length; j++) {
-          results.push({
-            claim: claims[j].claim,
-            status: 'inconclusive' as ClaimStatus,
-            evidence: 'Total verification timeout reached',
-          });
+    // ---- Create LLM scheduler for this run ----
+    // All claim pipelines share this scheduler. It controls how many API calls
+    // are in-flight simultaneously and enforces spacing to avoid rate limits.
+    const scheduler = createScheduler();
+
+    // ---- Run claims in parallel via pool ----
+    // Each claim gets its own browser page, monitors, and isolated state.
+    // The pool controls concurrency (default: all claims at once) with
+    // staggered launches to avoid simultaneous page loads.
+    vlog.section('PARALLEL CLAIM EXECUTION');
+    vlog.log(`\
+Launching ${claims.length} claims in parallel (concurrency=${claims.length}, stagger=${CLAIM_STAGGER_MS}ms)`);
+
+    poolResults = await runClaimPool(
+      claims.map((claim, i) => async () => {
+        // Create a per-claim logger that auto-prefixes all log/section calls
+        // with [C1], [C2], etc. This makes interleaved parallel logs readable.
+        const cvlog = new ClaimLogger(vlog, i);
+        cvlog.section(`CLAIM ${i + 1}/${claims.length}: "${claim.claim}"`);
+
+        // Create a fresh page + monitors for this claim
+        const { page: claimPage, monitors: claimMonitors } = await setupClaimPage(
+          browserContext!,
+          targetHost,
+          cvlog,
+        );
+
+        try {
+          // Each claim navigates to the base URL independently on its own page.
+          // No same-site reuse optimization (each page starts fresh) — acceptable
+          // tradeoff since parallelism saves 100s+ vs the ~3s navigation cost.
+          // The ClaimLogger flows through to all downstream functions (investigator,
+          // judge, agents) so every log line gets the [CN] prefix automatically.
+          const claimResult = await verifySingleClaim(
+            claimPage,
+            browserContext!,
+            claim,
+            parsed.href,
+            learnings,
+            cvlog,
+            scheduler,
+            cachedPreflight,
+            CLAIM_TIMEOUT, // Each claim gets the full timeout since they run in parallel
+            claimMonitors,
+          );
+
+          cvlog.log(`Result: ${claimResult.result.status} — ${claimResult.result.evidence.slice(0, 150)}`);
+          return claimResult;
+        } finally {
+          // Clean up the claim's page (tab) regardless of success or failure.
+          // The context stays open — other claim pages may still be running.
+          try {
+            await claimPage.close();
+          } catch {
+            /* ignore — page may already be closed */
+          }
         }
-        break;
+      }),
+      { concurrency: claims.length, staggerMs: CLAIM_STAGGER_MS },
+    );
+
+    // ---- Process pool results ----
+    // Results are in original claim order (pool preserves indexing).
+    // Failed claims get marked as inconclusive. Learning saves happen
+    // sequentially here to avoid file write race conditions.
+    for (let i = 0; i < poolResults.length; i++) {
+      const poolResult = poolResults[i];
+
+      if (!poolResult.ok) {
+        // Claim pipeline threw an error — mark as inconclusive
+        const errMsg = poolResult.error instanceof Error ? poolResult.error.message : String(poolResult.error);
+        vlog.claimLog(i, `POOL ERROR: ${errMsg}`);
+        results[i] = {
+          claim: claims[i].claim,
+          status: 'inconclusive' as ClaimStatus,
+          evidence: `Verification error: ${errMsg}`,
+        };
+        continue;
       }
 
-      vlog.section(`CLAIM ${i + 1}/${claims.length}`);
-
-      // Compute dynamic time budget for this claim.
-      // Divides remaining time equally among remaining claims, clamped between
-      // MIN_CLAIM_TIMEOUT and CLAIM_TIMEOUT. This ensures every claim gets investigated
-      // instead of the first 2 claims hogging all the time.
-      const elapsed = Date.now() - startTime;
-      const remaining = TOTAL_TIMEOUT - elapsed;
-      const remainingClaims = claims.length - i;
-      const dynamicTimeout = Math.max(MIN_CLAIM_TIMEOUT, Math.min(CLAIM_TIMEOUT, remaining / remainingClaims));
-      vlog.log(`\
-Dynamic timeout: ${Math.round(dynamicTimeout / 1000)}s (${remainingClaims} claims remaining, \
-${Math.round(remaining / 1000)}s total remaining)`);
-
-      // Verify this single claim
-      const claimResult = await verifySingleClaim(
-        page,
-        browserContext,
-        claims[i],
-        parsed.href,
-        learnings,
-        vlog,
-        cachedPreflight,
-        dynamicTimeout,
-        pageMonitors,
-      );
-
-      // Record result
-      results.push(claimResult.result);
+      const claimResult = poolResult.value;
+      results[i] = claimResult.result;
 
       // Accumulate costs — each Opus category tracked separately
       totalSonnetInputTokens += claimResult.sonnetInputTokens;
@@ -825,7 +941,7 @@ ${Math.round(remaining / 1000)}s total remaining)`);
       totalOpusAdvisorInputTokens += claimResult.opusAdvisorInputTokens;
       totalOpusAdvisorOutputTokens += claimResult.opusAdvisorOutputTokens;
       totalOpusAdvisorCalls += claimResult.opusAdvisorCalls;
-      totalSteps += claimResult.sonnetCalls; // Each Sonnet call roughly = 1 step
+      totalSteps += claimResult.sonnetCalls;
 
       // Update learning scores for used learnings
       const success = claimResult.result.status === 'verified';
@@ -833,25 +949,19 @@ ${Math.round(remaining / 1000)}s total remaining)`);
         updateLearningScore(learningId, success);
       }
 
-      // Save new learning if Opus helped and we have strong EXECUTION evidence.
-      // The activation model requires execution_succeeded or real_output_observed with
-      // strength=strong — mere UI presence (capability_detected) is not worth saving.
-      // This ensures learnings capture actual activation patterns, not just "found a page".
-      // Relaxed save gate: save Opus strategies even without strong execution evidence.
-      // This lets us capture learnings from auth-gated sites, partially tested features, etc.
-      // Old gate required isStrongExecution — too strict, resulting in 0 learnings across 19 runs.
+      // Save new learning if Opus helped — deferred to here (post-pool)
+      // to avoid concurrent file writes that could corrupt learnings.json.
+      // Same logic as before, just executed sequentially after all claims finish.
       if (
         claimResult.opusUsed &&
         claimResult.opusResponse?.learnable &&
         (claimResult.result.status === 'verified' || claimResult.result.status === 'larp')
       ) {
-        // Build proof sketch from strong evidence
         const proofSketch = claimResult.evidence
           .filter((e) => e.strength === 'strong')
           .map((e) => `${e.type}: ${e.payload.slice(0, 150)}`)
           .join('; ');
 
-        // Extract keywords from the claim for future matching
         const keywords = claims[i].claim
           .toLowerCase()
           .split(/\s+/)
@@ -877,23 +987,22 @@ ${Math.round(remaining / 1000)}s total remaining)`);
       vlog.log(`Claim ${i + 1} result: ${claimResult.result.status} — ${claimResult.result.evidence}`);
     }
   } catch (err: any) {
-    // Top-level error (browser launch, etc.)
+    // Top-level error (browser launch, preflight failure, etc.)
     console.error('[Verify-v3] Verification error:', err.message);
     vlog.log(`FATAL ERROR: ${err.message}`);
 
     // Mark any unresolved claims as inconclusive
-    const resolvedClaims = new Set(results.map((r) => r.claim));
-    for (const c of claims) {
-      if (!resolvedClaims.has(c.claim)) {
-        results.push({
-          claim: c.claim,
+    for (let i = 0; i < claims.length; i++) {
+      if (!results[i]) {
+        results[i] = {
+          claim: claims[i].claim,
           status: 'inconclusive' as ClaimStatus,
           evidence: `Verification interrupted: ${err.message}`,
-        });
+        };
       }
     }
   } finally {
-    // Clean up browser context
+    // Clean up the entire browser context (closes all remaining pages)
     if (browserContext) {
       await closePage(browserContext);
     }
@@ -923,7 +1032,7 @@ ${Math.round(remaining / 1000)}s total remaining)`);
   vlog.section('FINAL RESULTS');
   results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
   vlog.log('');
-  vlog.log(`Total: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims`);
+  vlog.log(`Total: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel)`);
   vlog.log(`\
 Sonnet: ${totalSonnetCalls} calls, ${totalSonnetInputTokens} in + ${totalSonnetOutputTokens} out tokens, \
 $${sonnetCost.toFixed(4)}`);
@@ -948,7 +1057,7 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   vlog.flush();
 
   console.log(
-    `[Verify-v3] Done: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims, ` +
+    `[Verify-v3] Done: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel), ` +
       `Sonnet: ${totalSonnetCalls} calls $${sonnetCost.toFixed(4)}, ` +
       `Opus: ${totalOpusCalls} calls $${totalOpusCost.toFixed(4)} ` +
       `(unlock=${totalOpusUnlockCalls} fallback=${totalOpusFallbackCalls} advisor=${totalOpusAdvisorCalls}), ` +

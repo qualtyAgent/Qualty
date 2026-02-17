@@ -16,6 +16,7 @@
 import React from "react";
 
 import { ClaimVerification } from "../components/ClaimVerification";
+import { NoSocialsNotice } from "../components/NoSocialsNotice";
 import { TokenCard } from "../components/TokenCard";
 import { TwitterClaims } from "../components/TwitterClaims";
 import { ScanForm } from "../features/scan/components/ScanForm";
@@ -65,8 +66,18 @@ export const ScanPage: React.FC = () => {
       {/* Note: onSendToAgent is NOT passed — the button is gone in the unified flow */}
       {checkResult?.twitter && <TwitterClaims twitter={checkResult.twitter} />}
 
-      {/* Skip notice — explains why browser verification was not run */}
-      {skipReason && phase === "done" && (
+      {/* No socials notice — shown when the token has no linked Twitter account.
+          Replaces the plain-text skip notice with a styled card for this specific case. */}
+      {checkResult?.token && !checkResult?.twitter && phase === "done" && (
+        <NoSocialsNotice
+          hasTwitter={!!checkResult.token.twitter}
+          hasTelegram={!!checkResult.token.telegram}
+        />
+      )}
+
+      {/* Skip notice — explains why browser verification was not run (for cases other than
+          "no socials", which is handled by the NoSocialsNotice component above) */}
+      {skipReason && phase === "done" && checkResult?.twitter && (
         <div className="bg-surface-2 mt-3 rounded-xl border border-white/6 p-4 text-center text-[13px] text-gray-500">
           {skipReason} — browser verification skipped.
         </div>

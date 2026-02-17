@@ -12,6 +12,7 @@
 //
 // Exports:
 //   getPage()      — Opens a fresh incognito-like page (launches browser if needed)
+//   getContext()   — Creates a BrowserContext without a page (for parallel claim pages)
 //   closePage()    — Closes a page and its context when done
 //   closeBrowser() — Shuts down the entire browser (called on server exit)
 
@@ -97,6 +98,41 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
   page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
 
   return { page, context };
+}
+
+// ============================================
+// getContext() — Get a fresh BrowserContext without creating a page
+// ============================================
+// Used by the parallel claim orchestrator. Returns a BrowserContext
+// with the same configuration as getPage() (viewport, user-agent, etc.)
+// but does NOT create a page. The caller creates pages per-claim via
+// context.newPage(). This allows multiple claims to run on separate
+// tabs within the same context (shared cookies, localStorage, etc.
+// which is important for future wallet-connect auth sharing).
+//
+// The caller is responsible for calling closePage(context) when done.
+export async function getContext(): Promise<BrowserContext> {
+  // Launch the browser if this is the first call (same lazy init as getPage).
+  if (!browser) {
+    console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
+    browser = await chromium.launch({
+      headless: !VISIBLE,
+      slowMo: VISIBLE ? 500 : 0,
+    });
+    console.log('[Browser] Chromium ready');
+  }
+
+  // Create a new BrowserContext with the same config as getPage().
+  // No page is created — the orchestrator opens pages per-claim.
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    deviceScaleFactor: 1,
+    userAgent: USER_AGENT,
+    ignoreHTTPSErrors: true,
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+
+  return context;
 }
 
 // ============================================
