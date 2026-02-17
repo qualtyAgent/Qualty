@@ -77,16 +77,6 @@ export const useScan = (): UseScanResult => {
     setLogs((prev) => [...prev, message]);
   };
 
-  // Reset everything back to idle state (useful for "New Scan" after results)
-  const reset = (): void => {
-    setPhase("idle");
-    setError(null);
-    setCheckResult(null);
-    setVerification(null);
-    setSkipReason(null);
-    setLogs([]);
-  };
-
   // ============================================
   // handleSubmit — Run the full pipeline
   // ============================================

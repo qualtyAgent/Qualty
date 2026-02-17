@@ -9,35 +9,56 @@ import Anthropic from '@anthropic-ai/sdk';
 import { BrowserContext, Page } from 'playwright';
 
 import { closePage, getContext } from '../browser/browser.runtime';
+import { pickAdapter } from './adapters';
 import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
+import { classifyClaimTypes } from './claimClassifier';
 import {
   BASE_STEPS,
   CLAIM_STAGGER_MS,
   CLAIM_TIMEOUT,
+  EVIDENCE_GATE_MIN_REMAINING_MS,
   JUDGE_RETRY_STEPS,
+  MAX_CLAIM_CONCURRENCY,
   OPUS_BONUS_STEPS,
   OPUS_FALLBACK_MIN_REMAINING_MS,
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
   PAGE_LOAD_TIMEOUT,
+  REALTIME_EVIDENCE_GATE_MIN_REMAINING_MS,
   SKIP_STRATEGIST,
   SONNET_INPUT_COST,
   SONNET_OUTPUT_COST,
+  VERIFY_ENABLE_UNTESTABLE,
+  VERIFY_EXPOSE_EXTENDED_FIELDS,
 } from './config';
-
+import { CostGovernor } from './costGovernor';
+import { ClaimDataDependency, classifyClaimDataDependency } from './dataDependency';
+import { applyDependencyAwareVerdicts, ClaimDependencyContext } from './dependencyVerdict';
+import { evaluateEvidenceGate, hasMediumOrStrongEvidenceDelta } from './evidenceGate';
+import { runDeterministicFallbacks } from './fallbackPlans';
+import { evaluateIngressProof, IngressProofState, summarizeIngressProof } from './ingressProof';
 import { runInvestigatorLoop } from './investigator';
+import { applyRuntimeLaneCorrection } from './laneCorrection';
 import { findRelevantLearnings, loadLearnings, randomId, saveLearning, updateLearningScore } from './learnings';
 // LLM scheduler — all API calls go through this for rate limiting
 import { createScheduler, LLMScheduler } from './llmScheduler';
 import { ClaimLogger, VerifyLogger, VLog } from './logger';
+import { getBrowserAgentMetrics, logStructured } from './metrics';
 // Pool for running claim pipelines concurrently
 import { PoolResult, runClaimPool } from './pool';
+import { evaluatePreconditions } from './preconditionEngine';
 import { runPreflight } from './preflight';
+import { hasExpectedEvidenceDelta, isExecutableJudgeFeedback } from './retryPolicy';
 import {
   analyzeInteractivity,
+  ClaimReasonCode,
   ClaimStatus,
+  ClaimType,
   ClaimVerification,
+  computeActivationState,
+  EMPTY_INVESTIGATION_STATS,
   EvidenceArtifact,
+  InvestigationStats,
   Learning,
   OpusResponse,
   PreflightReport,
@@ -49,6 +70,208 @@ import { extractDOM } from './utils/domSummary';
 import { ConsoleMonitor, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
 import { ensureHttps } from './utils/safeUrl';
 import { takeScreenshot } from './utils/screenshot';
+
+interface VerifySingleClaimOptions {
+  claimTypes: ClaimType[];
+  runId: string;
+  costGovernor: CostGovernor;
+  adapterHints: string[];
+  adapterProbeUrls: string[];
+}
+
+function clampConfidence(value: number): number {
+  if (Number.isNaN(value)) return 0;
+  if (value < 0) return 0;
+  if (value > 1) return 1;
+  return Math.round(value * 100) / 100;
+}
+
+function shouldAllowUntestableEmission(): boolean {
+  return VERIFY_ENABLE_UNTESTABLE;
+}
+
+function shouldExposeExtendedFields(): boolean {
+  return VERIFY_EXPOSE_EXTENDED_FIELDS;
+}
+
+function mapStatusForFlags(status: ClaimStatus): ClaimStatus {
+  if (status === 'untestable' && !shouldAllowUntestableEmission()) {
+    return 'inconclusive';
+  }
+  return status;
+}
+
+function mapClaimForFlags(result: ClaimVerification): ClaimVerification {
+  const mappedStatus = mapStatusForFlags(result.status);
+  if (!shouldExposeExtendedFields()) {
+    return { claim: result.claim, status: mappedStatus, evidence: result.evidence } as ClaimVerification;
+  }
+  return { ...result, status: mappedStatus };
+}
+
+function confidenceFromEvidence(status: ClaimStatus, evidence: EvidenceArtifact[]): number {
+  const strong = evidence.filter((e) => e.strength === 'strong').length;
+  const medium = evidence.filter((e) => e.strength === 'medium').length;
+  const negativeStrong = evidence.filter((e) => e.type === 'negative' && e.strength === 'strong').length;
+
+  if (status === 'verified') return clampConfidence(0.45 + strong * 0.12 + medium * 0.04);
+  if (status === 'larp') return clampConfidence(0.4 + negativeStrong * 0.18 + medium * 0.03);
+  if (status === 'untestable') return clampConfidence(0.35 + medium * 0.04);
+  if (status === 'site_not_functioning') return clampConfidence(0.65 + medium * 0.03);
+  return 0.2;
+}
+
+function hasStrongNegativeProof(evidence: EvidenceArtifact[]): boolean {
+  return evidence.some(
+    (e) =>
+      e.type === 'negative' && e.strength === 'strong' && (e.stage === 'negative' || e.stage === 'execution_attempted'),
+  );
+}
+
+function hasStrongPositiveProof(evidence: EvidenceArtifact[]): boolean {
+  return evidence.some(
+    (e) => e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
+  );
+}
+
+function hasConclusiveNegativePattern(evidence: EvidenceArtifact[]): boolean {
+  const mediumOrStrongNegatives = evidence.filter(
+    (e) => (e.type === 'negative' || e.stage === 'negative') && (e.strength === 'medium' || e.strength === 'strong'),
+  );
+  return mediumOrStrongNegatives.length >= 3;
+}
+
+function hasConclusiveNegativeWithoutPositive(evidence: EvidenceArtifact[]): boolean {
+  return (
+    (hasStrongNegativeProof(evidence) || hasConclusiveNegativePattern(evidence)) && !hasStrongPositiveProof(evidence)
+  );
+}
+
+function shouldAllowNegativeProofForDependency(
+  dataDependency: ClaimDataDependency,
+  ingressProof: IngressProofState | null,
+): boolean {
+  if (dataDependency.datasetDependency !== 'required') return true;
+  return ingressProof?.producerPathBroken === true;
+}
+
+function summarizeNegativeEvidence(evidence: EvidenceArtifact[]): string {
+  const negativeArtifacts = evidence
+    .filter((e) => e.type === 'negative' || e.stage === 'negative')
+    .sort((a, b) => (a.strength === 'strong' ? -1 : 0) - (b.strength === 'strong' ? -1 : 0))
+    .slice(0, 3);
+  if (negativeArtifacts.length === 0) {
+    return 'Conclusive negative evidence gathered during deterministic checks.';
+  }
+  return negativeArtifacts.map((e) => e.payload).join(' | ');
+}
+
+function summarizeStrongPositiveEvidence(evidence: EvidenceArtifact[]): string {
+  const positiveArtifacts = evidence
+    .filter((e) => e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'))
+    .slice(0, 3);
+  if (positiveArtifacts.length === 0) {
+    return 'Strong execution evidence observed during investigation.';
+  }
+  return positiveArtifacts.map((e) => e.payload).join(' | ');
+}
+
+const EMPTY_UI_STATE_HINT = new RegExp(
+  [
+    '\\bno (repositories|repos|results|items|records|projects|entries|commits|activity)( yet)?\\b',
+    '\\bempty state\\b',
+    '\\b0 results\\b',
+  ].join('|'),
+  'i',
+);
+const API_FAILURE_HINT = /\/api\b|http\s*(4\d\d|5\d\d)|\b404\b|\b401\b|\b403\b|\b500\b/i;
+const UNREACHABLE_RETRY_BACKOFF_MS = 1500;
+const UNREACHABLE_RETRY_TIMEOUT_MS = 12000;
+
+function getFallbackReasonForError(err: unknown): ClaimReasonCode {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/rate|429/i.test(message)) return 'RATE_LIMITED';
+  return 'SYSTEM_ERROR';
+}
+
+function isHardUnreachableSiteError(err: unknown): boolean {
+  const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    /err_name_not_resolved|enotfound|dns/.test(message) ||
+    /err_connection_refused|econnrefused/.test(message) ||
+    /err_address_unreachable|ehostunreach|enetunreach/.test(message) ||
+    /err_internet_disconnected/.test(message)
+  );
+}
+
+interface UnreachableRetryCheck {
+  persisted: boolean;
+  retryError?: string;
+}
+
+async function confirmPersistentUnreachable(
+  page: Page,
+  baseUrl: string,
+  initialError: unknown,
+  vlog: VLog,
+): Promise<UnreachableRetryCheck> {
+  if (!isHardUnreachableSiteError(initialError)) return { persisted: false };
+
+  vlog.log(
+    `[UNREACHABLE_RETRY] hard-unreachable error detected — retrying after ${UNREACHABLE_RETRY_BACKOFF_MS}ms backoff`,
+  );
+  try {
+    await page.waitForTimeout(UNREACHABLE_RETRY_BACKOFF_MS);
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    await page.goto(ensureHttps(baseUrl), {
+      waitUntil: 'domcontentloaded',
+      timeout: UNREACHABLE_RETRY_TIMEOUT_MS,
+    });
+    vlog.log('[UNREACHABLE_RETRY] retry navigation succeeded — treating as transient outage');
+    return { persisted: false };
+  } catch (retryError: any) {
+    const retryMessage = retryError?.message || String(retryError);
+    const persisted = isHardUnreachableSiteError(retryError);
+    vlog.log(
+      `[UNREACHABLE_RETRY] retry failed: ${retryMessage} ` +
+        `(persistent-hard-unreachable=${persisted ? 'yes' : 'no'})`,
+    );
+    return { persisted, retryError: retryMessage };
+  }
+}
+
+function resolveReasonCodeWithPrecedence(
+  status: ClaimStatus,
+  evidence: EvidenceArtifact[],
+  preconditionReason: ClaimReasonCode | null,
+  fallbackReason: ClaimReasonCode,
+  allowNegativeProofPrecedence: boolean = true,
+): ClaimReasonCode {
+  if (allowNegativeProofPrecedence && hasConclusiveNegativeWithoutPositive(evidence)) {
+    return 'NEGATIVE_PROOF';
+  }
+
+  if (preconditionReason === 'ACCESS_BLOCKED') return 'ACCESS_BLOCKED';
+  if (preconditionReason === 'AUTH_REQUIRED') return 'AUTH_REQUIRED';
+  if (preconditionReason === 'MISSING_PRECONDITION') return 'MISSING_PRECONDITION';
+
+  if (status === 'verified') return 'REAL_OUTPUT_OBSERVED';
+  if (status === 'larp') return 'NEGATIVE_PROOF';
+  return fallbackReason;
+}
+
+function getLaneFallbackMinRemainingMs(lane: ClaimType): number {
+  if (lane === 'realtime') return REALTIME_EVIDENCE_GATE_MIN_REMAINING_MS;
+  return EVIDENCE_GATE_MIN_REMAINING_MS;
+}
+
+function hasFallbackBudgetForAnyUnmetLane(unmetLanes: ClaimType[], remainingMs: number): boolean {
+  return unmetLanes.some((lane) => remainingMs >= getLaneFallbackMinRemainingMs(lane));
+}
 
 // ============================================
 // verifySingleClaim — full orchestration for one claim
@@ -66,7 +289,17 @@ async function verifySingleClaim(
   cachedPreflight?: PreflightReport, // Hoisted preflight from verifyClaims — skip re-running if provided
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget for this claim (defaults to global CLAIM_TIMEOUT)
   monitors?: PageMonitors, // Ambient console + network monitors (attached in verifyClaims)
+  options?: VerifySingleClaimOptions,
 ): Promise<SingleClaimResult> {
+  const startedAt = Date.now();
+  let claimTypes = options?.claimTypes ?? ['ui'];
+  let dataDependency = classifyClaimDataDependency(claim, claimTypes);
+  let ingressProofState: IngressProofState | null = null;
+  const runId = options?.runId ?? 'unknown-run';
+  const costGovernor = options?.costGovernor;
+  const adapterHints = options?.adapterHints ?? [];
+  const adapterProbeUrls = options?.adapterProbeUrls ?? [];
+
   // Timeout clock starts lazily on first LLM dispatch inside the Investigator.
   // 0 means "not started yet".
   let claimClockStartTime = 0;
@@ -92,6 +325,11 @@ async function verifySingleClaim(
 
   // Evidence collected by the Investigator
   const evidence: EvidenceArtifact[] = [];
+  const stats: InvestigationStats = { ...EMPTY_INVESTIGATION_STATS };
+  let preconditionsMissing: string[] = [];
+  let reasonCode: ClaimReasonCode = 'SYSTEM_ERROR';
+  let confidence = 0.2;
+  let claimEndLogged = false;
 
   // Opus state
   let opusUsed = false;
@@ -114,9 +352,43 @@ async function verifySingleClaim(
   const getClaimElapsedMs = (): number => (claimClockStartTime > 0 ? Date.now() - claimClockStartTime : 0);
   const getClaimRemainingMs = (): number => Math.max(0, claimTimeout - getClaimElapsedMs());
 
+  // Shared cost policy helpers (run-level soft/hard caps).
+  const syncCostThresholdLogs = (): void => {
+    if (!costGovernor) return;
+    const threshold = costGovernor.consumeThresholdLogs();
+    if (threshold.softCrossed) {
+      vlog.log(
+        `[COST_GOVERNOR] soft cap reached at $${threshold.snapshot.totalCostUsd.toFixed(4)} ` +
+          '— disabling Opus + optional retries',
+      );
+    }
+    if (threshold.hardCrossed) {
+      vlog.log(`[COST_GOVERNOR] hard cap reached at $${threshold.snapshot.totalCostUsd.toFixed(4)} — hard-stop mode`);
+    }
+  };
+
+  const recordSonnetUsage = (inputTokens: number, outputTokens: number): void => {
+    if (!costGovernor) return;
+    costGovernor.addSonnet(inputTokens, outputTokens);
+    syncCostThresholdLogs();
+  };
+
+  const recordOpusUsage = (inputTokens: number, outputTokens: number): void => {
+    if (!costGovernor) return;
+    costGovernor.addOpus(inputTokens, outputTokens);
+    syncCostThresholdLogs();
+  };
+
+  const softCapReached = (): boolean => (costGovernor ? costGovernor.shouldBlockOpusAndRetry() : false);
+  const hardCapReached = (): boolean => (costGovernor ? costGovernor.shouldHardStop() : false);
+
   // Centralized Opus escalation gate.
   // Skips expensive Opus calls when the claim is already timed out or near timeout.
   const canRunOpusEscalation = (tag: string): boolean => {
+    if (softCapReached()) {
+      vlog.log(`[${tag}] skipping Opus escalation — disabled by soft cost cap`);
+      return false;
+    }
     const remainingMs = getClaimRemainingMs();
     if (claimTimedOut || remainingMs <= 0) {
       claimTimedOut = true;
@@ -132,9 +404,124 @@ async function verifySingleClaim(
     return true;
   };
 
+  const shouldSkipOpusEscalation = (tag: string): boolean => {
+    if (!hasConclusiveNegativeWithoutPositive(evidence)) return false;
+    vlog.log(`[${tag}] skipping Opus escalation — conclusive negative evidence already present`);
+    return true;
+  };
+
+  const buildClaimResult = (
+    status: ClaimStatus,
+    evidenceText: string,
+    code: ClaimReasonCode,
+    confidenceScore: number,
+    missing: string[] = [],
+  ): SingleClaimResult => {
+    const result: ClaimVerification = {
+      claim: claim.claim,
+      status,
+      evidence: evidenceText,
+      reasonCode: code,
+      confidence: clampConfidence(confidenceScore),
+      ...(missing.length > 0 ? { preconditionsMissing: missing } : {}),
+    };
+
+    return {
+      result,
+      claimTypes,
+      reasonCode: code,
+      confidence: clampConfidence(confidenceScore),
+      preconditionsMissing: missing,
+      opusUsed,
+      opusResponse: opusResponse || undefined,
+      evidence,
+      stats: { ...stats },
+      durationMs: Date.now() - startedAt,
+      sonnetInputTokens,
+      sonnetOutputTokens,
+      sonnetCalls,
+      opusUnlockInputTokens,
+      opusUnlockOutputTokens,
+      opusUnlockCalls,
+      opusFallbackInputTokens,
+      opusFallbackOutputTokens,
+      opusFallbackCalls,
+      opusAdvisorInputTokens,
+      opusAdvisorOutputTokens,
+      opusAdvisorCalls,
+      usedLearningIds,
+      authBlocked: authBlocked || undefined,
+      authType: authType || undefined,
+    };
+  };
+
+  const finalizeClaim = (
+    status: ClaimStatus,
+    evidenceText: string,
+    code: ClaimReasonCode,
+    confidenceScore: number,
+    missing: string[] = [],
+  ): SingleClaimResult => {
+    if (!claimEndLogged) {
+      claimEndLogged = true;
+      logStructured(vlog, {
+        runId,
+        stage: 'claim_end',
+        claim: claim.claim,
+        status,
+        reasonCode: code,
+        confidence: clampConfidence(confidenceScore),
+        claimTypes,
+        evidenceCount: evidence.length,
+        stats,
+        preconditionsMissing: missing,
+      });
+    }
+    vlog.humanSection('CLAIM RESULT');
+    vlog.human(`Claim: ${claim.claim}`);
+    vlog.human(`Status: ${status}`);
+    vlog.human(`Reason code: ${code}`);
+    vlog.human(`Confidence: ${clampConfidence(confidenceScore)}`);
+    vlog.human(`Evidence summary: ${evidenceText}`);
+    if (missing.length > 0) {
+      vlog.human(`Missing preconditions: ${missing.join(' | ')}`);
+    }
+    vlog.human(`Evidence artifacts captured: ${evidence.length}`);
+    vlog.human(
+      `Deterministic stats: httpRequests=${stats.httpRequestAttempts}, uiExecAttempts=${stats.uiExecutionAttempts}, ` +
+        `realtimeObserveMs=${stats.realtimeObservationMs}, realtimeProbes=${stats.realtimeConnectionProbes}`,
+    );
+    return buildClaimResult(status, evidenceText, code, confidenceScore, missing);
+  };
+
+  const tryFinalizeStrongPositiveLock = (phase: string): SingleClaimResult | null => {
+    if (!hasStrongPositiveProof(evidence)) return null;
+    reasonCode = 'REAL_OUTPUT_OBSERVED';
+    confidence = confidenceFromEvidence('verified', evidence);
+    vlog.log(
+      `[SUCCESS_LOCK] strong positive evidence present at ${phase} — terminal verified (skip post-hoc downgrades)`,
+    );
+    return finalizeClaim('verified', summarizeStrongPositiveEvidence(evidence), reasonCode, confidence);
+  };
+
   try {
     // ---- 1. Navigate to base URL (with same-site reuse) ----
     vlog.section(`CLAIM: "${claim.claim}"`);
+    vlog.humanSection('CLAIM START');
+    vlog.human(`Claim: ${claim.claim}`);
+    vlog.human(`Pass condition: ${claim.pass_condition}`);
+    vlog.human(`Initial lanes: ${claimTypes.join(', ')}`);
+    logStructured(vlog, { runId, stage: 'claim_start', claim: claim.claim, claimTypes });
+    vlog.log(
+      `[DATA_DEP] datasetDependency=${dataDependency.datasetDependency} ` +
+        `ingressExpected=${dataDependency.ingressExpected} ` +
+        `hints=${dataDependency.ingressKindHints.join(',')}`,
+    );
+    vlog.human(
+      `Data dependency: dataset=${dataDependency.datasetDependency}, ` +
+        `ingressExpected=${dataDependency.ingressExpected}, ` +
+        `hints=${dataDependency.ingressKindHints.join(', ') || 'none'}`,
+    );
 
     const parsed = new URL(ensureHttps(baseUrl));
 
@@ -173,30 +560,41 @@ async function verifySingleClaim(
 
     // If Cloudflare blocks access, return inconclusive immediately
     if (preflight.cloudflare) {
-      return {
-        result: {
-          claim: claim.claim,
-          status: 'inconclusive' as ClaimStatus,
-          evidence: 'Website behind Cloudflare protection — could not access',
-        },
-        opusUsed: false,
-        evidence: [],
-        sonnetInputTokens: 0,
-        sonnetOutputTokens: 0,
-        sonnetCalls: 0,
-        opusUnlockInputTokens: 0,
-        opusUnlockOutputTokens: 0,
-        opusUnlockCalls: 0,
-        opusFallbackInputTokens: 0,
-        opusFallbackOutputTokens: 0,
-        opusFallbackCalls: 0,
-        opusAdvisorInputTokens: 0,
-        opusAdvisorOutputTokens: 0,
-        opusAdvisorCalls: 0,
-        usedLearningIds: [],
-        authBlocked: false,
-        authType: undefined,
-      };
+      reasonCode = 'ACCESS_BLOCKED';
+      confidence = 0.9;
+      preconditionsMissing = ['Access blocked by Cloudflare challenge'];
+      return finalizeClaim(
+        'untestable',
+        'Website behind Cloudflare protection — could not access',
+        reasonCode,
+        confidence,
+        preconditionsMissing,
+      );
+    }
+
+    // ---- 2b. Deterministic precondition baseline ----
+    ingressProofState = evaluateIngressProof({
+      claim,
+      claimTypes,
+      dataDependency,
+      evidence,
+      preflight,
+      stats,
+    });
+    vlog.log(`[INGRESS_PROOF] baseline ${summarizeIngressProof(ingressProofState)}`);
+    const preconditionBaseline = evaluatePreconditions({
+      claim,
+      claimTypes,
+      preflight,
+      authBlocked: false,
+      authType: null,
+      evidence,
+      dataDependency,
+      ingressProof: ingressProofState,
+    });
+    if (preconditionBaseline.missing.length > 0) {
+      preconditionsMissing = [...preconditionBaseline.missing];
+      vlog.log(`[PRECONDITION] baseline missing prerequisites: ${preconditionsMissing.join(' | ')}`);
     }
 
     // ---- 3. Screenshot + DOM for Strategist ----
@@ -229,19 +627,41 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
     }
 
     // ---- 4b. Stale UI short-circuit ----
-    // If the page has zero inputs, zero API endpoints, and zero tech framework,
-    // it's static HTML with nothing to investigate. Skip the Investigator entirely
-    // and go straight to Judge with negative evidence. Saves ~$0.11 + 25 seconds.
+    // This short-circuit should trigger only for truly barren pages.
+    // Conservative policy: if there are meaningful actions/nav signals, auth hints,
+    // or any API/WebSocket traffic, do NOT stale-short-circuit.
+    // False positives here are expensive for accuracy, so we bias toward investigating.
     // Hoist strategy + investigatorResult declarations so they're accessible
     // in the retry path below. In the stale UI path they stay at defaults.
     let strategy: string = '';
     let investigatorResult: Awaited<ReturnType<typeof runInvestigatorLoop>> | null = null;
 
     const initialInteractivity = analyzeInteractivity(initialSnapshot.refs);
-    const isStaleUI =
+    const baseStaleCandidate =
       initialInteractivity.inputCount === 0 &&
       preflight.knownEndpoints.length === 0 &&
       preflight.techSignals.length === 0;
+
+    let initialApiCalls = monitors?.network.getApiCalls().length ?? 0;
+    let initialWebSocket = monitors?.network.hasWebSocket() ?? false;
+    if (baseStaleCandidate && initialApiCalls === 0 && !initialWebSocket) {
+      // Give deferred XHR/fetch boot traffic a brief chance to appear.
+      await page.waitForTimeout(700);
+      initialApiCalls = monitors?.network.getApiCalls().length ?? 0;
+      initialWebSocket = monitors?.network.hasWebSocket() ?? false;
+    }
+
+    const hasMeaningfulActions = initialInteractivity.actionCount > 0;
+    const hasDenseNavigation = initialInteractivity.navigationCount > 6;
+    const hasAuthHints = preflight.authHints.length > 0;
+    const hasObservedNetworkActivity = initialApiCalls > 0 || initialWebSocket;
+
+    const isStaleUI =
+      baseStaleCandidate &&
+      !hasMeaningfulActions &&
+      !hasDenseNavigation &&
+      !hasAuthHints &&
+      !hasObservedNetworkActivity;
 
     if (isStaleUI) {
       // No inputs to fill, no API endpoints, no JS framework → static HTML page.
@@ -249,7 +669,9 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       vlog.section('STALE UI SHORT-CIRCUIT');
       vlog.log(
         `Skipping Investigator — inputs=${initialInteractivity.inputCount} ` +
-          `endpoints=${preflight.knownEndpoints.length} tech=${preflight.techSignals.length}`,
+          `actions=${initialInteractivity.actionCount} nav=${initialInteractivity.navigationCount} ` +
+          `endpoints=${preflight.knownEndpoints.length} tech=${preflight.techSignals.length} ` +
+          `apiCalls=${initialApiCalls} ws=${initialWebSocket ? 1 : 0}`,
       );
 
       // Inject strong negative evidence — deterministic, no LLM needed
@@ -259,9 +681,9 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         claim_fragment: claim.claim,
         location: page.url(),
         payload:
-          'Stale UI detected: zero input fields, zero API endpoints, ' +
-          'no JavaScript framework. Page displays only static/hardcoded content ' +
-          'with no way to fill inputs, trigger actions, or connect to a backend.',
+          'Stale UI detected: no inputs, no meaningful action controls, sparse navigation, ' +
+          'no discovered endpoints/tech signals, and no observed API/WebSocket activity. ' +
+          'Page appears static/hardcoded with no executable workflow.',
         strength: 'strong',
       });
     } else {
@@ -287,7 +709,18 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
             ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join('\n')
             : 'No relevant learnings.';
 
-        strategy = `PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}`;
+        const laneText = `CLAIM LANES: ${claimTypes.join(', ')}`;
+        const adapterText =
+          adapterHints.length > 0
+            ? `ADAPTER HINTS:\n${adapterHints.map((h) => `- ${h}`).join('\n')}`
+            : 'ADAPTER HINTS:\n- none';
+        const probeText =
+          adapterProbeUrls.length > 0
+            ? `ADAPTER PROBES:\n${adapterProbeUrls.map((u) => `- ${u}`).join('\n')}`
+            : 'ADAPTER PROBES:\n- none';
+
+        strategy = `\
+PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneText}\n\n${adapterText}\n\n${probeText}`;
         vlog.section('STRATEGIST (skipped — raw preflight)');
         vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
       } else {
@@ -303,7 +736,12 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         sonnetInputTokens += strategistResult.inputTokens;
         sonnetOutputTokens += strategistResult.outputTokens;
         sonnetCalls++;
-        strategy = strategistResult.strategy;
+        recordSonnetUsage(strategistResult.inputTokens, strategistResult.outputTokens);
+
+        const laneText = `Claim lanes: ${claimTypes.join(', ')}`;
+        const adapterText = adapterHints.length > 0 ? `Adapter hints: ${adapterHints.join(' | ')}` : '';
+        const probeText = adapterProbeUrls.length > 0 ? `Adapter probes: ${adapterProbeUrls.join(' | ')}` : '';
+        strategy = [strategistResult.strategy, laneText, adapterText, probeText].filter(Boolean).join('\n');
       }
 
       // ---- 6. Investigator loop (first run) ----
@@ -321,6 +759,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         scheduler,
         claimTimeout,
         monitors,
+        { allowOpusFallback: !softCapReached() && !hardCapReached() },
       );
       // Split tokens by model AND purpose — Sonnet steps go to Sonnet,
       // Opus input unlock and fallback go to their respective categories.
@@ -333,6 +772,15 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       opusFallbackInputTokens += investigatorResult.opusFallbackInputTokens;
       opusFallbackOutputTokens += investigatorResult.opusFallbackOutputTokens;
       opusFallbackCalls += investigatorResult.opusFallbackCalls;
+      recordSonnetUsage(investigatorResult.sonnetInputTokens, investigatorResult.sonnetOutputTokens);
+      recordOpusUsage(
+        investigatorResult.opusUnlockInputTokens + investigatorResult.opusFallbackInputTokens,
+        investigatorResult.opusUnlockOutputTokens + investigatorResult.opusFallbackOutputTokens,
+      );
+      stats.httpRequestAttempts += investigatorResult.stats.httpRequestAttempts;
+      stats.uiExecutionAttempts += investigatorResult.stats.uiExecutionAttempts;
+      stats.realtimeObservationMs += investigatorResult.stats.realtimeObservationMs;
+      stats.realtimeConnectionProbes += investigatorResult.stats.realtimeConnectionProbes;
 
       // Capture auth gate state from the Investigator — passed to Judge for override logic
       if (investigatorResult.authBlocked) {
@@ -344,64 +792,80 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
 
       // ---- 7. Handle Opus escalation if requested ----
       if (investigatorResult.guidanceRequested) {
-        if (canRunOpusEscalation('OPUS_GUIDANCE')) {
-          opusUsed = true;
-          const opusResult = await callOpusAdvisor(
-            claim,
-            evidence,
-            investigatorResult.guidanceTried,
-            investigatorResult.guidanceStuckReason,
-            page.url(),
-            vlog,
-            scheduler,
-          );
-          opusAdvisorInputTokens += opusResult.inputTokens;
-          opusAdvisorOutputTokens += opusResult.outputTokens;
-          opusAdvisorCalls++;
-          opusResponse = opusResult.response;
+        if (!shouldSkipOpusEscalation('OPUS_GUIDANCE') && canRunOpusEscalation('OPUS_GUIDANCE')) {
+          try {
+            const opusResult = await callOpusAdvisor(
+              claim,
+              evidence,
+              investigatorResult.guidanceTried,
+              investigatorResult.guidanceStuckReason,
+              page.url(),
+              vlog,
+              scheduler,
+            );
+            opusUsed = true;
+            opusAdvisorInputTokens += opusResult.inputTokens;
+            opusAdvisorOutputTokens += opusResult.outputTokens;
+            opusAdvisorCalls++;
+            recordOpusUsage(opusResult.inputTokens, opusResult.outputTokens);
+            opusResponse = opusResult.response;
 
-          // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
-          // If Opus has a strategy, give the Investigator more steps with guidance
-          if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-            vlog.section('INVESTIGATOR (post-Opus guidance)');
-            // Inject Opus guidance into the conversation
-            const guidanceMessage: Anthropic.Messages.MessageParam = {
-              role: 'user',
-              content: `\
+            // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
+            // If Opus has a strategy, give the Investigator more steps with guidance
+            if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
+              vlog.section('INVESTIGATOR (post-Opus guidance)');
+              // Inject Opus guidance into the conversation
+              const guidanceMessage: Anthropic.Messages.MessageParam = {
+                role: 'user',
+                content: `\
 EXPERT GUIDANCE: ${opusResponse.strategy}
 
 Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}
 
 Continue your investigation following this guidance.`,
-            };
-            const extendedMessages = [...investigatorResult.messages, guidanceMessage];
+              };
+              const extendedMessages = [...investigatorResult.messages, guidanceMessage];
 
-            const postOpusResult = await runInvestigatorLoop(
-              page,
-              context,
-              claim,
-              strategy,
-              evidence,
-              OPUS_BONUS_STEPS,
-              claimClockStartTime,
-              extendedMessages,
-              vlog,
-              scheduler,
-              claimTimeout,
-              monitors,
-            );
-            sonnetInputTokens += postOpusResult.sonnetInputTokens;
-            sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
-            sonnetCalls += postOpusResult.sonnetLlmCalls;
-            opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
-            opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
-            opusUnlockCalls += postOpusResult.opusUnlockCalls;
-            opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
-            opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
-            opusFallbackCalls += postOpusResult.opusFallbackCalls;
-            claimClockStartTime = postOpusResult.claimClockStartTime;
-            claimTimedOut = claimTimedOut || postOpusResult.timedOut;
-            investigatorResult = postOpusResult;
+              const postOpusResult = await runInvestigatorLoop(
+                page,
+                context,
+                claim,
+                strategy,
+                evidence,
+                OPUS_BONUS_STEPS,
+                claimClockStartTime,
+                extendedMessages,
+                vlog,
+                scheduler,
+                claimTimeout,
+                monitors,
+                { allowOpusFallback: !softCapReached() && !hardCapReached() },
+              );
+              sonnetInputTokens += postOpusResult.sonnetInputTokens;
+              sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
+              sonnetCalls += postOpusResult.sonnetLlmCalls;
+              opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
+              opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
+              opusUnlockCalls += postOpusResult.opusUnlockCalls;
+              opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
+              opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
+              opusFallbackCalls += postOpusResult.opusFallbackCalls;
+              recordSonnetUsage(postOpusResult.sonnetInputTokens, postOpusResult.sonnetOutputTokens);
+              recordOpusUsage(
+                postOpusResult.opusUnlockInputTokens + postOpusResult.opusFallbackInputTokens,
+                postOpusResult.opusUnlockOutputTokens + postOpusResult.opusFallbackOutputTokens,
+              );
+              stats.httpRequestAttempts += postOpusResult.stats.httpRequestAttempts;
+              stats.uiExecutionAttempts += postOpusResult.stats.uiExecutionAttempts;
+              stats.realtimeObservationMs += postOpusResult.stats.realtimeObservationMs;
+              stats.realtimeConnectionProbes += postOpusResult.stats.realtimeConnectionProbes;
+              claimClockStartTime = postOpusResult.claimClockStartTime;
+              claimTimedOut = claimTimedOut || postOpusResult.timedOut;
+              investigatorResult = postOpusResult;
+            }
+          } catch (opusErr: any) {
+            const opusErrorMessage = opusErr?.message || String(opusErr);
+            vlog.log(`[OPUS_GUIDANCE] advisor failed: ${opusErrorMessage} — continuing without Opus guidance`);
           }
         }
       }
@@ -443,6 +907,261 @@ Continue your investigation following this guidance.`,
       }
     } // end of non-stale-UI path (else block from step 4b)
 
+    // Success lock: once we have strong execution proof, this claim is terminally
+    // verified. Skip lane correction, evidence gate, precondition downgrades,
+    // judge retry loops, and any later cross-claim dependency adjustments.
+    const lockedAfterInvestigation = tryFinalizeStrongPositiveLock('post-investigation');
+    if (lockedAfterInvestigation) return lockedAfterInvestigation;
+
+    // Runtime lane correction from observed evidence/stats.
+    // This expands lanes conservatively when real signals disagree with
+    // initial text-only classification.
+    const laneCorrection = applyRuntimeLaneCorrection(claimTypes, evidence, stats, monitors, {
+      remainingMs: getClaimRemainingMs(),
+    });
+    if (laneCorrection.added.length > 0) {
+      claimTypes = laneCorrection.lanes;
+      vlog.log(
+        `[LANE_CORRECTION] added lanes: ${laneCorrection.added.join(', ')} ` +
+          `(${laneCorrection.signals.join(' | ')}) -> ${claimTypes.join(', ')}`,
+      );
+      dataDependency = classifyClaimDataDependency(claim, claimTypes);
+      vlog.log(
+        `[DATA_DEP] reclassified after lane correction: ${dataDependency.datasetDependency} ` +
+          `(hints=${dataDependency.ingressKindHints.join(',')})`,
+      );
+    }
+
+    // ---- 7c. Post-investigation preconditions + evidence gate ----
+    ingressProofState = evaluateIngressProof({
+      claim,
+      claimTypes,
+      dataDependency,
+      evidence,
+      preflight,
+      stats,
+    });
+    vlog.log(`[INGRESS_PROOF] post-investigation ${summarizeIngressProof(ingressProofState)}`);
+    const postPreconditions = evaluatePreconditions({
+      claim,
+      claimTypes,
+      preflight,
+      authBlocked,
+      authType,
+      evidence,
+      dataDependency,
+      ingressProof: ingressProofState,
+    });
+    if (postPreconditions.missing.length > 0) {
+      preconditionsMissing = [...new Set([...preconditionsMissing, ...postPreconditions.missing])];
+    }
+
+    const activation = computeActivationState(evidence);
+
+    let gate = evaluateEvidenceGate(claimTypes, evidence, stats);
+    if (!gate.met) {
+      vlog.log(`[EVIDENCE_GATE] unmet: ${gate.unmetRules.join(' | ')}`);
+      const remainingMs = getClaimRemainingMs();
+      const fallbackEligibleLanes = gate.unmetLanes.filter(
+        (lane) => remainingMs >= getLaneFallbackMinRemainingMs(lane),
+      );
+      if (fallbackEligibleLanes.length > 0) {
+        const beforeFallbackEvidence = evidence.length;
+        await runDeterministicFallbacks(
+          {
+            page,
+            context,
+            claim,
+            claimTypes,
+            baseUrl,
+            preflight,
+            adapterProbeUrls,
+            dataDependency,
+            evidence,
+            stats,
+            vlog,
+            monitors,
+          },
+          fallbackEligibleLanes,
+        );
+        vlog.log(
+          `[EVIDENCE_GATE] deterministic fallback added ${evidence.length - beforeFallbackEvidence} artifact(s) ` +
+            `(lanes=${fallbackEligibleLanes.join(', ')})`,
+        );
+        gate = evaluateEvidenceGate(claimTypes, evidence, stats);
+      } else {
+        vlog.log(
+          `[EVIDENCE_GATE] skipping fallback — insufficient remaining time (${remainingMs}ms) ` +
+            `for unmet lanes: ${gate.unmetLanes.join(', ')}`,
+        );
+      }
+    }
+
+    ingressProofState = evaluateIngressProof({
+      claim,
+      claimTypes,
+      dataDependency,
+      evidence,
+      preflight,
+      stats,
+    });
+    vlog.log(`[INGRESS_PROOF] post-fallback ${summarizeIngressProof(ingressProofState)}`);
+    const allowNegativeProofFastPath = shouldAllowNegativeProofForDependency(dataDependency, ingressProofState);
+
+    // Strong-negative fast path: if we already have decisive negative proof and
+    // no competing strong-positive proof, finalize immediately as larp.
+    if (allowNegativeProofFastPath && hasStrongNegativeProof(evidence) && !hasStrongPositiveProof(evidence)) {
+      reasonCode = resolveReasonCodeWithPrecedence(
+        'larp',
+        evidence,
+        postPreconditions.reasonCode,
+        'NEGATIVE_PROOF',
+        allowNegativeProofFastPath,
+      );
+      confidence = confidenceFromEvidence('larp', evidence);
+      const strongestNegative = summarizeNegativeEvidence(evidence);
+      return finalizeClaim('larp', strongestNegative, reasonCode, confidence, preconditionsMissing);
+    }
+
+    // Medium/strong aggregate negatives are also conclusive when no strong positives exist.
+    // This aligns hard-cap behavior with investigator early-exit logic and avoids
+    // downgrading conclusive larp findings to untestable.
+    if (allowNegativeProofFastPath && hasConclusiveNegativePattern(evidence) && !hasStrongPositiveProof(evidence)) {
+      reasonCode = resolveReasonCodeWithPrecedence(
+        'larp',
+        evidence,
+        postPreconditions.reasonCode,
+        'NEGATIVE_PROOF',
+        allowNegativeProofFastPath,
+      );
+      confidence = confidenceFromEvidence('larp', evidence);
+      const negativeSummary = summarizeNegativeEvidence(evidence);
+      return finalizeClaim('larp', negativeSummary, reasonCode, confidence, preconditionsMissing);
+    }
+
+    if (hardCapReached() && !activation.hasSuccessOrRealOutput) {
+      reasonCode = 'TIME_BUDGET_EXHAUSTED';
+      confidence = confidenceFromEvidence('untestable', evidence);
+      return finalizeClaim(
+        'untestable',
+        'Hard cost cap reached before conclusive evidence; claim ended safely.',
+        reasonCode,
+        confidence,
+        preconditionsMissing,
+      );
+    }
+
+    if (!gate.met || evidence.length === 0) {
+      const lockedAtGate = tryFinalizeStrongPositiveLock('evidence-gate');
+      if (lockedAtGate) return lockedAtGate;
+
+      if (evidence.length === 0) {
+        getBrowserAgentMetrics().incZeroEvidenceJudge();
+      }
+
+      // Preconditions can become clearer after deterministic fallback artifacts.
+      const refreshedIngressProof = evaluateIngressProof({
+        claim,
+        claimTypes,
+        dataDependency,
+        evidence,
+        preflight,
+        stats,
+      });
+      ingressProofState = refreshedIngressProof;
+      const refreshedPreconditions = evaluatePreconditions({
+        claim,
+        claimTypes,
+        preflight,
+        authBlocked,
+        authType,
+        evidence,
+        dataDependency,
+        ingressProof: refreshedIngressProof,
+      });
+      if (refreshedPreconditions.missing.length > 0) {
+        preconditionsMissing = [...new Set([...preconditionsMissing, ...refreshedPreconditions.missing])];
+      }
+
+      const remainingMs = getClaimRemainingMs();
+      const postReason = refreshedPreconditions.reasonCode ?? postPreconditions.reasonCode;
+      const hasLaneBudget = hasFallbackBudgetForAnyUnmetLane(gate.unmetLanes, remainingMs);
+      const fallbackReason = !hasLaneBudget
+        ? ('TIME_BUDGET_EXHAUSTED' as ClaimReasonCode)
+        : ((gate.reasonCode || 'INSUFFICIENT_EVIDENCE') as ClaimReasonCode);
+      const allowNegativeProofReason = shouldAllowNegativeProofForDependency(dataDependency, refreshedIngressProof);
+      if (
+        dataDependency.datasetDependency === 'required' &&
+        refreshedIngressProof.producerPathBroken &&
+        allowNegativeProofReason &&
+        !hasStrongPositiveProof(evidence)
+      ) {
+        reasonCode = resolveReasonCodeWithPrecedence(
+          'larp',
+          evidence,
+          postReason,
+          'NEGATIVE_PROOF',
+          allowNegativeProofReason,
+        );
+        confidence = confidenceFromEvidence('larp', evidence);
+        const ingressSummary =
+          refreshedIngressProof.brokenSignals.length > 0
+            ? refreshedIngressProof.brokenSignals.join(' | ')
+            : summarizeNegativeEvidence(evidence);
+        return finalizeClaim('larp', ingressSummary, reasonCode, confidence, preconditionsMissing);
+      }
+      reasonCode = resolveReasonCodeWithPrecedence(
+        'untestable',
+        evidence,
+        postReason,
+        fallbackReason,
+        allowNegativeProofReason,
+      );
+      confidence = confidenceFromEvidence('untestable', evidence);
+      const uiNoActionSignal = evidence.find((e) =>
+        /UI fallback could not find a safe input\+action pair/i.test(e.payload),
+      );
+      const emptyStateSignal = evidence.find((e) => EMPTY_UI_STATE_HINT.test(`${e.location} ${e.payload}`));
+      const apiFailureSignal = evidence.find((e) => API_FAILURE_HINT.test(`${e.location} ${e.payload}`));
+      const hasApiIntent =
+        claimTypes.includes('api') ||
+        /api|endpoint|http|request|token|bearer|header|json|graphql|webhook|status code/i.test(
+          `${claim.claim} ${claim.pass_condition}`,
+        ) ||
+        evidence.some((e) => e.type === 'api');
+      const detailParts: string[] = [];
+      if (preconditionsMissing.length > 0) {
+        detailParts.push(`Missing prerequisites: ${preconditionsMissing.join('; ')}`);
+      } else {
+        detailParts.push(`Evidence gate unmet: ${gate.unmetRules.join(' | ') || 'no evidence artifacts'}`);
+      }
+      if (dataDependency.datasetDependency === 'required') {
+        detailParts.push(
+          `Data ingress required. Probes: found=${refreshedIngressProof.producerPathFound}, ` +
+            `attempted=${refreshedIngressProof.producerPathAttempted}, ` +
+            `broken=${refreshedIngressProof.producerPathBroken}, ` +
+            `authBlocked=${refreshedIngressProof.producerPathBlockedByAuth}.`,
+        );
+      }
+      if (gate.unmetLanes.includes('ui') && stats.uiExecutionAttempts === 0) {
+        detailParts.push(
+          'No testable input/action flow was found on the dashboard, so execution could not be attempted.',
+        );
+      }
+      if (emptyStateSignal) {
+        detailParts.push(`Empty-state observed: ${emptyStateSignal.payload.slice(0, 140)}`);
+      } else if (uiNoActionSignal) {
+        detailParts.push(uiNoActionSignal.payload);
+      }
+      if (apiFailureSignal) {
+        detailParts.push(`Backend/API check signal: ${apiFailureSignal.payload.slice(0, 140)}`);
+      } else if (hasApiIntent && stats.httpRequestAttempts === 0) {
+        detailParts.push('No working backend/API path was discovered to populate or drive this UI during this claim.');
+      }
+      const detail = detailParts.join(' ');
+      return finalizeClaim('untestable', detail, reasonCode, confidence, preconditionsMissing);
+    }
+
     // ---- 8. Judge (first evaluation) ----
     // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
     const [judgeScreenshot, judgeSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
@@ -476,8 +1195,11 @@ Continue your investigation following this guidance.`,
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
     sonnetCalls++;
+    recordSonnetUsage(judgeResult.inputTokens, judgeResult.outputTokens);
 
     let finalVerdict = judgeResult.verdict;
+    let forcedStatus: ClaimStatus | null = null;
+    let forcedEvidenceSummary: string | null = null;
 
     // ---- 9. Handle Judge retry ----
     // Stale UI pages have nothing to investigate — retry would waste steps scrolling
@@ -491,176 +1213,227 @@ Continue your investigation following this guidance.`,
       };
     }
 
-    if (finalVerdict.status === 'retry' && finalVerdict.feedback) {
-      const retryRemainingMs = getClaimRemainingMs();
-      if (claimTimedOut || retryRemainingMs <= 0) {
-        claimTimedOut = true;
-        vlog.log('[JUDGE_RETRY] skipping retry — claim timeout reached');
-        finalVerdict = {
-          status: 'larp',
-          evidence: finalVerdict.evidence,
-          detail: 'retry skipped — claim timeout reached',
-        };
+    if (finalVerdict.status === 'retry') {
+      const strongNegativeProof = hasStrongNegativeProof(evidence);
+      const strongPositiveProof = hasStrongPositiveProof(evidence);
+
+      // Retry guardrail: when we already have decisive negative proof and no
+      // competing strong positive proof, don't spend extra steps on retry.
+      if (strongNegativeProof && !strongPositiveProof) {
+        forcedStatus = 'larp';
+        reasonCode = 'NEGATIVE_PROOF';
+        forcedEvidenceSummary = 'Strong negative proof already gathered; retry skipped.';
+        vlog.log('[JUDGE_RETRY_GUARD] skipping retry — strong negative proof already present');
+      } else if (!finalVerdict.feedback) {
+        forcedStatus = 'untestable';
+        reasonCode = 'INSUFFICIENT_EVIDENCE';
+        forcedEvidenceSummary = 'Judge requested retry but provided no executable guidance.';
+      } else if (hardCapReached()) {
+        forcedStatus = 'untestable';
+        reasonCode = 'TIME_BUDGET_EXHAUSTED';
+        forcedEvidenceSummary = 'Retry skipped due to hard cost cap.';
+      } else if (softCapReached()) {
+        forcedStatus = 'untestable';
+        reasonCode = 'INSUFFICIENT_EVIDENCE';
+        forcedEvidenceSummary = 'Retry skipped by soft cost cap policy.';
       } else {
-        vlog.section('INVESTIGATOR (Judge retry)');
-
-        // Strip any stale ref IDs (@e0, @e14, etc.) from Judge feedback.
-        // Refs are per-snapshot and become invalid after page changes, so the
-        // retry Investigator must target elements semantically, not by ref.
         const sanitizedFeedback = finalVerdict.feedback.replace(/@e\d+/g, '[ref removed]');
-        vlog.log(`Judge feedback: ${sanitizedFeedback}`);
+        const canExecuteRetry = isExecutableJudgeFeedback(sanitizedFeedback);
+        const hasDeltaPlan = hasExpectedEvidenceDelta(sanitizedFeedback);
+        if (!canExecuteRetry || !hasDeltaPlan) {
+          forcedStatus = 'untestable';
+          reasonCode = 'INSUFFICIENT_EVIDENCE';
+          forcedEvidenceSummary = 'Judge feedback did not map to an executable evidence-delta hypothesis.';
+        } else {
+          const retryRemainingMs = getClaimRemainingMs();
+          if (claimTimedOut || retryRemainingMs <= 0) {
+            claimTimedOut = true;
+            forcedStatus = 'untestable';
+            reasonCode = 'TIME_BUDGET_EXHAUSTED';
+            forcedEvidenceSummary = 'Retry skipped — claim timeout reached.';
+          } else {
+            vlog.section('INVESTIGATOR (Judge retry)');
+            vlog.log(`Judge feedback: ${sanitizedFeedback}`);
 
-        // Take a FRESH snapshot before retry steps so the Investigator has
-        // current refs. The Judge evaluation may have happened on a different
-        // page state than where the Investigator left off.
-        vlog.log('Refreshing snapshot before retry steps');
-        const retrySnapshot = await extractDOM(page);
-        vlog.log(`Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`);
+            // Take a FRESH snapshot before retry steps so the Investigator has current refs.
+            vlog.log('Refreshing snapshot before retry steps');
+            const retrySnapshot = await extractDOM(page);
+            vlog.log(`Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`);
 
-        // Build the retry message with sanitized feedback + fresh DOM context
-        const feedbackMessage: Anthropic.Messages.MessageParam = {
-          role: 'user',
-          content: `\
+            const feedbackMessage: Anthropic.Messages.MessageParam = {
+              role: 'user',
+              content: `\
 JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${sanitizedFeedback}
 
 Fresh DOM snapshot (refs updated):\n${retrySnapshot.full}
 
 Gather additional evidence addressing this feedback.`,
-        };
-        const retryMessages = [...(investigatorResult?.messages ?? []), feedbackMessage];
-        const evidenceCountBeforeRetry = evidence.length;
+            };
+            const retryMessages = [...(investigatorResult?.messages ?? []), feedbackMessage];
+            const evidenceBeforeRetry = [...evidence];
 
-        const retryResult = await runInvestigatorLoop(
-          page,
-          context,
-          claim,
-          strategy,
-          evidence,
-          JUDGE_RETRY_STEPS,
-          claimClockStartTime,
-          retryMessages,
-          vlog,
-          scheduler,
-          claimTimeout,
-          monitors,
-        );
-        sonnetInputTokens += retryResult.sonnetInputTokens;
-        sonnetOutputTokens += retryResult.sonnetOutputTokens;
-        sonnetCalls += retryResult.sonnetLlmCalls;
-        opusUnlockInputTokens += retryResult.opusUnlockInputTokens;
-        opusUnlockOutputTokens += retryResult.opusUnlockOutputTokens;
-        opusUnlockCalls += retryResult.opusUnlockCalls;
-        opusFallbackInputTokens += retryResult.opusFallbackInputTokens;
-        opusFallbackOutputTokens += retryResult.opusFallbackOutputTokens;
-        opusFallbackCalls += retryResult.opusFallbackCalls;
-        claimClockStartTime = retryResult.claimClockStartTime;
-        claimTimedOut = claimTimedOut || retryResult.timedOut;
-
-        const retryAddedEvidence = evidence.length > evidenceCountBeforeRetry;
-        if (!retryAddedEvidence) {
-          // Retry produced no new evidence — avoid another expensive judge/escalation cycle.
-          vlog.log('[JUDGE_RETRY] no new evidence from retry — forcing final non-retry verdict');
-          finalVerdict = {
-            status: 'larp',
-            evidence: finalVerdict.evidence,
-            detail: 'retry requested but no additional evidence gathered',
-          };
-        } else {
-          // Judge again (MUST decide this time — isRetry=true)
-          // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
-          const [retryJudgeScreenshot, retryJudgeSnapshot] = await Promise.all([
-            takeScreenshot(page),
-            extractDOM(page),
-          ]);
-
-          // If Opus wasn't used yet and we still don't have strong evidence, escalate now.
-          // Guarded by wall-clock budget to avoid expensive calls near timeout.
-          if (
-            !opusUsed &&
-            !evidence.some((e) => e.strength === 'strong') &&
-            canRunOpusEscalation('OPUS_AUTO_ESCALATION')
-          ) {
-            vlog.log('Auto-escalating to Opus after retry (no strong evidence)');
-            opusUsed = true;
-            const summary = evidence.map((e) => `${e.type}/${e.strength}: ${e.payload.slice(0, 100)}`).join('; ');
-            const opusResult = await callOpusAdvisor(
+            const retryResult = await runInvestigatorLoop(
+              page,
+              context,
               claim,
+              strategy,
               evidence,
-              `Investigated and retried. Evidence: ${summary}`,
-              'Judge asked for more evidence but investigation is stuck',
-              page.url(),
+              JUDGE_RETRY_STEPS,
+              claimClockStartTime,
+              retryMessages,
               vlog,
               scheduler,
+              claimTimeout,
+              monitors,
+              { allowOpusFallback: !softCapReached() && !hardCapReached() },
             );
-            opusAdvisorInputTokens += opusResult.inputTokens;
-            opusAdvisorOutputTokens += opusResult.outputTokens;
-            opusAdvisorCalls++;
-            opusResponse = opusResult.response;
+            sonnetInputTokens += retryResult.sonnetInputTokens;
+            sonnetOutputTokens += retryResult.sonnetOutputTokens;
+            sonnetCalls += retryResult.sonnetLlmCalls;
+            opusUnlockInputTokens += retryResult.opusUnlockInputTokens;
+            opusUnlockOutputTokens += retryResult.opusUnlockOutputTokens;
+            opusUnlockCalls += retryResult.opusUnlockCalls;
+            opusFallbackInputTokens += retryResult.opusFallbackInputTokens;
+            opusFallbackOutputTokens += retryResult.opusFallbackOutputTokens;
+            opusFallbackCalls += retryResult.opusFallbackCalls;
+            recordSonnetUsage(retryResult.sonnetInputTokens, retryResult.sonnetOutputTokens);
+            recordOpusUsage(
+              retryResult.opusUnlockInputTokens + retryResult.opusFallbackInputTokens,
+              retryResult.opusUnlockOutputTokens + retryResult.opusFallbackOutputTokens,
+            );
+            stats.httpRequestAttempts += retryResult.stats.httpRequestAttempts;
+            stats.uiExecutionAttempts += retryResult.stats.uiExecutionAttempts;
+            stats.realtimeObservationMs += retryResult.stats.realtimeObservationMs;
+            stats.realtimeConnectionProbes += retryResult.stats.realtimeConnectionProbes;
+            claimClockStartTime = retryResult.claimClockStartTime;
+            claimTimedOut = claimTimedOut || retryResult.timedOut;
 
-            // If Opus has a strategy and no verdict, run more Investigator steps
-            if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-              vlog.section('INVESTIGATOR (post-Opus auto-escalation)');
-              const guidanceMessage: Anthropic.Messages.MessageParam = {
-                role: 'user',
-                content: `\
+            const hasMeaningfulDelta = hasMediumOrStrongEvidenceDelta(evidenceBeforeRetry, evidence);
+            if (!hasMeaningfulDelta) {
+              getBrowserAgentMetrics().incRetryNoNewEvidence();
+              if (hasStrongNegativeProof(evidence) && !hasStrongPositiveProof(evidence)) {
+                forcedStatus = 'larp';
+                reasonCode = 'NEGATIVE_PROOF';
+                forcedEvidenceSummary = 'Retry gathered no new evidence; existing negative proof is conclusive.';
+                vlog.log('[JUDGE_RETRY_GUARD] no-delta retry resolved as larp from existing negative proof');
+              } else {
+                forcedStatus = 'untestable';
+                reasonCode = 'INSUFFICIENT_EVIDENCE';
+                forcedEvidenceSummary = 'Retry gathered no new medium/strong evidence.';
+              }
+            } else {
+              const [retryJudgeScreenshot, retryJudgeSnapshot] = await Promise.all([
+                takeScreenshot(page),
+                extractDOM(page),
+              ]);
+
+              if (
+                !opusUsed &&
+                !evidence.some((e) => e.strength === 'strong') &&
+                !shouldSkipOpusEscalation('OPUS_AUTO_ESCALATION') &&
+                canRunOpusEscalation('OPUS_AUTO_ESCALATION')
+              ) {
+                vlog.log('Auto-escalating to Opus after retry (no strong evidence)');
+                const summary = evidence.map((e) => `${e.type}/${e.strength}: ${e.payload.slice(0, 100)}`).join('; ');
+                try {
+                  const opusResult = await callOpusAdvisor(
+                    claim,
+                    evidence,
+                    `Investigated and retried. Evidence: ${summary}`,
+                    'Judge asked for more evidence but investigation is stuck',
+                    page.url(),
+                    vlog,
+                    scheduler,
+                  );
+                  opusUsed = true;
+                  opusAdvisorInputTokens += opusResult.inputTokens;
+                  opusAdvisorOutputTokens += opusResult.outputTokens;
+                  opusAdvisorCalls++;
+                  recordOpusUsage(opusResult.inputTokens, opusResult.outputTokens);
+                  opusResponse = opusResult.response;
+
+                  if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
+                    vlog.section('INVESTIGATOR (post-Opus auto-escalation)');
+                    const guidanceMessage: Anthropic.Messages.MessageParam = {
+                      role: 'user',
+                      content: `\
 EXPERT GUIDANCE: ${opusResponse.strategy}
 
 Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
-              };
-              const postEscalationMessages = [...retryResult.messages, guidanceMessage];
+                    };
+                    const postEscalationMessages = [...retryResult.messages, guidanceMessage];
 
-              const postEscalationResult = await runInvestigatorLoop(
-                page,
-                context,
+                    const postEscalationResult = await runInvestigatorLoop(
+                      page,
+                      context,
+                      claim,
+                      strategy,
+                      evidence,
+                      OPUS_BONUS_STEPS,
+                      claimClockStartTime,
+                      postEscalationMessages,
+                      vlog,
+                      scheduler,
+                      claimTimeout,
+                      monitors,
+                      { allowOpusFallback: !softCapReached() && !hardCapReached() },
+                    );
+                    sonnetInputTokens += postEscalationResult.sonnetInputTokens;
+                    sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
+                    sonnetCalls += postEscalationResult.sonnetLlmCalls;
+                    opusUnlockInputTokens += postEscalationResult.opusUnlockInputTokens;
+                    opusUnlockOutputTokens += postEscalationResult.opusUnlockOutputTokens;
+                    opusUnlockCalls += postEscalationResult.opusUnlockCalls;
+                    opusFallbackInputTokens += postEscalationResult.opusFallbackInputTokens;
+                    opusFallbackOutputTokens += postEscalationResult.opusFallbackOutputTokens;
+                    opusFallbackCalls += postEscalationResult.opusFallbackCalls;
+                    recordSonnetUsage(postEscalationResult.sonnetInputTokens, postEscalationResult.sonnetOutputTokens);
+                    recordOpusUsage(
+                      postEscalationResult.opusUnlockInputTokens + postEscalationResult.opusFallbackInputTokens,
+                      postEscalationResult.opusUnlockOutputTokens + postEscalationResult.opusFallbackOutputTokens,
+                    );
+                    stats.httpRequestAttempts += postEscalationResult.stats.httpRequestAttempts;
+                    stats.uiExecutionAttempts += postEscalationResult.stats.uiExecutionAttempts;
+                    stats.realtimeObservationMs += postEscalationResult.stats.realtimeObservationMs;
+                    stats.realtimeConnectionProbes += postEscalationResult.stats.realtimeConnectionProbes;
+                    claimClockStartTime = postEscalationResult.claimClockStartTime;
+                    claimTimedOut = claimTimedOut || postEscalationResult.timedOut;
+                  }
+                } catch (opusErr: any) {
+                  const opusErrorMessage = opusErr?.message || String(opusErr);
+                  vlog.log(
+                    `[OPUS_AUTO_ESCALATION] advisor failed: ${opusErrorMessage} ` +
+                      '— continuing with current evidence',
+                  );
+                }
+              }
+
+              const retryInteractivity = analyzeInteractivity(retryJudgeSnapshot.refs);
+              const retryApiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
+
+              const retryJudgeResult = await callJudge(
                 claim,
-                strategy,
                 evidence,
-                OPUS_BONUS_STEPS,
-                claimClockStartTime,
-                postEscalationMessages,
+                retryJudgeScreenshot,
+                retryJudgeSnapshot.full,
+                true,
+                opusResponse,
                 vlog,
                 scheduler,
-                claimTimeout,
-                monitors,
+                outputExpected,
+                authBlocked,
+                authType,
+                retryInteractivity,
+                retryApiCallCount,
               );
-              sonnetInputTokens += postEscalationResult.sonnetInputTokens;
-              sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
-              sonnetCalls += postEscalationResult.sonnetLlmCalls;
-              opusUnlockInputTokens += postEscalationResult.opusUnlockInputTokens;
-              opusUnlockOutputTokens += postEscalationResult.opusUnlockOutputTokens;
-              opusUnlockCalls += postEscalationResult.opusUnlockCalls;
-              opusFallbackInputTokens += postEscalationResult.opusFallbackInputTokens;
-              opusFallbackOutputTokens += postEscalationResult.opusFallbackOutputTokens;
-              opusFallbackCalls += postEscalationResult.opusFallbackCalls;
-              claimClockStartTime = postEscalationResult.claimClockStartTime;
-              claimTimedOut = claimTimedOut || postEscalationResult.timedOut;
+              sonnetInputTokens += retryJudgeResult.inputTokens;
+              sonnetOutputTokens += retryJudgeResult.outputTokens;
+              sonnetCalls++;
+              recordSonnetUsage(retryJudgeResult.inputTokens, retryJudgeResult.outputTokens);
+
+              finalVerdict = retryJudgeResult.verdict;
             }
           }
-
-          // Recompute interactivity from the retry snapshot — page may have changed
-          const retryInteractivity = analyzeInteractivity(retryJudgeSnapshot.refs);
-          const retryApiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
-
-          const retryJudgeResult = await callJudge(
-            claim,
-            evidence,
-            retryJudgeScreenshot,
-            retryJudgeSnapshot.full,
-            true,
-            opusResponse,
-            vlog,
-            scheduler,
-            outputExpected,
-            authBlocked,
-            authType,
-            retryInteractivity,
-            retryApiCallCount,
-          );
-          sonnetInputTokens += retryJudgeResult.inputTokens;
-          sonnetOutputTokens += retryJudgeResult.outputTokens;
-          sonnetCalls++;
-
-          finalVerdict = retryJudgeResult.verdict;
         }
       }
     }
@@ -671,58 +1444,93 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
       ? `${finalVerdict.evidence} (${finalVerdict.detail})`
       : finalVerdict.evidence;
 
-    return {
-      result: {
-        claim: claim.claim,
-        status: finalVerdict.status as ClaimStatus,
-        evidence: evidenceSummary,
-      },
-      opusUsed,
-      opusResponse: opusResponse || undefined,
+    ingressProofState = evaluateIngressProof({
+      claim,
+      claimTypes,
+      dataDependency,
       evidence,
-      sonnetInputTokens,
-      sonnetOutputTokens,
-      sonnetCalls,
-      opusUnlockInputTokens,
-      opusUnlockOutputTokens,
-      opusUnlockCalls,
-      opusFallbackInputTokens,
-      opusFallbackOutputTokens,
-      opusFallbackCalls,
-      opusAdvisorInputTokens,
-      opusAdvisorOutputTokens,
-      opusAdvisorCalls,
-      usedLearningIds,
-      authBlocked: authBlocked || undefined,
-      authType: authType || undefined,
-    };
+      preflight,
+      stats,
+    });
+    const allowNegativeProofReason = shouldAllowNegativeProofForDependency(dataDependency, ingressProofState);
+
+    let terminalStatus = forcedStatus ?? (finalVerdict.status as ClaimStatus);
+    let terminalEvidence = forcedEvidenceSummary || evidenceSummary;
+
+    if (
+      terminalStatus === 'larp' &&
+      dataDependency.datasetDependency === 'required' &&
+      !ingressProofState.producerPathBroken
+    ) {
+      terminalStatus = 'untestable';
+      terminalEvidence =
+        `${terminalEvidence} ` +
+        'Dataset-dependent claim had empty/insufficient ingress evidence, ' +
+        'but producer path was not deterministically proven broken.';
+    }
+    const defaultFallbackReason: ClaimReasonCode =
+      terminalStatus === 'verified'
+        ? 'REAL_OUTPUT_OBSERVED'
+        : terminalStatus === 'larp'
+          ? 'NEGATIVE_PROOF'
+          : terminalStatus === 'untestable'
+            ? preconditionsMissing.length > 0
+              ? 'MISSING_PRECONDITION'
+              : 'INSUFFICIENT_EVIDENCE'
+            : terminalStatus === 'site_not_functioning'
+              ? 'ACCESS_BLOCKED'
+              : 'SYSTEM_ERROR';
+    const fallbackReason = reasonCode === 'SYSTEM_ERROR' ? defaultFallbackReason : reasonCode;
+    reasonCode = resolveReasonCodeWithPrecedence(
+      terminalStatus,
+      evidence,
+      postPreconditions.reasonCode,
+      fallbackReason,
+      allowNegativeProofReason,
+    );
+    confidence = confidenceFromEvidence(terminalStatus, evidence);
+
+    return finalizeClaim(terminalStatus, terminalEvidence, reasonCode, confidence, preconditionsMissing);
   } catch (err: any) {
-    // Error during verification — return inconclusive with error info
+    // Error during verification.
     vlog.log(`ERROR during claim verification: ${err.message}`);
-    return {
-      result: {
-        claim: claim.claim,
-        status: 'inconclusive' as ClaimStatus,
-        evidence: `Verification error: ${err.message}`,
-      },
-      opusUsed,
-      evidence,
-      sonnetInputTokens,
-      sonnetOutputTokens,
-      sonnetCalls,
-      opusUnlockInputTokens,
-      opusUnlockOutputTokens,
-      opusUnlockCalls,
-      opusFallbackInputTokens,
-      opusFallbackOutputTokens,
-      opusFallbackCalls,
-      opusAdvisorInputTokens,
-      opusAdvisorOutputTokens,
-      opusAdvisorCalls,
-      usedLearningIds,
-      authBlocked: authBlocked || undefined,
-      authType: authType || undefined,
-    };
+    const hardUnreachable = isHardUnreachableSiteError(err);
+    if (hardUnreachable) {
+      const retryCheck = await confirmPersistentUnreachable(page, baseUrl, err, vlog);
+      if (retryCheck.persisted) {
+        reasonCode = 'ACCESS_BLOCKED';
+        confidence = 0.85;
+        return finalizeClaim(
+          'site_not_functioning',
+          `Website unreachable during claim execution and persisted after retry: ` +
+            `${retryCheck.retryError || err.message}`,
+          reasonCode,
+          confidence,
+          preconditionsMissing,
+        );
+      }
+
+      reasonCode = 'ACCESS_BLOCKED';
+      confidence = 0.65;
+      return finalizeClaim(
+        'site_not_functioning',
+        `Website became unreachable during claim execution, but persistence was not confirmed after retry. ` +
+          `Original error: ${err.message}`,
+        reasonCode,
+        confidence,
+        preconditionsMissing,
+      );
+    }
+
+    reasonCode = getFallbackReasonForError(err);
+    confidence = 0.15;
+    return finalizeClaim(
+      'inconclusive',
+      `Verification error: ${err.message}`,
+      reasonCode,
+      confidence,
+      preconditionsMissing,
+    );
   }
 }
 
@@ -803,12 +1611,23 @@ async function setupClaimPage(
 export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): Promise<VerificationResult> {
   const startTime = Date.now();
   const vlog = new VerifyLogger(websiteUrl);
+  const runId = randomId();
+  const metrics = getBrowserAgentMetrics();
+  const costGovernor = new CostGovernor();
 
+  vlog.log(`Run ID: ${runId}`);
   vlog.log(`Claims to verify (${claims.length}):`);
   claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.pass_condition}"`));
+  const initialClaimTypesByIndex = claims.map((claim) => classifyClaimTypes(claim));
+  const finalClaimTypesByIndex = initialClaimTypesByIndex.map((types) => [...types]);
+  initialClaimTypesByIndex.forEach((types, i) => vlog.log(`  [${i}] lanes: ${types.join(', ')}`));
+  logStructured(vlog, { runId, stage: 'run_start', websiteUrl, claimCount: claims.length });
 
   // Aggregate results — pre-allocate to maintain original claim order
   const results: ClaimVerification[] = new Array(claims.length);
+  const reasonCodesByIndex: ClaimReasonCode[] = new Array(claims.length).fill('SYSTEM_ERROR');
+  const evidenceByIndex: EvidenceArtifact[][] = claims.map(() => []);
+  const durationMsByIndex: number[] = new Array(claims.length).fill(0);
   // Pool results for post-pool processing (learning saves, cost aggregation)
   let poolResults: PoolResult<SingleClaimResult>[] = [];
   let totalSteps = 0;
@@ -835,19 +1654,26 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
   // Browser management — context-level (pages created per-claim)
   let browserContext: BrowserContext | null = null;
+  let scheduler: LLMScheduler | null = null;
 
   try {
     // Validate URL
     const parsed = new URL(ensureHttps(websiteUrl));
     if (!['http:', 'https:'].includes(parsed.protocol)) {
+      metrics.recordRun('failed');
       return {
-        verified: claims.map((c) => ({
-          claim: c.claim,
-          status: 'inconclusive' as ClaimStatus,
-          evidence: 'Invalid URL scheme',
-        })),
+        verified: claims.map((c) =>
+          mapClaimForFlags({
+            claim: c.claim,
+            status: 'inconclusive' as ClaimStatus,
+            evidence: 'Invalid URL scheme',
+            reasonCode: 'SYSTEM_ERROR',
+            confidence: 0.1,
+          }),
+        ),
         stepsUsed: 0,
         totalTimeMs: Date.now() - startTime,
+        runId,
         error: 'Invalid URL scheme — only http/https allowed',
       };
     }
@@ -866,6 +1692,10 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     // Open a dedicated page for preflight, run it, then close the page.
     // The preflight result (read-only) is shared across all parallel claims.
     vlog.section('PREFLIGHT (hoisted)');
+    vlog.humanSection('RUN START');
+    vlog.human(`Website: ${parsed.href}`);
+    vlog.human(`Claims: ${claims.length}`);
+    vlog.human('Preflight started.');
     const preflightPage = await browserContext.newPage();
 
     // Set up route blocking on the preflight page
@@ -895,6 +1725,10 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     await preflightPage.waitForTimeout(300);
 
     const cachedPreflight = await runPreflight(preflightPage, parsed.href, vlog);
+    vlog.human(
+      `Preflight summary: cloudflare=${cachedPreflight.cloudflare}, ` +
+        `links=${cachedPreflight.navLinks.length}, endpoints=${cachedPreflight.knownEndpoints.length}`,
+    );
 
     // Close the preflight page — no longer needed. Claim pages navigate independently.
     await preflightPage.close();
@@ -903,30 +1737,51 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
     // If Cloudflare blocks access, mark all claims as inconclusive immediately
     if (cachedPreflight.cloudflare) {
       vlog.log('Cloudflare detected — all claims inconclusive');
+      metrics.recordRun('failed');
       return {
-        verified: claims.map((c) => ({
-          claim: c.claim,
-          status: 'inconclusive' as ClaimStatus,
-          evidence: 'Website behind Cloudflare protection — could not access',
-        })),
+        verified: claims.map((c) =>
+          mapClaimForFlags({
+            claim: c.claim,
+            status: 'untestable',
+            evidence: 'Website behind Cloudflare protection — could not access',
+            reasonCode: 'ACCESS_BLOCKED',
+            confidence: 0.9,
+            preconditionsMissing: ['Access blocked by challenge layer (Cloudflare/CAPTCHA)'],
+          }),
+        ),
         stepsUsed: 0,
         totalTimeMs: Date.now() - startTime,
+        runId,
       };
+    }
+
+    // ---- Optional domain adapter selection (generic-first hybrid mode) ----
+    const selectedAdapter = pickAdapter(parsed.href, cachedPreflight);
+    if (selectedAdapter) {
+      vlog.log(`[ADAPTER] selected "${selectedAdapter.id}" (confidence=${selectedAdapter.confidence.toFixed(2)})`);
+    } else {
+      vlog.log('[ADAPTER] no domain adapter selected — using generic lane plans only');
     }
 
     // ---- Create LLM scheduler for this run ----
     // All claim pipelines share this scheduler. It controls how many API calls
     // are in-flight simultaneously and enforces spacing to avoid rate limits.
-    const scheduler = createScheduler();
+    scheduler = createScheduler();
 
     // ---- Run claims in parallel via pool ----
     // Each claim gets its own browser page, monitors, and isolated state.
     // Launch all claims immediately and let the shared LLM scheduler enforce
     // API throughput (max_inflight + spacing). This avoids late-start claims.
-    const claimConcurrency = Math.max(1, claims.length);
+    const claimConcurrency = Math.max(1, Math.min(claims.length, MAX_CLAIM_CONCURRENCY));
     // The pool controls concurrency with
     // staggered launches to avoid simultaneous page loads.
     vlog.section('PARALLEL CLAIM EXECUTION');
+    vlog.humanSection('PARALLEL CLAIM EXECUTION');
+    vlog.human(`Claim concurrency: ${claimConcurrency}`);
+    vlog.human(`Claim stagger: ${CLAIM_STAGGER_MS}ms`);
+    if (claimConcurrency < claims.length) {
+      vlog.log(`[PARALLEL_CLAIM_CAP] capping claim concurrency to ${claimConcurrency} for ${claims.length} claims`);
+    }
     vlog.log(`\
 Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, stagger=${CLAIM_STAGGER_MS}ms)`);
 
@@ -938,13 +1793,19 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
         cvlog.section(`CLAIM ${i + 1}/${claims.length}: "${claim.claim}"`);
 
         // Create a fresh page + monitors for this claim
-        const { page: claimPage, monitors: claimMonitors } = await setupClaimPage(
-          browserContext!,
-          targetHost,
-          cvlog,
-        );
+        const { page: claimPage, monitors: claimMonitors } = await setupClaimPage(browserContext!, targetHost, cvlog);
 
         try {
+          const claimTypes = initialClaimTypesByIndex[i];
+          const adapterHints = selectedAdapter ? selectedAdapter.claimHints(claim) : [];
+          const adapterProbeUrls =
+            selectedAdapter && adapterHints.length > 0
+              ? selectedAdapter
+                  .deterministicProbes(parsed.href, claim)
+                  .filter((p) => p.kind === 'http')
+                  .map((p) => p.url)
+              : [];
+
           // Each claim navigates to the base URL independently on its own page.
           // No same-site reuse optimization (each page starts fresh) — acceptable
           // tradeoff since parallelism saves 100s+ vs the ~3s navigation cost.
@@ -957,10 +1818,17 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
             parsed.href,
             learnings,
             cvlog,
-            scheduler,
+            scheduler!,
             cachedPreflight,
             CLAIM_TIMEOUT, // Each claim gets the full timeout since they run in parallel
             claimMonitors,
+            {
+              claimTypes,
+              runId,
+              costGovernor,
+              adapterHints,
+              adapterProbeUrls,
+            },
           );
 
           cvlog.log(`Result: ${claimResult.result.status} — ${claimResult.result.evidence.slice(0, 150)}`);
@@ -986,19 +1854,31 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
       const poolResult = poolResults[i];
 
       if (!poolResult.ok) {
-        // Claim pipeline threw an error — mark as inconclusive
+        // Claim pipeline threw an error.
         const errMsg = poolResult.error instanceof Error ? poolResult.error.message : String(poolResult.error);
+        const hardUnreachable = isHardUnreachableSiteError(errMsg);
+        const reason = hardUnreachable ? 'ACCESS_BLOCKED' : getFallbackReasonForError(errMsg);
         vlog.claimLog(i, `POOL ERROR: ${errMsg}`);
         results[i] = {
           claim: claims[i].claim,
-          status: 'inconclusive' as ClaimStatus,
-          evidence: `Verification error: ${errMsg}`,
+          status: (hardUnreachable ? 'site_not_functioning' : 'inconclusive') as ClaimStatus,
+          evidence: hardUnreachable
+            ? `Website unreachable during claim execution (pool boundary; no persistent retry confirmation): ${errMsg}`
+            : `Verification error: ${errMsg}`,
+          reasonCode: reason,
+          confidence: hardUnreachable ? 0.65 : 0.15,
         };
+        reasonCodesByIndex[i] = reason;
+        evidenceByIndex[i] = [];
         continue;
       }
 
       const claimResult = poolResult.value;
-      results[i] = claimResult.result;
+      results[i] = { ...claimResult.result };
+      finalClaimTypesByIndex[i] = [...claimResult.claimTypes];
+      reasonCodesByIndex[i] = claimResult.reasonCode;
+      evidenceByIndex[i] = [...claimResult.evidence];
+      durationMsByIndex[i] = claimResult.durationMs;
 
       // Accumulate costs — each Opus category tracked separately
       totalSonnetInputTokens += claimResult.sonnetInputTokens;
@@ -1013,7 +1893,12 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
       totalOpusAdvisorInputTokens += claimResult.opusAdvisorInputTokens;
       totalOpusAdvisorOutputTokens += claimResult.opusAdvisorOutputTokens;
       totalOpusAdvisorCalls += claimResult.opusAdvisorCalls;
-      totalSteps += claimResult.sonnetCalls;
+      const claimLlmCallsForSteps =
+        claimResult.sonnetCalls +
+        claimResult.opusUnlockCalls +
+        claimResult.opusFallbackCalls +
+        claimResult.opusAdvisorCalls;
+      totalSteps += claimLlmCallsForSteps;
 
       // Update learning scores for used learnings
       const success = claimResult.result.status === 'verified';
@@ -1055,22 +1940,29 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
         saveLearning(newLearning);
         vlog.log(`Saved new learning: "${newLearning.site_pattern}"`);
       }
-
-      vlog.log(`Claim ${i + 1} result: ${claimResult.result.status} — ${claimResult.result.evidence}`);
     }
   } catch (err: any) {
     // Top-level error (browser launch, preflight failure, etc.)
     console.error('[Verify-v3] Verification error:', err.message);
     vlog.log(`FATAL ERROR: ${err.message}`);
+    metrics.recordRun('failed');
 
-    // Mark any unresolved claims as inconclusive
+    // Mark any unresolved claims.
+    const hardUnreachable = isHardUnreachableSiteError(err);
     for (let i = 0; i < claims.length; i++) {
       if (!results[i]) {
+        const reason = hardUnreachable ? 'ACCESS_BLOCKED' : getFallbackReasonForError(err);
         results[i] = {
           claim: claims[i].claim,
-          status: 'inconclusive' as ClaimStatus,
-          evidence: `Verification interrupted: ${err.message}`,
+          status: (hardUnreachable ? 'site_not_functioning' : 'inconclusive') as ClaimStatus,
+          evidence: hardUnreachable
+            ? `Website unreachable during base navigation (transient failure not confirmed): ${err.message}`
+            : `Verification interrupted: ${err.message}`,
+          reasonCode: reason,
+          confidence: hardUnreachable ? 0.65 : 0.1,
         };
+        reasonCodesByIndex[i] = reason;
+        evidenceByIndex[i] = [];
       }
     }
   } finally {
@@ -1078,6 +1970,48 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
     if (browserContext) {
       await closePage(browserContext);
     }
+  }
+
+  // Fill any unexpected holes defensively before final post-processing.
+  for (let i = 0; i < claims.length; i++) {
+    if (!results[i]) {
+      results[i] = {
+        claim: claims[i].claim,
+        status: 'inconclusive' as ClaimStatus,
+        evidence: 'Verification interrupted before claim result was produced',
+        reasonCode: 'SYSTEM_ERROR',
+        confidence: 0.1,
+      };
+      reasonCodesByIndex[i] = 'SYSTEM_ERROR';
+      evidenceByIndex[i] = [];
+    }
+  }
+
+  // Cross-claim dependency-aware upgrades (conservative):
+  // only upgrade untestable -> larp when local negatives + shared blocker set agree.
+  const dependencyContexts: ClaimDependencyContext[] = claims.map((claim, i) => ({
+    index: i,
+    claim,
+    claimTypes: finalClaimTypesByIndex[i],
+    result: results[i],
+    reasonCode: reasonCodesByIndex[i],
+    evidence: evidenceByIndex[i],
+  }));
+  const adjustedDependencyContexts = applyDependencyAwareVerdicts(dependencyContexts, vlog);
+  for (const ctx of adjustedDependencyContexts) {
+    results[ctx.index] = ctx.result;
+    reasonCodesByIndex[ctx.index] = ctx.reasonCode;
+  }
+
+  // Record final per-claim metrics after dependency-aware adjustment.
+  for (let i = 0; i < claims.length; i++) {
+    if (durationMsByIndex[i] > 0) {
+      metrics.observeClaimLatency(durationMsByIndex[i]);
+    }
+    finalClaimTypesByIndex[i].forEach((claimType) =>
+      metrics.recordClaim(results[i].status, reasonCodesByIndex[i], claimType),
+    );
+    vlog.log(`Claim ${i + 1} result: ${results[i].status} — ${results[i].evidence}`);
   }
 
   // ---- Compute costs ----
@@ -1102,7 +2036,9 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
 
   // ---- Final log ----
   vlog.section('FINAL RESULTS');
+  vlog.humanSection('RUN RESULT');
   results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
+  results.forEach((r) => vlog.human(`${r.status}: "${r.claim}" — ${r.evidence}`));
   vlog.log('');
   vlog.log(`Total: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel)`);
   vlog.log(`\
@@ -1126,6 +2062,27 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   }
   vlog.log(`Opus total: ${totalOpusCalls} calls, $${totalOpusCost.toFixed(4)}`);
   vlog.log(`Total cost: $${totalCost.toFixed(4)}`);
+  vlog.human(`Total steps: ${totalSteps}`);
+  vlog.human(`Total runtime: ${totalMs}ms`);
+  vlog.human(`Sonnet calls: ${totalSonnetCalls}, Opus calls: ${totalOpusCalls}`);
+  vlog.human(`Total cost: $${totalCost.toFixed(4)}`);
+  if (scheduler) {
+    const timing = scheduler.getTimingSummary();
+    vlog.log(`LLM timing: ${timing.calls} calls, avg queue=${timing.avgQueueMs}ms, avg api=${timing.avgApiMs}ms`);
+    vlog.human(`LLM timing: calls=${timing.calls}, avgQueue=${timing.avgQueueMs}ms, avgApi=${timing.avgApiMs}ms`);
+  }
+  metrics.observeCost(totalCost);
+  const runStatus = results.some((r) => r.status === 'inconclusive') ? 'partial_error' : 'completed';
+  metrics.recordRun(runStatus);
+  logStructured(vlog, {
+    runId,
+    stage: 'run_end',
+    runStatus,
+    totalSteps,
+    totalMs,
+    totalCost,
+    claimCount: results.length,
+  });
   vlog.flush();
 
   console.log(
@@ -1137,10 +2094,11 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   );
 
   return {
-    verified: results,
+    verified: results.map((result) => mapClaimForFlags(result)),
     stepsUsed: totalSteps,
     totalTimeMs: totalMs,
     apiCost: totalCost,
     llmCalls: totalSonnetCalls + totalOpusCalls,
+    runId,
   };
 }

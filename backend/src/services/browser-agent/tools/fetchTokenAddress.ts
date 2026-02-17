@@ -56,12 +56,12 @@ export async function executeFetchTokenAddress(
 
     // Format results as readable text for the LLM
     // Each token gets its own line with mint, name, and symbol
-    const lines = tokens.map(
-      (t, i) => `${i + 1}. ${t.mint} — ${t.name} ($${t.symbol})`,
-    );
+    const lines = tokens.map((t, i) => `${i + 1}. ${t.mint} — ${t.name} ($${t.symbol})`);
 
     return {
-      text: `Fetched ${tokens.length} token(s) from ${source}:\n${lines.join('\n')}\n\nUse the mint address above with type_text to fill input fields.`,
+      text:
+        `Fetched ${tokens.length} token(s) from ${source}:\n${lines.join('\n')}\n\n` +
+        'Use the mint address above with type_text to fill input fields.',
       guidanceRequested: false,
     };
   } catch (err: any) {

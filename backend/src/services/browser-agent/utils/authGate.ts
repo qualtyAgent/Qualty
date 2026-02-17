@@ -92,11 +92,7 @@ function classifyAuthType(triggerText: string): AuthType {
 //
 // Returns a detection result with the auth type and trigger text.
 // No LLM calls — fully deterministic.
-export async function detectAuthGate(
-  page: Page,
-  evidence: EvidenceArtifact[],
-  vlog: VLog,
-): Promise<AuthGateDetection> {
+export async function detectAuthGate(page: Page, evidence: EvidenceArtifact[], vlog: VLog): Promise<AuthGateDetection> {
   // Default: no auth gate detected
   const noGate: AuthGateDetection = {
     detected: false,

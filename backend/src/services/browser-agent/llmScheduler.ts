@@ -23,6 +23,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 import { anthropic, LLM_BASE_SPACING, LLM_MAX_INFLIGHT, LLM_MAX_JITTER, LLM_MAX_RETRIES } from './config';
+import { getBrowserAgentMetrics } from './metrics';
 
 // ============================================
 // Types
@@ -33,6 +34,7 @@ import { anthropic, LLM_BASE_SPACING, LLM_MAX_INFLIGHT, LLM_MAX_JITTER, LLM_MAX_
 export interface LLMCallOptions {
   model: string;
   max_tokens: number;
+  temperature?: number;
   system: string | Anthropic.Messages.TextBlockParam[];
   messages: Anthropic.Messages.MessageParam[];
   tools?: Anthropic.Messages.Tool[];
@@ -63,6 +65,9 @@ export class LLMScheduler {
   private inflight = 0;
   private lastDispatchTime = 0;
   private consecutiveErrors = 0;
+  private queueMsTotal = 0;
+  private apiMsTotal = 0;
+  private timingSamples = 0;
 
   // --- Tuning knobs (set from config constants) ---
   private maxInflight: number;
@@ -130,22 +135,29 @@ export class LLMScheduler {
     this.inflight++;
     this.lastDispatchTime = dispatchedAt;
 
-    // Fire the API call asynchronously — don't block the queue processor
-    this.executeWithRetry(item.options, 0)
-      .then((result) => {
+    // Fire the API call asynchronously — don't block the queue processor.
+    const dispatch = async (): Promise<void> => {
+      try {
+        const result = await this.executeWithRetry(item.options, 0);
         const apiMs = Date.now() - dispatchedAt;
+        this.queueMsTotal += queueMs;
+        this.apiMsTotal += apiMs;
+        this.timingSamples += 1;
+        getBrowserAgentMetrics().observeLlmTiming(queueMs, apiMs, item.options.model);
         // Log only non-trivial queue delay to keep logs readable.
         if (item.options.label && queueMs >= 1000) {
           console.log(`[LLM] ${item.options.label}: queued ${queueMs}ms, api ${apiMs}ms`);
         }
         item.resolve(result);
-      })
-      .catch((err) => item.reject(err))
-      .finally(() => {
+      } catch (err) {
+        item.reject(err);
+      } finally {
         this.inflight--;
         // Process the next queued item now that a slot freed up
         this.processQueue();
-      });
+      }
+    };
+    void dispatch();
 
     // Try to dispatch more items if there are slots available
     // (e.g., maxInflight=2 and only 1 was in flight)
@@ -161,14 +173,12 @@ export class LLMScheduler {
   // Retries on 429 (rate limit) and 5xx (server errors) with exponential backoff.
   // On rate-limit hits, temporarily reduces maxInflight to ease pressure.
   // On success, gradually recovers maxInflight back to the original value.
-  private async executeWithRetry(
-    options: LLMCallOptions,
-    attempt: number,
-  ): Promise<Anthropic.Messages.Message> {
+  private async executeWithRetry(options: LLMCallOptions, attempt: number): Promise<Anthropic.Messages.Message> {
     try {
       const requestPromise = anthropic.messages.create({
         model: options.model,
         max_tokens: options.max_tokens,
+        ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
         system: options.system,
         messages: options.messages,
         ...(options.tools ? { tools: options.tools } : {}),
@@ -214,6 +224,17 @@ export class LLMScheduler {
       // Non-retryable error or max retries exhausted — let the caller handle it
       throw err;
     }
+  }
+
+  getTimingSummary(): { calls: number; avgQueueMs: number; avgApiMs: number } {
+    if (this.timingSamples === 0) {
+      return { calls: 0, avgQueueMs: 0, avgApiMs: 0 };
+    }
+    return {
+      calls: this.timingSamples,
+      avgQueueMs: Math.round(this.queueMsTotal / this.timingSamples),
+      avgApiMs: Math.round(this.apiMsTotal / this.timingSamples),
+    };
   }
 }
 

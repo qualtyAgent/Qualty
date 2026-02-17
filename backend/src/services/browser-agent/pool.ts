@@ -55,10 +55,7 @@ export type PoolResult<T> = { ok: true; value: T } | { ok: false; error: unknown
 //   t=400ms: launch task 2
 //   (all 3 now running in parallel)
 //   When any finishes: if more tasks queued, launch next after stagger delay
-export async function runClaimPool<T>(
-  tasks: Array<() => Promise<T>>,
-  options?: PoolOptions,
-): Promise<PoolResult<T>[]> {
+export async function runClaimPool<T>(tasks: Array<() => Promise<T>>, options?: PoolOptions): Promise<PoolResult<T>[]> {
   const concurrency = options?.concurrency ?? tasks.length;
   const staggerMs = options?.staggerMs ?? CLAIM_STAGGER_MS;
 
@@ -94,20 +91,21 @@ export async function runClaimPool<T>(
 
         // Use setTimeout to apply the stagger delay, then run the task
         setTimeout(() => {
-          tasks[taskIndex]()
-            .then((value) => {
+          const runTask = async (): Promise<void> => {
+            try {
+              const value = await tasks[taskIndex]();
               // Task succeeded — store the result
               results[taskIndex] = { ok: true, value };
-            })
-            .catch((error: unknown) => {
+            } catch (error: unknown) {
               // Task failed — store the error (don't crash the pool)
               results[taskIndex] = { ok: false, error };
-            })
-            .finally(() => {
+            } finally {
               // Slot freed — try to launch the next queued task
               running--;
               launchNext();
-            });
+            }
+          };
+          void runTask();
         }, delay);
       }
     };

@@ -6,10 +6,34 @@
 // are imported from the top-level types.ts.
 
 // Types shared across the verification system
-import { ClaimStatus, ClaimVerification, VerificationResult, VerifyClaim } from '../../types/verification';
+import {
+  ClaimReasonCode,
+  ClaimStatus,
+  ClaimVerification,
+  VerificationResult,
+  VerifyClaim,
+} from '../../types/verification';
 
 // Re-export shared types so other v3 modules can import from one place
-export type { ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult };
+export type { ClaimReasonCode, ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult };
+
+// Claim lanes used by the classifier and evidence gate.
+export type ClaimType = 'api' | 'ui' | 'realtime';
+
+// Minimal deterministic attempt counters used by the evidence gate.
+export interface InvestigationStats {
+  httpRequestAttempts: number;
+  uiExecutionAttempts: number;
+  realtimeObservationMs: number;
+  realtimeConnectionProbes: number;
+}
+
+export const EMPTY_INVESTIGATION_STATS: InvestigationStats = {
+  httpRequestAttempts: 0,
+  uiExecutionAttempts: 0,
+  realtimeObservationMs: 0,
+  realtimeConnectionProbes: 0,
+};
 
 // ============================================
 // Ref-based element targeting types
@@ -148,8 +172,9 @@ export function isStrongExecution(e: EvidenceArtifact): boolean {
 //   - ACTION: things you can DO (buttons, checkboxes, radios, switches)
 //   - NAVIGATION: things that just move between pages (link, tab, menuitem, option)
 //
-// The stale UI rule: if inputCount === 0 AND apiCallCount === 0 → it's a larp.
-// Buttons like "Mute Music" don't count — they make no API calls.
+// Stale UI detection is conservative and should only trigger on truly barren pages.
+// "No inputs" alone is not enough: action/navigation density and network activity
+// are considered by the orchestrator before applying a stale short-circuit.
 
 // The result of analyzing a page's interactive elements.
 // Computed from the SnapshotResult.refs Map — no LLM calls, pure classification.
@@ -247,9 +272,15 @@ export interface JudgeVerdict {
 // Result of verifying a single claim (internal — includes learning metadata).
 export interface SingleClaimResult {
   result: ClaimVerification; // The final verdict for this claim
+  claimTypes: ClaimType[]; // Lanes assigned by claim classifier
+  reasonCode: ClaimReasonCode; // Terminal reason code used for metrics/analysis
+  confidence: number; // 0..1 confidence attached to terminal verdict
+  preconditionsMissing: string[]; // Explicit unmet prerequisites (if any)
   opusUsed: boolean; // Whether Opus was consulted
   opusResponse?: OpusResponse; // Opus's response (if used)
   evidence: EvidenceArtifact[]; // All evidence gathered
+  stats: InvestigationStats; // Deterministic attempt counters
+  durationMs: number; // End-to-end claim latency
   sonnetInputTokens: number; // Sonnet token usage (investigator steps + strategist + judge)
   sonnetOutputTokens: number;
   opusUnlockInputTokens: number; // Opus Input Unlock: callOpusInputUnlock mini-loop

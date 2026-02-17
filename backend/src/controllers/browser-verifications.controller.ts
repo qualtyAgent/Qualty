@@ -26,12 +26,12 @@ export class BrowserVerificationsController {
     await withSse<BrowserVerificationSseResult>(res, async ({ sendLog, sendResult }) => {
       sendLog(`Testing ${claims.length} claim(s) against ${url}`);
       const verification = await this.browserAgentService.verify(url, claims);
+      const summary =
+        `Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps ` +
+        `(${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)}), ` +
+        `runId=${verification.runId}`;
 
-      sendLog(
-        `\
-Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps \
-(${(verification.totalTimeMs / 1000).toFixed(1)}s, $${(verification.apiCost || 0).toFixed(4)})`,
-      );
+      sendLog(summary);
 
       sendResult({ verification });
     });

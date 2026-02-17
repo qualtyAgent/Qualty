@@ -8,9 +8,16 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 // Config constants
-import { OPUS_MODEL, OPUS_TIMEOUT, SONNET_MODEL } from './config';
+import {
+  OPUS_ADVISOR_TEMPERATURE,
+  OPUS_MODEL,
+  OPUS_TIMEOUT,
+  SONNET_JUDGE_TEMPERATURE,
+  SONNET_MODEL,
+  SONNET_STRATEGIST_TEMPERATURE,
+} from './config';
 // LLM scheduler — all API calls go through this for rate limiting
-import { LLMScheduler, withTimeout } from './llmScheduler';
+import { LLMScheduler } from './llmScheduler';
 // Logger for debug output — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
 // Internal types — includes computeActivationState for deterministic Judge overrides
@@ -84,8 +91,8 @@ strong ONLY for execution_succeeded/real_output_observed
 real_output_observed. If after 3 steps you haven't attempted execution, call request_guidance.
 3. Try MULTIPLE approaches before calling request_guidance: different nav paths, direct URL guessing, API probing \
 (401 vs 404), JS inspection (route tables, bundles, localStorage), opening external resources in new tabs.
-4. Auth walls are NOT proof. Probe API endpoints behind auth (401=exists, 404=doesn't). Use dismiss_overlay for popups. \
-NEVER sign wallet transactions or approve wallet connections.
+4. Auth walls are NOT proof. Probe API endpoints behind auth (401=exists, 404=doesn't). \
+Use dismiss_overlay for popups. NEVER sign wallet transactions or approve wallet connections.
 
 INPUT ACQUISITION LADDER — when a feature requires input you don't have:
   Tier 1: Look for placeholder values, example inputs, or pre-filled defaults already in the UI
@@ -104,7 +111,8 @@ EVIDENCE RULES:
 - Marketing text on the homepage is NOT evidence — navigate to the feature page.
 
 STATIC CONTENT RULE — READING IS NOT ACTIVATING:
-Static text already on the page is NEVER "real_output_observed". To report real_output_observed (strong), ALL must be true:
+Static text already on the page is NEVER "real_output_observed". \
+To report real_output_observed (strong), ALL must be true:
 1. YOU provided input (typed text, submitted a form, triggered a search, called an API)
 2. The SYSTEM responded with NEW output (data appeared, API returned results, state changed)
 3. The output is DIFFERENT from what was on the page before your input
@@ -314,6 +322,7 @@ export async function callStrategist(
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
 ): Promise<{ strategy: string; inputTokens: number; outputTokens: number }> {
   vlog.section('STRATEGIST');
+  vlog.humanSection('STRATEGIST');
 
   // Format preflight report for the prompt
   const preflightText = [
@@ -356,6 +365,7 @@ ${dom}`;
   const response = await scheduler.call({
     model: SONNET_MODEL,
     max_tokens: 500,
+    temperature: SONNET_STRATEGIST_TEMPERATURE,
     system: STRATEGIST_PROMPT,
     messages: [
       {
@@ -370,10 +380,17 @@ ${dom}`;
   });
 
   const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const strategy =
+  const rawStrategistText =
     textBlock && textBlock.type === 'text' ? textBlock.text : 'Navigate to the feature page and investigate.';
+  const strategy = rawStrategistText;
 
   vlog.log(`Strategy: ${strategy}`);
+  vlog.human(`Claim: ${claim.claim}`);
+  vlog.human(`Pass condition: ${claim.pass_condition}`);
+  vlog.human('Strategist full response:');
+  vlog.human('```text');
+  vlog.human(rawStrategistText);
+  vlog.human('```');
   return {
     strategy,
     inputTokens: response.usage?.input_tokens || 0,
@@ -416,6 +433,7 @@ export async function callJudge(
   apiCallCount: number = -1, // Total API calls observed by NetworkMonitor (-1 = unknown)
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
   vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
+  vlog.humanSection(isRetry ? 'JUDGE (RETRY)' : 'JUDGE');
 
   // ---- Compute deterministic activation state from evidence ----
   // This summary is prepended to the Judge's input so it can't hallucinate
@@ -566,6 +584,7 @@ ${dom}${retryNote}`;
   const response = await scheduler.call({
     model: SONNET_MODEL,
     max_tokens: 300,
+    temperature: SONNET_JUDGE_TEMPERATURE,
     system: JUDGE_PROMPT,
     messages: [
       {
@@ -592,6 +611,13 @@ ${dom}${retryNote}`;
     // Failed to parse — default to larp
     verdict = { status: 'larp', evidence: 'Judge response could not be parsed', detail: 'parse error' };
   }
+
+  vlog.human(`Claim: ${claim.claim}`);
+  vlog.human(`Evidence artifacts passed to judge: ${evidence.length}`);
+  vlog.human('Judge full raw response:');
+  vlog.human('```json');
+  vlog.human(raw);
+  vlog.human('```');
 
   // On retry, force a decision if Judge still tries to say "retry"
   if (isRetry && verdict.status === 'retry') {
@@ -643,6 +669,10 @@ ${dom}${retryNote}`;
   vlog.log(`Verdict: ${verdict.status} — ${verdict.evidence}`);
   vlog.log(`Detail: ${verdict.detail}`);
   if (verdict.feedback) vlog.log(`Feedback: ${verdict.feedback}`);
+  vlog.human(`Final verdict: ${verdict.status}`);
+  vlog.human(`Evidence summary: ${verdict.evidence}`);
+  vlog.human(`Detail: ${verdict.detail}`);
+  if (verdict.feedback) vlog.human(`Feedback: ${verdict.feedback}`);
 
   return {
     verdict,
@@ -663,6 +693,7 @@ export async function callOpusAdvisor(
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
 ): Promise<{ response: OpusResponse; inputTokens: number; outputTokens: number }> {
   vlog.section('OPUS ADVISOR');
+  vlog.humanSection('OPUS ADVISOR');
 
   const evidenceText =
     evidence.length > 0
@@ -689,20 +720,17 @@ ${evidenceText}`;
   vlog.log(`Stuck: ${stuckReason}`);
   vlog.log(`Evidence: ${evidence.length} artifacts`);
 
-  // Route through the LLM scheduler for rate-limited dispatch.
-  // withTimeout wraps Promise.race and cleans up the timer to prevent
-  // unhandled rejections from orphaned setTimeout callbacks.
-  const apiResponse = await withTimeout(
-    scheduler.call({
-      model: OPUS_MODEL,
-      max_tokens: 800,
-      system: OPUS_ADVISOR_PROMPT,
-      messages: [{ role: 'user', content: userText }],
-      label: 'opus-advisor',
-    }),
-    OPUS_TIMEOUT,
-    'Opus timeout',
-  );
+  // Queue-aware timeout: starts when the request is dispatched by the scheduler,
+  // not while waiting in the queue.
+  const apiResponse = await scheduler.call({
+    model: OPUS_MODEL,
+    max_tokens: 800,
+    temperature: OPUS_ADVISOR_TEMPERATURE,
+    system: OPUS_ADVISOR_PROMPT,
+    messages: [{ role: 'user', content: userText }],
+    timeoutMs: OPUS_TIMEOUT,
+    label: 'opus-advisor',
+  });
 
   const textBlock = apiResponse.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
   const raw = textBlock && textBlock.type === 'text' ? textBlock.text : '{}';
@@ -726,6 +754,14 @@ ${evidenceText}`;
   vlog.log(`Opus verdict recommendation: ${opusResponse.verdict_recommendation || 'none'}`);
   vlog.log(`Opus reasoning: ${opusResponse.reasoning}`);
   vlog.log(`Learnable: ${opusResponse.learnable}`);
+  vlog.human(`Claim: ${claim.claim}`);
+  vlog.human('Opus advisor full raw response:');
+  vlog.human('```json');
+  vlog.human(raw);
+  vlog.human('```');
+  vlog.human(`Verdict recommendation: ${opusResponse.verdict_recommendation || 'none'}`);
+  vlog.human(`Strategy: ${opusResponse.strategy}`);
+  vlog.human(`Reasoning: ${opusResponse.reasoning}`);
 
   return {
     response: opusResponse,

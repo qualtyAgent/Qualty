@@ -7,6 +7,12 @@
 // Anthropic SDK for calling Claude Sonnet (claim extraction)
 import Anthropic from '@anthropic-ai/sdk';
 
+function readBoundedFloatEnv(name: string, fallback: number, min = 0, max = 1): number {
+  const raw = Number.parseFloat(process.env[name] || '');
+  if (!Number.isFinite(raw)) return fallback;
+  return Math.min(max, Math.max(min, raw));
+}
+
 // ============================================
 // Pricing constants (per-unit rates from each API provider)
 // ============================================
@@ -55,6 +61,10 @@ export const FETCH_TIMEOUT = 10_000;
 
 // Timeout for Claude Sonnet claim extraction
 export const LLM_TIMEOUT = 30_000;
+
+// Claim extraction should be deterministic so minor upstream ordering changes
+// don't cause large shifts in extracted claim wording.
+export const CLAIM_EXTRACTION_TEMPERATURE = readBoundedFloatEnv('VERIFY_CLAIM_EXTRACTION_TEMPERATURE', 0);
 
 // ============================================
 // Retry configuration for transient failures

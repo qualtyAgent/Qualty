@@ -25,11 +25,14 @@ import {
   MAX_OPUS_INPUT_STEPS,
   NO_PROGRESS_LIMIT,
   OPUS_FALLBACK_MIN_REMAINING_MS,
+  OPUS_INPUT_UNLOCK_TEMPERATURE,
+  OPUS_INVESTIGATOR_TEMPERATURE,
   OPUS_MODEL,
   OPUS_TIMEOUT,
   PRUNE_KEEP_RECENT,
   PRUNE_REMOVE_AFTER,
   PRUNE_SHRINK_AFTER,
+  SONNET_INVESTIGATOR_TEMPERATURE,
   SONNET_MODEL,
   STEP_TIMEOUT,
 } from './config';
@@ -37,6 +40,7 @@ import {
 import { LLMScheduler } from './llmScheduler';
 // Logger — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
+import { getBrowserAgentMetrics } from './metrics';
 import { executeTool } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
 import { ActivationState, computeActivationState, EvidenceArtifact, SnapshotResult, VerifyClaim } from './types';
@@ -51,8 +55,76 @@ import {
   verifyUnlock,
 } from './utils/inputGate';
 import { PageMonitors } from './utils/pageMonitors';
-import { checkProgress, isSuccessfulToolResult, NON_VISUAL_TOOLS } from './utils/progress';
+import { checkProgress, NON_VISUAL_TOOLS } from './utils/progress';
 import { takeScreenshot } from './utils/screenshot';
+
+function clipText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars)} ... [truncated ${text.length - maxChars} chars]`;
+}
+
+function formatPrimitive(value: string | number | boolean | null): string {
+  if (typeof value === 'string') return `"${clipText(value.replace(/\s+/g, ' ').trim(), 180)}"`;
+  return String(value);
+}
+
+function formatValueHuman(value: unknown, depth: number = 0): string {
+  if (value === null) return 'null';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return formatPrimitive(value);
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '[]';
+    if (depth >= 1) return `[${value.length} items]`;
+    const preview = value.slice(0, 4).map((item) => formatValueHuman(item, depth + 1));
+    if (value.length > 4) preview.push('...');
+    return `[${preview.join(', ')}]`;
+  }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj);
+    if (keys.length === 0) return '{}';
+    if (depth >= 1) return `{${keys.slice(0, 6).join(', ')}${keys.length > 6 ? ', ...' : ''}}`;
+    const pairs = keys.slice(0, 8).map((key) => `${key}=${formatValueHuman(obj[key], depth + 1)}`);
+    if (keys.length > 8) pairs.push('...');
+    return pairs.join(', ');
+  }
+  return String(value);
+}
+
+function formatToolInputHuman(input: Record<string, unknown>): string {
+  const keys = Object.keys(input);
+  if (keys.length === 0) return '(no arguments)';
+  return keys.map((key) => `${key}=${formatValueHuman(input[key])}`).join(', ');
+}
+
+function logResponseBlocksHuman(
+  vlog: VLog,
+  heading: string,
+  blocks: Anthropic.Messages.ContentBlock[],
+  maxReasoningChars: number = 6000,
+): void {
+  vlog.human(`${heading}:`);
+  let reasoningCount = 0;
+  let actionCount = 0;
+  for (const block of blocks) {
+    if (block.type === 'text') {
+      reasoningCount++;
+      vlog.human(`Reasoning ${reasoningCount}: ${clipText(block.text, maxReasoningChars)}`);
+      continue;
+    }
+    if (block.type === 'tool_use') {
+      actionCount++;
+      const args = formatToolInputHuman(block.input as Record<string, unknown>);
+      vlog.human(`Action ${actionCount}: ${block.name}(${args})`);
+      continue;
+    }
+    vlog.human(`Block: ${block.type}`);
+  }
+  if (blocks.length === 0) {
+    vlog.human('No response blocks.');
+  }
+}
 
 // ============================================
 // callOpusInputUnlock — Opus mini-loop for input-gated UI flows
@@ -90,6 +162,11 @@ async function callOpusInputUnlock(
   const ctaLabels = gate.disabledCtaLabels.join(', ');
 
   vlog.log(`[ESCALATE_OPUS_INPUT] using ref=${bestRef}`);
+  vlog.humanSection('OPUS INPUT UNLOCK');
+  vlog.human(`Claim: ${claim.claim}`);
+  vlog.human(`URL: ${page.url()}`);
+  vlog.human(`Input ref: ${bestRef}`);
+  vlog.human(`Blocked CTAs: ${ctaLabels || 'none'}`);
 
   // Take fresh screenshot and snapshot for Opus context
   const [opusScreenshot, opusSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
@@ -147,6 +224,8 @@ async function callOpusInputUnlock(
   // Run up to MAX_OPUS_INPUT_STEPS turns, max 3 tool calls total
   for (let opusStep = 0; opusStep < MAX_OPUS_INPUT_STEPS; opusStep++) {
     vlog.log(`[OPUS_INPUT] Step ${opusStep + 1}/${MAX_OPUS_INPUT_STEPS} (${totalToolCalls}/3 tools used)`);
+    vlog.humanSection(`OPUS INPUT STEP ${opusStep + 1}/${MAX_OPUS_INPUT_STEPS}`);
+    vlog.human(`Tools used so far: ${totalToolCalls}/3`);
 
     // Call Opus with the INPUT UNLOCK MODE system prompt
     const tStart = Date.now();
@@ -157,6 +236,7 @@ async function callOpusInputUnlock(
       opusResponse = await scheduler.call({
         model: OPUS_MODEL,
         max_tokens: 1024,
+        temperature: OPUS_INPUT_UNLOCK_TEMPERATURE,
         system: INPUT_UNLOCK_PROMPT,
         tools: TOOLS,
         messages: opusMessages,
@@ -176,6 +256,10 @@ async function callOpusInputUnlock(
       `[OPUS_INPUT] Responded (${Date.now() - tStart}ms, ` +
         `${opusResponse.usage?.input_tokens || 0} in + ${opusResponse.usage?.output_tokens || 0} out)`,
     );
+    vlog.human(
+      `Opus responded in ${Date.now() - tStart}ms ` +
+        `(${opusResponse.usage?.input_tokens || 0} in + ${opusResponse.usage?.output_tokens || 0} out)`,
+    );
 
     // Log Opus response content
     for (const block of opusResponse.content) {
@@ -183,6 +267,7 @@ async function callOpusInputUnlock(
       else if (block.type === 'tool_use')
         vlog.log(`  [OPUS_INPUT tool] ${block.name}(${JSON.stringify(block.input).slice(0, 200)})`);
     }
+    logResponseBlocksHuman(vlog, 'Opus response', opusResponse.content, 4000);
 
     // Add Opus assistant response to the Opus conversation
     opusMessages.push({ role: 'assistant', content: opusResponse.content });
@@ -195,6 +280,7 @@ async function callOpusInputUnlock(
     // If Opus made no tool calls, it's done (either gave up or reported evidence via text)
     if (opusToolUses.length === 0) {
       vlog.log(`[OPUS_INPUT] No tool calls — Opus finished`);
+      vlog.human('No tool calls in this Opus step.');
       break;
     }
 
@@ -227,6 +313,9 @@ async function callOpusInputUnlock(
         vlog,
         monitors, // Forward monitors so Opus-driven clicks get post-action probes
       );
+      vlog.human(`Executed tool: ${toolUse.name}`);
+      vlog.human(`Tool input: ${formatToolInputHuman(toolUse.input as Record<string, unknown>)}`);
+      vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
 
       opusToolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
@@ -290,12 +379,14 @@ async function callOpusInputUnlock(
 
     if (resolved) {
       vlog.log(`[OPUS_UNLOCK_SUCCESS] signal=${signal}`);
+      vlog.human(`Unlock success signal: ${signal}`);
       break;
     }
 
     // If we hit the tool budget, stop even if there are more steps
     if (totalToolCalls >= 3) {
       vlog.log(`[OPUS_INPUT] Tool budget exhausted (3/3) — stopping`);
+      vlog.human('Opus input-unlock stopped: tool budget exhausted (3/3).');
       break;
     }
 
@@ -412,11 +503,7 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean
 //   - Tool result strings > 200 chars → truncated to 150 chars
 //   - Assistant text blocks > 200 chars → truncated to 200 chars
 //   Tool_use blocks are never modified (required by Anthropic API).
-function pruneMessages(
-  messages: Anthropic.Messages.MessageParam[],
-  stepLog: string[],
-  vlog: VLog,
-): void {
+function pruneMessages(messages: Anthropic.Messages.MessageParam[], stepLog: string[], vlog: VLog): void {
   // --- Phase 2 first: Remove very old exchanges ---
   // Runs before Phase 1 so we don't waste effort shrinking doomed messages.
   if (messages.length > PRUNE_REMOVE_AFTER) {
@@ -432,8 +519,7 @@ function pruneMessages(
 
       // A tool_result message has array content with tool_result blocks
       const isToolResult =
-        Array.isArray(msg.content) &&
-        (msg.content as Array<{ type: string }>).some((b) => b.type === 'tool_result');
+        Array.isArray(msg.content) && (msg.content as Array<{ type: string }>).some((b) => b.type === 'tool_result');
 
       if (!isToolResult) {
         boundary = i;
@@ -445,9 +531,7 @@ function pruneMessages(
     // messages[0] is always kept (first step's page context).
     if (boundary > 1) {
       const summary =
-        stepLog.length > 0
-          ? `[HISTORY] ${stepLog.join(' | ')}`
-          : '[HISTORY] Earlier investigation steps omitted.';
+        stepLog.length > 0 ? `[HISTORY] ${stepLog.join(' | ')}` : '[HISTORY] Earlier investigation steps omitted.';
 
       const removeCount = boundary - 1;
       messages.splice(1, removeCount, { role: 'assistant', content: summary });
@@ -542,6 +626,9 @@ export async function runInvestigatorLoop(
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget — passed from orchestrator
   monitors?: PageMonitors, // Ambient console + network monitors (from orchestrator)
+  options?: {
+    allowOpusFallback?: boolean;
+  },
 ): Promise<{
   messages: Anthropic.Messages.MessageParam[];
   guidanceRequested: boolean;
@@ -561,7 +648,14 @@ export async function runInvestigatorLoop(
   authType: AuthType | null; // Type of auth wall if detected
   timedOut: boolean; // Whether the loop ended due to wall-clock timeout
   claimClockStartTime: number; // Effective claim timeout clock start after this loop
+  stats: {
+    httpRequestAttempts: number;
+    uiExecutionAttempts: number;
+    realtimeObservationMs: number;
+    realtimeConnectionProbes: number;
+  };
 }> {
+  const allowOpusFallback = options?.allowOpusFallback ?? true;
   // Conversation history — continues from any existing messages
   const messages: Anthropic.Messages.MessageParam[] = [...existingMessages];
 
@@ -586,6 +680,12 @@ export async function runInvestigatorLoop(
   let lastEvidenceCount = evidence.length;
   let lastUrl = page.url();
   let stepsUsed = 0;
+  const stats = {
+    httpRequestAttempts: 0,
+    uiExecutionAttempts: 0,
+    realtimeObservationMs: 0,
+    realtimeConnectionProbes: 0,
+  };
 
   // --- Activation progress tracking ---
   // Tracks whether the Investigator is making progress toward ACTIVATING the feature
@@ -675,6 +775,7 @@ execution_succeeded until the pass condition is clearly met.`;
     if (claimClockStartTime > 0 && getElapsedMs() > claimTimeout) {
       vlog.log('Wall-clock timeout reached for this claim');
       timedOut = true;
+      getBrowserAgentMetrics().incTimeout('claim');
       break;
     }
 
@@ -693,6 +794,9 @@ execution_succeeded until the pass condition is clearly met.`;
     stepsUsed = step + 1;
     const totalBudget = maxSteps + bonusGranted;
     vlog.log(`--- Investigator step ${stepsUsed}/${totalBudget} ---`);
+    vlog.humanSection(`INVESTIGATOR STEP ${stepsUsed}/${totalBudget}`);
+    vlog.human(`Current URL: ${page.url()}`);
+    vlog.human(`Evidence artifacts so far: ${evidence.length}`);
 
     // --- Prune old conversation messages to keep context bounded ---
     // Runs every step but only activates once enough messages accumulate.
@@ -730,6 +834,7 @@ execution_succeeded until the pass condition is clearly met.`;
     // (navigate to a different page to find input data).
     const remainingMs = getRemainingMs();
     const remainingSeconds = Math.round(remainingMs / 1000);
+    vlog.human(`Claim time remaining: ${remainingSeconds}s`);
 
     // If time is low (under 30s), append an urgency note to the step header.
     // This tells the investigator to report evidence immediately instead of
@@ -782,7 +887,8 @@ hash=${snapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}`);
           // Send interactive-only YAML (interactive + status + structural parents only).
           // Saves ~60-70% tokens compared to full snapshot on pages the agent already knows.
           userText = `\
-Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM (interactive only):\n${snapshot.interactiveOnly}\n\n${evidenceState}`;
+Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM (interactive only):\n\
+${snapshot.interactiveOnly}\n\n${evidenceState}`;
         } else {
           // Tier 1: First visit — full annotated YAML with [ref=@eN] markers.
           // Agent needs the complete DOM tree to understand page structure.
@@ -837,6 +943,7 @@ ${evidenceState}`;
       response = await scheduler.call({
         model: SONNET_MODEL,
         max_tokens: 1024,
+        temperature: SONNET_INVESTIGATOR_TEMPERATURE,
         system: systemMessage,
         tools: TOOLS,
         messages,
@@ -849,10 +956,9 @@ ${evidenceState}`;
       // Opus uses the same system prompt, tools, and conversation history.
       const sonnetTimedOut =
         err?.message === 'Sonnet timeout' ||
-        (typeof err?.message === 'string' &&
-          err.message.includes('API timeout') &&
-          err.message.includes(SONNET_MODEL));
+        (typeof err?.message === 'string' && err.message.includes('API timeout') && err.message.includes(SONNET_MODEL));
       if (sonnetTimedOut) {
+        getBrowserAgentMetrics().incTimeout('sonnet');
         // Short-circuit: check if enough claim time remains for an Opus call.
         // If not, skip Opus and proceed to Judge with current evidence.
         const claimRemainingMs = getRemainingMs();
@@ -868,6 +974,11 @@ ${evidenceState}`;
           break; // Proceed to Judge with current evidence
         }
 
+        if (!allowOpusFallback) {
+          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — disabled by cost policy');
+          break; // Soft cap policy
+        }
+
         // Guardrail: skip expensive Opus fallback when no evidence exists yet.
         // In multi-claim runs this avoids high-cost retries that start from zero.
         if (evidence.length === 0) {
@@ -881,6 +992,7 @@ ${evidenceState}`;
           response = await scheduler.call({
             model: OPUS_MODEL,
             max_tokens: 1024,
+            temperature: OPUS_INVESTIGATOR_TEMPERATURE,
             system: systemMessage,
             tools: TOOLS,
             messages,
@@ -891,6 +1003,7 @@ ${evidenceState}`;
           vlog.log(`[SONNET_TIMEOUT] Opus succeeded (${Date.now() - tApiStart}ms)`);
         } catch (opusErr: any) {
           vlog.log(`[SONNET_TIMEOUT] Opus also failed: ${opusErr.message}`);
+          getBrowserAgentMetrics().incTimeout('opus_fallback');
           break;
         }
       } else {
@@ -913,6 +1026,13 @@ ${evidenceState}`;
     vlog.log(`\
 LLM responded (${Date.now() - tApiStart}ms, \
 ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`);
+    vlog.human(
+      `LLM model: ${usedOpusFallback ? OPUS_MODEL : SONNET_MODEL} (${usedOpusFallback ? 'fallback' : 'primary'})`,
+    );
+    vlog.human(
+      `LLM latency: ${Date.now() - tApiStart}ms ` +
+        `(${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`,
+    );
 
     // Log response
     for (const block of response.content) {
@@ -920,6 +1040,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       else if (block.type === 'tool_use')
         vlog.log(`  [tool] ${block.name}(${JSON.stringify(block.input).slice(0, 200)})`);
     }
+    logResponseBlocksHuman(vlog, 'Investigator response', response.content);
 
     // Add assistant response to conversation
     messages.push({ role: 'assistant', content: response.content });
@@ -931,6 +1052,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
 
     if (toolUses.length === 0) {
       vlog.log('No tool calls — nudging agent');
+      vlog.human('No tool calls returned; nudging investigator to use tools.');
       messages.push({ role: 'user', content: 'Please use one of the available tools to continue your investigation.' });
       needsScreenshot = true;
       noProgressCount++;
@@ -944,12 +1066,21 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     // Execute tool calls — pass the current refMap so click/typeText can resolve @eN refs
     const toolResults: Anthropic.Messages.ToolResultBlockParam[] = [];
     let anyVisualTool = false;
-    // Track whether any non-visual tool (run_javascript, http_request, etc.) executed
-    // successfully this step. Used by checkProgress() to prevent the NO_PROGRESS_LIMIT
-    // from killing runs where the agent is actively investigating via JS probes / API calls.
-    let nonVisualToolSucceeded = false;
+    const evidenceBeforeTools = evidence.length;
 
     for (const toolUse of toolUses) {
+      vlog.human(`Planned tool: ${toolUse.name}`);
+      vlog.human(`Tool input: ${formatToolInputHuman(toolUse.input as Record<string, unknown>)}`);
+      if (toolUse.name === 'http_request') {
+        stats.httpRequestAttempts++;
+      }
+      if (toolUse.name === 'run_javascript') {
+        const code = ((toolUse.input as Record<string, unknown>).code as string) || '';
+        if (/websocket|eventsource|sse|stream/i.test(code)) {
+          stats.realtimeConnectionProbes++;
+        }
+      }
+
       const result = await executeTool(
         page,
         context,
@@ -960,17 +1091,11 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         vlog,
         monitors,
       );
+      vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
 
       toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
       if (!NON_VISUAL_TOOLS.has(toolUse.name)) anyVisualTool = true;
-
-      // Track non-visual tool success — if run_javascript / http_request / etc.
-      // returned a non-error result, count it as progress so the agent isn't killed
-      // by NO_PROGRESS_LIMIT while actively probing APIs or JS bundles.
-      if (NON_VISUAL_TOOLS.has(toolUse.name) && isSuccessfulToolResult(result.text)) {
-        nonVisualToolSucceeded = true;
-      }
 
       // If any tool returned an updated snapshot (snapshot_interactive, or stale-ref
       // recovery in click/type_text), update our snapshot state so subsequent steps
@@ -999,6 +1124,18 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         guidanceStuckReason = ((toolUse.input as Record<string, unknown>).stuck_reason as string) || '';
       }
     }
+
+    // Update deterministic execution counters from newly appended evidence.
+    const newEvidenceForStep = evidence.slice(evidenceBeforeTools);
+    const uiExecutionEvidenceCount = newEvidenceForStep.filter(
+      (e) =>
+        e.type === 'ui' &&
+        (e.stage === 'execution_attempted' || e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
+    ).length;
+    if (uiExecutionEvidenceCount > 0) {
+      stats.uiExecutionAttempts += uiExecutionEvidenceCount;
+    }
+    const meaningfulEvidenceDelta = newEvidenceForStep.some((e) => e.strength === 'medium' || e.strength === 'strong');
 
     // Send tool results back
     messages.push({ role: 'user', content: toolResults });
@@ -1037,7 +1174,9 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         if (t.name === 'report_evidence') return `report_evidence(${input.stage || ''})`;
         if (t.name === 'run_javascript') return 'run_javascript';
         if (t.name === 'http_request' && input.url) {
-          return `http_request(${String(input.url).replace(/https?:\/\/[^/]+/, '').slice(0, 30)})`;
+          return `http_request(${String(input.url)
+            .replace(/https?:\/\/[^/]+/, '')
+            .slice(0, 30)})`;
         }
         return t.name;
       })
@@ -1058,6 +1197,8 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       stepOutcome = '→ no visible change';
     }
     stepLog.push(`Step ${stepsUsed} [${stepUrl}]: ${stepActions} ${stepOutcome}`);
+    vlog.human(`Step outcome: ${stepOutcome.replace(/^→\s*/, '')}`);
+    vlog.human(`Step actions: ${stepActions || 'none'}`);
 
     // Track consecutive steps on the same URL (used by input gate detection).
     // Reset when the URL changes — distinct from noProgressCount which tracks
@@ -1066,24 +1207,6 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       samePageStepCount++;
     } else {
       samePageStepCount = 0;
-    }
-
-    if (checkProgress(currentUrl, lastUrl, currentEvidenceCount, lastEvidenceCount, nonVisualToolSucceeded)) {
-      // Progress made — reset counter, grant bonus steps
-      noProgressCount = 0;
-      lastUrl = currentUrl;
-      lastEvidenceCount = currentEvidenceCount;
-
-      if (bonusGranted < MAX_BONUS) {
-        bonusGranted = Math.min(bonusGranted + BONUS_BATCH, MAX_BONUS);
-        vlog.log(`Progress detected — bonus steps granted (total budget now: ${maxSteps + bonusGranted})`);
-      }
-    } else {
-      noProgressCount++;
-      if (noProgressCount >= NO_PROGRESS_LIMIT) {
-        vlog.log(`No progress for ${NO_PROGRESS_LIMIT} consecutive steps — stopping`);
-        break;
-      }
     }
 
     // --- Activation progress tracking ---
@@ -1097,6 +1220,26 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       (currentActivation.hasCapability && !lastActivationState.hasCapability) ||
       (currentActivation.hasAttempt && !lastActivationState.hasAttempt) ||
       (currentActivation.hasSuccessOrRealOutput && !lastActivationState.hasSuccessOrRealOutput);
+
+    if (checkProgress(currentUrl, lastUrl, currentEvidenceCount, lastEvidenceCount)) {
+      // Progress made — reset counter, grant bonus steps
+      noProgressCount = 0;
+      lastUrl = currentUrl;
+      lastEvidenceCount = currentEvidenceCount;
+
+      // Bonus steps are expensive: grant only on meaningful advancement.
+      // URL churn alone and weak artifacts should not inflate the step budget.
+      if (bonusGranted < MAX_BONUS && (meaningfulEvidenceDelta || goalProgress)) {
+        bonusGranted = Math.min(bonusGranted + BONUS_BATCH, MAX_BONUS);
+        vlog.log(`Progress detected — bonus steps granted (total budget now: ${maxSteps + bonusGranted})`);
+      }
+    } else {
+      noProgressCount++;
+      if (noProgressCount >= NO_PROGRESS_LIMIT) {
+        vlog.log(`No progress for ${NO_PROGRESS_LIMIT} consecutive steps — stopping`);
+        break;
+      }
+    }
 
     if (goalProgress) {
       // Reset goal stall counter — we made activation progress
@@ -1282,10 +1425,20 @@ Feature UI exists but requires authentication.`,
             lastActivationState = postActivation;
             goalNoProgressCount = 0;
             vlog.log(`[INPUT_GATE] deterministic unlock succeeded (source=${resolution.source})`);
+            vlog.human(`Deterministic input unlock succeeded (source=${resolution.source}).`);
           } else if (resolution.source !== 'llm') {
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
-            const unlockResult = await callOpusInputUnlock(page, context, claim, evidence, gate, vlog, scheduler, monitors);
+            const unlockResult = await callOpusInputUnlock(
+              page,
+              context,
+              claim,
+              evidence,
+              gate,
+              vlog,
+              scheduler,
+              monitors,
+            );
 
             // Track Opus tokens
             opusUnlockInputTokens += unlockResult.inputTokens;
@@ -1327,6 +1480,7 @@ Feature UI exists but requires authentication.`,
                 ].join('\n'),
               });
               vlog.log(`[OPUS_PATH] injected context message for LLM (${opusEvidence.length} evidence items)`);
+              vlog.human(`Opus unlock path succeeded; injected ${opusEvidence.length} evidence items into context.`);
             }
           }
 
@@ -1375,6 +1529,7 @@ Feature UI exists but requires authentication.`,
 
           messages.push({ role: 'user', content: fastPathMessage });
           vlog.log(`[FAST_PATH] injected context message for LLM (${fastPathEvidence.length} evidence items)`);
+          vlog.human(`Deterministic fast-path injected ${fastPathEvidence.length} evidence items into context.`);
 
           // Take fresh snapshot so Sonnet sees the post-unlock state
           needsScreenshot = true;
@@ -1394,6 +1549,7 @@ Feature UI exists but requires authentication.`,
       !guidanceRequested
     ) {
       vlog.log('Activation stall: capability found but no execution attempt after 3 steps — auto-requesting guidance');
+      vlog.human('Activation stalled: capability found but no execution attempt after 3 steps.');
       guidanceRequested = true;
       guidanceTried = `\
 Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted`;
@@ -1405,6 +1561,7 @@ Found feature UI/capability but unable to activate — tried navigating and insp
     // If guidance was requested, break out to let the orchestrator handle it
     if (guidanceRequested) {
       vlog.log('Guidance requested — breaking to escalate to Opus');
+      vlog.human('Guidance requested; investigator loop stopping for escalation.');
       break;
     }
   }
@@ -1428,5 +1585,6 @@ Found feature UI/capability but unable to activate — tried navigating and insp
     authType,
     timedOut,
     claimClockStartTime,
+    stats,
   };
 }

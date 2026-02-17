@@ -27,15 +27,14 @@ export function isSuccessfulToolResult(resultText: string): boolean {
 }
 
 // Check if progress was made this step by comparing current vs previous state.
-// Progress = new URL visited OR new evidence reported OR successful non-visual tool.
-// The nonVisualToolSucceeded param prevents the NO_PROGRESS_LIMIT from killing runs
-// where the agent is actively investigating via run_javascript / http_request.
+// Progress = new URL visited OR new evidence reported.
+// Non-visual tool success alone is intentionally excluded: repeated JS/API probes
+// can otherwise create infinite "progress" loops with no new evidence.
 export function checkProgress(
   currentUrl: string,
   lastUrl: string,
   currentEvidenceCount: number,
   lastEvidenceCount: number,
-  nonVisualToolSucceeded?: boolean,
 ): boolean {
-  return currentUrl !== lastUrl || currentEvidenceCount > lastEvidenceCount || nonVisualToolSucceeded === true;
+  return currentUrl !== lastUrl || currentEvidenceCount > lastEvidenceCount;
 }

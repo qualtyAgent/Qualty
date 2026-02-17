@@ -16,6 +16,14 @@ const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
     label: "LARP",
     classes: "bg-red-500/10 text-red-400 border-red-500/20",
   },
+  untestable: {
+    label: "Untestable",
+    classes: "bg-blue-500/10 text-blue-300 border-blue-500/20",
+  },
+  site_not_functioning: {
+    label: "Website Not Functioning",
+    classes: "bg-red-500/12 text-red-300 border-red-500/30",
+  },
   inconclusive: {
     label: "Inconclusive",
     classes: "bg-amber-500/10 text-amber-400 border-amber-500/20",
@@ -72,6 +80,23 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
               </div>
               {item.evidence && (
                 <p className="pl-15 text-[11px] leading-relaxed text-gray-500 italic">{item.evidence}</p>
+              )}
+              {(item.reasonCode || item.confidence != null || item.preconditionsMissing?.length) && (
+                <div className="pl-15 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
+                  {item.reasonCode && <span>Reason: {item.reasonCode}</span>}
+                  {item.confidence != null && (
+                    <>
+                      {item.reasonCode && <span className="text-gray-600">&middot;</span>}
+                      <span>Confidence: {(item.confidence * 100).toFixed(0)}%</span>
+                    </>
+                  )}
+                  {item.preconditionsMissing?.length ? (
+                    <>
+                      {(item.reasonCode || item.confidence != null) && <span className="text-gray-600">&middot;</span>}
+                      <span>Missing: {item.preconditionsMissing.join("; ")}</span>
+                    </>
+                  ) : null}
+                </div>
               )}
             </div>
           );

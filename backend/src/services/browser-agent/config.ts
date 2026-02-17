@@ -8,6 +8,18 @@ import Anthropic from '@anthropic-ai/sdk';
 import { existsSync } from 'fs';
 import path from 'path';
 
+function readPositiveIntEnv(name: string, fallback: number): number {
+  const raw = Number.parseInt(process.env[name] || '', 10);
+  if (!Number.isFinite(raw) || raw <= 0) return fallback;
+  return raw;
+}
+
+function readBoundedFloatEnv(name: string, fallback: number, min = 0, max = 1): number {
+  const raw = Number.parseFloat(process.env[name] || '');
+  if (!Number.isFinite(raw)) return fallback;
+  return Math.min(max, Math.max(min, raw));
+}
+
 // --- Step budgets ---
 // Base steps every claim gets. The Investigator starts with this many turns.
 export const BASE_STEPS = 10;
@@ -61,6 +73,18 @@ export const OPUS_TIMEOUT = 60_000;
 // still has time left for tool execution and Judge evaluation.
 export const OPUS_FALLBACK_MIN_REMAINING_MS = OPUS_TIMEOUT + 15_000;
 
+// If evidence gate minimums are not met and we have at least this much time left,
+// run deterministic fallback macros before returning a terminal untestable verdict.
+export const EVIDENCE_GATE_MIN_REMAINING_MS = 20_000;
+
+// Realtime lane gate baseline: requires this observation window unless strong
+// realtime proof is already present.
+export const REALTIME_GATE_MIN_OBSERVATION_MS = 10_000;
+
+// Realtime fallback needs a bit more than the observation window to execute the
+// wait-and-observe macro and evaluate resulting evidence.
+export const REALTIME_EVIDENCE_GATE_MIN_REMAINING_MS = REALTIME_GATE_MIN_OBSERVATION_MS + 2_000;
+
 // Maximum number of characters for the aria snapshot YAML string.
 // Large pages (e.g. DeFi dashboards with hundreds of token rows) can produce
 // enormous snapshots. We truncate to this length and append a "[truncated]" marker.
@@ -76,11 +100,26 @@ export const LARGE_SNAPSHOT_THRESHOLD = 4000;
 export const SONNET_MODEL = 'claude-sonnet-4-5-20250929';
 export const OPUS_MODEL = 'claude-opus-4-6';
 
+// --- Temperature controls (consistency tuning) ---
+// Lower temperatures reduce run-to-run variance while preserving reasoning.
+export const SONNET_STRATEGIST_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_STRATEGIST_TEMPERATURE', 0.15);
+export const SONNET_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_INVESTIGATOR_TEMPERATURE', 0.2);
+export const SONNET_JUDGE_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_JUDGE_TEMPERATURE', 0);
+export const OPUS_ADVISOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_ADVISOR_TEMPERATURE', 0.2);
+export const OPUS_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INVESTIGATOR_TEMPERATURE', 0.2);
+export const OPUS_INPUT_UNLOCK_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INPUT_UNLOCK_TEMPERATURE', 0);
+
 // --- Pricing ($ per million tokens) ---
 export const SONNET_INPUT_COST = 3;
 export const SONNET_OUTPUT_COST = 15;
 export const OPUS_INPUT_COST = 15;
 export const OPUS_OUTPUT_COST = 75;
+
+// --- Cost governance ---
+// Soft cap: disable expensive options (Opus escalation + optional retries).
+export const VERIFY_COST_SOFT_CAP_USD = 0.5;
+// Hard cap: stop remaining non-conclusive claims as untestable.
+export const VERIFY_COST_HARD_CAP_USD = 0.7;
 
 // --- Learning system ---
 // Maximum number of learnings stored. When full, lowest-scored is replaced.
@@ -144,7 +183,11 @@ export const INTERACTIVE_ROLES = new Set([
 // Maximum concurrent LLM API calls dispatched to Anthropic.
 // 3 = matches 3-claim parallel runs to reduce scheduler queue wait.
 // Anthropic enforces RPM (requests per minute) and TPM (tokens per minute).
-export const LLM_MAX_INFLIGHT = 3;
+export const LLM_MAX_INFLIGHT = readPositiveIntEnv('VERIFY_LLM_MAX_INFLIGHT', 3);
+
+// Upper bound for claim pipeline parallelism (browser tabs in runClaimPool).
+// Keeps multi-claim batches stable on heterogeneous sites.
+export const MAX_CLAIM_CONCURRENCY = readPositiveIntEnv('VERIFY_MAX_CLAIM_CONCURRENCY', 3);
 
 // Minimum delay (ms) between dispatching consecutive LLM calls.
 // Smooths the request pattern to avoid burst detection.
@@ -160,6 +203,18 @@ export const LLM_MAX_RETRIES = 3;
 // Delay (ms) between launching parallel claim pages.
 // Prevents simultaneous page loads that could trigger bot detection.
 export const CLAIM_STAGGER_MS = 200;
+
+// --- Public contract feature flags ---
+// When false: "untestable" is mapped to "inconclusive" for backward compatibility.
+export const VERIFY_ENABLE_UNTESTABLE = process.env.VERIFY_ENABLE_UNTESTABLE !== 'false';
+// When false: hide reasonCode/confidence/preconditionsMissing in API response payloads.
+export const VERIFY_EXPOSE_EXTENDED_FIELDS = process.env.VERIFY_EXPOSE_EXTENDED_FIELDS !== 'false';
+
+// --- Future workflow capability flags ---
+// Account/login automation is not enabled in the current phase.
+export const VERIFY_ENABLE_ACCOUNT_WORKFLOWS = process.env.VERIFY_ENABLE_ACCOUNT_WORKFLOWS === 'true';
+// Synthetic data seeding is disabled by default for safety; future phase can enable.
+export const VERIFY_ENABLE_SYNTHETIC_DATA_SEEDING = process.env.VERIFY_ENABLE_SYNTHETIC_DATA_SEEDING === 'true';
 
 // --- Context pruning (investigator conversation history) ---
 // The investigator's messages array grows ~2,500 tokens per step. Without

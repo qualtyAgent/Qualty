@@ -6,7 +6,7 @@
 // the response into validated ExtractedClaim objects.
 
 import { ExtractedClaim } from '../../types/twitter';
-import { anthropic, LLM_TIMEOUT } from './config';
+import { anthropic, CLAIM_EXTRACTION_TEMPERATURE, LLM_TIMEOUT } from './config';
 import { ModelResult, RawClaim } from './types';
 import { withRetry } from './utils';
 
@@ -138,6 +138,10 @@ BAD pass_condition examples:
 - "Open page and check inputs"
 - "Navigate to dashboard"
 
+For ingress_write/API claims, pass_condition must include BOTH:
+- an action (request/submit/push/create/write), and
+- an observable outcome (success response and/or newly retrievable item in UI/feed/API)
+
 STRUCTURE RULES
 - Max 3 claims
 - Pick the CORE product features — the main things the project promises to deliver
@@ -145,6 +149,33 @@ STRUCTURE RULES
 - Each claim must be independently usable
 - Rank by importance: what would a user come to this product FOR?
 - If multiple tweets describe the same feature → output only ONE claim
+
+CAPABILITY COVERAGE RULE (IMPORTANT)
+Choose claims that maximize coverage of DISTINCT core capability families, not similar UI variants.
+
+Capability families:
+- ingress_write: creating/updating/pushing data (API/agent/programmatic actions)
+- read_explore: browsing/viewing/searching/diffing existing data
+- realtime_sync: live feed/stream/subscription/sync updates
+- access_setup: auth/api key/setup only when truly core to product use
+
+Selection algorithm (internal):
+1. Build candidate LIVE features from tweets.
+2. Score each candidate on:
+   - coreness (0-3)
+   - live-evidence strength (0-3)
+   - verifiability (0-2)
+   - distinctness vs already selected claims (0-2)
+3. Select top candidates while maximizing family diversity.
+4. Diversity penalty: do NOT output two near-duplicate claims from the same family.
+
+Priority rule:
+- If a LIVE ingress_write capability exists, reserve one claim slot for it
+  before selecting a second read_explore variant.
+
+Overlap rule:
+- Merge overlapping UI claims into one broader read_explore claim when they represent the same workflow.
+- Example: "repository browser" + "commit diff viewer" should usually become one read_explore claim.
 
 EDGE CASE RULE
 If tweets only describe future plans, ideas, or vague capabilities:
@@ -189,6 +220,7 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
           anthropic.messages.create({
             model,
             max_tokens: 2048,
+            temperature: CLAIM_EXTRACTION_TEMPERATURE,
             system: SYSTEM_PROMPT,
             messages: [{ role: 'user', content: userMessage }],
           }),

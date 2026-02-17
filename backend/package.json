@@ -6,6 +6,7 @@
     "dev": "nest start --watch",
     "dev:once": "nest start",
     "build": "nest build",
+    "test": "node --import tsx --test test/**/*.test.ts",
     "start": "node dist/main.js",
     "lint": "eslint . --ext .ts",
     "lint:fix": "eslint . --ext .ts --fix",

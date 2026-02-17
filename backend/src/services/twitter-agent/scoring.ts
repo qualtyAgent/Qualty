@@ -14,13 +14,52 @@ import { SocialDataTweet } from './types';
 // No filtering, no scoring, no ranking — all tweets go to the LLM.
 // Only skips tweets with completely empty text after trimming.
 export function processTweets(raw: SocialDataTweet[], log: LogFn): string[] {
-  // Extract text from every tweet — full_text is preferred, fall back to text.
-  // RTs show up as "RT @user: original text" in full_text, which is fine.
-  // Quote tweets include the user's commentary in full_text.
-  const texts = raw.map((t) => (t.full_text || t.text || '').trim()).filter((text) => text.length > 0);
+  // Stabilize ordering across runs:
+  // 1) newer tweets first by tweet_created_at
+  // 2) deterministic fallback by tweet ID when timestamps are missing/equal
+  const sorted = [...raw].sort((a, b) => {
+    const aTime = Date.parse(a.tweet_created_at || '');
+    const bTime = Date.parse(b.tweet_created_at || '');
+    const aHasTime = Number.isFinite(aTime);
+    const bHasTime = Number.isFinite(bTime);
 
-  log(`Processing: ${raw.length} raw tweets → ${texts.length} with text (sending all to LLM)`);
-  console.log(`[X] ${raw.length} raw tweets → ${texts.length} sent to LLM (no filtering)`);
+    if (aHasTime && bHasTime && aTime !== bTime) return bTime - aTime;
+    if (aHasTime !== bHasTime) return bHasTime ? 1 : -1;
+
+    const aId = (a.id_str || String(a.id || '')).toString();
+    const bId = (b.id_str || String(b.id || '')).toString();
+    if (aId === bId) return 0;
+    return aId < bId ? 1 : -1;
+  });
+
+  // Deduplicate by normalized text so duplicated timeline/search rows
+  // don't add random prompt noise for claim extraction.
+  const seen = new Set<string>();
+  const texts: string[] = [];
+  let droppedDuplicates = 0;
+
+  for (const tweet of sorted) {
+    const text = (tweet.full_text || tweet.text || '').trim();
+    if (text.length === 0) continue;
+
+    const normalized = text.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (seen.has(normalized)) {
+      droppedDuplicates++;
+      continue;
+    }
+
+    seen.add(normalized);
+    texts.push(text);
+  }
+
+  log(
+    `Processing: ${raw.length} raw tweets → ${texts.length} unique text tweets ` +
+      `(dropped ${droppedDuplicates} duplicate text entries)`,
+  );
+  console.log(
+    `[X] ${raw.length} raw tweets → ${texts.length} unique texts sent to LLM ` +
+      `(dropped ${droppedDuplicates} duplicate text entries)`,
+  );
 
   return texts;
 }

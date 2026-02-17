@@ -18,9 +18,11 @@ export async function executeGotoUrl(
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       return { text: `Invalid URL scheme: ${parsed.protocol}. Only http/https allowed.`, guidanceRequested: false };
     }
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
     await page.waitForTimeout(300);
-    return { text: `Navigated to ${url}. Title: "${await page.title()}"`, guidanceRequested: false };
+    const status = response?.status();
+    const statusText = typeof status === 'number' ? `HTTP ${status}` : 'HTTP unknown';
+    return { text: `Navigated to ${url}. ${statusText}. Title: "${await page.title()}"`, guidanceRequested: false };
   } catch (err: any) {
     return { text: `Failed to navigate to ${url}: ${err.message}`, guidanceRequested: false };
   }
