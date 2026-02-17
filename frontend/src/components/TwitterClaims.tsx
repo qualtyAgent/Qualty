@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-import type { ClaimInstruction, CostBreakdown, ExtractedClaim, TwitterAnalysis } from "../api/types";
+import type { ClaimInstruction, CostBreakdown, TwitterAnalysis } from "../api/types";
 
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
@@ -13,7 +13,7 @@ interface TwitterClaimsProps {
 
 // Renders a list of structured claims. Each claim shows the feature name
 // and an expandable pass condition.
-const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
+const ClaimList: React.FC<{ claims: ClaimInstruction[] }> = ({ claims }) => {
   // Track which claim's pass condition is expanded (null = all collapsed)
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
 
@@ -44,7 +44,7 @@ const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
               className="bg-surface-3/40 mt-1 ml-3.5 rounded-lg px-3 py-2 text-[11px] leading-relaxed text-gray-500
                 italic"
             >
-              {c.pass_condition}
+              {c.passCondition}
             </p>
           )}
         </li>
@@ -107,7 +107,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
           {/* Copy claims as plain text — one per line, paste-friendly for the test textarea */}
           <button
             onClick={() => {
-              const lines = twitter.claims.map((c) => c.pass_condition);
+              const lines = twitter.claims.map((c) => c.passCondition);
               navigator.clipboard.writeText(lines.join("\n"));
               setCopied("text");
               setTimeout(() => setCopied(false), 2000);
@@ -121,8 +121,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
           {/* Copy the claims as JSON — formatted for the browser verification endpoint */}
           <button
             onClick={() => {
-              const claimsJson = twitter.claims.map((c) => ({ claim: c.claim, pass_condition: c.pass_condition }));
-              navigator.clipboard.writeText(JSON.stringify(claimsJson, null, 2));
+              navigator.clipboard.writeText(JSON.stringify(twitter.claims, null, 2));
               setCopied("json");
               setTimeout(() => setCopied(false), 2000);
             }}
@@ -136,8 +135,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
           {onSendToAgent && website && (
             <button
               onClick={() => {
-                const structured = twitter.claims.map((c) => ({ claim: c.claim, pass_condition: c.pass_condition }));
-                onSendToAgent(structured, website);
+                onSendToAgent(twitter.claims, website);
               }}
               className="bg-brand rounded-lg px-3 py-1.5 text-[11px] font-medium text-white transition-colors
                 hover:brightness-110"

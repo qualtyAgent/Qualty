@@ -11,7 +11,7 @@
 
 import React, { useState } from "react";
 
-import { checkToken, verifyBrowserClaims } from "../../../api";
+import { checkToken, createVerification } from "../../../api";
 import type { CheckResult, VerificationResult } from "../../../api/types";
 
 // ============================================
@@ -160,11 +160,11 @@ export const useScan = (): UseScanResult => {
     // Map claims to the format the browser verification endpoint expects
     const claimInstructions = claims.map((c) => ({
       claim: c.claim,
-      pass_condition: c.pass_condition,
+      passCondition: c.passCondition,
     }));
 
     try {
-      const verifyResult = await verifyBrowserClaims(website, claimInstructions, (message) => {
+      const verifyResult = await createVerification(website, claimInstructions, (message) => {
         appendLog(message);
       });
 

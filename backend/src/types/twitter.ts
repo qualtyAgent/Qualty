@@ -7,10 +7,10 @@ export interface CostBreakdown {
 }
 
 // A single extracted claim from the LLM — structured so a browser agent
-// can use the `pass_condition` field to know when the feature is proven working.
+// can use the `passCondition` field to know when the feature is proven working.
 export interface ExtractedClaim {
   claim: string; // Short display label, e.g. "Token swap aggregator"
-  pass_condition: string; // Observable outcome that proves the claim — starts with "Pass if ..."
+  passCondition: string; // Observable outcome that proves the claim — starts with "Pass if ..."
 }
 
 export interface TwitterAnalysis {

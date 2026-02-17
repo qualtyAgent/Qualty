@@ -92,7 +92,7 @@ async function verifySingleClaim(
 
   // Determine if this claim expects an observable output artifact (Copy URL, generate, export, etc.).
   // Used by the Judge override logic — "verified" requires real_output_observed when true.
-  const outputExpected = isOutputExpected(claim.pass_condition);
+  const outputExpected = isOutputExpected(claim.passCondition);
 
   // Auth gate state — set by the Investigator when it hits a login/wallet/paywall wall.
   // Passed to the Judge for the deterministic override (no "verified" without auth bypass).
@@ -653,7 +653,7 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
   const vlog = new VerifyLogger(websiteUrl);
 
   vlog.log(`Claims to verify (${claims.length}):`);
-  claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.pass_condition}"`));
+  claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.passCondition}"`));
 
   // Aggregate results
   const results: ClaimVerification[] = [];

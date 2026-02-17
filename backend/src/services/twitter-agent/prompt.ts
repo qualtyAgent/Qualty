@@ -222,7 +222,7 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
       )
       .map((c) => ({
         claim: c.claim,
-        pass_condition: c.pass_condition,
+        passCondition: c.pass_condition,
       }));
 
     // Return claims plus actual token counts from the API response

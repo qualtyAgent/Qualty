@@ -49,7 +49,7 @@ export class TokenMetadataService {
         headers: {
           Accept: 'application/json',
           Origin: 'https://pump.fun',
-          'User-Agent': 'Mozilla/5.0 (compatible; LarpScan/1.0)',
+          'User-Agent': 'Mozilla/5.0 (compatible; Qualty/1.0)',
         },
         signal: controller.signal,
       });
