@@ -56,6 +56,11 @@ export const STEP_TIMEOUT = 30_000;
 // Timeout for Opus API calls (advisory escalation — Opus needs more time to think).
 export const OPUS_TIMEOUT = 60_000;
 
+// Minimum remaining wall-clock time required before attempting an Opus fallback
+// after a Sonnet timeout. We need OPUS_TIMEOUT plus extra headroom so the claim
+// still has time left for tool execution and Judge evaluation.
+export const OPUS_FALLBACK_MIN_REMAINING_MS = OPUS_TIMEOUT + 15_000;
+
 // Maximum number of characters for the aria snapshot YAML string.
 // Large pages (e.g. DeFi dashboards with hundreds of token rows) can produce
 // enormous snapshots. We truncate to this length and append a "[truncated]" marker.
@@ -137,9 +142,9 @@ export const INTERACTIVE_ROLES = new Set([
 // the scheduler controls how many LLM API calls are in flight at once.
 
 // Maximum concurrent LLM API calls dispatched to Anthropic.
-// 2 = good throughput without burst spikes that trigger rate limits.
+// 3 = matches 3-claim parallel runs to reduce scheduler queue wait.
 // Anthropic enforces RPM (requests per minute) and TPM (tokens per minute).
-export const LLM_MAX_INFLIGHT = 2;
+export const LLM_MAX_INFLIGHT = 3;
 
 // Minimum delay (ms) between dispatching consecutive LLM calls.
 // Smooths the request pattern to avoid burst detection.

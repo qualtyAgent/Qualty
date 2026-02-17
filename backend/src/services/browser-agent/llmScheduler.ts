@@ -14,9 +14,9 @@
 //   - Minimum spacing + jitter between consecutive API calls
 //   - Automatic retry with exponential backoff on 429/5xx errors
 //   - Temporary inflight reduction after rate-limit hits
+//   - Optional per-call API timeout that starts AFTER dispatch (queue-aware)
 //
 // What it does NOT do:
-//   - Timeout management (caller wraps with Promise.race)
 //   - Model fallback (caller decides Sonnet → Opus retry)
 //   - Message construction (caller builds the full payload)
 
@@ -36,6 +36,11 @@ export interface LLMCallOptions {
   system: string | Anthropic.Messages.TextBlockParam[];
   messages: Anthropic.Messages.MessageParam[];
   tools?: Anthropic.Messages.Tool[];
+  // Optional API timeout in milliseconds.
+  // IMPORTANT: this timeout starts only when the request is DISPATCHED to Anthropic,
+  // not while waiting in the scheduler queue. This avoids false "model timeout"
+  // errors caused by queue backlog under multi-claim parallel runs.
+  timeoutMs?: number;
   // Label for debug logging (e.g., "investigator-step-3", "judge", "opus-advisor").
   // Not used in API calls — only for scheduler-level logging.
   label?: string;
@@ -44,6 +49,7 @@ export interface LLMCallOptions {
 // Internal queue item — wraps a call with its resolve/reject callbacks.
 interface QueueItem {
   options: LLMCallOptions;
+  queuedAt: number; // Date.now() when call() enqueued this request
   resolve: (value: Anthropic.Messages.Message) => void;
   reject: (reason: unknown) => void;
 }
@@ -85,7 +91,7 @@ export class LLMScheduler {
   // and dispatched when a slot is available and spacing requirements are met.
   async call(options: LLMCallOptions): Promise<Anthropic.Messages.Message> {
     return new Promise<Anthropic.Messages.Message>((resolve, reject) => {
-      this.queue.push({ options, resolve, reject });
+      this.queue.push({ options, queuedAt: Date.now(), resolve, reject });
       // Kick the queue processor — it will dispatch if a slot is available
       this.processQueue();
     });
@@ -119,12 +125,21 @@ export class LLMScheduler {
 
     // Dispatch the next item in the queue
     const item = this.queue.shift()!;
+    const dispatchedAt = Date.now();
+    const queueMs = dispatchedAt - item.queuedAt;
     this.inflight++;
-    this.lastDispatchTime = Date.now();
+    this.lastDispatchTime = dispatchedAt;
 
     // Fire the API call asynchronously — don't block the queue processor
     this.executeWithRetry(item.options, 0)
-      .then((result) => item.resolve(result))
+      .then((result) => {
+        const apiMs = Date.now() - dispatchedAt;
+        // Log only non-trivial queue delay to keep logs readable.
+        if (item.options.label && queueMs >= 1000) {
+          console.log(`[LLM] ${item.options.label}: queued ${queueMs}ms, api ${apiMs}ms`);
+        }
+        item.resolve(result);
+      })
       .catch((err) => item.reject(err))
       .finally(() => {
         this.inflight--;
@@ -151,13 +166,20 @@ export class LLMScheduler {
     attempt: number,
   ): Promise<Anthropic.Messages.Message> {
     try {
-      const response = await anthropic.messages.create({
+      const requestPromise = anthropic.messages.create({
         model: options.model,
         max_tokens: options.max_tokens,
         system: options.system,
         messages: options.messages,
         ...(options.tools ? { tools: options.tools } : {}),
       });
+
+      // Queue-aware timeout: timer starts at DISPATCH time (here), not enqueue time.
+      // This avoids false timeouts when the scheduler queue is backlogged.
+      const response =
+        typeof options.timeoutMs === 'number'
+          ? await raceWithTimeout(requestPromise, options.timeoutMs, `${options.model} API timeout`)
+          : await requestPromise;
 
       // Success — recover from any previous error state
       if (this.consecutiveErrors > 0) {
@@ -206,15 +228,15 @@ export function createScheduler(): LLMScheduler {
 }
 
 // ============================================
-// withTimeout — Race a promise against a timer, with cleanup
+// raceWithTimeout — Race a promise against a timer, with cleanup
 // ============================================
 // Wraps Promise.race so the losing timer is always cleaned up.
 // Without this, setTimeout callbacks fire after the race resolves,
 // creating unhandled promise rejections in Node.js.
 //
 // Usage:
-//   const result = await withTimeout(scheduler.call({...}), 30_000, 'Sonnet timeout');
-export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+//   const result = await raceWithTimeout(apiCall, 30_000, 'Sonnet timeout');
+function raceWithTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error(message)), ms);
@@ -222,4 +244,10 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, message: string)
   // .finally() runs regardless of which promise wins — clears the timer
   // to prevent unhandled rejections from orphaned setTimeout callbacks.
   return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer!));
+}
+
+// Backward-compatible helper for call sites that still wrap their own promise.
+// New scheduler callers should prefer options.timeoutMs so timeout starts after dispatch.
+export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return raceWithTimeout(promise, ms, message);
 }

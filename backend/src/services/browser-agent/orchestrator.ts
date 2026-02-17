@@ -16,6 +16,7 @@ import {
   CLAIM_TIMEOUT,
   JUDGE_RETRY_STEPS,
   OPUS_BONUS_STEPS,
+  OPUS_FALLBACK_MIN_REMAINING_MS,
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
   PAGE_LOAD_TIMEOUT,
@@ -66,7 +67,9 @@ async function verifySingleClaim(
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget for this claim (defaults to global CLAIM_TIMEOUT)
   monitors?: PageMonitors, // Ambient console + network monitors (attached in verifyClaims)
 ): Promise<SingleClaimResult> {
-  const claimStartTime = Date.now();
+  // Timeout clock starts lazily on first LLM dispatch inside the Investigator.
+  // 0 means "not started yet".
+  let claimClockStartTime = 0;
 
   // Cost tracking — split by model AND purpose for granular log output.
   // All Opus categories use the same per-token pricing, but the log shows
@@ -103,6 +106,31 @@ async function verifySingleClaim(
   // Passed to the Judge for the deterministic override (no "verified" without auth bypass).
   let authBlocked = false;
   let authType: string | null = null;
+  // Set when any investigator loop exits due to wall-clock timeout.
+  // Used to skip expensive retry/escalation work near the end of the claim budget.
+  let claimTimedOut = false;
+
+  // Remaining wall-clock time for this claim (ms), clamped to zero.
+  const getClaimElapsedMs = (): number => (claimClockStartTime > 0 ? Date.now() - claimClockStartTime : 0);
+  const getClaimRemainingMs = (): number => Math.max(0, claimTimeout - getClaimElapsedMs());
+
+  // Centralized Opus escalation gate.
+  // Skips expensive Opus calls when the claim is already timed out or near timeout.
+  const canRunOpusEscalation = (tag: string): boolean => {
+    const remainingMs = getClaimRemainingMs();
+    if (claimTimedOut || remainingMs <= 0) {
+      claimTimedOut = true;
+      vlog.log(`[${tag}] skipping Opus escalation — claim timeout reached`);
+      return false;
+    }
+    if (remainingMs < OPUS_FALLBACK_MIN_REMAINING_MS) {
+      vlog.log(`\
+[${tag}] skipping Opus escalation — only ${Math.round(remainingMs / 1000)}s remaining \
+(need ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s)`);
+      return false;
+    }
+    return true;
+  };
 
   try {
     // ---- 1. Navigate to base URL (with same-site reuse) ----
@@ -287,7 +315,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         strategy,
         evidence,
         BASE_STEPS,
-        claimStartTime,
+        claimClockStartTime,
         [],
         vlog,
         scheduler,
@@ -311,64 +339,70 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         authBlocked = true;
         authType = investigatorResult.authType;
       }
+      claimClockStartTime = investigatorResult.claimClockStartTime;
+      claimTimedOut = claimTimedOut || investigatorResult.timedOut;
 
       // ---- 7. Handle Opus escalation if requested ----
       if (investigatorResult.guidanceRequested) {
-        opusUsed = true;
-        const opusResult = await callOpusAdvisor(
-          claim,
-          evidence,
-          investigatorResult.guidanceTried,
-          investigatorResult.guidanceStuckReason,
-          page.url(),
-          vlog,
-          scheduler,
-        );
-        opusAdvisorInputTokens += opusResult.inputTokens;
-        opusAdvisorOutputTokens += opusResult.outputTokens;
-        opusAdvisorCalls++;
-        opusResponse = opusResult.response;
+        if (canRunOpusEscalation('OPUS_GUIDANCE')) {
+          opusUsed = true;
+          const opusResult = await callOpusAdvisor(
+            claim,
+            evidence,
+            investigatorResult.guidanceTried,
+            investigatorResult.guidanceStuckReason,
+            page.url(),
+            vlog,
+            scheduler,
+          );
+          opusAdvisorInputTokens += opusResult.inputTokens;
+          opusAdvisorOutputTokens += opusResult.outputTokens;
+          opusAdvisorCalls++;
+          opusResponse = opusResult.response;
 
-        // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
-        // If Opus has a strategy, give the Investigator more steps with guidance
-        if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-          vlog.section('INVESTIGATOR (post-Opus guidance)');
-          // Inject Opus guidance into the conversation
-          const guidanceMessage: Anthropic.Messages.MessageParam = {
-            role: 'user',
-            content: `\
+          // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
+          // If Opus has a strategy, give the Investigator more steps with guidance
+          if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
+            vlog.section('INVESTIGATOR (post-Opus guidance)');
+            // Inject Opus guidance into the conversation
+            const guidanceMessage: Anthropic.Messages.MessageParam = {
+              role: 'user',
+              content: `\
 EXPERT GUIDANCE: ${opusResponse.strategy}
 
 Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}
 
 Continue your investigation following this guidance.`,
-          };
-          const extendedMessages = [...investigatorResult.messages, guidanceMessage];
+            };
+            const extendedMessages = [...investigatorResult.messages, guidanceMessage];
 
-          const postOpusResult = await runInvestigatorLoop(
-            page,
-            context,
-            claim,
-            strategy,
-            evidence,
-            OPUS_BONUS_STEPS,
-            claimStartTime,
-            extendedMessages,
-            vlog,
-            scheduler,
-            claimTimeout,
-            monitors,
-          );
-          sonnetInputTokens += postOpusResult.sonnetInputTokens;
-          sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
-          sonnetCalls += postOpusResult.sonnetLlmCalls;
-          opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
-          opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
-          opusUnlockCalls += postOpusResult.opusUnlockCalls;
-          opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
-          opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
-          opusFallbackCalls += postOpusResult.opusFallbackCalls;
-          investigatorResult = postOpusResult;
+            const postOpusResult = await runInvestigatorLoop(
+              page,
+              context,
+              claim,
+              strategy,
+              evidence,
+              OPUS_BONUS_STEPS,
+              claimClockStartTime,
+              extendedMessages,
+              vlog,
+              scheduler,
+              claimTimeout,
+              monitors,
+            );
+            sonnetInputTokens += postOpusResult.sonnetInputTokens;
+            sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
+            sonnetCalls += postOpusResult.sonnetLlmCalls;
+            opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
+            opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
+            opusUnlockCalls += postOpusResult.opusUnlockCalls;
+            opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
+            opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
+            opusFallbackCalls += postOpusResult.opusFallbackCalls;
+            claimClockStartTime = postOpusResult.claimClockStartTime;
+            claimTimedOut = claimTimedOut || postOpusResult.timedOut;
+            investigatorResult = postOpusResult;
+          }
         }
       }
 
@@ -458,142 +492,177 @@ Continue your investigation following this guidance.`,
     }
 
     if (finalVerdict.status === 'retry' && finalVerdict.feedback) {
-      vlog.section('INVESTIGATOR (Judge retry)');
+      const retryRemainingMs = getClaimRemainingMs();
+      if (claimTimedOut || retryRemainingMs <= 0) {
+        claimTimedOut = true;
+        vlog.log('[JUDGE_RETRY] skipping retry — claim timeout reached');
+        finalVerdict = {
+          status: 'larp',
+          evidence: finalVerdict.evidence,
+          detail: 'retry skipped — claim timeout reached',
+        };
+      } else {
+        vlog.section('INVESTIGATOR (Judge retry)');
 
-      // Strip any stale ref IDs (@e0, @e14, etc.) from Judge feedback.
-      // Refs are per-snapshot and become invalid after page changes, so the
-      // retry Investigator must target elements semantically, not by ref.
-      const sanitizedFeedback = finalVerdict.feedback.replace(/@e\d+/g, '[ref removed]');
-      vlog.log(`Judge feedback: ${sanitizedFeedback}`);
+        // Strip any stale ref IDs (@e0, @e14, etc.) from Judge feedback.
+        // Refs are per-snapshot and become invalid after page changes, so the
+        // retry Investigator must target elements semantically, not by ref.
+        const sanitizedFeedback = finalVerdict.feedback.replace(/@e\d+/g, '[ref removed]');
+        vlog.log(`Judge feedback: ${sanitizedFeedback}`);
 
-      // Take a FRESH snapshot before retry steps so the Investigator has
-      // current refs. The Judge evaluation may have happened on a different
-      // page state than where the Investigator left off.
-      vlog.log('Refreshing snapshot before retry steps');
-      const retrySnapshot = await extractDOM(page);
-      vlog.log(`Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`);
+        // Take a FRESH snapshot before retry steps so the Investigator has
+        // current refs. The Judge evaluation may have happened on a different
+        // page state than where the Investigator left off.
+        vlog.log('Refreshing snapshot before retry steps');
+        const retrySnapshot = await extractDOM(page);
+        vlog.log(`Retry snapshot: ${retrySnapshot.refs.size} interactive refs, hash=${retrySnapshot.hash}`);
 
-      // Build the retry message with sanitized feedback + fresh DOM context
-      const feedbackMessage: Anthropic.Messages.MessageParam = {
-        role: 'user',
-        content: `\
+        // Build the retry message with sanitized feedback + fresh DOM context
+        const feedbackMessage: Anthropic.Messages.MessageParam = {
+          role: 'user',
+          content: `\
 JUDGE FEEDBACK — The Judge reviewed your evidence and needs more:\n${sanitizedFeedback}
 
 Fresh DOM snapshot (refs updated):\n${retrySnapshot.full}
 
 Gather additional evidence addressing this feedback.`,
-      };
-      const retryMessages = [...(investigatorResult?.messages ?? []), feedbackMessage];
+        };
+        const retryMessages = [...(investigatorResult?.messages ?? []), feedbackMessage];
+        const evidenceCountBeforeRetry = evidence.length;
 
-      const retryResult = await runInvestigatorLoop(
-        page,
-        context,
-        claim,
-        strategy,
-        evidence,
-        JUDGE_RETRY_STEPS,
-        claimStartTime,
-        retryMessages,
-        vlog,
-        scheduler,
-        claimTimeout,
-        monitors,
-      );
-      sonnetInputTokens += retryResult.sonnetInputTokens;
-      sonnetOutputTokens += retryResult.sonnetOutputTokens;
-      sonnetCalls += retryResult.sonnetLlmCalls;
-      opusUnlockInputTokens += retryResult.opusUnlockInputTokens;
-      opusUnlockOutputTokens += retryResult.opusUnlockOutputTokens;
-      opusUnlockCalls += retryResult.opusUnlockCalls;
-      opusFallbackInputTokens += retryResult.opusFallbackInputTokens;
-      opusFallbackOutputTokens += retryResult.opusFallbackOutputTokens;
-      opusFallbackCalls += retryResult.opusFallbackCalls;
-
-      // Judge again (MUST decide this time — isRetry=true)
-      // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
-      const [retryJudgeScreenshot, retryJudgeSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
-
-      // If Opus wasn't used yet and we still don't have strong evidence, escalate now
-      if (!opusUsed && !evidence.some((e) => e.strength === 'strong')) {
-        vlog.log('Auto-escalating to Opus after retry (no strong evidence)');
-        opusUsed = true;
-        const summary = evidence.map((e) => `${e.type}/${e.strength}: ${e.payload.slice(0, 100)}`).join('; ');
-        const opusResult = await callOpusAdvisor(
+        const retryResult = await runInvestigatorLoop(
+          page,
+          context,
           claim,
+          strategy,
           evidence,
-          `Investigated and retried. Evidence: ${summary}`,
-          'Judge asked for more evidence but investigation is stuck',
-          page.url(),
+          JUDGE_RETRY_STEPS,
+          claimClockStartTime,
+          retryMessages,
           vlog,
           scheduler,
+          claimTimeout,
+          monitors,
         );
-        opusAdvisorInputTokens += opusResult.inputTokens;
-        opusAdvisorOutputTokens += opusResult.outputTokens;
-        opusAdvisorCalls++;
-        opusResponse = opusResult.response;
+        sonnetInputTokens += retryResult.sonnetInputTokens;
+        sonnetOutputTokens += retryResult.sonnetOutputTokens;
+        sonnetCalls += retryResult.sonnetLlmCalls;
+        opusUnlockInputTokens += retryResult.opusUnlockInputTokens;
+        opusUnlockOutputTokens += retryResult.opusUnlockOutputTokens;
+        opusUnlockCalls += retryResult.opusUnlockCalls;
+        opusFallbackInputTokens += retryResult.opusFallbackInputTokens;
+        opusFallbackOutputTokens += retryResult.opusFallbackOutputTokens;
+        opusFallbackCalls += retryResult.opusFallbackCalls;
+        claimClockStartTime = retryResult.claimClockStartTime;
+        claimTimedOut = claimTimedOut || retryResult.timedOut;
 
-        // If Opus has a strategy and no verdict, run more Investigator steps
-        if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-          vlog.section('INVESTIGATOR (post-Opus auto-escalation)');
-          const guidanceMessage: Anthropic.Messages.MessageParam = {
-            role: 'user',
-            content: `\
+        const retryAddedEvidence = evidence.length > evidenceCountBeforeRetry;
+        if (!retryAddedEvidence) {
+          // Retry produced no new evidence — avoid another expensive judge/escalation cycle.
+          vlog.log('[JUDGE_RETRY] no new evidence from retry — forcing final non-retry verdict');
+          finalVerdict = {
+            status: 'larp',
+            evidence: finalVerdict.evidence,
+            detail: 'retry requested but no additional evidence gathered',
+          };
+        } else {
+          // Judge again (MUST decide this time — isRetry=true)
+          // extractDOM returns SnapshotResult — Judge gets the full annotated YAML
+          const [retryJudgeScreenshot, retryJudgeSnapshot] = await Promise.all([
+            takeScreenshot(page),
+            extractDOM(page),
+          ]);
+
+          // If Opus wasn't used yet and we still don't have strong evidence, escalate now.
+          // Guarded by wall-clock budget to avoid expensive calls near timeout.
+          if (
+            !opusUsed &&
+            !evidence.some((e) => e.strength === 'strong') &&
+            canRunOpusEscalation('OPUS_AUTO_ESCALATION')
+          ) {
+            vlog.log('Auto-escalating to Opus after retry (no strong evidence)');
+            opusUsed = true;
+            const summary = evidence.map((e) => `${e.type}/${e.strength}: ${e.payload.slice(0, 100)}`).join('; ');
+            const opusResult = await callOpusAdvisor(
+              claim,
+              evidence,
+              `Investigated and retried. Evidence: ${summary}`,
+              'Judge asked for more evidence but investigation is stuck',
+              page.url(),
+              vlog,
+              scheduler,
+            );
+            opusAdvisorInputTokens += opusResult.inputTokens;
+            opusAdvisorOutputTokens += opusResult.outputTokens;
+            opusAdvisorCalls++;
+            opusResponse = opusResult.response;
+
+            // If Opus has a strategy and no verdict, run more Investigator steps
+            if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
+              vlog.section('INVESTIGATOR (post-Opus auto-escalation)');
+              const guidanceMessage: Anthropic.Messages.MessageParam = {
+                role: 'user',
+                content: `\
 EXPERT GUIDANCE: ${opusResponse.strategy}
 
 Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
-          };
-          const postEscalationMessages = [...retryResult.messages, guidanceMessage];
+              };
+              const postEscalationMessages = [...retryResult.messages, guidanceMessage];
 
-          const postEscalationResult = await runInvestigatorLoop(
-            page,
-            context,
+              const postEscalationResult = await runInvestigatorLoop(
+                page,
+                context,
+                claim,
+                strategy,
+                evidence,
+                OPUS_BONUS_STEPS,
+                claimClockStartTime,
+                postEscalationMessages,
+                vlog,
+                scheduler,
+                claimTimeout,
+                monitors,
+              );
+              sonnetInputTokens += postEscalationResult.sonnetInputTokens;
+              sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
+              sonnetCalls += postEscalationResult.sonnetLlmCalls;
+              opusUnlockInputTokens += postEscalationResult.opusUnlockInputTokens;
+              opusUnlockOutputTokens += postEscalationResult.opusUnlockOutputTokens;
+              opusUnlockCalls += postEscalationResult.opusUnlockCalls;
+              opusFallbackInputTokens += postEscalationResult.opusFallbackInputTokens;
+              opusFallbackOutputTokens += postEscalationResult.opusFallbackOutputTokens;
+              opusFallbackCalls += postEscalationResult.opusFallbackCalls;
+              claimClockStartTime = postEscalationResult.claimClockStartTime;
+              claimTimedOut = claimTimedOut || postEscalationResult.timedOut;
+            }
+          }
+
+          // Recompute interactivity from the retry snapshot — page may have changed
+          const retryInteractivity = analyzeInteractivity(retryJudgeSnapshot.refs);
+          const retryApiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
+
+          const retryJudgeResult = await callJudge(
             claim,
-            strategy,
             evidence,
-            OPUS_BONUS_STEPS,
-            claimStartTime,
-            postEscalationMessages,
+            retryJudgeScreenshot,
+            retryJudgeSnapshot.full,
+            true,
+            opusResponse,
             vlog,
             scheduler,
-            claimTimeout,
-            monitors,
+            outputExpected,
+            authBlocked,
+            authType,
+            retryInteractivity,
+            retryApiCallCount,
           );
-          sonnetInputTokens += postEscalationResult.sonnetInputTokens;
-          sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
-          sonnetCalls += postEscalationResult.sonnetLlmCalls;
-          opusUnlockInputTokens += postEscalationResult.opusUnlockInputTokens;
-          opusUnlockOutputTokens += postEscalationResult.opusUnlockOutputTokens;
-          opusUnlockCalls += postEscalationResult.opusUnlockCalls;
-          opusFallbackInputTokens += postEscalationResult.opusFallbackInputTokens;
-          opusFallbackOutputTokens += postEscalationResult.opusFallbackOutputTokens;
-          opusFallbackCalls += postEscalationResult.opusFallbackCalls;
+          sonnetInputTokens += retryJudgeResult.inputTokens;
+          sonnetOutputTokens += retryJudgeResult.outputTokens;
+          sonnetCalls++;
+
+          finalVerdict = retryJudgeResult.verdict;
         }
       }
-
-      // Recompute interactivity from the retry snapshot — page may have changed
-      const retryInteractivity = analyzeInteractivity(retryJudgeSnapshot.refs);
-      const retryApiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
-
-      const retryJudgeResult = await callJudge(
-        claim,
-        evidence,
-        retryJudgeScreenshot,
-        retryJudgeSnapshot.full,
-        true,
-        opusResponse,
-        vlog,
-        scheduler,
-        outputExpected,
-        authBlocked,
-        authType,
-        retryInteractivity,
-        retryApiCallCount,
-      );
-      sonnetInputTokens += retryJudgeResult.inputTokens;
-      sonnetOutputTokens += retryJudgeResult.outputTokens;
-      sonnetCalls++;
-
-      finalVerdict = retryJudgeResult.verdict;
     }
 
     // ---- 10. Map verdict to ClaimVerification ----
@@ -852,11 +921,14 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
     // ---- Run claims in parallel via pool ----
     // Each claim gets its own browser page, monitors, and isolated state.
-    // The pool controls concurrency (default: all claims at once) with
+    // Launch all claims immediately and let the shared LLM scheduler enforce
+    // API throughput (max_inflight + spacing). This avoids late-start claims.
+    const claimConcurrency = Math.max(1, claims.length);
+    // The pool controls concurrency with
     // staggered launches to avoid simultaneous page loads.
     vlog.section('PARALLEL CLAIM EXECUTION');
     vlog.log(`\
-Launching ${claims.length} claims in parallel (concurrency=${claims.length}, stagger=${CLAIM_STAGGER_MS}ms)`);
+Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, stagger=${CLAIM_STAGGER_MS}ms)`);
 
     poolResults = await runClaimPool(
       claims.map((claim, i) => async () => {
@@ -903,7 +975,7 @@ Launching ${claims.length} claims in parallel (concurrency=${claims.length}, sta
           }
         }
       }),
-      { concurrency: claims.length, staggerMs: CLAIM_STAGGER_MS },
+      { concurrency: claimConcurrency, staggerMs: CLAIM_STAGGER_MS },
     );
 
     // ---- Process pool results ----

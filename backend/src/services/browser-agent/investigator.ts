@@ -24,6 +24,7 @@ import {
   MAX_BONUS,
   MAX_OPUS_INPUT_STEPS,
   NO_PROGRESS_LIMIT,
+  OPUS_FALLBACK_MIN_REMAINING_MS,
   OPUS_MODEL,
   OPUS_TIMEOUT,
   PRUNE_KEEP_RECENT,
@@ -33,7 +34,7 @@ import {
   STEP_TIMEOUT,
 } from './config';
 // LLM scheduler — all API calls go through this for rate limiting
-import { LLMScheduler, withTimeout } from './llmScheduler';
+import { LLMScheduler } from './llmScheduler';
 // Logger — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
 import { executeTool } from './tools/executeTool';
@@ -151,21 +152,17 @@ async function callOpusInputUnlock(
     const tStart = Date.now();
     let opusResponse: Anthropic.Messages.Message;
     try {
-      // Route through the LLM scheduler for rate-limited dispatch.
-      // withTimeout wraps Promise.race and cleans up the timer to prevent
-      // unhandled rejections from orphaned setTimeout callbacks.
-      opusResponse = await withTimeout(
-        scheduler.call({
-          model: OPUS_MODEL,
-          max_tokens: 1024,
-          system: INPUT_UNLOCK_PROMPT,
-          tools: TOOLS,
-          messages: opusMessages,
-          label: 'opus-input-unlock',
-        }),
-        OPUS_TIMEOUT,
-        'Opus input timeout',
-      );
+      // Queue-aware timeout: timeoutMs starts when the call is dispatched,
+      // not while waiting in the scheduler queue.
+      opusResponse = await scheduler.call({
+        model: OPUS_MODEL,
+        max_tokens: 1024,
+        system: INPUT_UNLOCK_PROMPT,
+        tools: TOOLS,
+        messages: opusMessages,
+        timeoutMs: OPUS_TIMEOUT,
+        label: 'opus-input-unlock',
+      });
     } catch (err: any) {
       vlog.log(`[OPUS_INPUT] Call failed: ${err.message}`);
       break;
@@ -539,7 +536,7 @@ export async function runInvestigatorLoop(
   strategy: string,
   evidence: EvidenceArtifact[],
   maxSteps: number,
-  claimStartTime: number,
+  claimStartTime: number, // Claim timeout clock start (0 = not started yet)
   existingMessages: Anthropic.Messages.MessageParam[],
   vlog: VLog,
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
@@ -562,6 +559,8 @@ export async function runInvestigatorLoop(
   opusFallbackCalls: number;
   authBlocked: boolean; // Whether an auth wall was detected
   authType: AuthType | null; // Type of auth wall if detected
+  timedOut: boolean; // Whether the loop ended due to wall-clock timeout
+  claimClockStartTime: number; // Effective claim timeout clock start after this loop
 }> {
   // Conversation history — continues from any existing messages
   const messages: Anthropic.Messages.MessageParam[] = [...existingMessages];
@@ -612,6 +611,24 @@ export async function runInvestigatorLoop(
   // renders an appropriate "auth-gated" verdict.
   let authBlocked = false;
   let authType: AuthType | null = null;
+  // Set when we exhaust the claim wall-clock budget.
+  // The orchestrator uses this to skip expensive retry/escalation work.
+  let timedOut = false;
+  // Claim timeout clock starts lazily on first LLM dispatch.
+  // This prevents queued/idle claim time from burning the budget.
+  let claimClockStartTime = claimStartTime;
+
+  // Effective elapsed/remaining wall-clock time for this claim.
+  const getElapsedMs = (): number => (claimClockStartTime > 0 ? Date.now() - claimClockStartTime : 0);
+  const getRemainingMs = (): number => Math.max(0, claimTimeout - getElapsedMs());
+
+  // Start timeout clock at first actual model dispatch.
+  const ensureClaimClockStarted = (): void => {
+    if (claimClockStartTime <= 0) {
+      claimClockStartTime = Date.now();
+      vlog.log('Claim timeout clock started at first LLM dispatch');
+    }
+  };
 
   // --- Step log for context pruning ---
   // Records a short summary of each step's actions + outcomes. Used by
@@ -655,8 +672,9 @@ execution_succeeded until the pass condition is clearly met.`;
 
   for (let step = 0; step < maxSteps + bonusGranted; step++) {
     // Check wall-clock timeout
-    if (Date.now() - claimStartTime > claimTimeout) {
+    if (claimClockStartTime > 0 && getElapsedMs() > claimTimeout) {
       vlog.log('Wall-clock timeout reached for this claim');
+      timedOut = true;
       break;
     }
 
@@ -710,8 +728,7 @@ execution_succeeded until the pass condition is clearly met.`;
     // The investigator needs to know how much time is left so it can
     // prioritize quick actions (activate the feature NOW) over slow ones
     // (navigate to a different page to find input data).
-    const elapsedMs = Date.now() - claimStartTime;
-    const remainingMs = Math.max(0, claimTimeout - elapsedMs);
+    const remainingMs = getRemainingMs();
     const remainingSeconds = Math.round(remainingMs / 1000);
 
     // If time is low (under 30s), append an urgency note to the step header.
@@ -814,51 +831,62 @@ ${evidenceState}`;
     let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
     let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     try {
-      // Route through the LLM scheduler for rate-limited dispatch.
-      // withTimeout wraps Promise.race and cleans up the timer to prevent
-      // unhandled rejections from orphaned setTimeout callbacks.
-      response = await withTimeout(
-        scheduler.call({
-          model: SONNET_MODEL,
-          max_tokens: 1024,
-          system: systemMessage,
-          tools: TOOLS,
-          messages,
-          label: `investigator-step-${stepsUsed}`,
-        }),
-        adaptiveStepTimeout,
-        'Sonnet timeout',
-      );
+      ensureClaimClockStarted();
+      // Queue-aware timeout: timeoutMs starts when the call is dispatched,
+      // not while waiting in the scheduler queue.
+      response = await scheduler.call({
+        model: SONNET_MODEL,
+        max_tokens: 1024,
+        system: systemMessage,
+        tools: TOOLS,
+        messages,
+        timeoutMs: adaptiveStepTimeout,
+        label: `investigator-step-${stepsUsed}`,
+      });
     } catch (err: any) {
       // --- Sonnet timeout → Opus retry (D) ---
       // If Sonnet timed out, retry this exact step with Opus.
       // Opus uses the same system prompt, tools, and conversation history.
-      if (err.message === 'Sonnet timeout') {
+      const sonnetTimedOut =
+        err?.message === 'Sonnet timeout' ||
+        (typeof err?.message === 'string' &&
+          err.message.includes('API timeout') &&
+          err.message.includes(SONNET_MODEL));
+      if (sonnetTimedOut) {
         // Short-circuit: check if enough claim time remains for an Opus call.
         // If not, skip Opus and proceed to Judge with current evidence.
-        const claimRemainingMs = claimTimeout - (Date.now() - claimStartTime);
-        if (claimRemainingMs < OPUS_TIMEOUT) {
+        const claimRemainingMs = getRemainingMs();
+        if (claimRemainingMs <= 0) {
+          timedOut = true;
+          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — claim timeout reached');
+          break; // Proceed to Judge with current evidence
+        }
+        if (claimRemainingMs < OPUS_FALLBACK_MIN_REMAINING_MS) {
           vlog.log(`\
 [SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining \
-(need ${OPUS_TIMEOUT / 1000}s)`);
+(need ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s)`);
+          break; // Proceed to Judge with current evidence
+        }
+
+        // Guardrail: skip expensive Opus fallback when no evidence exists yet.
+        // In multi-claim runs this avoids high-cost retries that start from zero.
+        if (evidence.length === 0) {
+          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — no evidence gathered yet');
           break; // Proceed to Judge with current evidence
         }
 
         vlog.log(`[SONNET_TIMEOUT] retrying with Opus (${Math.round(claimRemainingMs / 1000)}s remaining)`);
         try {
-          // Route Opus fallback through the LLM scheduler too
-          response = await withTimeout(
-            scheduler.call({
-              model: OPUS_MODEL,
-              max_tokens: 1024,
-              system: systemMessage,
-              tools: TOOLS,
-              messages,
-              label: `investigator-step-${stepsUsed}-opus-fallback`,
-            }),
-            OPUS_TIMEOUT,
-            'Opus timeout',
-          );
+          // Queue-aware timeout: timeoutMs starts when the call is dispatched.
+          response = await scheduler.call({
+            model: OPUS_MODEL,
+            max_tokens: 1024,
+            system: systemMessage,
+            tools: TOOLS,
+            messages,
+            timeoutMs: OPUS_TIMEOUT,
+            label: `investigator-step-${stepsUsed}-opus-fallback`,
+          });
           usedOpusFallback = true; // Route tokens to Opus counters below
           vlog.log(`[SONNET_TIMEOUT] Opus succeeded (${Date.now() - tApiStart}ms)`);
         } catch (opusErr: any) {
@@ -1398,5 +1426,7 @@ Found feature UI/capability but unable to activate — tried navigating and insp
     opusFallbackCalls,
     authBlocked,
     authType,
+    timedOut,
+    claimClockStartTime,
   };
 }
