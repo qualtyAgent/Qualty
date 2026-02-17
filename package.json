@@ -1,5 +1,5 @@
 {
-  "name": "larpscan",
+  "name": "qualty",
   "private": true,
   "version": "1.0.0",
   "description": "On-demand larp detector for Solana & Base tokens — domain quality check + X/Twitter AI analysis",

@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 
-import { VerificationResult, VerifyClaim } from '../../types/verification';
-import { verifyClaims } from './index';
-import { verifyRunQueue } from './queue/verifyRunQueue';
+import { VerificationResult, VerifyClaim } from '../types/verification';
+import { verifyRunQueue } from './browser-agent/queue/verifyRunQueue';
+import { verifyClaims } from './browser-agent';
 
 @Injectable()
-export class BrowserAgentService {
+export class VerificationsService {
   async verify(url: string, claims: VerifyClaim[]): Promise<VerificationResult> {
     const useQueue = process.env.VERIFY_USE_QUEUE === 'true';
     const isProduction = process.env.NODE_ENV === 'production';

@@ -338,7 +338,7 @@ async function verifySingleClaim(
 
   // Determine if this claim expects an observable output artifact (Copy URL, generate, export, etc.).
   // Used by the Judge override logic — "verified" requires real_output_observed when true.
-  const outputExpected = isOutputExpected(claim.pass_condition);
+  const outputExpected = isOutputExpected(claim.passCondition);
 
   // Auth gate state — set by the Investigator when it hits a login/wallet/paywall wall.
   // Passed to the Judge for the deterministic override (no "verified" without auth bypass).
@@ -509,7 +509,7 @@ async function verifySingleClaim(
     vlog.section(`CLAIM: "${claim.claim}"`);
     vlog.humanSection('CLAIM START');
     vlog.human(`Claim: ${claim.claim}`);
-    vlog.human(`Pass condition: ${claim.pass_condition}`);
+    vlog.human(`Pass condition: ${claim.passCondition}`);
     vlog.human(`Initial lanes: ${claimTypes.join(', ')}`);
     logStructured(vlog, { runId, stage: 'claim_start', claim: claim.claim, claimTypes });
     vlog.log(
@@ -1126,7 +1126,7 @@ Continue your investigation following this guidance.`,
       const hasApiIntent =
         claimTypes.includes('api') ||
         /api|endpoint|http|request|token|bearer|header|json|graphql|webhook|status code/i.test(
-          `${claim.claim} ${claim.pass_condition}`,
+          `${claim.claim} ${claim.passCondition}`,
         ) ||
         evidence.some((e) => e.type === 'api');
       const detailParts: string[] = [];
@@ -1617,7 +1617,7 @@ export async function verifyClaims(claims: VerifyClaim[], websiteUrl: string): P
 
   vlog.log(`Run ID: ${runId}`);
   vlog.log(`Claims to verify (${claims.length}):`);
-  claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.pass_condition}"`));
+  claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.passCondition}"`));
   const initialClaimTypesByIndex = claims.map((claim) => classifyClaimTypes(claim));
   const finalClaimTypesByIndex = initialClaimTypesByIndex.map((types) => [...types]);
   initialClaimTypesByIndex.forEach((types, i) => vlog.log(`  [${i}] lanes: ${types.join(', ')}`));

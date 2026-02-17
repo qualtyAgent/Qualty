@@ -11,7 +11,7 @@ export const gitStyleAdapter: ClaimAdapter = {
   },
   claimHints(claim) {
     const hints: string[] = [];
-    if (REPO_HINT.test(`${claim.claim} ${claim.pass_condition}`)) {
+    if (REPO_HINT.test(`${claim.claim} ${claim.passCondition}`)) {
       hints.push('Use repository/activity routes and verify commit/diff artifacts with direct endpoint probes.');
     }
     return hints;

@@ -1,11 +1,11 @@
-# LarpScan
+# Qualty
 
 On-demand larp detector for Solana tokens. Paste a contract address, get a domain quality check and AI-powered X/Twitter claim extraction — find out if a token project is building real utility or just larping.
 
 ## How It Works
 
 1. **Paste a contract address** (Solana) or an X/Twitter link
-2. LarpScan fetches token metadata from [DexScreener](https://dexscreener.com)
+2. Qualty fetches token metadata from [DexScreener](https://dexscreener.com)
 3. The linked website is classified against domain blocklists (social links, link aggregators, free site builders)
 4. If the token has a linked X/Twitter account, tweets are fetched via [SocialData](https://socialdata.tools) and analyzed by Claude to extract concrete utility claims
 5. Results show the token info, domain quality badge, and a list of claimed features with verification hints
@@ -13,7 +13,7 @@ On-demand larp detector for Solana tokens. Paste a contract address, get a domai
 ### Request Flow
 
 ```
-React UI → GET /api/v1/tokens/:address/check → NestJS backend
+React UI → GET /api/v1/claims/:address/extract → NestJS backend
   1. Fetch token data from DexScreener API (pick highest-liquidity pair)
   2. Classify website domain via runTier1() blocklists
   3. If X/Twitter linked → fetch profile + tweets → Claude claim extraction
@@ -34,7 +34,7 @@ Websites are classified into categories that indicate how serious a project is:
 
 ### X/Twitter Claim Extraction
 
-When a token has a linked X account, LarpScan:
+When a token has a linked X account, Qualty:
 
 1. Fetches the profile via SocialData API
 2. Fetches tweets using parallel date-range search chunks with cursor pagination
@@ -43,7 +43,7 @@ When a token has a linked X account, LarpScan:
 
 ### Browser Verification Agent (Experimental)
 
-LarpScan includes an experimental browser agent that can visit a project's website and verify whether claimed features actually exist. The agent uses a multi-agent architecture:
+Qualty includes an experimental browser agent that can visit a project's website and verify whether claimed features actually exist. The agent uses a multi-agent architecture:
 
 - **Preflight** — Quick HTTP checks before launching the browser
 - **Strategist** — Plans navigation strategy using Claude
@@ -72,7 +72,7 @@ LarpScan includes an experimental browser agent that can visit a project's websi
 ```bash
 # Clone the repository
 git clone <repo-url>
-cd larpscan
+cd qualty
 
 # Install dependencies for each service
 cd backend && npm install && cd ..
@@ -89,8 +89,20 @@ Create a `.env` file in `backend/`:
 SOCIALDATA_API_KEY=your_socialdata_api_key
 ANTHROPIC_API_KEY=your_anthropic_api_key
 
-# Optional
-PORT=3000                # Nest server port (default: 3000)
+# Backend server
+PORT=3000 # Nest server port (default: 3000)
+
+# Postgres / TypeORM
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER_NAME=postgres
+DB_USER_PASSWORD=postgres
+DB_NAME=qualty
+
+# Optional DB tuning
+DB_POOL_MAX=20
+DB_MIGRATIONS_TABLE=migrations
+RUN_DB_MIGRATIONS=true
 ```
 
 Optional: create `backend/.env.local` for machine-specific overrides (it is loaded after `.env`).
@@ -123,6 +135,20 @@ npm run format       # Format both with Prettier
 npm run format:check # Check formatting without writing
 ```
 
+From `backend/`:
+
+```bash
+npm run typeorm -- <command> # Run raw TypeORM CLI commands
+npm run migration:create    # Create an empty migration file scaffold
+npm run migration:generate  # Auto-generate migration from entity/schema diff
+npm run migration:run       # Run pending migrations
+npm run migration:revert    # Revert the last migration
+
+# Backward-compatible aliases
+npm run db:migrate
+npm run db:migration:revert
+```
+
 ### Development
 
 ```bash
@@ -150,7 +176,7 @@ npm run server:start
 ## Project Structure
 
 ```
-larpscan/
+qualty/
 ├── package.json                # Root — convenience scripts, concurrently
 ├── backend/                    # NestJS server (independent service)
 │   ├── package.json            # Backend dependencies and scripts
@@ -167,16 +193,16 @@ larpscan/
 │   │   ├── main.ts             # Nest bootstrap, global pipes + filters
 │   │   ├── app.module.ts       # Nest module wiring (controllers/providers)
 │   │   ├── controllers/
-│   │   │   ├── token-check.controller.ts   # GET /api/v1/tokens/:address/check
-│   │   │   └── browser-verifications.controller.ts # POST /api/v1/browser-verifications
+│   │   │   ├── claims.controller.ts   # GET /api/v1/claims/:address/extract
+│   │   │   └── verifications.controller.ts # POST /api/v1/verifications
 │   │   ├── validators/
-│   │   │   ├── token-check.dto.ts          # DTO for :address param
-│   │   │   └── browser-verification.dto.ts # DTOs for browser-verifications body
+│   │   │   ├── claims.dto.ts          # DTO for :address param
+│   │   │   └── verification.dto.ts # DTOs for verifications body
 │   │   ├── services/
 │   │   │   ├── browser/                    # Shared browser infrastructure (cross-agent)
 │   │   │   │   ├── browser.runtime.ts      # Playwright browser singleton runtime
 │   │   │   │   └── browser-lifecycle.service.ts # Shutdown hook that closes Chromium
-│   │   │   ├── token-check.service.ts      # Main pipeline orchestration
+│   │   │   ├── claims.service.ts      # Main pipeline orchestration
 │   │   │   ├── token-metadata.service.ts   # DexScreener + pump.fun fetch logic
 │   │   │   ├── twitter-agent/              # Twitter agent (SocialData + Claude)
 │   │   │   └── browser-agent/              # Browser agent (Playwright + Claude)
@@ -221,7 +247,7 @@ larpscan/
 
 ## API Endpoints
 
-### `GET /api/v1/tokens/:address/check`
+### `GET /api/v1/claims/:address/extract`
 
 Main endpoint. Accepts a Solana token contract address or an X/Twitter URL. Returns results via Server-Sent Events (SSE).
 
@@ -231,21 +257,21 @@ Main endpoint. Accepts a Solana token contract address or an X/Twitter URL. Retu
 
 **Example:**
 ```bash
-curl -N http://localhost:3000/api/v1/tokens/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump/check
+curl -N http://localhost:3000/api/v1/claims/<token-address>/extract
 ```
 
 **Response data shape:**
 ```json
 {
   "token": {
-    "address": "2EYvsk...",
-    "name": "streamdotfun",
-    "symbol": "STREAM",
+    "address": "AbC12...",
+    "name": "ExampleToken",
+    "symbol": "EXT",
     "image": "https://...",
-    "website": "https://streamdotfun.com/",
-    "websites": [{ "url": "https://streamdotfun.com/", "label": "Website" }],
-    "twitter": "https://x.com/streamdotfun",
-    "telegram": "https://t.me/streamdotfun_entry",
+    "website": "https://exampletoken.com/",
+    "websites": [{ "url": "https://exampletoken.com/", "label": "Website" }],
+    "twitter": "https://x.com/exampletoken",
+    "telegram": "https://t.me/exampletoken",
     "marketCap": 45000,
     "liquidity": 12000,
     "dexUrl": "https://dexscreener.com/solana/..."
@@ -255,15 +281,15 @@ curl -N http://localhost:3000/api/v1/tokens/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVn
     "domainType": "custom"
   },
   "twitter": {
-    "handle": "streamdotfun",
-    "bio": "Powering pump.fun livestreams...",
+    "handle": "exampletoken",
+    "bio": "Building the future of decentralized...",
     "followers": 1200,
     "claims": [
       {
-        "claim": "Livestream widget",
-        "mentions": 12,
-        "verify": "Click 'Widgets' in nav, look for livestream embed builder",
-        "details": ["Custom overlay themes", "Chat integration"]
+        "claim": "Token staking",
+        "mentions": 8,
+        "verify": "Click 'Staking' in nav, look for staking interface",
+        "details": ["Variable APY rates", "Lock period options"]
       }
     ],
     "cost": {
@@ -275,7 +301,7 @@ curl -N http://localhost:3000/api/v1/tokens/2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVn
 }
 ```
 
-### `POST /api/v1/browser-verifications`
+### `POST /api/v1/verifications`
 
 Testing endpoint for the browser verification agent. Bypasses the full token check pipeline.
 

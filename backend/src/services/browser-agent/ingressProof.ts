@@ -58,7 +58,7 @@ function hasStrongPositiveEvidence(evidence: EvidenceArtifact[]): boolean {
 }
 
 function claimRequiresDocEntrypoint(claim: VerifyClaim): boolean {
-  const text = `${claim.claim} ${claim.pass_condition}`.toLowerCase();
+  const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   return DOC_ENTRY_HINT.test(text);
 }
 

@@ -10,7 +10,7 @@ export const realtimeFeedAdapter: ClaimAdapter = {
     return REALTIME_HINT.test(links);
   },
   claimHints(claim) {
-    if (!REALTIME_HINT.test(`${claim.claim} ${claim.pass_condition}`)) return [];
+    if (!REALTIME_HINT.test(`${claim.claim} ${claim.passCondition}`)) return [];
     return ['Prioritize wait-and-observe windows and connection probes before terminal verdicts.'];
   },
   deterministicProbes(baseUrl) {

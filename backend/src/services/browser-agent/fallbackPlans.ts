@@ -52,7 +52,7 @@ function hasEmptyStateEvidence(evidence: EvidenceArtifact[]): boolean {
 }
 
 function extractEndpointHints(claim: VerifyClaim): string[] {
-  const joined = `${claim.claim} ${claim.pass_condition}`;
+  const joined = `${claim.claim} ${claim.passCondition}`;
   const raw = joined.match(/\/[a-z0-9][a-z0-9/_-]*/gi) ?? [];
   return [...new Set(raw.map((p) => p.trim()))].slice(0, 5);
 }
@@ -87,7 +87,7 @@ function buildApiCandidates(
 
 async function runApiFallback(ctx: FallbackContext): Promise<void> {
   const candidates = buildApiCandidates(ctx.claim, ctx.baseUrl, ctx.preflight, ctx.adapterProbeUrls);
-  const mutatingIntent = MUTATING_API_INTENT.test(`${ctx.claim.claim} ${ctx.claim.pass_condition}`.toLowerCase());
+  const mutatingIntent = MUTATING_API_INTENT.test(`${ctx.claim.claim} ${ctx.claim.passCondition}`.toLowerCase());
   if (candidates.length === 0) {
     ctx.evidence.push({
       type: 'negative',

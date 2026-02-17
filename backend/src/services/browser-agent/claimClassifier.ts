@@ -77,7 +77,7 @@ const UI_HINTS = new RegExp(`\\b(${UI_HINT_WORDS.join('|')})\\b`, 'i');
 const TEXTUAL_ENDPOINT = /\/[a-z0-9][a-z0-9/_-]*/i;
 
 export function classifyClaimTypes(claim: VerifyClaim): ClaimType[] {
-  const text = `${claim.claim} ${claim.pass_condition}`.toLowerCase();
+  const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   const lanes = new Set<ClaimType>();
 
   if (API_HINTS.test(text) || TEXTUAL_ENDPOINT.test(text)) lanes.add('api');

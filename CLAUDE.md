@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This is a multi-package repository with two services:
 
 ```
-larpscan/
+qualty/
 ├── package.json          # Root script orchestrator
 ├── frontend/             # React + Vite + Tailwind (port 5173)
 │   ├── package.json
@@ -67,11 +67,11 @@ Put environment variables in `backend/.env`.
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
 - `ANTHROPIC_API_KEY` — Anthropic API key for Claude Sonnet analysis
 - `PORT` — Server port (default: 3000)
-- `CLIENT_DOMAIN` — Production frontend origin for CORS (e.g. `https://larpscan.com`). Localhost is always allowed.
+- `CLIENT_DOMAIN` — Production frontend origin for CORS (e.g. `https://qualty.io`). Localhost is always allowed.
 
 ## Architecture
 
-LarpScan is a Solana token larp detector. Users paste a Solana token contract address, the server fetches metadata from DexScreener (with pump.fun fallback), checks whether the linked website is a real domain or junk, and optionally analyzes the X/Twitter account with Claude Sonnet.
+Qualty is a Solana token larp detector. Users paste a Solana token contract address, the server fetches metadata from DexScreener (with pump.fun fallback), checks whether the linked website is a real domain or junk, and optionally analyzes the X/Twitter account with Claude Sonnet.
 
 **Request flow:**
 

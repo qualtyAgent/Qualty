@@ -11,7 +11,7 @@ export const tokenAuthApiAdapter: ClaimAdapter = {
     return AUTH_API_HINT.test(links) || AUTH_API_HINT.test(auth);
   },
   claimHints(claim) {
-    if (!AUTH_API_HINT.test(`${claim.claim} ${claim.pass_condition}`)) return [];
+    if (!AUTH_API_HINT.test(`${claim.claim} ${claim.passCondition}`)) return [];
     return ['Probe endpoint behavior with and without auth headers to separate auth-required vs not-found paths.'];
   },
   deterministicProbes(baseUrl) {

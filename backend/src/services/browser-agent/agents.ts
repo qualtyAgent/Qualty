@@ -344,7 +344,7 @@ export async function callStrategist(
 
   const userText = `\
 CLAIM: ${claim.claim}
-PASS CONDITION: ${claim.pass_condition}
+PASS CONDITION: ${claim.passCondition}
 
 PREFLIGHT REPORT:
 ${preflightText}
@@ -357,7 +357,7 @@ ${dom}`;
 
   vlog.log(`Calling Strategist...`);
   vlog.log(`Claim: "${claim.claim}"`);
-  vlog.log(`Pass condition: "${claim.pass_condition}"`);
+  vlog.log(`Pass condition: "${claim.passCondition}"`);
   vlog.log(`Preflight:\n${preflightText}`);
   vlog.log(`Learnings: ${learnings.length} relevant`);
 
@@ -386,7 +386,7 @@ ${dom}`;
 
   vlog.log(`Strategy: ${strategy}`);
   vlog.human(`Claim: ${claim.claim}`);
-  vlog.human(`Pass condition: ${claim.pass_condition}`);
+  vlog.human(`Pass condition: ${claim.passCondition}`);
   vlog.human('Strategist full response:');
   vlog.human('```text');
   vlog.human(rawStrategistText);
@@ -566,7 +566,7 @@ OPUS RECOMMENDATION:
   // Prepend activation summary before evidence so the Judge sees it first
   const userText = `\
 CLAIM: ${claim.claim}
-PASS CONDITION: ${claim.pass_condition}
+PASS CONDITION: ${claim.passCondition}
 
 ${activationSummary}
 
@@ -702,7 +702,7 @@ export async function callOpusAdvisor(
 
   const userText = `\
 CLAIM: ${claim.claim}
-PASS CONDITION: ${claim.pass_condition}
+PASS CONDITION: ${claim.passCondition}
 
 CURRENT PAGE: ${pageUrl}
 

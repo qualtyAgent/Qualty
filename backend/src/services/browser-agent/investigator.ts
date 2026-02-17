@@ -766,7 +766,7 @@ STRATEGY FROM STRATEGIST:
 ${strategy}
 
 CLAIM TO INVESTIGATE: ${claim.claim}
-PASS CONDITION: ${claim.pass_condition}
+PASS CONDITION: ${claim.passCondition}
 Your investigation succeeds ONLY when you observe this condition. Do NOT report real_output_observed or \
 execution_succeeded until the pass condition is clearly met.`;
 

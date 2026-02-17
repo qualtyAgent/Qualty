@@ -33,7 +33,7 @@ Output format:
   "claims": [
     {
       "claim": "...",
-      "pass_condition": "Pass if ..."
+      "passCondition": "Pass if ..."
     }
   ]
 }
@@ -103,10 +103,10 @@ SKIP COMPLETELY:
 - Tokenomics
 - Marketing language
 
-RULES FOR "pass_condition"
+RULES FOR "passCondition"
 This must describe the observable system response that proves the feature actually works.
 
-Start EVERY pass_condition with:
+Start EVERY passCondition with:
 "Pass if ..."
 
 Requirements:
@@ -124,21 +124,21 @@ Requirements:
 
 Focus on the result, not the steps.
 
-GOOD pass_condition examples:
+GOOD passCondition examples:
 - "Pass if swap form returns a price quote after entering token amounts"
 - "Pass if sent chat message appears instantly in conversation"
 - "Pass if generated browser-source URL loads and displays live token price"
 - "Pass if dashboard table populates with wallet data"
 - "Pass if API key appears after clicking generate"
 
-BAD pass_condition examples:
+BAD passCondition examples:
 - "Feature works"
 - "Page loads"
 - "Widget is visible"
 - "Open page and check inputs"
 - "Navigate to dashboard"
 
-For ingress_write/API claims, pass_condition must include BOTH:
+For ingress_write/API claims, passCondition must include BOTH:
 - an action (request/submit/push/create/write), and
 - an observable outcome (success response and/or newly retrievable item in UI/feed/API)
 
@@ -249,12 +249,12 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
     // rather than crashing downstream code that expects the full shape.
     const claims: ExtractedClaim[] = rawClaims
       .filter(
-        (c): c is RawClaim & { claim: string; pass_condition: string } =>
-          !!c && typeof c.claim === 'string' && typeof c.pass_condition === 'string',
+        (c): c is RawClaim & { claim: string; passCondition: string } =>
+          !!c && typeof c.claim === 'string' && typeof c.passCondition === 'string',
       )
       .map((c) => ({
         claim: c.claim,
-        pass_condition: c.pass_condition,
+        passCondition: c.passCondition,
       }));
 
     // Return claims plus actual token counts from the API response

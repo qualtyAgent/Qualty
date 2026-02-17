@@ -40,7 +40,7 @@ const ITEM_INTERACTION_INTENT_HINT = new RegExp(
 function isMissingDatasetPrecondition(input: PreconditionInput): boolean {
   if (input.dataDependency?.datasetDependency !== 'required') return false;
 
-  const intentText = `${input.claim.claim} ${input.claim.pass_condition}`;
+  const intentText = `${input.claim.claim} ${input.claim.passCondition}`;
   const isItemInteractionFlow = ITEM_INTERACTION_INTENT_HINT.test(intentText);
   const hasRealtimeIntent = input.claimTypes.includes('realtime');
   if (!isItemInteractionFlow && !hasRealtimeIntent) return false;

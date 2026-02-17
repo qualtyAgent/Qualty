@@ -45,7 +45,7 @@ function dedupeHints(hints: IngressKindHint[]): IngressKindHint[] {
 }
 
 export function classifyClaimDataDependency(claim: VerifyClaim, claimTypes: ClaimType[]): ClaimDataDependency {
-  const text = `${claim.claim} ${claim.pass_condition}`.toLowerCase();
+  const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   const hints: IngressKindHint[] = [];
 
   if (API_WRITE_HINT.test(text)) hints.push('api_write');

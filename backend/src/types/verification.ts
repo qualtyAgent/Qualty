@@ -2,8 +2,7 @@
 // with a pass condition so the agent knows WHAT to prove.
 export interface VerifyClaim {
   claim: string; // Short label, e.g. "Token swap aggregator"
-  pass_condition: string; // Observable outcome that proves the claim, e.g. "Swap returns a price quote after entering
-  // amounts"
+  passCondition: string; // Observable outcome that proves the claim, e.g. "Swap returns a price quote after entering amounts"
 }
 
 export type ClaimStatus = 'verified' | 'larp' | 'untestable' | 'site_not_functioning' | 'inconclusive';

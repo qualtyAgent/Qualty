@@ -49,7 +49,7 @@ export interface SocialDataPage {
 // Fields are optional because the LLM might return malformed objects.
 export interface RawClaim {
   claim?: string;
-  pass_condition?: string;
+  passCondition?: string;
 }
 
 // Result of fetching tweets — just the tweets array.
