@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
+import { ClaimsController } from './controllers/claims.controller';
 import { HealthController } from './controllers/health.controller';
 import { MetricsController } from './controllers/metrics.controller';
-import { ClaimsController } from './controllers/claims.controller';
 import { VerificationsController } from './controllers/verifications.controller';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';

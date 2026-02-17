@@ -1,8 +1,10 @@
 // Input to the browser verification agent — pairs a short claim label
 // with a pass condition so the agent knows WHAT to prove.
 export interface VerifyClaim {
-  claim: string; // Short label, e.g. "Token swap aggregator"
-  passCondition: string; // Observable outcome that proves the claim, e.g. "Swap returns a price quote after entering amounts"
+  // Short label, e.g. "Token swap aggregator"
+  claim: string;
+  // Observable outcome that proves the claim, e.g. "Swap returns a price quote after entering amounts"
+  passCondition: string;
 }
 
 export type ClaimStatus = 'verified' | 'larp' | 'untestable' | 'site_not_functioning' | 'inconclusive';

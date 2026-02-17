@@ -30,7 +30,7 @@ const compat = new FlatCompat({
 
 export default defineConfig([
   // Folders/files ESLint should never touch
-  globalIgnores(['**/node_modules', '**/dist', 'eslint.config.mjs']),
+  globalIgnores(['**/node_modules', '**/dist', '**/migrations', 'eslint.config.mjs']),
 
   {
     // Bridge legacy plugin configs into flat config format

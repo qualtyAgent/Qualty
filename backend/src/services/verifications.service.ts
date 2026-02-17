@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 
 import { VerificationResult, VerifyClaim } from '../types/verification';
-import { verifyRunQueue } from './browser-agent/queue/verifyRunQueue';
 import { verifyClaims } from './browser-agent';
+import { verifyRunQueue } from './browser-agent/queue/verifyRunQueue';
 
 @Injectable()
 export class VerificationsService {
