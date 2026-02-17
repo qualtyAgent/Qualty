@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
+import { DexScreenerPair, DexScreenerResponseSchema } from '../types/dexscreener';
+import { PumpFunCoinSchema } from '../types/pumpfun';
 import { Token } from '../types/token';
 
 const DEXSCREENER_API = 'https://api.dexscreener.com/tokens/v1';
@@ -11,32 +13,35 @@ export class TokenMetadataService {
     const res = await fetch(`${DEXSCREENER_API}/solana/${encodeURIComponent(address)}`);
     if (!res.ok) return null;
 
-    const pairs = (await res.json()) as any[];
-    if (!Array.isArray(pairs) || pairs.length === 0) return null;
+    // Validate the API response against our Zod schema.
+    // safeParse returns { success, data } or { success, error } — never throws.
+    const parsed = DexScreenerResponseSchema.safeParse(await res.json());
+    if (!parsed.success || parsed.data.length === 0) return null;
 
-    const pair = pairs.reduce((best, p) => ((p.liquidity?.usd || 0) > (best.liquidity?.usd || 0) ? p : best));
-    if (!pair.baseToken) return null;
+    // Pick the pair with the highest USD liquidity — that's the most relevant market.
+    const pair: DexScreenerPair = parsed.data.reduce((best, p) => (p.liquidity.usd > best.liquidity.usd ? p : best));
 
-    const info = pair.info || {};
-    const websites: { url: string; label: string }[] = info.websites || [];
-    const socials: { url: string; type: string }[] = info.socials || [];
+    // Pull social links and images from the optional info section
+    const websites = pair.info?.websites ?? [];
+    const socials = pair.info?.socials ?? [];
 
-    const mainWebsite = websites.find((w: any) => w.label === 'Website')?.url || websites[0]?.url || '';
-    const twitter = socials.find((s: any) => s.type === 'twitter')?.url || '';
-    const telegram = socials.find((s: any) => s.type === 'telegram')?.url || '';
+    // Find the primary website (labeled "Website"), fall back to first entry
+    const mainWebsite = websites.find((w) => w.label === 'Website')?.url || websites[0]?.url || '';
+    const twitter = socials.find((s) => s.type === 'twitter')?.url || '';
+    const telegram = socials.find((s) => s.type === 'telegram')?.url || '';
 
     return {
       address: pair.baseToken.address,
-      name: pair.baseToken.name || 'Unknown',
-      symbol: pair.baseToken.symbol || '???',
-      image: info.imageUrl || '',
+      name: pair.baseToken.name,
+      symbol: pair.baseToken.symbol,
+      image: pair.info?.imageUrl ?? '',
       website: mainWebsite,
       websites,
       twitter,
       telegram,
-      marketCap: pair.marketCap || pair.fdv || 0,
-      liquidity: pair.liquidity?.usd || 0,
-      dexUrl: pair.url || '',
+      marketCap: pair.marketCap ?? pair.fdv ?? 0,
+      liquidity: pair.liquidity.usd,
+      dexUrl: pair.url,
     };
   }
 
@@ -57,9 +62,14 @@ export class TokenMetadataService {
       clearTimeout(timeout);
       if (!res.ok) return null;
 
-      const data = (await res.json()) as any;
-      if (!data || !data.mint) return null;
+      // Validate the pump.fun response — returns null if the shape doesn't match
+      const parsed = PumpFunCoinSchema.safeParse(await res.json());
+      if (!parsed.success) return null;
 
+      const data = parsed.data;
+
+      // Normalize the twitter field into a clean x.com URL.
+      // pump.fun sometimes stores it as a full URL, sometimes just a handle.
       let twitter = '';
       if (data.twitter) {
         const handleMatch = data.twitter.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
@@ -73,14 +83,14 @@ export class TokenMetadataService {
 
       return {
         address: data.mint,
-        name: data.name || 'Unknown',
-        symbol: data.symbol || '???',
-        image: data.image_uri || '',
-        website: data.website || '',
+        name: data.name,
+        symbol: data.symbol,
+        image: data.image_uri,
+        website: data.website ?? '',
         websites: data.website ? [{ url: data.website, label: 'Website' }] : [],
         twitter,
         telegram: '',
-        marketCap: data.usd_market_cap || 0,
+        marketCap: data.usd_market_cap,
         liquidity: 0,
         dexUrl: '',
       };
