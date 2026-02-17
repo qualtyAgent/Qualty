@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  index.html — The single HTML page for the React app.
+  Unlike the old vanilla HTML, this page is nearly empty because
+  React dynamically renders ALL content into the #root div.
+  Vite processes this file and injects the bundled JS/CSS automatically.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Makes the page responsive on mobile devices -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Qualty</title>
+  </head>
+  <body>
+    <!-- React mounts the entire app into this single div.
+       Everything you see on the page is rendered by React inside here. -->
+    <div id="root"></div>
+
+    <!-- This script tag points to our React entry file.
+       In dev mode, Vite serves main.tsx directly with hot reload.
+       In production, Vite replaces this with the hashed bundle path.
+       "type=module" tells the browser to use ES module imports. -->
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>
