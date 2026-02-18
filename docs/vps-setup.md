@@ -68,5 +68,5 @@ docker compose -f docker-compose.prod.yml logs -f backend
 Healthcheck:
 
 ```bash
-curl -i https://api.qualty.io/api/v1
+curl -i https://api.qualty.io/api/v1/health
 ```
