@@ -43,7 +43,7 @@ export const ComingSoonPage: React.FC = () => {
       >
         <div>
           <img
-            src="/logo.png"
+            src="/images/logo.png"
             alt="Qualty logo"
             width={64}
             height={64}
