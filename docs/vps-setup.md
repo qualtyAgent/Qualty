@@ -56,3 +56,17 @@ From the project root on the VPS:
 ```bash
 docker compose -f docker-compose.prod.yml up --build -d
 ```
+
+## 7. Verify deployment
+
+Read backend logs:
+
+```bash
+docker compose -f docker-compose.prod.yml logs -f backend
+```
+
+Healthcheck:
+
+```bash
+curl -i https://api.qualty.io/api/v1
+```
