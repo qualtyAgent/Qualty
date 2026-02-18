@@ -69,10 +69,7 @@ export const ScanPage: React.FC = () => {
       {/* No socials notice — shown when the token has no linked Twitter account.
           Replaces the plain-text skip notice with a styled card for this specific case. */}
       {checkResult?.token && !checkResult?.twitter && phase === "done" && (
-        <NoSocialsNotice
-          hasTwitter={!!checkResult.token.twitter}
-          hasTelegram={!!checkResult.token.telegram}
-        />
+        <NoSocialsNotice hasTwitter={!!checkResult.token.twitter} hasTelegram={!!checkResult.token.telegram} />
       )}
 
       {/* Skip notice — explains why browser verification was not run (for cases other than

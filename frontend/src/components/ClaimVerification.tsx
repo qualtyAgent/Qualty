@@ -82,7 +82,7 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
                 <p className="pl-15 text-[11px] leading-relaxed text-gray-500 italic">{item.evidence}</p>
               )}
               {(item.reasonCode || item.confidence != null || item.preconditionsMissing?.length) && (
-                <div className="pl-15 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
+                <div className="flex flex-wrap items-center gap-2 pl-15 text-[11px] text-gray-500">
                   {item.reasonCode && <span>Reason: {item.reasonCode}</span>}
                   {item.confidence != null && (
                     <>
