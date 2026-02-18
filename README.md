@@ -161,6 +161,26 @@ This starts two servers concurrently:
 
 Frontend calls the backend directly using `VITE_API_BASE_URL` (default: `http://localhost:3000/api/v1`), so you access the app at `http://localhost:5173` during development.
 
+### Frontend Site Mode
+
+The frontend supports two site modes via `VITE_SITE_MODE`:
+
+- `app` (default) — full scanner UI
+- `coming-soon` — public landing page with logo + animation
+
+Examples:
+
+```bash
+# Default local behavior (full app)
+npm run client:dev
+
+# Local preview of coming-soon page
+cd frontend && VITE_SITE_MODE=coming-soon npm run dev
+
+# Explicit local app mode
+cd frontend && VITE_SITE_MODE=app npm run dev
+```
+
 ### Production
 
 ```bash

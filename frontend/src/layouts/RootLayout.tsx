@@ -1,7 +1,19 @@
 import { Outlet } from "@tanstack/react-router";
 import React from "react";
 
+import { isComingSoonMode } from "../constants/site";
+
 export const RootLayout: React.FC = () => {
+  if (isComingSoonMode) {
+    return (
+      <div className="bg-surface-0 min-h-screen text-white">
+        <main className="relative min-h-screen">
+          <Outlet />
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-surface-0 min-h-screen font-sans text-white">
       {/* Header — brand name + beta badge, centered */}

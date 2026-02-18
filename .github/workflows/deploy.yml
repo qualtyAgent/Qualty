@@ -46,6 +46,8 @@ jobs:
       # 4. Build the Vite app — output goes to frontend/dist/
       - name: Build frontend
         working-directory: frontend
+        env:
+          VITE_SITE_MODE: coming-soon
         run: npm run build
 
       # 5. Configure Pages (reads from the uploaded artifact)

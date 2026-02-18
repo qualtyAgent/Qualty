@@ -89,3 +89,128 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.2);
 }
+
+/* ============================================
+   Coming soon page background
+   ============================================ */
+.coming-soon-shell {
+  position: relative;
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 1.5rem;
+  background: #000;
+}
+
+.coming-soon-particles {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.coming-soon-particles-primary {
+  opacity: 0.72;
+  background-image:
+    radial-gradient(circle at 8% 15%, rgba(255, 255, 255, 0.66) 0 1px, transparent 2px),
+    radial-gradient(circle at 17% 68%, rgba(255, 255, 255, 0.55) 0 1px, transparent 2px),
+    radial-gradient(circle at 25% 38%, rgba(255, 255, 255, 0.6) 0 1px, transparent 2px),
+    radial-gradient(circle at 33% 84%, rgba(255, 255, 255, 0.5) 0 1px, transparent 2px),
+    radial-gradient(circle at 42% 18%, rgba(255, 255, 255, 0.58) 0 1px, transparent 2px),
+    radial-gradient(circle at 55% 74%, rgba(255, 255, 255, 0.52) 0 1px, transparent 2px),
+    radial-gradient(circle at 61% 27%, rgba(255, 255, 255, 0.62) 0 1px, transparent 2px),
+    radial-gradient(circle at 72% 58%, rgba(255, 255, 255, 0.54) 0 1px, transparent 2px),
+    radial-gradient(circle at 79% 22%, rgba(255, 255, 255, 0.57) 0 1px, transparent 2px),
+    radial-gradient(circle at 88% 82%, rgba(255, 255, 255, 0.48) 0 1px, transparent 2px),
+    radial-gradient(circle at 94% 35%, rgba(255, 255, 255, 0.5) 0 1px, transparent 2px);
+  animation: particles-float 34s linear infinite;
+}
+
+.coming-soon-particles-secondary {
+  opacity: 0.34;
+  filter: blur(0.4px);
+  transform: scale(1.08);
+  background-image:
+    radial-gradient(circle at 4% 44%, rgba(255, 255, 255, 0.4) 0 1px, transparent 2px),
+    radial-gradient(circle at 12% 85%, rgba(255, 255, 255, 0.35) 0 1px, transparent 2px),
+    radial-gradient(circle at 29% 11%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
+    radial-gradient(circle at 36% 63%, rgba(255, 255, 255, 0.3) 0 1px, transparent 2px),
+    radial-gradient(circle at 49% 39%, rgba(255, 255, 255, 0.42) 0 1px, transparent 2px),
+    radial-gradient(circle at 64% 9%, rgba(255, 255, 255, 0.38) 0 1px, transparent 2px),
+    radial-gradient(circle at 71% 88%, rgba(255, 255, 255, 0.34) 0 1px, transparent 2px),
+    radial-gradient(circle at 83% 45%, rgba(255, 255, 255, 0.4) 0 1px, transparent 2px),
+    radial-gradient(circle at 91% 13%, rgba(255, 255, 255, 0.33) 0 1px, transparent 2px),
+    radial-gradient(circle at 97% 70%, rgba(255, 255, 255, 0.36) 0 1px, transparent 2px);
+  animation: particles-float-reverse 46s linear infinite;
+}
+
+.coming-soon-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  text-align: center;
+}
+
+.coming-soon-logo {
+  width: clamp(72px, 11vw, 110px);
+  height: clamp(72px, 11vw, 110px);
+  object-fit: contain;
+  filter: drop-shadow(0 6px 20px rgba(255, 255, 255, 0.14));
+}
+
+.coming-soon-logo-fallback {
+  display: flex;
+  width: clamp(72px, 11vw, 110px);
+  height: clamp(72px, 11vw, 110px);
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 9999px;
+  font-family: "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.coming-soon-title {
+  margin: 0;
+  font-family: "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
+  font-size: clamp(1.8rem, 4.5vw, 2.9rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f6f6f6;
+  text-align: center;
+  text-indent: 0.2em;
+  text-shadow: 0 8px 26px rgba(255, 255, 255, 0.12);
+}
+
+@keyframes particles-float {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-42px, -56px, 0);
+  }
+}
+
+@keyframes particles-float-reverse {
+  from {
+    transform: scale(1.08) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.08) translate3d(58px, 68px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coming-soon-particles-primary,
+  .coming-soon-particles-secondary {
+    animation: none;
+  }
+}
