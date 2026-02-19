@@ -5,8 +5,6 @@
 // Imported by every other module in browserAgent3/.
 
 import Anthropic from '@anthropic-ai/sdk';
-import { existsSync } from 'fs';
-import path from 'path';
 
 function readPositiveIntEnv(name: string, fallback: number): number {
   const raw = Number.parseInt(process.env[name] || '', 10);
@@ -122,16 +120,8 @@ export const VERIFY_COST_SOFT_CAP_USD = 0.5;
 export const VERIFY_COST_HARD_CAP_USD = 0.7;
 
 // --- Learning system ---
-// Maximum number of learnings stored. When full, lowest-scored is replaced.
-export const MAX_LEARNINGS = 50;
-
-// Path to the learnings JSON file (persists across runs).
-const learningsCandidates = [
-  path.resolve(process.cwd(), 'data', 'browser-agent-learnings.json'),
-  path.resolve(process.cwd(), 'backend', 'data', 'browser-agent-learnings.json'),
-];
-export const LEARNINGS_FILE =
-  learningsCandidates.find((candidate) => existsSync(path.dirname(candidate))) ?? learningsCandidates[0];
+// MAX_LEARNINGS cap is now enforced by LearningsRepository (infrastructure layer).
+// The file-based LEARNINGS_FILE has been replaced by PostgreSQL storage.
 
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();
