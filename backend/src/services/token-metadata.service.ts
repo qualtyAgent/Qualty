@@ -10,39 +10,47 @@ const PUMPFUN_API = 'https://frontend-api-v3.pump.fun/coins-v2';
 @Injectable()
 export class TokenMetadataService {
   async fetchFromDexScreener(address: string): Promise<Token | null> {
-    const res = await fetch(`${DEXSCREENER_API}/solana/${encodeURIComponent(address)}`);
-    if (!res.ok) return null;
+    try {
+      const res = await fetch(`${DEXSCREENER_API}/solana/${encodeURIComponent(address)}`);
+      if (!res.ok) return null;
 
-    // Validate the API response against our Zod schema.
-    // safeParse returns { success, data } or { success, error } — never throws.
-    const parsed = DexScreenerResponseSchema.safeParse(await res.json());
-    if (!parsed.success || parsed.data.length === 0) return null;
+      // Validate the API response against our Zod schema.
+      // safeParse returns { success, data } or { success, error } — never throws.
+      const parsed = DexScreenerResponseSchema.safeParse(await res.json());
+      if (!parsed.success || parsed.data.length === 0) return null;
 
-    // Pick the pair with the highest USD liquidity — that's the most relevant market.
-    const pair: DexScreenerPair = parsed.data.reduce((best, p) => (p.liquidity.usd > best.liquidity.usd ? p : best));
+      // Pick the pair with the highest USD liquidity — that's the most relevant market.
+      const pair: DexScreenerPair = parsed.data.reduce((best, p) => (p.liquidity.usd > best.liquidity.usd ? p : best));
 
-    // Pull social links and images from the optional info section
-    const websites = pair.info?.websites ?? [];
-    const socials = pair.info?.socials ?? [];
+      // Pull social links and images from the optional info section
+      const websites = pair.info?.websites ?? [];
+      const socials = pair.info?.socials ?? [];
 
-    // Find the primary website (labeled "Website"), fall back to first entry
-    const mainWebsite = websites.find((w) => w.label === 'Website')?.url || websites[0]?.url || '';
-    const twitter = socials.find((s) => s.type === 'twitter')?.url || '';
-    const telegram = socials.find((s) => s.type === 'telegram')?.url || '';
+      // Find the primary website (labeled "Website"), fall back to first entry
+      const mainWebsite = websites.find((w) => w.label === 'Website')?.url || websites[0]?.url || '';
+      const twitter = socials.find((s) => s.type === 'twitter')?.url || '';
+      const telegram = socials.find((s) => s.type === 'telegram')?.url || '';
 
-    return {
-      address: pair.baseToken.address,
-      name: pair.baseToken.name,
-      symbol: pair.baseToken.symbol,
-      image: pair.info?.imageUrl ?? '',
-      website: mainWebsite,
-      websites,
-      twitter,
-      telegram,
-      marketCap: pair.marketCap ?? pair.fdv ?? 0,
-      liquidity: pair.liquidity.usd,
-      dexUrl: pair.url,
-    };
+      return {
+        address: pair.baseToken.address,
+        name: pair.baseToken.name,
+        symbol: pair.baseToken.symbol,
+        image: pair.info?.imageUrl ?? '',
+        website: mainWebsite,
+        websites,
+        twitter,
+        telegram,
+        marketCap: pair.marketCap ?? pair.fdv ?? 0,
+        liquidity: pair.liquidity.usd,
+        dexUrl: pair.url,
+      };
+    } catch (err: unknown) {
+      // Catch network errors, DNS failures, etc. and return null
+      // so the caller can fall back to the next data source (pump.fun).
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[API] DexScreener fetch failed for ${address}: ${message}`);
+      return null;
+    }
   }
 
   async fetchFromPumpFun(address: string): Promise<Token | null> {
