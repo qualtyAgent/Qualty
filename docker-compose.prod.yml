@@ -74,6 +74,8 @@ services:
     image: containrrr/watchtower:1.7.1
     container_name: watchtower
     restart: always
+    environment:
+      - DOCKER_API_VERSION=1.44
     command:
       - "--label-enable"
       - "--interval"
