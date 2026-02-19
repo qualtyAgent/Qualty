@@ -32,7 +32,7 @@ services:
     environment:
       - POSTGRES_USER=${DB_USER_NAME:-postgres}
       - POSTGRES_PASSWORD=${DB_USER_PASSWORD}
-      - POSTGRES_DB=${DB_NAME:-qualty-prod}
+      - POSTGRES_DB=${DB_NAME_PREFIX:-qualty}-prod
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -57,6 +57,7 @@ services:
     environment:
       - NODE_ENV=production
       - DB_HOST=db
+      - DB_NAME=${DB_NAME_PREFIX:-qualty}-prod
       - BROWSER_VISIBLE=false
     depends_on:
       db:
@@ -70,7 +71,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   watchtower:
-    image: containrrr/watchtower
+    image: containrrr/watchtower:1.7.1
     container_name: watchtower
     restart: always
     command:

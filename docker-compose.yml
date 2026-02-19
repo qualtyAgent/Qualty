@@ -10,7 +10,7 @@ services:
     environment:
       - POSTGRES_USER=${DB_USER_NAME:-postgres}
       - POSTGRES_PASSWORD=${DB_USER_PASSWORD:-postgres}
-      - POSTGRES_DB=${DB_NAME:-qualty-dev}
+      - POSTGRES_DB=${DB_NAME_PREFIX:-qualty}-dev
     ports:
       - "5432:5432"
     volumes:
