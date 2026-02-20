@@ -64,28 +64,60 @@ ESLint and Prettier are configured per service. Frontend uses React plugins + br
 Put environment variables in `backend/.env`.
 `backend/.env.local` can be used for local overrides (loaded first by NestJS ConfigModule).
 
+**API keys:**
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
 - `ANTHROPIC_API_KEY` — Anthropic API key for Claude Sonnet analysis
+
+**Server:**
 - `PORT` — Server port (default: 3000)
 - `CLIENT_DOMAIN` — Production frontend origin for CORS (e.g. `https://qualty.io`). Localhost is always allowed.
 
+**Database (PostgreSQL):**
+- `DB_HOST` (default: `localhost`)
+- `DB_PORT` (default: `5432`)
+- `DB_USERNAME` / `DB_USER_NAME` (default: `postgres`)
+- `DB_PASSWORD` / `DB_USER_PASSWORD` (default: `postgres`)
+- `DB_NAME` (default: `qualty-dev`)
+- `DB_LOGGING` (default: `false`, set `true` for SQL logs)
+- `DB_POOL_MAX` (default: `20`)
+- `RUN_DB_MIGRATIONS` (default: `false`, set `true` to auto-run on startup)
+
+**AWS (DynamoDB for browser-agent learnings):**
+
+The browser agent stores learnings (cross-claim knowledge) in AWS DynamoDB. Both dev and prod access the same table using AWS credentials — no SSH tunnels or separate DB connections needed. `DynamoDBService` manages the client lifecycle and crashes the app on startup if DynamoDB is unreachable.
+
+- `AWS_ACCESS_KEY_ID` — IAM user access key
+- `AWS_SECRET_ACCESS_KEY` — IAM user secret key
+- `AWS_REGION` — AWS region (e.g. `eu-central-1`)
+- `DYNAMODB_LEARNINGS_TABLE` — Table name (default: `qualty-learnings`)
+
+**Browser agent:**
+- `VERIFY_USE_QUEUE` (default: `false`, set `true` for queue-based verification)
+- `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium)
+
 ## Architecture
 
-Qualty is a Solana token larp detector. Users paste a Solana token contract address, the server fetches metadata from DexScreener (with pump.fun fallback), checks whether the linked website is a real domain or junk, and optionally analyzes the X/Twitter account with Claude Sonnet.
+Qualty is a Solana token larp detector. Users paste a Solana token contract address, the server fetches metadata from DexScreener (with pump.fun fallback), checks whether the linked website is a real domain or junk, analyzes the X/Twitter account with Claude Sonnet to extract claims, and verifies those claims with a browser agent.
 
-**Request flow:**
+**Pipeline stages (cached):**
+
+The scan pipeline has three stages. Each stage's results are persisted to PostgreSQL. On subsequent scans for the same token, the backend skips stages that are already cached and only runs what's missing:
 
 ```
-React App (frontend/src/) → GET /api/v1/tokens/:address/check → backend/src/controllers/token-check.controller.ts
-  1. Fetch token data from DexScreener API (Solana, highest-liquidity pair)
-  1b. If missing or no social links, fallback to pump.fun API
-  2. Run domain classification via runTier1() from utils/domain.ts
-  3. If twitter URL exists, run analyzeTwitter() from services/twitter-agent/
-     → SocialData API (profile + tweets) → Claude Sonnet (claim extraction)
-  4. Return { token, tier1, twitter } via SSE stream
+Stage 1: Token metadata  → DexScreener / pump.fun → tokens table
+Stage 2: Claim extraction → SocialData + Claude Sonnet → claims table
+Stage 3: Verification     → Browser agent (Playwright + Claude) → claims table (status columns)
 ```
 
-**SSE protocol:** Both endpoints stream responses as Server-Sent Events. The backend `withSse()` helper (in `utils/sse.ts`) sends events in this format:
+Cache lookup order:
+1. Full cache (token + claims + all claims verified) → return instantly
+2. Claims cached but not verified → skip to Stage 3
+3. Token cached but no claims → skip to Stage 2
+4. Nothing cached → full pipeline from scratch
+
+A `?force=true` query parameter bypasses the cache and runs everything from scratch.
+
+**SSE protocol:** All scan/verification endpoints stream responses as Server-Sent Events. The backend `withSse()` helper (in `utils/sse.ts`) sends events in this format:
 - `{ type: "log", message: string }` — progress messages displayed to the user during processing
 - `{ type: "result", data: T }` — final payload, sent once at the end
 
@@ -97,16 +129,18 @@ NestJS with dependency injection. All services are registered as providers in `a
 
 - `main.ts` — Nest bootstrap, CORS config, global prefix (`api/v1`), global pipes and filters.
 - `app.module.ts` — Nest wiring for controllers and providers. Uses `ConfigModule.forRoot()` for env loading.
-- `controllers/token-check.controller.ts` — `GET /api/v1/tokens/:address/check`, calls service via `withSse()`.
-- `controllers/browser-verifications.controller.ts` — `POST /api/v1/browser-verifications`, calls service via `withSse()`.
-- `validators/token-check.dto.ts` — DTO for the `:address` route param (trim + non-empty).
-- `validators/browser-verification.dto.ts` — DTOs for the browser-verifications body (url + validated claim objects).
-- `services/token-check.service.ts` — Main token-check orchestration flow.
+- `controllers/claims.controller.ts` — `GET /api/v1/claims/:address/extract`, calls `ClaimsService` via `withSse()`.
+- `controllers/verifications.controller.ts` — `POST /api/v1/verifications`, calls `VerificationsService` via `withSse()`.
+- `validators/claims.dto.ts` — DTO for the `:address` route param (trim + non-empty).
+- `validators/verification.dto.ts` — DTOs for the verifications body (url + validated claim objects).
+- `services/claims.service.ts` — Claim extraction orchestration (metadata fetch → domain check → Twitter analysis → persist).
+- `services/verifications.service.ts` — Browser verification orchestration (queue-aware).
 - `services/token-metadata.service.ts` — DexScreener + pump.fun fetch logic.
 - `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction). Entry: `twitter-agent.service.ts`.
-- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Investigator. Entry: `browser-agent.service.ts`.
+- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
 - `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium.
+- `infrastructure/persistence/` — TypeORM entities, repositories, migrations, and DB config (see Database section below).
 - `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `common.ts`.
 - `utils/domain.ts` — Domain classification helper (`runTier1`).
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper for automatic error handling.
@@ -115,18 +149,33 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `utils/twitter.ts` — Shared twitter URL and handle helpers.
 - `utils/load-env.ts` — Dotenv loading (imported side-effect in `main.ts`).
 
+**Database (`backend/src/infrastructure/persistence/`):**
+
+TypeORM with PostgreSQL. SnakeNamingStrategy converts camelCase properties to snake_case columns.
+
+- `typeorm.config.ts` — DB connection config from env vars (see Environment Variables).
+- `data-source.ts` — DataSource for CLI-based migrations.
+- `persistence.module.ts` — NestJS module registering TypeORM + entities + repositories.
+- `entities/token.entity.ts` — `tokens` table: address (PK), symbol, name, twitterUrl, website, image, marketCap, liquidity, dexUrl, telegram, websites (jsonb), twitterHandle, twitterBio, twitterFollowers, tweetsUsed (jsonb), cost (jsonb), verificationMeta (jsonb). One-to-many with claims.
+- `entities/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, status, evidence, reasonCode, confidence. Many-to-one FK to tokens.
+- `repositories/token.repository.ts` — `saveTokenExtraction()`, `findByAddress()`.
+- `repositories/claims.repository.ts` — `replaceTokenClaims()`, `updateClaimVerifications()`.
+- `dynamodb.service.ts` — DynamoDB client lifecycle + convenience methods (scan, get, put, delete, update).
+- `repositories/learnings.repository.ts` — Browser agent learning CRUD (uses `DynamoDBService`).
+- `migrations/` — TypeORM auto-generated migrations.
+
 **Frontend (`frontend/src/`):**
 
-React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing).
+React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack Query (mutations).
 
 - **Routing:** TanStack Router with file-based route generation. Routes live in `routes/`, auto-generated tree in `routeTree.gen.ts`. The Vite plugin (`@tanstack/router-plugin/vite`) regenerates the route tree on file changes.
   - `routes/__root.tsx` — Root route, renders `RootLayout`
   - `routes/index.tsx` — Home page, renders `ScanPage` (unified scan pipeline)
 - **Layouts:** `layouts/RootLayout.tsx` — Shared layout with centered brand name, background spheres (no nav — single page app)
-- **Pages:** `pages/ScanPage.tsx` — Unified scan page: address input → token check → claim extraction → browser verification
+- **Pages:** `pages/ScanPage.tsx` — Unified scan page: address input → scan pipeline → results
 - **Features:** Feature-based organization under `features/`:
-  - `features/scan/` — Scan pipeline: `hooks/useScan.ts` (state machine hook chaining both SSE calls), `components/ScanForm.tsx` (address input), `components/ScanLogPanel.tsx` (unified log panel)
-- **Shared components:** `components/TokenCard.tsx`, `components/TwitterClaims.tsx`, `components/DomainBadge.tsx`, `components/ClaimVerification.tsx`
+  - `features/scan/` — Scan pipeline: `hooks/useScan.ts` (TanStack Query mutation wrapping the SSE scan call), `components/ScanForm.tsx` (address input + force re-scan), `components/ScanLogPanel.tsx` (unified log panel)
+- **Shared components:** `components/TokenCard.tsx`, `components/TwitterClaims.tsx`, `components/DomainBadge.tsx`, `components/ClaimVerification.tsx`, `components/NoSocialsNotice.tsx`
 - **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/` (typed endpoint functions), `api/types/` (response types). Barrel export from `api/index.ts`.
 - **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
 - **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd)
@@ -146,6 +195,28 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing).
 Match the commenting style already present in the codebase — section headers with `// ====`, inline comments on most lines, and block comments before functions explaining their purpose and flow.
 
 **Use arrow functions for standalone/outside functions** (`const foo = () => {}`), not `function` declarations. Class methods should use regular method syntax (`methodName() {}`), not arrow function properties.
+
+## Best Practices
+
+**Error handling in services that call external APIs:**
+- If a method's return type already encodes failure (e.g. `Promise<T | null>`), catch errors *inside* the method and return `null`. This keeps the caller's fallback logic clean and prevents unhandled exceptions from skipping downstream steps.
+- Reserve the global exception filter (`global-exception.filter.ts`) and `withSse()` error handling for truly unexpected bugs, not expected failures like "external API is down."
+- Example: `TokenMetadataService.fetchFromDexScreener()` catches network errors internally and returns `null`, so the caller can fall through to pump.fun without a try/catch.
+
+**Caching and persistence:**
+- Persist everything that's expensive to re-fetch (external API calls, LLM results) to the database. Token metadata, extracted claims, and verification results are all cached in PostgreSQL.
+- Cache has no TTL — cached data is always valid. Users can force a re-scan to bypass the cache.
+- When building new pipeline stages, always check the DB for existing results before calling external APIs.
+
+**Frontend data fetching:**
+- Use TanStack Query `useMutation` for actions that trigger server work (scans, verifications). Use `useQuery` for passive data loading.
+- SSE streaming works inside mutations via the `onLog` callback pattern — the mutation function calls `sseRequest()` which streams logs, and React state accumulates them.
+
+**Database conventions:**
+- TypeORM with PostgreSQL. SnakeNamingStrategy auto-converts camelCase to snake_case.
+- Entities live in `infrastructure/persistence/entities/`, repositories in `repositories/`.
+- Generate migrations with `npm run migration:generate`, run with `npm run migration:run`.
+- All new nullable columns should use `nullable: true` in the `@Column` decorator and `?: T | null` in TypeScript.
 
 ## Key Details
 

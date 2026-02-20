@@ -5,7 +5,7 @@
   "description": "On-demand larp detector for Solana & Base tokens — domain quality check + X/Twitter AI analysis",
   "scripts": {
     "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
-    "server:dev": "concurrently --kill-others \"ssh -N -L 5433:localhost:5432 -i ~/.ssh/id_vps_strdf qualty@***REMOVED***\" \"cd backend && npm run dev\"",
+    "server:dev": "cd backend && npm run dev",
     "client:dev": "cd frontend && npm run dev",
     "build": "npm run build:backend && npm run build:frontend",
     "build:backend": "cd backend && npm run build",
@@ -20,6 +20,8 @@
     "deploy:backend": "bash scripts/deploy.sh"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^9.2.1",
+    "prettier": "^3.8.1",
+    "prettier-plugin-sh": "^0.18.0"
   }
 }

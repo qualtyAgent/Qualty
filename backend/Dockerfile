@@ -22,6 +22,10 @@ RUN npm prune --omit=dev
 
 # ---- Stage 3: runtime ----
 FROM node:22-slim AS runtime
+
+# Patch OS-level vulnerabilities in the base image
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

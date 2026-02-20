@@ -119,10 +119,6 @@ export const VERIFY_COST_SOFT_CAP_USD = 0.5;
 // Hard cap: stop remaining non-conclusive claims as untestable.
 export const VERIFY_COST_HARD_CAP_USD = 0.7;
 
-// --- Learning system ---
-// MAX_LEARNINGS cap is now enforced by LearningsRepository (infrastructure layer).
-// The file-based LEARNINGS_FILE has been replaced by PostgreSQL storage.
-
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();
 
