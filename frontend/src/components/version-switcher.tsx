@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 import { Check, ChevronsUpDown, GalleryVerticalEnd } from "lucide-react"
 
@@ -21,7 +21,7 @@ export function VersionSwitcher({
   versions: string[]
   defaultVersion: string
 }): React.JSX.Element {
-  const [selectedVersion, setSelectedVersion] = React.useState(defaultVersion)
+  const [selectedVersion, setSelectedVersion] = useState(defaultVersion)
 
   return (
     <SidebarMenu>

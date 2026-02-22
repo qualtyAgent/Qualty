@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 
 // ============================================
 // ScanLogPanel.tsx — Unified log panel for the scan pipeline
@@ -26,10 +26,10 @@ const PHASE_LABELS: Record<ScanPhase, string> = {
 
 export const ScanLogPanel: React.FC<ScanLogPanelProps> = ({ logs, loading, phase }) => {
   // Ref used to scroll the panel to the bottom when new logs arrive
-  const logEndRef = React.useRef<HTMLDivElement>(null);
+  const logEndRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to the latest log line whenever the logs array changes
-  React.useEffect(() => {
+  useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [logs]);
 

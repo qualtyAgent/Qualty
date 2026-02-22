@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 
 import type { ClaimInstruction, CostBreakdown, TwitterAnalysis } from "../../../api/types";
@@ -17,7 +17,7 @@ interface TwitterClaimsProps {
 // and an expandable pass condition.
 const ClaimList: React.FC<{ claims: ClaimInstruction[] }> = ({ claims }) => {
   // Track which claim's pass condition is expanded (null = all collapsed)
-  const [expandedIdx, setExpandedIdx] = React.useState<number | null>(null);
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
 
   if (!claims || claims.length === 0) {
     return <p className="text-[13px] text-gray-500 italic">No concrete claims found</p>;
@@ -76,9 +76,9 @@ const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
 );
 
 export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToAgent, website }) => {
-  const [showTweets, setShowTweets] = React.useState(false);
+  const [showTweets, setShowTweets] = useState(false);
   // Track which copy button was recently clicked (for visual feedback)
-  const [copied, setCopied] = React.useState<"json" | "text" | false>(false);
+  const [copied, setCopied] = useState<"json" | "text" | false>(false);
 
   // Format follower count as "12.3K" or raw number if under 1000
   const followersStr =
