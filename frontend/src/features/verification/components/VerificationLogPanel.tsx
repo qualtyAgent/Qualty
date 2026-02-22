@@ -1,5 +1,5 @@
 // ============================================
-// ScanLogPanel.tsx — Unified log panel for the verification pipeline
+// VerificationLogPanel.tsx — Unified log panel for the verification pipeline
 // ============================================
 // Displays streaming SSE log lines from the backend in a single
 // scrollable panel. Auto-scrolls to the bottom as new lines arrive.
@@ -8,7 +8,7 @@ import { useEffect, useRef } from "react";
 
 import type { VerificationPhase } from "../hooks/useVerify";
 
-interface ScanLogPanelProps {
+interface VerificationLogPanelProps {
   logs: string[];
   loading: boolean;
   phase: VerificationPhase;
@@ -21,7 +21,7 @@ const PHASE_LABELS: Record<VerificationPhase, string> = {
   done: "",
 };
 
-export const ScanLogPanel: React.FC<ScanLogPanelProps> = ({ logs, loading, phase }) => {
+export const VerificationLogPanel: React.FC<VerificationLogPanelProps> = ({ logs, loading, phase }) => {
   // Ref used to scroll the panel to the bottom when new logs arrive
   const logEndRef = useRef<HTMLDivElement>(null);
 

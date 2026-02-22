@@ -1,5 +1,5 @@
 // ============================================
-// ScanForm.tsx — Landing-style token CA input form
+// VerificationForm.tsx — Landing-style token CA input form
 // ============================================
 // Main CTA for the product landing page. Uses shadcn Input/Button
 // for consistent styling. Passes the form submit event back to useVerify.
@@ -13,7 +13,7 @@ import { Checkbox } from "../../../components/ui/checkbox";
 
 import type { VerificationPhase } from "../hooks/useVerify";
 
-interface ScanFormProps {
+interface VerificationFormProps {
   address: string;
   loading: boolean;
   phase: VerificationPhase;
@@ -32,7 +32,7 @@ const BUTTON_LABELS: Record<VerificationPhase, string> = {
   done: "Analyse",
 };
 
-export const ScanForm: React.FC<ScanFormProps> = ({
+export const VerificationForm: React.FC<VerificationFormProps> = ({
   address,
   loading,
   phase,

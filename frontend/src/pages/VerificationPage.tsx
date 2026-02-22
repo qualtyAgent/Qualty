@@ -1,11 +1,11 @@
 // ============================================
-// ScanPage.tsx — Landing page + live scan output
+// VerificationPage.tsx — Landing page + live verification output
 // ============================================
 // Minimal black/white layout with purple accents.
 // Uses the unified verification pipeline (single SSE endpoint).
 //
 // Layout:
-//   1. SiteTopNav + hero header + ScanForm (in a Card)
+//   1. SiteTopNav + hero header + VerificationForm (in a Card)
 //   2. Feature cards grid
 //   3. Analysis output section (error, logs, token, claims, verification)
 
@@ -14,16 +14,16 @@ import { Card, CardContent } from "../components/ui/card";
 import { SiteSection } from "../components/navigation/siteSection";
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { FeatureCard } from "../features/landing/components/FeatureCard";
-import { ClaimVerification } from "../features/scan/components/ClaimVerification";
-import { DrainerWarning } from "../features/scan/components/DrainerWarning";
-import { NoSocialsNotice } from "../features/scan/components/NoSocialsNotice";
-import { ScanForm } from "../features/scan/components/ScanForm";
-import { ScanLogPanel } from "../features/scan/components/ScanLogPanel";
-import { TokenCard } from "../features/scan/components/TokenCard";
-import { TwitterClaims } from "../features/scan/components/TwitterClaims";
-import { useVerify } from "../features/scan/hooks/useVerify";
+import { ClaimVerification } from "../features/verification/components/ClaimVerification";
+import { DrainerWarning } from "../features/verification/components/DrainerWarning";
+import { NoSocialsNotice } from "../features/verification/components/NoSocialsNotice";
+import { VerificationForm } from "../features/verification/components/VerificationForm";
+import { VerificationLogPanel } from "../features/verification/components/VerificationLogPanel";
+import { TokenCard } from "../features/verification/components/TokenCard";
+import { TwitterClaims } from "../features/verification/components/TwitterClaims";
+import { useVerify } from "../features/verification/hooks/useVerify";
 
-export const ScanPage: React.FC = () => {
+export const VerificationPage: React.FC = () => {
   const { address, setAddress, forceRescan, setForceRescan, phase, loading, error, result, logs, handleSubmit } =
     useVerify();
 
@@ -50,7 +50,7 @@ export const ScanPage: React.FC = () => {
         <SiteTopNav activeSection={SiteSection.HOME} />
 
         <main id="main-content" className="flex-1">
-          <header className="mx-auto w-full max-w-7xl px-8 md:px-12 lg:px-16 pt-44 pb-20">
+          <header className="mx-auto w-full max-w-7xl px-8 pt-44 pb-20 md:px-12 lg:px-16">
             <div className="grid items-center gap-12 lg:grid-cols-2">
               <div className="text-center lg:text-left">
                 <div className="mb-8 inline-flex rounded-full border border-purple-500/50 bg-black px-3 py-1">
@@ -74,7 +74,7 @@ export const ScanPage: React.FC = () => {
 
               <Card id="analyse" className="border-white/20 bg-black">
                 <CardContent className="p-5">
-                  <ScanForm
+                  <VerificationForm
                     address={address}
                     loading={loading}
                     phase={phase}
@@ -86,14 +86,14 @@ export const ScanPage: React.FC = () => {
 
                   <div className="mt-4 flex justify-between px-1 text-sm tracking-tight text-white/45 uppercase">
                     <span>Security Rating: Stable</span>
-                    <span>{phase === "done" && !loading ? "Scan Complete" : "Ready to Analyse"}</span>
+                    <span>{phase === "done" && !loading ? "Verification Complete" : "Ready to Analyse"}</span>
                   </div>
                 </CardContent>
               </Card>
             </div>
           </header>
 
-          <section className="mx-auto w-full max-w-7xl px-8 md:px-12 lg:px-16 pb-24">
+          <section className="mx-auto w-full max-w-7xl px-8 pb-24 md:px-12 lg:px-16">
             <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
               <FeatureCard
                 title="Contract Audit"
@@ -140,12 +140,10 @@ export const ScanPage: React.FC = () => {
               )}
 
               {/* Unified log panel — streams SSE logs from all pipeline stages */}
-              <ScanLogPanel logs={logs} loading={loading} phase={phase} />
+              <VerificationLogPanel logs={logs} loading={loading} phase={phase} />
 
               {/* Token metadata card with domain classification badge */}
-              {result?.tokenResult && (
-                <TokenCard token={result.tokenResult} domainCheck={result.domainCheckResult} />
-              )}
+              {result?.tokenResult && <TokenCard token={result.tokenResult} domainCheck={result.domainCheckResult} />}
 
               {/* Extracted Twitter claims */}
               {result?.twitterResult && <TwitterClaims twitter={result.twitterResult} />}
@@ -172,8 +170,8 @@ export const ScanPage: React.FC = () => {
 
         <footer className="mt-auto border-t border-white/15 px-6 py-8">
           <div
-            className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-sm
-              tracking-widest text-white/45 uppercase md:flex-row"
+            className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-sm tracking-widest
+              text-white/45 uppercase md:flex-row"
           >
             <span>&copy; 2026 Qualty. All rights reserved.</span>
             <div className="flex items-center gap-8">
