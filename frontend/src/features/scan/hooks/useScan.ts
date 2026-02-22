@@ -155,9 +155,16 @@ export const useScan = (): UseScanResult => {
     }));
 
     try {
-      const verifyResult = await createVerification(website, claimInstructions, (message) => {
-        appendLog(message);
-      });
+      // Pass the token address (trimmedAddress) so the browser agent's swap_tokens
+      // tool can default to the scanned token when acquiring tokens for verification.
+      const verifyResult = await createVerification(
+        website,
+        claimInstructions,
+        (message) => {
+          appendLog(message);
+        },
+        trimmedAddress,
+      );
 
       // If the browser agent returned an error with no verification data, throw
       if (verifyResult.error && !verifyResult.verification) {

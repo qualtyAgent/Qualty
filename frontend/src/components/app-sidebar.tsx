@@ -148,7 +148,7 @@ const data = {
   ],
 }
 
-export function AppSidebar({ ...props }: ComponentProps<typeof Sidebar>) {
+export function AppSidebar({ ...props }: ComponentProps<typeof Sidebar>): JSX.Element {
   return (
     <Sidebar {...props}>
       <SidebarHeader>
