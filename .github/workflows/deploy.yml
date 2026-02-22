@@ -50,11 +50,17 @@ jobs:
           VITE_SITE_MODE: coming-soon
         run: npm run build
 
-      # 5. Configure Pages (reads from the uploaded artifact)
+      # 5. Copy index.html → 404.html so GitHub Pages serves the SPA
+      #    for any route (e.g. /docs). Without this, refreshing or
+      #    navigating directly to a non-root route returns a real 404.
+      - name: Add SPA fallback
+        run: cp frontend/dist/index.html frontend/dist/404.html
+
+      # 6. Configure Pages (reads from the uploaded artifact)
       - name: Setup Pages
         uses: actions/configure-pages@v4
 
-      # 6. Upload the built frontend/dist/ folder as a Pages artifact
+      # 7. Upload the built frontend/dist/ folder as a Pages artifact
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

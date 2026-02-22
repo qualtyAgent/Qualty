@@ -1,3 +1,5 @@
+import React from "react";
+
 // ============================================
 // NoSocialsNotice.tsx — "No socials found" display card
 // ============================================
@@ -7,7 +9,6 @@
 //
 // Also shown when the token has no socials at all (no Twitter, no Telegram).
 
-import React from "react";
 
 // ============================================
 // Props — accepts the token so we can check which socials are missing
@@ -34,7 +35,7 @@ const LinkOffIcon: React.FC = () => (
     strokeWidth="1.5"
     strokeLinecap="round"
     strokeLinejoin="round"
-    className="text-gray-500"
+    className="text-purple-300"
   >
     {/* Left half of a chain link */}
     <path d="M9 17H7A5 5 0 0 1 7 7" />
@@ -54,10 +55,12 @@ export const NoSocialsNotice: React.FC<NoSocialsNoticeProps> = ({ hasTwitter, ha
   const noSocialsAtAll = !hasTwitter && !hasTelegram;
 
   return (
-    <div className="bg-surface-2 animate-fade-in mt-3 rounded-2xl border border-white/8 p-6">
+    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/12 p-6">
       <div className="flex flex-col items-center text-center">
         {/* Icon container — subtle circular background */}
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/5">
+        <div
+          className="mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-purple-500/35 bg-black"
+        >
           <LinkOffIcon />
         </div>
 
@@ -67,7 +70,7 @@ export const NoSocialsNotice: React.FC<NoSocialsNoticeProps> = ({ hasTwitter, ha
         </h3>
 
         {/* Description — why it matters and what was skipped */}
-        <p className="max-w-sm text-[13px] leading-relaxed text-gray-500">
+        <p className="max-w-sm text-[13px] leading-relaxed text-white/55">
           {noSocialsAtAll
             ? "This token has no linked social accounts. Claim extraction and browser verification were skipped."
             : "This token has no linked X/Twitter account. Claim extraction and browser verification were skipped."}
@@ -77,14 +80,16 @@ export const NoSocialsNotice: React.FC<NoSocialsNoticeProps> = ({ hasTwitter, ha
         <div className="mt-3 flex gap-2">
           {!hasTwitter && (
             <span
-              className="rounded-full border border-white/6 bg-white/4 px-3 py-1 text-[11px] font-medium text-gray-500"
+              className="rounded-full border border-purple-500/35 bg-black px-3 py-1 text-[11px] font-medium
+                text-purple-300"
             >
               X / Twitter
             </span>
           )}
           {!hasTelegram && (
             <span
-              className="rounded-full border border-white/6 bg-white/4 px-3 py-1 text-[11px] font-medium text-gray-500"
+              className="rounded-full border border-purple-500/35 bg-black px-3 py-1 text-[11px] font-medium
+                text-purple-300"
             >
               Telegram
             </span>

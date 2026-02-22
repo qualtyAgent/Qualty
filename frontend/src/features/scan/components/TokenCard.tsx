@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import type { DomainCheckResult, Token } from "../api/types";
-import { cleanUrl, formatUsd, shortenAddress } from "../utils/string";
+import type { DomainCheckResult, Token } from "../../../api/types";
+import { cleanUrl, formatUsd, shortenAddress } from "../../../utils/string";
 import { DomainBadge } from "./DomainBadge";
 
 interface TokenCardProps {
@@ -74,8 +74,8 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck }) => {
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="bg-surface-3/60 rounded-md px-2 py-0.5 text-[11px] text-gray-400 transition-colors
-                  duration-150 hover:bg-white/8 hover:text-gray-200"
+                className="bg-surface-3/60 rounded-md px-2 py-0.5 text-[11px] text-gray-400 hover:bg-white/8
+                  hover:text-gray-200"
               >
                 {link.label}
               </a>

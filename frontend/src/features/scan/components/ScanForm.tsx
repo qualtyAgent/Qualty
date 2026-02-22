@@ -1,28 +1,35 @@
 // ============================================
-// ScanForm.tsx — Token address input form
+// ScanForm.tsx — Landing-style token CA input form
 // ============================================
-// Simple form with a monospace text input for the token contract address
-// and a submit button whose label reflects the current verification phase.
+// Main CTA for the product landing page. Uses shadcn Input/Button
+// for consistent styling. Passes the form submit event back to useVerify.
 
 import type { SubmitEventHandler } from "react";
 
-import type { VerifyPhase } from "../hooks/useVerify";
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { Label } from "../../../components/ui/label";
+import { Switch } from "../../../components/ui/switch";
+
+import type { VerificationPhase } from "../hooks/useVerify";
 
 interface ScanFormProps {
   address: string;
   loading: boolean;
-  phase: VerifyPhase;
+  phase: VerificationPhase;
   forceRescan: boolean;
   onForceRescanChange: (value: boolean) => void;
   onAddressChange: (value: string) => void;
   onSubmit: SubmitEventHandler<HTMLFormElement>;
 }
 
+const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
+
 // Map each phase to the button label shown during that phase
-const BUTTON_LABELS: Record<VerifyPhase, string> = {
-  idle: "Verify",
-  verifying: "Verifying...",
-  done: "Verify",
+const BUTTON_LABELS: Record<VerificationPhase, string> = {
+  idle: "Analyse",
+  verifying: "Analysing...",
+  done: "Analyse",
 };
 
 export const ScanForm: React.FC<ScanFormProps> = ({
@@ -35,45 +42,59 @@ export const ScanForm: React.FC<ScanFormProps> = ({
   onSubmit,
 }) => {
   return (
-    <div className="mb-8">
+    <div>
       {/* Main row: address input + submit button */}
-      <form onSubmit={onSubmit} className="flex gap-2">
-        {/* Token address input — monospace font for contract addresses */}
-        <input
-          type="text"
-          value={address}
-          onChange={(event) => onAddressChange(event.target.value)}
-          placeholder="Token contract address"
-          autoComplete="off"
-          spellCheck={false}
-          required
-          className="input-glow bg-surface-2 focus:border-brand/40 flex-1 rounded-xl border border-white/8 px-4 py-3
-            font-mono text-sm text-white placeholder-gray-500 transition-all duration-200 focus:outline-none"
-        />
+      <form onSubmit={onSubmit} className="flex flex-col gap-4 md:flex-row">
+        <div className="relative flex-1">
+          <label htmlFor={TOKEN_ADDRESS_FIELD_ID} className="sr-only">
+            Token contract address
+          </label>
+          <Input
+            id={TOKEN_ADDRESS_FIELD_ID}
+            name={TOKEN_ADDRESS_FIELD_ID}
+            type="text"
+            value={address}
+            onChange={(event) => onAddressChange(event.target.value)}
+            placeholder="Enter token CA (e.g. 0x... or 7n...)"
+            autoComplete="off"
+            spellCheck={false}
+            inputMode="text"
+            enterKeyHint="search"
+            required
+            className="h-14 w-full rounded-lg border border-white/20 bg-black px-6 font-mono text-sm text-white
+              shadow-none placeholder:text-white/45 focus:border-purple-500 focus:outline-none focus-visible:ring-0
+              focus-visible:ring-transparent"
+          />
+        </div>
 
-        {/* Submit button — disabled while verification is running */}
-        <button
+        <Button
           type="submit"
-          disabled={loading}
-          className="btn-glow bg-brand rounded-xl px-6 py-3 text-sm font-semibold text-white transition-all
-            duration-200 hover:brightness-110 disabled:cursor-not-allowed disabled:bg-white/6 disabled:text-gray-500
-            disabled:shadow-none"
+          disabled={loading || address.trim().length === 0}
+          className="landing-space-font h-14 min-w-40 cursor-pointer rounded-lg border border-purple-500 bg-black px-10
+            text-sm font-bold tracking-[0.18em] text-purple-300 uppercase hover:bg-purple-500 hover:text-white
+            disabled:cursor-not-allowed disabled:border-white/25 disabled:bg-black disabled:text-white/45"
         >
           {BUTTON_LABELS[phase]}
-        </button>
+        </Button>
       </form>
 
       {/* Force re-scan toggle — bypasses cache and re-runs all pipeline stages */}
-      <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs text-gray-400">
-        <input
-          type="checkbox"
+      <div className="mt-3 flex items-center gap-2">
+        <Switch
+          id="force-rescan"
+          size="sm"
           checked={forceRescan}
-          onChange={(event) => onForceRescanChange(event.target.checked)}
+          onCheckedChange={onForceRescanChange}
           disabled={loading}
-          className="accent-brand h-3.5 w-3.5 rounded"
+          className="data-[state=checked]:bg-purple-500"
         />
-        Force re-scan
-      </label>
+        <Label
+          htmlFor="force-rescan"
+          className="cursor-pointer text-[11px] font-normal tracking-wide text-white/45"
+        >
+          Force re-scan
+        </Label>
+      </div>
     </div>
   );
 };

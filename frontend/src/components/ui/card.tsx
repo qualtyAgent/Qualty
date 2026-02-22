@@ -1,16 +1,10 @@
-import type * as React from "react";
-
 import { cn } from "@/lib/utils";
 
 function Card({ className, ...props }: React.ComponentProps<"div">): React.ReactElement {
   return (
     <div
       data-slot="card"
-      className={cn(
-        "rounded-xl border border-white/15 bg-white/8 text-white backdrop-blur-2xl",
-        "shadow-[0_24px_80px_-32px_rgba(0,0,0,0.8)]",
-        className,
-      )}
+      className={cn("rounded-xl border border-white/15 bg-black text-white", className)}
       {...props}
     />
   );

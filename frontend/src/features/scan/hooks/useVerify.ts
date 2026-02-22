@@ -22,7 +22,7 @@ import type { VerificationPipelineResult } from "../../../api/types";
 // idle      → nothing running, form is enabled
 // verifying → SSE stream in progress
 // done      → stream finished (success or error)
-export type VerifyPhase = "idle" | "verifying" | "done";
+export type VerificationPhase = "idle" | "verifying" | "done";
 
 // ============================================
 // Hook return type
@@ -37,7 +37,7 @@ interface UseVerifyResponse {
   setForceRescan: (value: boolean) => void;
 
   // Pipeline state
-  phase: VerifyPhase;
+  phase: VerificationPhase;
   loading: boolean;
   error: string | null;
 
@@ -65,7 +65,7 @@ const getErrorMessage = (error: unknown): string => {
 export const useVerify = (): UseVerifyResponse => {
   const [address, setAddress] = useState("");
   const [forceRescan, setForceRescan] = useState(false);
-  const [phase, setPhase] = useState<VerifyPhase>("idle");
+  const [phase, setPhase] = useState<VerificationPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VerificationPipelineResult | null>(null);
   const [logs, setLogs] = useState<string[]>([]);

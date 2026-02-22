@@ -1,4 +1,4 @@
-import type { ClaimStatus, VerificationResult } from "../api/types";
+import type { ClaimStatus, VerificationResult } from "../../../api/types";
 
 interface ClaimVerificationProps {
   verification: VerificationResult;
@@ -8,35 +8,36 @@ interface ClaimVerificationProps {
 const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
   verified: {
     label: "Verified",
-    classes: "bg-green-500/10 text-green-400 border-green-500/20",
+    classes: "border-purple-500/35 bg-purple-500/10 text-purple-300",
   },
   larp: {
     label: "LARP",
-    classes: "bg-red-500/10 text-red-400 border-red-500/20",
+    classes: "border-white/25 bg-black text-white/80",
   },
   untestable: {
     label: "Untestable",
-    classes: "bg-blue-500/10 text-blue-300 border-blue-500/20",
+    classes: "border-white/20 bg-black text-white/70",
   },
   site_not_functioning: {
     label: "Website Not Functioning",
-    classes: "bg-red-500/12 text-red-300 border-red-500/30",
+    classes: "border-white/20 bg-black text-white/70",
   },
   inconclusive: {
     label: "Inconclusive",
-    classes: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+    classes: "border-purple-500/25 bg-purple-500/5 text-purple-200",
   },
 };
 
 export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, label }) => {
+  // Access run-level stats from the nested metadata object
   const { metadata } = verification;
   const timeStr = (metadata.totalTimeMs / 1000).toFixed(1) + "s";
-  const costStr = metadata.apiCost !== undefined ? `$${metadata.apiCost.toFixed(4)}` : null;
+  const costStr = metadata.apiCost != null ? `$${metadata.apiCost.toFixed(4)}` : null;
 
   return (
     <div className="bg-surface-2 mt-3 rounded-2xl border border-white/8 p-5">
       {verification.error && (
-        <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/8 p-2.5 text-[12px] text-amber-400">
+        <div className="mb-3 rounded-lg border border-purple-500/35 bg-purple-500/10 p-2.5 text-[12px] text-purple-200">
           {verification.error}
         </div>
       )}
@@ -51,7 +52,7 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
         <span className="text-[11px] text-gray-500">{metadata.stepsUsed} steps</span>
         <span className="text-[11px] text-gray-600">&middot;</span>
         <span className="text-[11px] text-gray-500">{timeStr}</span>
-        {metadata.llmCalls !== undefined && (
+        {metadata.llmCalls != null && (
           <>
             <span className="text-[11px] text-gray-600">&middot;</span>
             <span className="text-[11px] text-gray-500">{metadata.llmCalls} LLM calls</span>
@@ -80,10 +81,10 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
               {item.evidence && (
                 <p className="pl-15 text-[11px] leading-relaxed text-gray-500 italic">{item.evidence}</p>
               )}
-              {(item.reasonCode || item.confidence !== undefined || item.preconditionsMissing?.length) && (
+              {(item.reasonCode || item.confidence != null || item.preconditionsMissing?.length) && (
                 <div className="flex flex-wrap items-center gap-2 pl-15 text-[11px] text-gray-500">
                   {item.reasonCode && <span>Reason: {item.reasonCode}</span>}
-                  {item.confidence !== undefined && (
+                  {item.confidence != null && (
                     <>
                       {item.reasonCode && <span className="text-gray-600">&middot;</span>}
                       <span>Confidence: {(item.confidence * 100).toFixed(0)}%</span>
@@ -91,9 +92,7 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
                   )}
                   {item.preconditionsMissing?.length ? (
                     <>
-                      {(item.reasonCode || item.confidence !== undefined) && (
-                        <span className="text-gray-600">&middot;</span>
-                      )}
+                      {(item.reasonCode || item.confidence != null) && <span className="text-gray-600">&middot;</span>}
                       <span>Missing: {item.preconditionsMissing.join("; ")}</span>
                     </>
                   ) : null}

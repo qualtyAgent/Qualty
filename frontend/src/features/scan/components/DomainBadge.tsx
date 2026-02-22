@@ -1,4 +1,4 @@
-import type { DomainCheckResult } from "../api/types";
+import type { DomainCheckResult } from "../../../api/types";
 
 interface DomainBadgeProps {
   domainCheck: DomainCheckResult | null;
@@ -8,8 +8,8 @@ export const DomainBadge: React.FC<DomainBadgeProps> = ({ domainCheck }) => {
   if (!domainCheck) {
     return (
       <span
-        className="inline-block rounded border border-red-500/20 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium
-          text-red-400"
+        className="inline-block rounded border border-purple-500/35 bg-black px-1.5 py-0.5 text-[10px] font-medium
+          text-purple-300"
       >
         No Website
       </span>
@@ -20,8 +20,8 @@ export const DomainBadge: React.FC<DomainBadgeProps> = ({ domainCheck }) => {
     const isCustom = domainCheck.domainType === "custom";
 
     const colorClasses = isCustom
-      ? "bg-brand/10 text-brand border-brand/20"
-      : "bg-teal-500/10 text-teal-400 border-teal-500/20";
+      ? "border-purple-500/40 bg-purple-500/10 text-purple-300"
+      : "border-white/25 bg-black text-white/80";
 
     const label = isCustom ? "Custom Domain" : "Dev Platform";
 
@@ -34,8 +34,8 @@ export const DomainBadge: React.FC<DomainBadgeProps> = ({ domainCheck }) => {
 
   return (
     <span
-      className="inline-block rounded border border-red-500/20 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium
-        text-red-400"
+      className="inline-block rounded border border-white/25 bg-black px-1.5 py-0.5 text-[10px] font-medium
+        text-white/75"
     >
       {domainCheck.reason || "Rejected"}
     </span>
