@@ -6,17 +6,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 
-function readPositiveIntEnv(name: string, fallback: number): number {
-  const raw = Number.parseInt(process.env[name] || '', 10);
-  if (!Number.isFinite(raw) || raw <= 0) return fallback;
-  return raw;
-}
-
-function readBoundedFloatEnv(name: string, fallback: number, min = 0, max = 1): number {
-  const raw = Number.parseFloat(process.env[name] || '');
-  if (!Number.isFinite(raw)) return fallback;
-  return Math.min(max, Math.max(min, raw));
-}
+import { readBoundedFloatEnv, readPositiveIntEnv } from '../../utils/env';
 
 // --- Step budgets ---
 // Base steps every claim gets. The Investigator starts with this many turns.

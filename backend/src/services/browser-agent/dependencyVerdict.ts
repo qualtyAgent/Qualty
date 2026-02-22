@@ -8,13 +8,13 @@
 
 import { classifyClaimDataDependency, IngressKindHint } from './dataDependency';
 import { VLog } from './logger';
-import { ClaimReasonCode, ClaimType, ClaimVerification, EvidenceArtifact, VerifyClaim } from './types';
+import { ClaimReasonCode, ClaimType, ClaimVerdict, EvidenceArtifact, ExtractedClaim } from './types';
 
 export interface ClaimDependencyContext {
   index: number;
-  claim: VerifyClaim;
+  claim: ExtractedClaim;
   claimTypes: ClaimType[];
-  result: ClaimVerification;
+  result: ClaimVerdict;
   reasonCode: ClaimReasonCode;
   evidence: EvidenceArtifact[];
 }

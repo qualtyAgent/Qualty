@@ -24,12 +24,12 @@ import { VLog } from './logger';
 import {
   computeActivationState,
   EvidenceArtifact,
+  ExtractedClaim,
   InteractivityAnalysis,
   JudgeVerdict,
   Learning,
   OpusResponse,
   PreflightReport,
-  VerifyClaim,
 } from './types';
 
 // ============================================
@@ -313,7 +313,7 @@ export function parseJSON<T>(raw: string): T {
 // Call the Strategist agent to plan the investigation.
 // Returns a natural-language strategy string.
 export async function callStrategist(
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   screenshot: string,
   dom: string,
   preflight: PreflightReport,
@@ -418,7 +418,7 @@ export function isOutputExpected(passCondition: string): boolean {
 // outputExpected: true if the claim mentions output artifacts (Copy URL, generate, export).
 // authBlocked/authType: set by the auth gate detector when the feature requires login/wallet.
 export async function callJudge(
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   evidence: EvidenceArtifact[],
   screenshot: string,
   dom: string,
@@ -684,7 +684,7 @@ ${dom}${retryNote}`;
 // Call the Opus Advisor for creative problem-solving when the Investigator is stuck.
 // Returns an advisory response (Judge still makes the final call).
 export async function callOpusAdvisor(
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   evidence: EvidenceArtifact[],
   tried: string,
   stuckReason: string,

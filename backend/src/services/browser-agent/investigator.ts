@@ -43,7 +43,7 @@ import { VLog } from './logger';
 import { getBrowserAgentMetrics } from './metrics';
 import { executeTool } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
-import { ActivationState, computeActivationState, EvidenceArtifact, SnapshotResult, VerifyClaim } from './types';
+import { ActivationState, computeActivationState, EvidenceArtifact, ExtractedClaim, SnapshotResult } from './types';
 import { AuthType, detectAuthGate } from './utils/authGate';
 import { extractDOM } from './utils/domSummary';
 import {
@@ -142,7 +142,7 @@ function logResponseBlocksHuman(
 async function callOpusInputUnlock(
   page: Page,
   context: BrowserContext,
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   evidence: EvidenceArtifact[],
   gate: InputGateDetection,
   vlog: VLog,
@@ -616,7 +616,7 @@ function pruneMessages(messages: Anthropic.Messages.MessageParam[], stepLog: str
 export async function runInvestigatorLoop(
   page: Page,
   context: BrowserContext,
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   strategy: string,
   evidence: EvidenceArtifact[],
   maxSteps: number,

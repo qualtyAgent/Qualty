@@ -4,21 +4,23 @@ export interface TokenWebsite {
 }
 
 export interface Token {
+  // Core identity
   address: string;
   name: string;
   symbol: string;
-  image: string;
-  website: string;
-  websites: TokenWebsite[];
-  twitter?: string;
-  telegram?: string;
+
+  // Metadata
+  image?: string;
   marketCap: number;
   liquidity: number;
-  dexUrl: string;
+  dexUrl?: string;
+
+  // Websites
+  website?: string;
+  websites: TokenWebsite[];
+
+  // Socials
+  twitter?: string;
+  telegram?: string;
 }
 
-export interface Tier1Result {
-  passed: boolean;
-  domainType?: string;
-  reason?: string;
-}

@@ -4,7 +4,7 @@
 // Distinguishes claims that REQUIRE dataset ingress from claims that can be
 // evaluated structurally/read-only.
 
-import { ClaimType, VerifyClaim } from './types';
+import { ClaimType, ExtractedClaim } from './types';
 
 export type DatasetDependency = 'required' | 'optional' | 'none';
 export type IngressKindHint = 'ui_create' | 'api_write' | 'realtime_source' | 'unknown';
@@ -44,7 +44,7 @@ function dedupeHints(hints: IngressKindHint[]): IngressKindHint[] {
   return [...new Set(hints)];
 }
 
-export function classifyClaimDataDependency(claim: VerifyClaim, claimTypes: ClaimType[]): ClaimDataDependency {
+export function classifyClaimDataDependency(claim: ExtractedClaim, claimTypes: ClaimType[]): ClaimDataDependency {
   const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   const hints: IngressKindHint[] = [];
 

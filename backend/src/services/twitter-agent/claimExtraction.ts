@@ -1,27 +1,30 @@
-// ============================================
-// prompt.ts — LLM claim extraction via Claude Sonnet
-// ============================================
-// Contains the system prompt for extracting structured utility claims,
-// the message builder, and the function that calls Claude and parses
-// the response into validated ExtractedClaim objects.
+/**
+ * LLM claim extraction via Claude Sonnet.
+ *
+ * Contains the system prompt for extracting structured utility claims,
+ * the message builder, and the function that calls Claude and parses
+ * the response into validated ExtractedClaim objects.
+ */
 
-import { ExtractedClaim } from '../../types/twitter';
-import { anthropic, CLAIM_EXTRACTION_TEMPERATURE, LLM_TIMEOUT } from './config';
-import { ModelResult, RawClaim } from './types';
+import Anthropic from '@anthropic-ai/sdk';
+
+import { CLAIM_EXTRACTION_TEMPERATURE, LLM_TIMEOUT } from './config';
+import { ClaimExtractionResponseSchema, ClaimExtractionResult } from './types';
 import { withRetry } from './utils';
 
-// ============================================
-// System prompt for Claude
-// ============================================
-// This prompt tells Claude to extract ONLY live, usable features from
-// a crypto project's tweets. It returns structured JSON with claim text
-// and a pass condition for browser verification.
-//
-// Key rules:
-// - Only LIVE features (skip "coming soon", "roadmap", "planned")
-// - Each distinct product/tool gets its own claim (no umbrella claims)
-// - Max 3 claims — only core product features, ranked by importance
-// - Pass conditions start with "Pass if ..." and describe an observable outcome
+/**
+ * System prompt for Claude claim extraction.
+ *
+ * Tells Claude to extract ONLY live, usable features from a crypto project's
+ * tweets. Returns structured JSON with claim text and a pass condition for
+ * browser verification.
+ *
+ * Key rules:
+ * - Only LIVE features (skip "coming soon", "roadmap", "planned")
+ * - Each distinct product/tool gets its own claim (no umbrella claims)
+ * - Max 3 claims — only core product features, ranked by importance
+ * - Pass conditions start with "Pass if ..." and describe an observable outcome
+ */
 const SYSTEM_PROMPT = `\
 You extract concrete, already-live utility features from a crypto project's X/Twitter bio and recent tweets.
 
@@ -182,31 +185,53 @@ If tweets only describe future plans, ideas, or vague capabilities:
 Return:
 { "claims": [] }`;
 
-// ============================================
-// buildUserMessage — Format bio + tweets for the LLM
-// ============================================
-// Combines the account bio and all fetched tweets into a single string
-// that becomes the user message in the Claude API call.
-export function buildUserMessage(bio: string, tweets: string[]): string {
+/**
+ * Formats the account bio and tweets into a single user message for the LLM.
+ *
+ * Combines the bio and all fetched tweet texts into a numbered, human-readable
+ * string that becomes the user message in the Claude API call.
+ *
+ * @param bio    - Twitter account bio (may be undefined).
+ * @param tweets - Array of tweet text strings to include.
+ * @returns Formatted string ready to send as the user message.
+ */
+export const buildUserMessage = (bio: string | undefined, tweets: string[]): string => {
   const parts: string[] = [];
-  parts.push(`Bio: ${bio}`);
+
+  // Only include the bio line when we actually have one — an empty "Bio: "
+  // wastes tokens and adds ambiguity for the LLM.
+  if (bio) parts.push(`Bio: ${bio}`);
+
   // Number each tweet so the LLM can reference them if needed
   const tweetBlock = tweets.map((t, i) => `Tweet ${i + 1}: ${t}`).join('\n\n');
   if (tweetBlock) parts.push(`Recent tweets:\n${tweetBlock}`);
-  return parts.join('\n\n');
-}
 
-// ============================================
-// extractClaimsWithModel — Call Claude and parse the response
-// ============================================
-// Sends the user message to Claude Sonnet with the claim extraction prompt.
-// Parses the JSON response, validates each claim object, and returns
-// the validated claims plus token usage for cost tracking.
-//
-// On failure (timeout, parse error, etc.), returns empty claims with
-// zero usage — the pipeline continues gracefully without claims.
-export async function extractClaimsWithModel(model: string, userMessage: string): Promise<ModelResult> {
+  return parts.join('\n\n');
+};
+
+/**
+ * Calls Claude Sonnet to extract structured claims from a user message.
+ *
+ * Sends the user message with the claim extraction system prompt, parses
+ * the JSON response, validates each claim object, and returns the validated
+ * claims plus token usage for cost tracking.
+ *
+ * On failure (timeout, parse error, etc.), returns empty claims with
+ * zero usage — the pipeline continues gracefully without claims.
+ *
+ * @param model       - Claude model ID to use (e.g. `"claude-sonnet-4-5-20250929"`).
+ * @param userMessage - Formatted bio + tweets string from {@link buildUserMessage}.
+ * @returns Validated claims and token usage counts.
+ */
+export const extractClaimsWithModel = async (model: string, userMessage: string): Promise<ClaimExtractionResult> => {
+  // Hoisted so the catch block can report token usage when the API call
+  // succeeded but downstream parsing (JSON.parse, Zod) blew up.
+  let inputTokens = 0;
+  let outputTokens = 0;
+
   try {
+    const anthropicClient = new Anthropic();
+
     const response = await withRetry(async () => {
       // Set up a timeout — if Claude takes longer than LLM_TIMEOUT,
       // we reject the promise rather than waiting indefinitely.
@@ -217,7 +242,7 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
 
       try {
         return await Promise.race([
-          anthropic.messages.create({
+          anthropicClient.messages.create({
             model,
             max_tokens: 2048,
             temperature: CLAIM_EXTRACTION_TEMPERATURE,
@@ -231,6 +256,11 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
       }
     }, `${model} extraction`);
 
+    // Capture token usage as soon as we have a response — if anything
+    // below throws, the catch block still reports the real cost.
+    inputTokens = response.usage.input_tokens;
+    outputTokens = response.usage.output_tokens;
+
     // Extract the text content from the response
     let text = response.content[0].type === 'text' ? response.content[0].text : '';
 
@@ -240,33 +270,23 @@ export async function extractClaimsWithModel(model: string, userMessage: string)
       .replace(/\n?```\s*$/i, '')
       .trim();
 
-    // Parse the JSON response
-    const parsed = JSON.parse(text) as { claims?: RawClaim[] };
-    const rawClaims: RawClaim[] = Array.isArray(parsed.claims) ? parsed.claims : [];
+    // Parse the JSON and validate with Zod. safeParse returns a discriminated
+    // union — on failure we log the issue and return empty claims rather than
+    // crashing, since malformed LLM output is a recoverable situation.
+    const result = ClaimExtractionResponseSchema.safeParse(JSON.parse(text));
 
-    // Validate each claim object has the required fields.
-    // If the LLM returns a malformed claim (missing fields), skip it
-    // rather than crashing downstream code that expects the full shape.
-    const claims: ExtractedClaim[] = rawClaims
-      .filter(
-        (c): c is RawClaim & { claim: string; passCondition: string } =>
-          !!c && typeof c.claim === 'string' && typeof c.passCondition === 'string',
-      )
-      .map((c) => ({
-        claim: c.claim,
-        passCondition: c.passCondition,
-      }));
+    if (!result.success) {
+      console.error(`[X] ${model} returned invalid JSON structure:`, result.error.message);
+      return { claims: [], inputTokens, outputTokens };
+    }
 
-    // Return claims plus actual token counts from the API response
-    return {
-      claims,
-      inputTokens: response.usage.input_tokens,
-      outputTokens: response.usage.output_tokens,
-    };
+    // Return validated claims plus actual token counts from the API response
+    return { claims: result.data.claims, inputTokens, outputTokens };
   } catch (err: any) {
     console.error(`[X] ${model} analysis failed:`, err.message);
-    // On failure, return zero usage — we still got billed for the input tokens
-    // but we can't know the exact count without a successful response
-    return { claims: [], inputTokens: 0, outputTokens: 0 };
+    // inputTokens/outputTokens stay 0 if the API call itself failed (timeout,
+    // network error), but reflect the real cost if parsing failed after a
+    // successful response.
+    return { claims: [], inputTokens, outputTokens };
   }
-}
+};

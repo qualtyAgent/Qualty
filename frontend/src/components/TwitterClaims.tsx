@@ -1,52 +1,32 @@
-import React, { useState } from "react";
+import { useState } from "react";
 
 import type { ClaimInstruction, CostBreakdown, TwitterAnalysis } from "../api/types";
 
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
-  // Optional: when provided, shows a "Send to Browser Agent" button that
-  // passes the structured claims (with pass conditions) to the browser verification UI.
-  onSendToAgent?: (claims: ClaimInstruction[], website: string) => void;
-  // The token's website URL — needed to pre-fill the browser agent test form.
-  website?: string;
 }
 
-// Renders a list of structured claims. Each claim shows the feature name
-// and an expandable pass condition.
+// Renders a list of structured claims. Each claim shows the claim text
+// and the pass condition the browser agent will test against.
 const ClaimList: React.FC<{ claims: ClaimInstruction[] }> = ({ claims }) => {
-  // Track which claim's pass condition is expanded (null = all collapsed)
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
-
   if (!claims || claims.length === 0) {
     return <p className="text-[13px] text-gray-500 italic">No concrete claims found</p>;
   }
 
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="flex flex-col gap-3">
       {claims.map((c, i) => (
-        <li key={i} className="flex flex-col gap-0.5">
-          {/* Claim header row: bullet + claim text */}
+        <li key={i} className="flex flex-col gap-1">
+          {/* Claim text with bullet */}
           <div className="flex items-start gap-2 text-[13px] leading-relaxed text-gray-300">
             <span className="bg-brand mt-1.75 h-1.5 w-1.5 shrink-0 rounded-full" />
             <span className="flex-1">{c.claim}</span>
-            {/* Toggle to show/hide the verification test instruction */}
-            <button
-              onClick={() => setExpandedIdx(expandedIdx === i ? null : i)}
-              className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-gray-600 transition-colors
-                hover:bg-white/5 hover:text-gray-400"
-            >
-              {expandedIdx === i ? "hide" : "test"}
-            </button>
           </div>
-          {/* Expanded pass condition */}
-          {expandedIdx === i && (
-            <p
-              className="bg-surface-3/40 mt-1 ml-3.5 rounded-lg px-3 py-2 text-[11px] leading-relaxed text-gray-500
-                italic"
-            >
-              {c.passCondition}
-            </p>
-          )}
+          {/* Pass condition — what the browser agent checks */}
+          <p className="ml-3.5 text-[11px] leading-relaxed text-gray-500">
+            <span className="text-gray-600">Pass if: </span>
+            {c.passCondition}
+          </p>
         </li>
       ))}
     </ul>
@@ -70,14 +50,12 @@ const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
   </div>
 );
 
-export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToAgent, website }) => {
+export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
   const [showTweets, setShowTweets] = useState(false);
-  // Track which copy button was recently clicked (for visual feedback)
-  const [copied, setCopied] = useState<"json" | "text" | false>(false);
 
   // Format follower count as "12.3K" or raw number if under 1000
-  const followersStr =
-    twitter.followers >= 1000 ? (twitter.followers / 1000).toFixed(1) + "K" : String(twitter.followers);
+  const { followers } = twitter.profile;
+  const followersStr = followers ? (followers >= 1000 ? (followers / 1000).toFixed(1) + "K" : String(followers)) : null;
 
   // Check if we have any tweets to show
   const hasTweets = twitter.tweetsUsed && twitter.tweetsUsed.length > 0;
@@ -88,8 +66,8 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
       {/* Header: section title + handle + follower count */}
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-white">X Claims</span>
-        <span className="text-brand text-[13px]">@{twitter.handle}</span>
-        <span className="text-[11px] text-gray-500">{followersStr} followers</span>
+        <span className="text-brand text-[13px]">@{twitter.profile.handle}</span>
+        {followersStr && <span className="text-[11px] text-gray-500">{followersStr} followers</span>}
       </div>
 
       {/* Cost breakdown */}
@@ -100,51 +78,6 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
       )}
 
       <ClaimList claims={twitter.claims} />
-
-      {/* Action buttons: copy claims (plain text or JSON) + send to browser agent test UI */}
-      {twitter.claims.length > 0 && (
-        <div className="mt-3 flex gap-2">
-          {/* Copy claims as plain text — one per line, paste-friendly for the test textarea */}
-          <button
-            onClick={() => {
-              const lines = twitter.claims.map((c) => c.passCondition);
-              navigator.clipboard.writeText(lines.join("\n"));
-              setCopied("text");
-              setTimeout(() => setCopied(false), 2000);
-            }}
-            className="bg-surface-2 rounded-lg border border-white/8 px-3 py-1.5 text-[11px] text-gray-500
-              transition-colors hover:bg-white/6 hover:text-gray-400"
-          >
-            {copied === "text" ? "Copied!" : "Copy Claims"}
-          </button>
-
-          {/* Copy the claims as JSON — formatted for the browser verification endpoint */}
-          <button
-            onClick={() => {
-              navigator.clipboard.writeText(JSON.stringify(twitter.claims, null, 2));
-              setCopied("json");
-              setTimeout(() => setCopied(false), 2000);
-            }}
-            className="bg-surface-2 rounded-lg border border-white/8 px-3 py-1.5 text-[11px] text-gray-500
-              transition-colors hover:bg-white/6 hover:text-gray-400"
-          >
-            {copied === "json" ? "Copied!" : "Copy JSON"}
-          </button>
-
-          {/* Send claims + website URL to the browser agent test UI */}
-          {onSendToAgent && website && (
-            <button
-              onClick={() => {
-                onSendToAgent(twitter.claims, website);
-              }}
-              className="bg-brand rounded-lg px-3 py-1.5 text-[11px] font-medium text-white transition-colors
-                hover:brightness-110"
-            >
-              Send to Browser Agent
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Collapsible section showing the actual tweets sent to the LLM */}
       {hasTweets && (

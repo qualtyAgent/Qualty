@@ -1,5 +1,3 @@
-import React from "react";
-
 import type { ClaimStatus, VerificationResult } from "../api/types";
 
 interface ClaimVerificationProps {
@@ -31,8 +29,9 @@ const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
 };
 
 export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, label }) => {
-  const timeStr = (verification.totalTimeMs / 1000).toFixed(1) + "s";
-  const costStr = verification.apiCost != null ? `$${verification.apiCost.toFixed(4)}` : null;
+  const { metadata } = verification;
+  const timeStr = (metadata.totalTimeMs / 1000).toFixed(1) + "s";
+  const costStr = metadata.apiCost !== undefined ? `$${metadata.apiCost.toFixed(4)}` : null;
 
   return (
     <div className="bg-surface-2 mt-3 rounded-2xl border border-white/8 p-5">
@@ -49,13 +48,13 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
           </span>
         )}
         <span className="text-sm font-semibold text-white">Claim Verification</span>
-        <span className="text-[11px] text-gray-500">{verification.stepsUsed} steps</span>
+        <span className="text-[11px] text-gray-500">{metadata.stepsUsed} steps</span>
         <span className="text-[11px] text-gray-600">&middot;</span>
         <span className="text-[11px] text-gray-500">{timeStr}</span>
-        {verification.llmCalls != null && (
+        {metadata.llmCalls !== undefined && (
           <>
             <span className="text-[11px] text-gray-600">&middot;</span>
-            <span className="text-[11px] text-gray-500">{verification.llmCalls} LLM calls</span>
+            <span className="text-[11px] text-gray-500">{metadata.llmCalls} LLM calls</span>
           </>
         )}
         {costStr && (
@@ -67,7 +66,7 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
       </div>
 
       <div className="flex flex-col gap-2.5">
-        {verification.verified.map((item, i) => {
+        {verification.verdicts.map((item, i) => {
           const config = STATUS_CONFIG[item.status];
 
           return (
@@ -81,10 +80,10 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
               {item.evidence && (
                 <p className="pl-15 text-[11px] leading-relaxed text-gray-500 italic">{item.evidence}</p>
               )}
-              {(item.reasonCode || item.confidence != null || item.preconditionsMissing?.length) && (
+              {(item.reasonCode || item.confidence !== undefined || item.preconditionsMissing?.length) && (
                 <div className="flex flex-wrap items-center gap-2 pl-15 text-[11px] text-gray-500">
                   {item.reasonCode && <span>Reason: {item.reasonCode}</span>}
-                  {item.confidence != null && (
+                  {item.confidence !== undefined && (
                     <>
                       {item.reasonCode && <span className="text-gray-600">&middot;</span>}
                       <span>Confidence: {(item.confidence * 100).toFixed(0)}%</span>
@@ -92,7 +91,9 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
                   )}
                   {item.preconditionsMissing?.length ? (
                     <>
-                      {(item.reasonCode || item.confidence != null) && <span className="text-gray-600">&middot;</span>}
+                      {(item.reasonCode || item.confidence !== undefined) && (
+                        <span className="text-gray-600">&middot;</span>
+                      )}
                       <span>Missing: {item.preconditionsMissing.join("; ")}</span>
                     </>
                   ) : null}

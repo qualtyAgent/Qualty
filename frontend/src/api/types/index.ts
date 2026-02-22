@@ -1,6 +1,5 @@
 export type { ClaimInstruction } from "./claim";
-export type { BrowserVerificationResult } from "./browser-verification";
-export type { CheckResult } from "./token-check";
-export type { Tier1Result, Token, TokenWebsite } from "./token";
-export type { CostBreakdown, TwitterAnalysis } from "./twitter";
-export type { ClaimStatus, ClaimVerification, VerificationResult } from "./verification";
+export type { Token, TokenWebsite } from "./token";
+export type { CostBreakdown, TwitterAnalysis, TwitterProfile } from "./twitter";
+export type { ClaimStatus, ClaimVerdict, VerificationResult } from "./verification";
+export type { CacheStatus, DomainCheckResult, DomainType, VerificationPipelineResult } from "./verification-pipeline";

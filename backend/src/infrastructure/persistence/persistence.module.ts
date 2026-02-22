@@ -4,9 +4,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DynamoDBService } from './dynamodb.service';
 import { ClaimEntity } from './entities/claim.entity';
 import { TokenEntity } from './entities/token.entity';
-import { ClaimsRepository } from './repositories/claims.repository';
-import { LearningsRepository } from './repositories/learnings.repository';
+import { VerificationEntity } from './entities/verification.entity';
+import { ClaimRepository } from './repositories/claim.repository';
+import { LearningRepository } from './repositories/learning.repository';
 import { TokenRepository } from './repositories/token.repository';
+import { VerificationRepository } from './repositories/verification.repository';
 import { buildTypeOrmModuleOptions } from './typeorm.config';
 
 @Module({
@@ -15,9 +17,9 @@ import { buildTypeOrmModuleOptions } from './typeorm.config';
     TypeOrmModule.forRootAsync({
       useFactory: () => buildTypeOrmModuleOptions(),
     }),
-    TypeOrmModule.forFeature([TokenEntity, ClaimEntity]),
+    TypeOrmModule.forFeature([TokenEntity, VerificationEntity, ClaimEntity]),
   ],
-  providers: [DynamoDBService, ClaimsRepository, LearningsRepository, TokenRepository],
-  exports: [ClaimsRepository, LearningsRepository, TokenRepository],
+  providers: [DynamoDBService, ClaimRepository, LearningRepository, TokenRepository, VerificationRepository],
+  exports: [ClaimRepository, LearningRepository, TokenRepository, VerificationRepository],
 })
 export class PersistenceModule {}
