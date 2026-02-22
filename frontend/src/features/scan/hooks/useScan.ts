@@ -1,3 +1,5 @@
+import { useState, type FormEvent } from "react";
+
 // ============================================
 // useScan.ts — Unified scan pipeline hook
 // ============================================
@@ -9,7 +11,6 @@
 // If either is missing, Phase 2 is skipped with a reason string.
 // Results render progressively — token card + claims appear before verification.
 
-import React, { useState } from "react";
 
 import { checkToken, createVerification } from "../../../api";
 import type { CheckResult, VerificationResult } from "../../../api/types";
@@ -49,7 +50,7 @@ interface UseScanResult {
   logs: string[];
 
   // Actions
-  handleSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
+  handleSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 }
 
 // ============================================
@@ -80,7 +81,7 @@ export const useScan = (): UseScanResult => {
   // ============================================
   // handleSubmit — Run the full pipeline
   // ============================================
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
 
     const trimmedAddress = address.trim();

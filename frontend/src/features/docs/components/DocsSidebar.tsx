@@ -1,4 +1,5 @@
-import React from "react";
+import type { FC } from "react";
+
 
 import {
   Sidebar,
@@ -17,7 +18,7 @@ interface DocsSidebarProps {
   onNavigate: (slug: string) => void;
 }
 
-export const DocsSidebar: React.FC<DocsSidebarProps> = ({ currentSlug, onNavigate }) => {
+export const DocsSidebar: FC<DocsSidebarProps> = ({ currentSlug, onNavigate }) => {
   return (
     <Sidebar
       collapsible="none"

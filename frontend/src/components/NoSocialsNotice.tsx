@@ -1,3 +1,5 @@
+import type { FC } from "react";
+
 // ============================================
 // NoSocialsNotice.tsx — "No socials found" display card
 // ============================================
@@ -7,7 +9,6 @@
 //
 // Also shown when the token has no socials at all (no Twitter, no Telegram).
 
-import React from "react";
 
 // ============================================
 // Props — accepts the token so we can check which socials are missing
@@ -24,7 +25,7 @@ interface NoSocialsNoticeProps {
 // ============================================
 // Simple chain-link icon with a break in the middle to convey "no connection".
 // Kept as a local component so we don't need an icon library dependency.
-const LinkOffIcon: React.FC = () => (
+const LinkOffIcon: FC = () => (
   <svg
     width="24"
     height="24"
@@ -48,7 +49,7 @@ const LinkOffIcon: React.FC = () => (
 // ============================================
 // NoSocialsNotice — Main export
 // ============================================
-export const NoSocialsNotice: React.FC<NoSocialsNoticeProps> = ({ hasTwitter, hasTelegram }) => {
+export const NoSocialsNotice: FC<NoSocialsNoticeProps> = ({ hasTwitter, hasTelegram }) => {
   // Determine which socials are missing so we can tailor the message.
   // If BOTH are missing, say "no socials". If only Twitter is missing, be specific.
   const noSocialsAtAll = !hasTwitter && !hasTelegram;

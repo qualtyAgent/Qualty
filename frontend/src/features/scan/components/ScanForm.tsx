@@ -1,10 +1,11 @@
+import type { FC, FormEvent } from "react";
+
 // ============================================
 // ScanForm.tsx — Token address input form
 // ============================================
 // Simple form with a monospace text input for the token contract address
 // and a submit button whose label reflects the current scan phase.
 
-import React from "react";
 
 import type { ScanPhase } from "../hooks/useScan";
 
@@ -13,7 +14,7 @@ interface ScanFormProps {
   loading: boolean;
   phase: ScanPhase;
   onAddressChange: (value: string) => void;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 }
 
 // Map each phase to the button label shown during that phase
@@ -24,7 +25,7 @@ const BUTTON_LABELS: Record<ScanPhase, string> = {
   done: "Scan",
 };
 
-export const ScanForm: React.FC<ScanFormProps> = ({ address, loading, phase, onAddressChange, onSubmit }) => {
+export const ScanForm: FC<ScanFormProps> = ({ address, loading, phase, onAddressChange, onSubmit }) => {
   return (
     <form onSubmit={onSubmit} className="mb-8 flex gap-2">
       {/* Token address input — monospace font for contract addresses */}

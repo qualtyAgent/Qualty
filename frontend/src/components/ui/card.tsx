@@ -1,8 +1,9 @@
-import type * as React from "react";
+import type { ReactElement, ComponentProps } from "react";
+
 
 import { cn } from "@/lib/utils";
 
-function Card({ className, ...props }: React.ComponentProps<"div">): React.ReactElement {
+function Card({ className, ...props }: ComponentProps<"div">): ReactElement {
   return (
     <div
       data-slot="card"
@@ -16,11 +17,11 @@ function Card({ className, ...props }: React.ComponentProps<"div">): React.React
   );
 }
 
-function CardHeader({ className, ...props }: React.ComponentProps<"div">): React.ReactElement {
+function CardHeader({ className, ...props }: ComponentProps<"div">): ReactElement {
   return <div data-slot="card-header" className={cn("flex flex-col gap-2 p-6", className)} {...props} />;
 }
 
-function CardTitle({ className, ...props }: React.ComponentProps<"h2">): React.ReactElement {
+function CardTitle({ className, ...props }: ComponentProps<"h2">): ReactElement {
   return (
     <h2
       data-slot="card-title"
@@ -33,11 +34,11 @@ function CardTitle({ className, ...props }: React.ComponentProps<"h2">): React.R
   );
 }
 
-function CardDescription({ className, ...props }: React.ComponentProps<"p">): React.ReactElement {
+function CardDescription({ className, ...props }: ComponentProps<"p">): ReactElement {
   return <p data-slot="card-description" className={cn("text-sm text-white/70", className)} {...props} />;
 }
 
-function CardContent({ className, ...props }: React.ComponentProps<"div">): React.ReactElement {
+function CardContent({ className, ...props }: ComponentProps<"div">): ReactElement {
   return <div data-slot="card-content" className={cn("px-6 pb-6", className)} {...props} />;
 }
 

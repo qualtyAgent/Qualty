@@ -1,10 +1,11 @@
+import type { FC } from "react";
+
 // ============================================
 // ScanPage.tsx — Landing page + live scan output
 // ============================================
 // Minimal black/white layout with purple accents.
 // Preserves the existing scan pipeline and route structure.
 
-import React from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
@@ -19,7 +20,7 @@ import { TokenCard } from "../features/scan/components/TokenCard";
 import { TwitterClaims } from "../features/scan/components/TwitterClaims";
 import { useScan } from "../features/scan/hooks/useScan";
 
-export const ScanPage: React.FC = () => {
+export const ScanPage: FC = () => {
   const { address, setAddress, phase, loading, error, checkResult, verification, skipReason, logs, handleSubmit } =
     useScan();
 

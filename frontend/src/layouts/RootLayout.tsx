@@ -1,9 +1,9 @@
-import { Outlet } from "@tanstack/react-router";
-import React from "react";
+import type { FC } from "react";
+
 
 import { isComingSoonMode } from "../constants/site";
 
-export const RootLayout: React.FC = () => {
+export const RootLayout: FC = () => {
   if (isComingSoonMode) {
     return (
       <div className="bg-surface-0 min-h-screen text-white">

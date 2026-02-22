@@ -1,3 +1,5 @@
+import { StrictMode } from "react";
+
 // ============================================
 // main.tsx — React app entry point
 // ============================================
@@ -9,8 +11,6 @@
 // problems (like deprecated APIs or side effects). It doesn't affect
 // the production build at all.
 
-import { RouterProvider } from "@tanstack/react-router";
-import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { router } from "./router";

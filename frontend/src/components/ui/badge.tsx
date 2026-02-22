@@ -1,5 +1,5 @@
-import { cva, type VariantProps } from "class-variance-authority";
-import type * as React from "react";
+import type { ReactElement, ComponentProps } from "react";
+
 
 import { cn } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ function Badge({
   className,
   variant,
   ...props
-}: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>): React.ReactElement {
+}: ComponentProps<"span"> & VariantProps<typeof badgeVariants>): ReactElement {
   return <span data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />;
 }
 
