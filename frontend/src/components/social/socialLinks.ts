@@ -10,6 +10,6 @@ export const SOCIAL_LINKS: SocialLinkConfig[] = [
     href: "https://x.com/qualty_agent",
     label: "X (Twitter)",
     iconSrc: "/icons/x.svg",
-    iconClassName: "h-[14px] w-[14px]",
+    iconClassName: "h-3 w-3",
   },
 ];

@@ -24,7 +24,12 @@ export const DocsSidebar: React.FC<DocsSidebarProps> = ({ currentSlug, onNavigat
         lg:flex xl:w-77.5!"
     >
       <SidebarContent className="custom-scrollbar h-full overflow-y-auto px-2 pt-8 pb-6">
-        <p className="site-subheader-font mb-3 px-2 text-[10px] font-semibold tracking-[0.14em] text-white/55 uppercase">
+        <p
+          className={cn(
+            "site-subheader-font mb-3 px-2 text-[10px] font-semibold",
+            "tracking-[0.14em] text-white/55 uppercase",
+          )}
+        >
           Documentation
         </p>
 
