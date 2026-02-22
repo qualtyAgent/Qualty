@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import React from "react";
 
 // ============================================
 // ScanPage.tsx — Landing page + live scan output
@@ -20,7 +20,7 @@ import { TokenCard } from "../features/scan/components/TokenCard";
 import { TwitterClaims } from "../features/scan/components/TwitterClaims";
 import { useScan } from "../features/scan/hooks/useScan";
 
-export const ScanPage: FC = () => {
+export const ScanPage: React.FC = () => {
   const { address, setAddress, phase, loading, error, checkResult, verification, skipReason, logs, handleSubmit } =
     useScan();
 

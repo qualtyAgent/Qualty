@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import React from "react";
 
 import { ArrowRight, CircleAlert } from "lucide-react";
 
@@ -37,7 +37,7 @@ interface DocsJumpButtonProps {
   onClick: () => void;
 }
 
-const DocsJumpButton: FC<DocsJumpButtonProps> = ({ label, title, onClick }) => {
+const DocsJumpButton: React.FC<DocsJumpButtonProps> = ({ label, title, onClick }) => {
   return (
     <button
       type="button"
@@ -59,7 +59,7 @@ interface WhatIsQualtyContentProps {
   onNavigate: (slug: string) => void;
 }
 
-const WhatIsQualtyContent: FC<WhatIsQualtyContentProps> = ({ onNavigate }) => {
+const WhatIsQualtyContent: React.FC<WhatIsQualtyContentProps> = ({ onNavigate }) => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>Qualty is the browser-native verification and QA agent for crypto utility products.</p>
@@ -96,7 +96,7 @@ const WhatIsQualtyContent: FC<WhatIsQualtyContentProps> = ({ onNavigate }) => {
   );
 };
 
-const VerificationContent: FC = () => {
+const VerificationContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-6 text-[15px] leading-[1.72] text-white/84">
       <p>
@@ -135,7 +135,7 @@ const VerificationContent: FC = () => {
   );
 };
 
-const ResultsContent: FC = () => {
+const ResultsContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
@@ -216,7 +216,7 @@ const ResultsContent: FC = () => {
   );
 };
 
-const AccuracyContent: FC = () => {
+const AccuracyContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>Qualty stores completed verification reports in our database.</p>
@@ -255,7 +255,7 @@ const AccuracyContent: FC = () => {
   );
 };
 
-const ClaimsExtractionContent: FC = () => {
+const ClaimsExtractionContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>Claims extraction is a structured LLM pipeline, not keyword scraping.</p>
@@ -298,7 +298,7 @@ const ClaimsExtractionContent: FC = () => {
   );
 };
 
-const BrowserAgentContent: FC = () => {
+const BrowserAgentContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>The Browser Agent is Qualty&apos;s core execution engine.</p>
@@ -382,7 +382,7 @@ const BrowserAgentContent: FC = () => {
   );
 };
 
-const LearningsContent: FC = () => {
+const LearningsContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
@@ -420,7 +420,7 @@ const LearningsContent: FC = () => {
   );
 };
 
-const FeaturesContent: FC = () => {
+const FeaturesContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
@@ -500,7 +500,7 @@ const FeaturesContent: FC = () => {
   );
 };
 
-const QualtyMonitorContent: FC = () => {
+const QualtyMonitorContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>The next major step is Qualty Monitor, a continuous verification feed for newly launched utility tokens.</p>
@@ -540,7 +540,7 @@ const QualtyMonitorContent: FC = () => {
   );
 };
 
-const QualtySuiteContent: FC = () => {
+const QualtySuiteContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
@@ -572,7 +572,7 @@ const QualtySuiteContent: FC = () => {
   );
 };
 
-const QualityAssuranceContent: FC = () => {
+const QualityAssuranceContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 pb-12 text-[15px] leading-[1.72] text-white/84">
       <p>
@@ -612,7 +612,7 @@ const QualityAssuranceContent: FC = () => {
   );
 };
 
-const DOC_CONTENT_COMPONENTS: Record<string, FC> = {
+const DOC_CONTENT_COMPONENTS: Record<string, React.FC> = {
   verification: VerificationContent,
   results: ResultsContent,
   accuracy: AccuracyContent,
@@ -625,7 +625,7 @@ const DOC_CONTENT_COMPONENTS: Record<string, FC> = {
   "quality-assurance": QualityAssuranceContent,
 };
 
-export const DocsContentArea: FC<DocsContentAreaProps> = ({ page, onNavigate }) => {
+export const DocsContentArea: React.FC<DocsContentAreaProps> = ({ page, onNavigate }) => {
   const sectionLabel = getSectionLabel(page.id);
   const PageContent = DOC_CONTENT_COMPONENTS[page.id];
 

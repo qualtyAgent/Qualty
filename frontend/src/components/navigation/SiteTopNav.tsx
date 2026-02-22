@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import React from "react";
 
 import { Link } from "@tanstack/react-router";
 
@@ -18,7 +18,7 @@ interface SiteTopNavProps {
 const navItemClass =
   "site-body-font text-[10px] tracking-[0.2em] uppercase transition-colors hover:text-purple-300";
 
-export const SiteTopNav: FC<SiteTopNavProps> = ({ activeSection, ctaLabel, ctaHref }) => {
+export const SiteTopNav: React.FC<SiteTopNavProps> = ({ activeSection, ctaLabel, ctaHref }) => {
   return (
     <nav className="fixed top-0 left-0 z-40 w-full border-b border-white/15 bg-black/95 backdrop-blur">
       <div className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-6">

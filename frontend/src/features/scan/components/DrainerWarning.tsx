@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import React from "react";
 
 // ============================================
 // DrainerWarning.tsx — Prominent drainer alert card
@@ -38,7 +38,7 @@ const lamportsToSol = (lamports: number): string => {
 // DrainerWarning Component
 // ====================================================================
 
-export const DrainerWarning: FC<DrainerWarningProps> = ({ drainReport }) => {
+export const DrainerWarning: React.FC<DrainerWarningProps> = ({ drainReport }) => {
   // Pre-compute SOL values from lamports for display
   const startingSol = lamportsToSol(drainReport.startingBalanceLamports);
   const endingSol = lamportsToSol(drainReport.endingBalanceLamports);

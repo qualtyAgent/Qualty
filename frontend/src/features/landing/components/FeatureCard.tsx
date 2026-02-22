@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import React from "react";
 
 
 import { Card, CardContent } from "../../../components/ui/card";
@@ -9,7 +9,7 @@ interface FeatureCardProps {
   index: number;
 }
 
-export const FeatureCard: FC<FeatureCardProps> = ({ title, description, index }) => (
+export const FeatureCard: React.FC<FeatureCardProps> = ({ title, description, index }) => (
   <Card className="border-white/15 bg-black">
     <CardContent className="p-8">
       <p className="mb-6 text-xl text-purple-400">0{index}</p>

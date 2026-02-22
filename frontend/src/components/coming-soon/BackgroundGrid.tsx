@@ -1,7 +1,7 @@
-import type { FC, ReactElement } from "react";
+import React from "react";
 
 
-export const BackgroundGrid: FC = (): ReactElement => {
+export const BackgroundGrid: React.FC = (): React.ReactElement => {
   return (
     <div
       aria-hidden="true"

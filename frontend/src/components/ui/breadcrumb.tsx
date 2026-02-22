@@ -1,15 +1,15 @@
-import type { ComponentProps, JSX } from "react";
+import * as React from "react"
 
 import { ChevronRight, MoreHorizontal } from "lucide-react"
 import { Slot } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-function Breadcrumb({ ...props }: ComponentProps<"nav">): JSX.Element {
+function Breadcrumb({ ...props }: React.ComponentProps<"nav">): React.JSX.Element {
   return <nav aria-label="breadcrumb" data-slot="breadcrumb" {...props} />
 }
 
-function BreadcrumbList({ className, ...props }: ComponentProps<"ol">): JSX.Element {
+function BreadcrumbList({ className, ...props }: React.ComponentProps<"ol">): React.JSX.Element {
   return (
     <ol
       data-slot="breadcrumb-list"
@@ -22,7 +22,7 @@ function BreadcrumbList({ className, ...props }: ComponentProps<"ol">): JSX.Elem
   )
 }
 
-function BreadcrumbItem({ className, ...props }: ComponentProps<"li">): JSX.Element {
+function BreadcrumbItem({ className, ...props }: React.ComponentProps<"li">): React.JSX.Element {
   return (
     <li
       data-slot="breadcrumb-item"
@@ -36,9 +36,9 @@ function BreadcrumbLink({
   asChild,
   className,
   ...props
-}: ComponentProps<"a"> & {
+}: React.ComponentProps<"a"> & {
   asChild?: boolean
-}): JSX.Element {
+}): React.JSX.Element {
   const Comp = asChild ? Slot.Root : "a"
 
   return (
@@ -50,7 +50,7 @@ function BreadcrumbLink({
   )
 }
 
-function BreadcrumbPage({ className, ...props }: ComponentProps<"span">): JSX.Element {
+function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">): React.JSX.Element {
   return (
     <span
       data-slot="breadcrumb-page"
@@ -67,7 +67,7 @@ function BreadcrumbSeparator({
   children,
   className,
   ...props
-}: ComponentProps<"li">): JSX.Element {
+}: React.ComponentProps<"li">): React.JSX.Element {
   return (
     <li
       data-slot="breadcrumb-separator"
@@ -84,7 +84,7 @@ function BreadcrumbSeparator({
 function BreadcrumbEllipsis({
   className,
   ...props
-}: ComponentProps<"span">): JSX.Element {
+}: React.ComponentProps<"span">): React.JSX.Element {
   return (
     <span
       data-slot="breadcrumb-ellipsis"

@@ -1,4 +1,4 @@
-import type { FC, FormEvent } from "react";
+import React from "react";
 
 // ============================================
 // ScanForm.tsx — Landing-style token CA input form
@@ -17,7 +17,7 @@ interface ScanFormProps {
   loading: boolean;
   phase: ScanPhase;
   onAddressChange: (value: string) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
 }
 
 const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
@@ -29,7 +29,7 @@ const BUTTON_LABELS: Record<ScanPhase, string> = {
   done: "Analyse",
 };
 
-export const ScanForm: FC<ScanFormProps> = ({ address, loading, phase, onAddressChange, onSubmit }) => {
+export const ScanForm: React.FC<ScanFormProps> = ({ address, loading, phase, onAddressChange, onSubmit }) => {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4 md:flex-row">
       <div className="relative flex-1">

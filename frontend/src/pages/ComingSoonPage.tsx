@@ -1,10 +1,10 @@
-import { useEffect, type FC } from "react";
+import React from "react";
 
 
 import { Button } from "../components/ui/button";
 
-export const ComingSoonPage: FC = () => {
-  useEffect(() => {
+export const ComingSoonPage: React.FC = () => {
+  React.useEffect(() => {
     const html = document.documentElement;
     const body = document.body;
 

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import React from "react";
 
 // ============================================
 // useScan.ts — Unified scan pipeline hook
@@ -50,7 +50,7 @@ interface UseScanResult {
   logs: string[];
 
   // Actions
-  handleSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  handleSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
 }
 
 // ============================================
@@ -65,13 +65,13 @@ const getErrorMessage = (error: unknown): string => {
 // useScan — Main export
 // ============================================
 export const useScan = (): UseScanResult => {
-  const [address, setAddress] = useState("");
-  const [phase, setPhase] = useState<ScanPhase>("idle");
-  const [error, setError] = useState<string | null>(null);
-  const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
-  const [verification, setVerification] = useState<VerificationResult | null>(null);
-  const [skipReason, setSkipReason] = useState<string | null>(null);
-  const [logs, setLogs] = useState<string[]>([]);
+  const [address, setAddress] = React.useState("");
+  const [phase, setPhase] = React.useState<ScanPhase>("idle");
+  const [error, setError] = React.useState<string | null>(null);
+  const [checkResult, setCheckResult] = React.useState<CheckResult | null>(null);
+  const [verification, setVerification] = React.useState<VerificationResult | null>(null);
+  const [skipReason, setSkipReason] = React.useState<string | null>(null);
+  const [logs, setLogs] = React.useState<string[]>([]);
 
   // Helper to append a single log line to the unified panel
   const appendLog = (message: string): void => {
@@ -81,7 +81,7 @@ export const useScan = (): UseScanResult => {
   // ============================================
   // handleSubmit — Run the full pipeline
   // ============================================
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
 
     const trimmedAddress = address.trim();

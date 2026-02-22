@@ -1,4 +1,4 @@
-import type { ComponentProps, JSX } from "react";
+import * as React from "react"
 
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 function TooltipProvider({
   delayDuration = 0,
   ...props
-}: ComponentProps<typeof TooltipPrimitive.Provider>): JSX.Element {
+}: React.ComponentProps<typeof TooltipPrimitive.Provider>): React.JSX.Element {
   return (
     <TooltipPrimitive.Provider
       data-slot="tooltip-provider"
@@ -19,13 +19,13 @@ function TooltipProvider({
 
 function Tooltip({
   ...props
-}: ComponentProps<typeof TooltipPrimitive.Root>): JSX.Element {
+}: React.ComponentProps<typeof TooltipPrimitive.Root>): React.JSX.Element {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
 function TooltipTrigger({
   ...props
-}: ComponentProps<typeof TooltipPrimitive.Trigger>): JSX.Element {
+}: React.ComponentProps<typeof TooltipPrimitive.Trigger>): React.JSX.Element {
   return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
 }
 
@@ -34,7 +34,7 @@ function TooltipContent({
   sideOffset = 0,
   children,
   ...props
-}: ComponentProps<typeof TooltipPrimitive.Content>): JSX.Element {
+}: React.ComponentProps<typeof TooltipPrimitive.Content>): React.JSX.Element {
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content

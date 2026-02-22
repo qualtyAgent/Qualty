@@ -1,4 +1,4 @@
-import { useState, type FC } from "react";
+import React from "react";
 
 
 import type { Tier1Result, Token } from "../../../api/types";
@@ -10,10 +10,10 @@ interface TokenCardProps {
   tier1: Tier1Result | null;
 }
 
-export const TokenCard: FC<TokenCardProps> = ({ token, tier1 }) => {
+export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
   // Track whether the token image failed to load.
   // When true, we show a symbol placeholder instead of a broken <img>.
-  const [imgError, setImgError] = useState(false);
+  const [imgError, setImgError] = React.useState(false);
 
   // Build the list of external links to display on the card
   const links: { href: string; label: string }[] = [];

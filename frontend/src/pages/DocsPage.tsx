@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, type FC } from "react";
+import React from "react";
 
 import { Menu } from "lucide-react";
 
@@ -14,10 +14,10 @@ import { cn } from "../lib/utils";
 
 const FALLBACK_PAGE_SLUG = "what-is-qualty";
 
-export const DocsPage: FC = () => {
-  const [currentSlug, setCurrentSlug] = useState(FALLBACK_PAGE_SLUG);
+export const DocsPage: React.FC = () => {
+  const [currentSlug, setCurrentSlug] = React.useState(FALLBACK_PAGE_SLUG);
 
-  useEffect(() => {
+  React.useEffect(() => {
     document.documentElement.classList.add("docs-no-overscroll");
     document.body.classList.add("docs-no-overscroll");
 
@@ -27,7 +27,7 @@ export const DocsPage: FC = () => {
     };
   }, []);
 
-  useEffect(() => {
+  React.useEffect(() => {
     const handleHashChange = (): void => {
       const hash = window.location.hash.replace("#", "");
       if (DOC_PAGES[hash]) {
@@ -43,14 +43,14 @@ export const DocsPage: FC = () => {
     };
   }, []);
 
-  const handleNavigate = useCallback((slug: string): void => {
+  const handleNavigate = React.useCallback((slug: string): void => {
     window.location.hash = slug;
     setCurrentSlug(slug);
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
   }, []);
 
-  const currentPage = useMemo(
+  const currentPage = React.useMemo(
     () => DOC_PAGES[currentSlug] ?? DOC_PAGES[FALLBACK_PAGE_SLUG],
     [currentSlug],
   );

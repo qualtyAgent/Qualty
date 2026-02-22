@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import React from "react";
 
 // ============================================
 // main.tsx — React app entry point
@@ -24,7 +24,7 @@ import "./index.css";
 // The "!" after getElementById tells TypeScript "I promise this element exists"
 // (called a non-null assertion). We know it exists because we put it in index.html.
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
+  <React.StrictMode>
     <RouterProvider router={router} />
-  </StrictMode>,
+  </React.StrictMode>,
 );

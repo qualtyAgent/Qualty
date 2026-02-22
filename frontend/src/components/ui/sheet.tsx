@@ -1,36 +1,36 @@
-import type { ComponentProps, JSX } from "react";
+import * as React from "react"
 
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-function Sheet({ ...props }: ComponentProps<typeof SheetPrimitive.Root>): JSX.Element {
+function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>): React.JSX.Element {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
 
 function SheetTrigger({
   ...props
-}: ComponentProps<typeof SheetPrimitive.Trigger>): JSX.Element {
+}: React.ComponentProps<typeof SheetPrimitive.Trigger>): React.JSX.Element {
   return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
 }
 
 function SheetClose({
   ...props
-}: ComponentProps<typeof SheetPrimitive.Close>): JSX.Element {
+}: React.ComponentProps<typeof SheetPrimitive.Close>): React.JSX.Element {
   return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
 }
 
 function SheetPortal({
   ...props
-}: ComponentProps<typeof SheetPrimitive.Portal>): JSX.Element {
+}: React.ComponentProps<typeof SheetPrimitive.Portal>): React.JSX.Element {
   return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
 }
 
 function SheetOverlay({
   className,
   ...props
-}: ComponentProps<typeof SheetPrimitive.Overlay>): JSX.Element {
+}: React.ComponentProps<typeof SheetPrimitive.Overlay>): React.JSX.Element {
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
@@ -51,10 +51,10 @@ function SheetContent({
   side = "right",
   showCloseButton = true,
   ...props
-}: ComponentProps<typeof SheetPrimitive.Content> & {
+}: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
-}): JSX.Element {
+}): React.JSX.Element {
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -114,7 +114,7 @@ function SheetContent({
   )
 }
 
-function SheetHeader({ className, ...props }: ComponentProps<"div">): JSX.Element {
+function SheetHeader({ className, ...props }: React.ComponentProps<"div">): React.JSX.Element {
   return (
     <div
       data-slot="sheet-header"
@@ -124,7 +124,7 @@ function SheetHeader({ className, ...props }: ComponentProps<"div">): JSX.Elemen
   )
 }
 
-function SheetFooter({ className, ...props }: ComponentProps<"div">): JSX.Element {
+function SheetFooter({ className, ...props }: React.ComponentProps<"div">): React.JSX.Element {
   return (
     <div
       data-slot="sheet-footer"
@@ -137,7 +137,7 @@ function SheetFooter({ className, ...props }: ComponentProps<"div">): JSX.Elemen
 function SheetTitle({
   className,
   ...props
-}: ComponentProps<typeof SheetPrimitive.Title>): JSX.Element {
+}: React.ComponentProps<typeof SheetPrimitive.Title>): React.JSX.Element {
   return (
     <SheetPrimitive.Title
       data-slot="sheet-title"
@@ -150,7 +150,7 @@ function SheetTitle({
 function SheetDescription({
   className,
   ...props
-}: ComponentProps<typeof SheetPrimitive.Description>): JSX.Element {
+}: React.ComponentProps<typeof SheetPrimitive.Description>): React.JSX.Element {
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"

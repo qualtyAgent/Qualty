@@ -1,4 +1,4 @@
-import type { ComponentProps, JSX } from "react";
+import * as React from "react"
 
 import { Separator as SeparatorPrimitive } from "radix-ui"
 
@@ -9,7 +9,7 @@ function Separator({
   orientation = "horizontal",
   decorative = true,
   ...props
-}: ComponentProps<typeof SeparatorPrimitive.Root>): JSX.Element {
+}: React.ComponentProps<typeof SeparatorPrimitive.Root>): React.JSX.Element {
   return (
     <SeparatorPrimitive.Root
       data-slot="separator"

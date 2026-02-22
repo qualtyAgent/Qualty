@@ -1,4 +1,4 @@
-import type { ReactElement, ComponentProps } from "react";
+import * as React from "react"
 
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
@@ -46,7 +46,7 @@ const buttonVariants = cva(buttonBase, {
   },
 });
 
-type ButtonProps = ComponentProps<"button"> &
+type ButtonProps = React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
   };
@@ -57,7 +57,7 @@ export function Button({
   size = "default",
   asChild = false,
   ...props
-}: ButtonProps): ReactElement {
+}: ButtonProps): React.ReactElement {
   const Comp = asChild ? Slot.Root : "button";
 
   return (

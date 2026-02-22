@@ -1,4 +1,4 @@
-import type { ComponentProps, JSX } from "react";
+import React from "react";
 
 
 import { SearchForm } from "@/components/search-form"
@@ -148,7 +148,7 @@ const data = {
   ],
 }
 
-export function AppSidebar({ ...props }: ComponentProps<typeof Sidebar>): JSX.Element {
+export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): React.JSX.Element {
   return (
     <Sidebar {...props}>
       <SidebarHeader>

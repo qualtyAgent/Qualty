@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import React from "react";
 
 
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
@@ -31,7 +31,7 @@ const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
   },
 };
 
-export const ClaimVerification: FC<ClaimVerificationProps> = ({ verification, label }) => {
+export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, label }) => {
   const timeStr = (verification.totalTimeMs / 1000).toFixed(1) + "s";
   const costStr = verification.apiCost != null ? `$${verification.apiCost.toFixed(4)}` : null;
 

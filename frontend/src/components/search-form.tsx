@@ -1,4 +1,4 @@
-import type { ComponentProps, JSX } from "react";
+import React from "react";
 
 import { Search } from "lucide-react"
 
@@ -9,7 +9,7 @@ import {
   SidebarInput,
 } from "@/components/ui/sidebar"
 
-export function SearchForm({ ...props }: ComponentProps<"form">): JSX.Element {
+export function SearchForm({ ...props }: React.ComponentProps<"form">): React.JSX.Element {
   return (
     <form {...props}>
       <SidebarGroup className="py-0">
