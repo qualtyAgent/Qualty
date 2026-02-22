@@ -9,7 +9,7 @@ import type { SubmitEventHandler } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { Switch } from "../../../components/ui/switch";
+import { Checkbox } from "../../../components/ui/checkbox";
 
 import type { VerificationPhase } from "../hooks/useVerify";
 
@@ -80,19 +80,15 @@ export const ScanForm: React.FC<ScanFormProps> = ({
 
       {/* Force re-scan toggle — bypasses cache and re-runs all pipeline stages */}
       <div className="mt-3 flex items-center gap-2">
-        <Switch
+        <Checkbox
           id="force-rescan"
-          size="sm"
           checked={forceRescan}
-          onCheckedChange={onForceRescanChange}
+          onCheckedChange={(checked) => onForceRescanChange(checked === true)}
           disabled={loading}
-          className="data-[state=checked]:bg-purple-500"
+          className="ml-1 data-[state=checked]:border-purple-500 data-[state=checked]:bg-purple-500"
         />
-        <Label
-          htmlFor="force-rescan"
-          className="cursor-pointer text-[11px] font-normal tracking-wide text-white/45"
-        >
-          Force re-scan
+        <Label htmlFor="force-rescan" className="cursor-pointer text-sm font-normal tracking-wide text-white/45">
+          Force Reverify
         </Label>
       </div>
     </div>

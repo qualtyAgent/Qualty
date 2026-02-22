@@ -1,4 +1,4 @@
-import type { ClaimInstruction } from "./claim";
+import type { ExtractedClaim } from "./claim";
 
 export interface CostBreakdown {
   socialData: number;
@@ -14,7 +14,7 @@ export interface TwitterProfile {
 
 export interface TwitterAnalysis {
   profile: TwitterProfile;
-  claims: ClaimInstruction[];
+  claims: ExtractedClaim[];
   tweetsUsed?: string[];
   cost?: CostBreakdown;
 }

@@ -11,6 +11,7 @@
 
 import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
+import { SiteSection } from "../components/navigation/siteSection";
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { FeatureCard } from "../features/landing/components/FeatureCard";
 import { ClaimVerification } from "../features/scan/components/ClaimVerification";
@@ -46,10 +47,10 @@ export const ScanPage: React.FC = () => {
       </a>
 
       <div className="flex min-h-screen flex-col">
-        <SiteTopNav activeSection="scan" ctaLabel="Analyse" ctaHref="#analyse" />
+        <SiteTopNav activeSection={SiteSection.HOME} />
 
         <main id="main-content" className="flex-1">
-          <header className="mx-auto w-full max-w-7xl px-6 pt-44 pb-20">
+          <header className="mx-auto w-full max-w-7xl px-8 md:px-12 lg:px-16 pt-44 pb-20">
             <div className="grid items-center gap-12 lg:grid-cols-2">
               <div className="text-center lg:text-left">
                 <div className="mb-8 inline-flex rounded-full border border-purple-500/50 bg-black px-3 py-1">
@@ -83,7 +84,7 @@ export const ScanPage: React.FC = () => {
                     onSubmit={handleSubmit}
                   />
 
-                  <div className="mt-4 flex justify-between px-1 text-[10px] tracking-tight text-white/45 uppercase">
+                  <div className="mt-4 flex justify-between px-1 text-sm tracking-tight text-white/45 uppercase">
                     <span>Security Rating: Stable</span>
                     <span>{phase === "done" && !loading ? "Scan Complete" : "Ready to Analyse"}</span>
                   </div>
@@ -92,7 +93,7 @@ export const ScanPage: React.FC = () => {
             </div>
           </header>
 
-          <section className="mx-auto w-full max-w-7xl px-6 pb-24">
+          <section className="mx-auto w-full max-w-7xl px-8 md:px-12 lg:px-16 pb-24">
             <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
               <FeatureCard
                 title="Contract Audit"
@@ -113,7 +114,7 @@ export const ScanPage: React.FC = () => {
           </section>
 
           {hasOutput && (
-            <section id="analysis-output" className="mx-auto w-full max-w-5xl px-6 pb-24">
+            <section id="analysis-output" className="mx-auto w-full max-w-5xl px-8 pb-24 md:px-12">
               <div className="mb-4 flex items-center gap-2">
                 <h2 className="landing-space-font text-sm tracking-[0.2em] text-white/75 uppercase">Analysis Output</h2>
                 {phase === "done" && !loading && (
@@ -169,9 +170,9 @@ export const ScanPage: React.FC = () => {
           )}
         </main>
 
-        <footer className="mt-auto border-t border-white/15 px-6 py-10">
+        <footer className="mt-auto border-t border-white/15 px-6 py-8">
           <div
-            className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-[10px]
+            className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-sm
               tracking-widest text-white/45 uppercase md:flex-row"
           >
             <span>&copy; 2026 Qualty. All rights reserved.</span>

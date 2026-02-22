@@ -214,8 +214,9 @@ const AccuracyContent: React.FC = () => {
       </p>
 
       <p>
-        If you believe the report is outdated, you can use <span className="font-semibold text-white">Force Rerun</span>{" "}
-        to trigger a fresh verification pass against the project and get an updated report.
+        If you believe the report is outdated, you can use{" "}
+        <span className="font-semibold text-white">Force Reverify</span> to trigger a fresh verification pass against
+        the project and get an updated report.
       </p>
 
       <div className="h-px w-full bg-white/14" />

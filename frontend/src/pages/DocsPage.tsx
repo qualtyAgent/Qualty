@@ -1,11 +1,14 @@
 import { Menu } from "lucide-react";
 import { useState, useEffect, useMemo, useCallback } from "react";
 
+import { SiteSection } from "../components/navigation/siteSection";
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { Button } from "../components/ui/button";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "../components/ui/sheet";
-import { isComingSoonMode } from "../constants/site";
+import { SocialIconLink } from "../components/social/SocialIconLink";
+import { SOCIAL_LINKS } from "../components/social/socialLinks";
+import { Link } from "@tanstack/react-router";
 import { DocsContentArea } from "../features/docs/components/DocsContentArea";
 import { DocsSidebar } from "../features/docs/components/DocsSidebar";
 import { DOC_NAV, DOC_PAGES } from "../features/docs/constants";
@@ -61,7 +64,7 @@ export const DocsPage: React.FC = () => {
         Skip to documentation content
       </a>
 
-      <SiteTopNav activeSection="docs" ctaLabel="Analyse" ctaHref={isComingSoonMode ? "/" : "/#analyse"} />
+      <SiteTopNav activeSection={SiteSection.DOCS} />
 
       <div className="w-full pt-24 pb-0">
         <div className="border-b border-white/10 px-4 py-3 md:px-6 lg:hidden">
@@ -169,18 +172,18 @@ export const DocsPage: React.FC = () => {
 
       <footer className="border-t border-white/12 px-6 py-8">
         <div
-          className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-[10px]
-            tracking-widest text-white/45 uppercase md:flex-row"
+          className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-sm tracking-widest
+            text-white/45 uppercase md:flex-row"
         >
           <span>Qualty</span>
 
           <div className="flex items-center gap-7">
-            <a href={isComingSoonMode ? "/" : "/#analyse"} className="hover:text-purple-300">
-              Dashboard
-            </a>
-            <a href="https://x.com/qualty_agent" className="hover:text-purple-300">
-              X
-            </a>
+            <Link to="/" className="hover:text-purple-300">
+              Home
+            </Link>
+            {SOCIAL_LINKS.map((link) => (
+              <SocialIconLink key={link.href} {...link} />
+            ))}
           </div>
         </div>
       </footer>

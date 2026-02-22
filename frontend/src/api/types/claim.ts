@@ -1,4 +1,4 @@
-export interface ClaimInstruction {
+export interface ExtractedClaim {
   claim: string;
   passCondition: string;
 }
