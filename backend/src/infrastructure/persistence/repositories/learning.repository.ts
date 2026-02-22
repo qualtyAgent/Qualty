@@ -23,7 +23,7 @@ const SUCCESS_BOOST = 0.2;
 const FAILURE_DECAY = 0.3;
 
 @Injectable()
-export class LearningsRepository {
+export class LearningRepository {
   constructor(private readonly dynamo: DynamoDBService) {}
 
   /**

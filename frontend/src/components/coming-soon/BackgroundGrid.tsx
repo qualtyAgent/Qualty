@@ -1,6 +1,3 @@
-import React from "react";
-
-
 export const BackgroundGrid: React.FC = (): React.ReactElement => {
   return (
     <div

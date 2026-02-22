@@ -1,5 +1,4 @@
-import React, { useEffect } from "react";
-
+import { useEffect } from "react";
 
 import { Button } from "../components/ui/button";
 
@@ -46,7 +45,7 @@ export const ComingSoonPage: React.FC = () => {
             <Button
               asChild
               variant="outline"
-              className="h-11 cursor-pointer [touch-action:manipulation] border-purple-500 bg-black px-6 text-white
+              className="h-11 cursor-pointer touch-manipulation border-purple-500 bg-black px-6 text-white
                 hover:bg-purple-500 hover:text-white"
             >
               <a href="/docs">Docs</a>
@@ -54,7 +53,7 @@ export const ComingSoonPage: React.FC = () => {
             <Button
               asChild
               variant="outline"
-              className="h-11 cursor-pointer [touch-action:manipulation] border-purple-500 bg-black px-6 text-white
+              className="h-11 cursor-pointer touch-manipulation border-purple-500 bg-black px-6 text-white
                 hover:bg-purple-500 hover:text-white"
             >
               <a

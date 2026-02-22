@@ -8,7 +8,7 @@
 //
 // Multi-lane is allowed. Unknown claims default to ui.
 
-import { ClaimType, VerifyClaim } from './types';
+import { ClaimType, ExtractedClaim } from './types';
 
 const API_HINT_WORDS = [
   'api',
@@ -76,7 +76,7 @@ const UI_HINTS = new RegExp(`\\b(${UI_HINT_WORDS.join('|')})\\b`, 'i');
 
 const TEXTUAL_ENDPOINT = /\/[a-z0-9][a-z0-9/_-]*/i;
 
-export function classifyClaimTypes(claim: VerifyClaim): ClaimType[] {
+export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   const lanes = new Set<ClaimType>();
 

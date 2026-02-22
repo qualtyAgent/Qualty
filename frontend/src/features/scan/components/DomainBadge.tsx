@@ -1,14 +1,11 @@
-import React from "react";
-
-
-import type { Tier1Result } from "../../../api/types";
+import type { DomainCheckResult } from "../../../api/types";
 
 interface DomainBadgeProps {
-  tier1: Tier1Result | null;
+  domainCheck: DomainCheckResult | null;
 }
 
-export const DomainBadge: React.FC<DomainBadgeProps> = ({ tier1 }) => {
-  if (!tier1) {
+export const DomainBadge: React.FC<DomainBadgeProps> = ({ domainCheck }) => {
+  if (!domainCheck) {
     return (
       <span
         className="inline-block rounded border border-purple-500/35 bg-black px-1.5 py-0.5 text-[10px] font-medium
@@ -19,8 +16,8 @@ export const DomainBadge: React.FC<DomainBadgeProps> = ({ tier1 }) => {
     );
   }
 
-  if (tier1.passed) {
-    const isCustom = tier1.domainType === "custom";
+  if (domainCheck.passed) {
+    const isCustom = domainCheck.domainType === "custom";
 
     const colorClasses = isCustom
       ? "border-purple-500/40 bg-purple-500/10 text-purple-300"
@@ -40,7 +37,7 @@ export const DomainBadge: React.FC<DomainBadgeProps> = ({ tier1 }) => {
       className="inline-block rounded border border-white/25 bg-black px-1.5 py-0.5 text-[10px] font-medium
         text-white/75"
     >
-      {tier1.reason || "Rejected"}
+      {domainCheck.reason || "Rejected"}
     </span>
   );
 };

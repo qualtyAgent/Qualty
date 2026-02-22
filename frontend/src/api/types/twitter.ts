@@ -6,10 +6,14 @@ export interface CostBreakdown {
   total: number;
 }
 
-export interface TwitterAnalysis {
+export interface TwitterProfile {
   handle: string;
-  bio: string;
-  followers: number;
+  bio?: string;
+  followers?: number;
+}
+
+export interface TwitterAnalysis {
+  profile: TwitterProfile;
   claims: ClaimInstruction[];
   tweetsUsed?: string[];
   cost?: CostBreakdown;

@@ -1,6 +1,3 @@
-import React from "react";
-
-
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
 
 interface ClaimVerificationProps {
@@ -32,8 +29,10 @@ const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
 };
 
 export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, label }) => {
-  const timeStr = (verification.totalTimeMs / 1000).toFixed(1) + "s";
-  const costStr = verification.apiCost != null ? `$${verification.apiCost.toFixed(4)}` : null;
+  // Access run-level stats from the nested metadata object
+  const { metadata } = verification;
+  const timeStr = (metadata.totalTimeMs / 1000).toFixed(1) + "s";
+  const costStr = metadata.apiCost != null ? `$${metadata.apiCost.toFixed(4)}` : null;
 
   return (
     <div className="bg-surface-2 mt-3 rounded-2xl border border-white/8 p-5">
@@ -50,13 +49,13 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
           </span>
         )}
         <span className="text-sm font-semibold text-white">Claim Verification</span>
-        <span className="text-[11px] text-gray-500">{verification.stepsUsed} steps</span>
+        <span className="text-[11px] text-gray-500">{metadata.stepsUsed} steps</span>
         <span className="text-[11px] text-gray-600">&middot;</span>
         <span className="text-[11px] text-gray-500">{timeStr}</span>
-        {verification.llmCalls != null && (
+        {metadata.llmCalls != null && (
           <>
             <span className="text-[11px] text-gray-600">&middot;</span>
-            <span className="text-[11px] text-gray-500">{verification.llmCalls} LLM calls</span>
+            <span className="text-[11px] text-gray-500">{metadata.llmCalls} LLM calls</span>
           </>
         )}
         {costStr && (
@@ -68,7 +67,7 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
       </div>
 
       <div className="flex flex-col gap-2.5">
-        {verification.verified.map((item, i) => {
+        {verification.verdicts.map((item, i) => {
           const config = STATUS_CONFIG[item.status];
 
           return (

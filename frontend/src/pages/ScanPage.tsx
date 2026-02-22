@@ -1,11 +1,13 @@
-import React from "react";
-
 // ============================================
 // ScanPage.tsx — Landing page + live scan output
 // ============================================
 // Minimal black/white layout with purple accents.
-// Preserves the existing scan pipeline and route structure.
-
+// Uses the unified verification pipeline (single SSE endpoint).
+//
+// Layout:
+//   1. SiteTopNav + hero header + ScanForm (in a Card)
+//   2. Feature cards grid
+//   3. Analysis output section (error, logs, token, claims, verification)
 
 import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
@@ -18,19 +20,20 @@ import { ScanForm } from "../features/scan/components/ScanForm";
 import { ScanLogPanel } from "../features/scan/components/ScanLogPanel";
 import { TokenCard } from "../features/scan/components/TokenCard";
 import { TwitterClaims } from "../features/scan/components/TwitterClaims";
-import { useScan } from "../features/scan/hooks/useScan";
+import { useVerify } from "../features/scan/hooks/useVerify";
 
 export const ScanPage: React.FC = () => {
-  const { address, setAddress, phase, loading, error, checkResult, verification, skipReason, logs, handleSubmit } =
-    useScan();
+  const { address, setAddress, forceRescan, setForceRescan, phase, loading, error, result, logs, handleSubmit } =
+    useVerify();
 
+  // Determine whether to show the analysis output section at all.
+  // True when any pipeline output exists (error, logs, token data, or verification).
   const hasOutput =
     Boolean(error) ||
     logs.length > 0 ||
-    Boolean(checkResult?.token) ||
-    Boolean(checkResult?.twitter) ||
-    Boolean(skipReason) ||
-    Boolean(verification);
+    Boolean(result?.tokenResult) ||
+    Boolean(result?.twitterResult) ||
+    Boolean(result?.verificationResult);
 
   return (
     <section className="min-h-screen overflow-x-hidden bg-black text-white">
@@ -74,6 +77,8 @@ export const ScanPage: React.FC = () => {
                     address={address}
                     loading={loading}
                     phase={phase}
+                    forceRescan={forceRescan}
+                    onForceRescanChange={setForceRescan}
                     onAddressChange={setAddress}
                     onSubmit={handleSubmit}
                   />
@@ -121,6 +126,7 @@ export const ScanPage: React.FC = () => {
                 )}
               </div>
 
+              {/* Error banner — shows if the pipeline failed */}
               {error && (
                 <div
                   role="alert"
@@ -132,35 +138,33 @@ export const ScanPage: React.FC = () => {
                 </div>
               )}
 
+              {/* Unified log panel — streams SSE logs from all pipeline stages */}
               <ScanLogPanel logs={logs} loading={loading} phase={phase} />
 
-              {checkResult?.token && <TokenCard token={checkResult.token} tier1={checkResult.tier1} />}
-
-              {checkResult?.twitter && <TwitterClaims twitter={checkResult.twitter} />}
-
-              {checkResult?.token && !checkResult?.twitter && phase === "done" && (
-                <NoSocialsNotice
-                  hasTwitter={Boolean(checkResult.token.twitter)}
-                  hasTelegram={Boolean(checkResult.token.telegram)}
-                />
+              {/* Token metadata card with domain classification badge */}
+              {result?.tokenResult && (
+                <TokenCard token={result.tokenResult} domainCheck={result.domainCheckResult} />
               )}
 
-              {skipReason && phase === "done" && checkResult?.twitter && (
-                <div
-                  className="mt-3 rounded-xl border border-purple-500/30 bg-black p-4 text-center text-[13px]
-                    text-white/65"
-                >
-                  {skipReason} - browser verification skipped.
-                </div>
+              {/* Extracted Twitter claims */}
+              {result?.twitterResult && <TwitterClaims twitter={result.twitterResult} />}
+
+              {/* No socials notice — shown when the token has no linked Twitter account */}
+              {result?.tokenResult && !result?.twitterResult && phase === "done" && (
+                <NoSocialsNotice
+                  hasTwitter={Boolean(result.tokenResult.twitter)}
+                  hasTelegram={Boolean(result.tokenResult.telegram)}
+                />
               )}
 
               {/* Drainer warning — rendered ABOVE claim results so users see it first.
                   Only shown when the investigation wallet was confirmed drained. */}
-              {verification?.isDrainer && verification.drainReport && (
-                <DrainerWarning drainReport={verification.drainReport} />
+              {result?.verificationResult?.isDrainer && result.verificationResult.drainReport && (
+                <DrainerWarning drainReport={result.verificationResult.drainReport} />
               )}
 
-              {verification && <ClaimVerification verification={verification} />}
+              {/* Browser agent verification verdicts */}
+              {result?.verificationResult && <ClaimVerification verification={result.verificationResult} />}
             </section>
           )}
         </main>

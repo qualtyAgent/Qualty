@@ -1,16 +1,10 @@
-import React, { useState } from "react";
-
+import { useState } from "react";
 
 import type { ClaimInstruction, CostBreakdown, TwitterAnalysis } from "../../../api/types";
 import { Button } from "../../../components/ui/button";
 
 interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
-  // Optional: when provided, shows a "Send to Browser Agent" button that
-  // passes the structured claims (with pass conditions) to the browser verification UI.
-  onSendToAgent?: (claims: ClaimInstruction[], website: string) => void;
-  // The token's website URL — needed to pre-fill the browser agent test form.
-  website?: string;
 }
 
 // Renders a list of structured claims. Each claim shows the feature name
@@ -75,14 +69,18 @@ const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
   </div>
 );
 
-export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToAgent, website }) => {
+export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
   const [showTweets, setShowTweets] = useState(false);
   // Track which copy button was recently clicked (for visual feedback)
   const [copied, setCopied] = useState<"json" | "text" | false>(false);
 
   // Format follower count as "12.3K" or raw number if under 1000
-  const followersStr =
-    twitter.followers >= 1000 ? (twitter.followers / 1000).toFixed(1) + "K" : String(twitter.followers);
+  const { followers } = twitter.profile;
+  const followersStr = followers
+    ? followers >= 1000
+      ? (followers / 1000).toFixed(1) + "K"
+      : String(followers)
+    : null;
 
   // Check if we have any tweets to show
   const hasTweets = twitter.tweetsUsed && twitter.tweetsUsed.length > 0;
@@ -93,8 +91,8 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
       {/* Header: section title + handle + follower count */}
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-white">X Claims</span>
-        <span className="text-brand text-[13px]">@{twitter.handle}</span>
-        <span className="text-[11px] text-gray-500">{followersStr} followers</span>
+        <span className="text-brand text-[13px]">@{twitter.profile.handle}</span>
+        {followersStr && <span className="text-[11px] text-gray-500">{followersStr} followers</span>}
       </div>
 
       {/* Cost breakdown */}
@@ -142,20 +140,6 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToA
             {copied === "json" ? "Copied!" : "Copy JSON"}
           </Button>
 
-          {/* Send claims + website URL to the browser agent test UI */}
-          {onSendToAgent && website && (
-            <Button
-              type="button"
-              size="xs"
-              onClick={() => {
-                onSendToAgent(twitter.claims, website);
-              }}
-              className="bg-brand rounded-lg border border-purple-400 px-3 py-1.5 text-[11px] font-medium text-white
-                hover:bg-purple-600"
-            >
-              Send to Browser Agent
-            </Button>
-          )}
         </div>
       )}
 

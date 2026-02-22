@@ -1,10 +1,8 @@
-export type DomainType = 'custom' | 'developer' | 'social' | 'aggregator' | 'free-builder' | 'unknown';
+import { DomainCheckResult } from '../types/verification-pipeline';
 
-export interface Tier1Result {
-  passed: boolean;
-  reason?: string;
-  domainType: DomainType;
-}
+// ============================
+// Domain blocklists
+// ============================
 
 const SOCIAL_DOMAINS = [
   'x.com',
@@ -63,7 +61,11 @@ const DEVELOPER_SUFFIXES = [
   '.railway.app',
 ];
 
-function extractHostname(raw: string): string | null {
+// ============================
+// Helpers
+// ============================
+
+const extractHostname = (raw: string): string | null => {
   try {
     const urlStr = raw.startsWith('http') ? raw : 'https://' + raw;
     const url = new URL(urlStr);
@@ -71,9 +73,18 @@ function extractHostname(raw: string): string | null {
   } catch {
     return null;
   }
-}
+};
 
-export function runTier1(websiteUrl: string): Tier1Result {
+// ============================
+// Domain check
+// ============================
+
+/**
+ * Classifies a website URL against known domain blocklists.
+ * Returns whether the domain "passes" (custom/developer) or "fails" (social/aggregator/free-builder).
+ * Used to detect tokens that link a social profile or link tree instead of a real project website.
+ */
+export const runDomainCheck = (websiteUrl: string): DomainCheckResult => {
   const hostname = extractHostname(websiteUrl);
 
   if (!hostname) {
@@ -105,4 +116,4 @@ export function runTier1(websiteUrl: string): Tier1Result {
   }
 
   return { passed: true, domainType: 'custom' };
-}
+};

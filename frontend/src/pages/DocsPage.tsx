@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
-
 import { Menu } from "lucide-react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { Button } from "../components/ui/button";
-import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "../components/ui/sheet";
 import { SidebarProvider } from "../components/ui/sidebar";
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "../components/ui/sheet";
 import { isComingSoonMode } from "../constants/site";
 import { DocsContentArea } from "../features/docs/components/DocsContentArea";
 import { DocsSidebar } from "../features/docs/components/DocsSidebar";
@@ -50,10 +49,7 @@ export const DocsPage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
   }, []);
 
-  const currentPage = useMemo(
-    () => DOC_PAGES[currentSlug] ?? DOC_PAGES[FALLBACK_PAGE_SLUG],
-    [currentSlug],
-  );
+  const currentPage = useMemo(() => DOC_PAGES[currentSlug] ?? DOC_PAGES[FALLBACK_PAGE_SLUG], [currentSlug]);
 
   return (
     <section className="min-h-screen bg-black text-white selection:bg-purple-500 selection:text-white">
@@ -97,7 +93,7 @@ export const DocsPage: React.FC = () => {
                 <SheetHeader className="border-b border-white/10 px-4 py-4">
                   <SheetTitle
                     className={cn(
-                      "site-subheader-font text-[11px] tracking-[0.14em] font-semibold",
+                      "site-subheader-font text-[11px] font-semibold tracking-[0.14em]",
                       "text-white/75 uppercase",
                     )}
                   >
@@ -111,11 +107,11 @@ export const DocsPage: React.FC = () => {
                       return (
                         <p
                           key={item.id}
-                        className={cn(
-                          "site-subheader-font mb-1.5 px-2 text-[10px] tracking-[0.12em]",
-                          "font-semibold text-white/80 uppercase",
-                          item.id === "using-qualty" ? "mt-1" : "mt-6",
-                        )}
+                          className={cn(
+                            "site-subheader-font mb-1.5 px-2 text-[10px] tracking-[0.12em]",
+                            "font-semibold text-white/80 uppercase",
+                            item.id === "using-qualty" ? "mt-1" : "mt-6",
+                          )}
                         >
                           {item.title}
                         </p>

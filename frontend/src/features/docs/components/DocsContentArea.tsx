@@ -1,5 +1,3 @@
-import React from "react";
-
 import { ArrowRight, CircleAlert } from "lucide-react";
 
 import { DOC_NAV } from "../constants";
@@ -65,9 +63,8 @@ const WhatIsQualtyContent: React.FC<WhatIsQualtyContentProps> = ({ onNavigate })
       <p>Qualty is the browser-native verification and QA agent for crypto utility products.</p>
 
       <p>
-        Qualty converts public
-        claims into testable objectives, runs live functional checks across real product surfaces, and returns
-        evidence-backed reports showing what works and what fails.
+        Qualty converts public claims into testable objectives, runs live functional checks across real product
+        surfaces, and returns evidence-backed reports showing what works and what fails.
       </p>
 
       <p>
@@ -84,12 +81,7 @@ const WhatIsQualtyContent: React.FC<WhatIsQualtyContentProps> = ({ onNavigate })
 
       <div className="grid gap-3 pt-1 md:grid-cols-3">
         {WHAT_IS_QUALTY_JUMPS.map((jump) => (
-          <DocsJumpButton
-            key={jump.slug}
-            label={jump.label}
-            title={jump.title}
-            onClick={() => onNavigate(jump.slug)}
-          />
+          <DocsJumpButton key={jump.slug} label={jump.label} title={jump.title} onClick={() => onNavigate(jump.slug)} />
         ))}
       </div>
     </div>
@@ -120,10 +112,7 @@ const VerificationContent: React.FC = () => {
       <p>Qualty then runs two simple steps in the background:</p>
 
       <ol className="list-decimal space-y-2 pl-6 marker:text-white/65">
-        <li>
-          It reads public Social Media profiles and turns utility statements
-          into testable claims.
-        </li>
+        <li>It reads public Social Media profiles and turns utility statements into testable claims.</li>
         <li>
           It runs the Qualty browser agent against the project&apos;s website to check if those claims actually hold in
           production.
@@ -186,8 +175,8 @@ const ResultsContent: React.FC = () => {
         <li>The site is flagged as a confirmed drainer.</li>
         <li>
           Related claims are automatically marked as failed{" "}
-          <span className="font-semibold text-white">(Larp/Disproved)</span>{" "}
-          because wallet-draining behavior is definitive negative proof.
+          <span className="font-semibold text-white">(Larp/Disproved)</span> because wallet-draining behavior is
+          definitive negative proof.
         </li>
       </ul>
 
@@ -197,9 +186,7 @@ const ResultsContent: React.FC = () => {
         What the Evidence Means
       </h2>
 
-      <p>
-        For each claim, evidence explains the verdict context. Depending on the claim type, this can include:
-      </p>
+      <p>For each claim, evidence explains the verdict context. Depending on the claim type, this can include:</p>
 
       <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
         <li>Visible feature behavior on the live UI</li>
@@ -227,8 +214,7 @@ const AccuracyContent: React.FC = () => {
       </p>
 
       <p>
-        If you believe the report is outdated, you can use{" "}
-        <span className="font-semibold text-white">Force Rerun</span>{" "}
+        If you believe the report is outdated, you can use <span className="font-semibold text-white">Force Rerun</span>{" "}
         to trigger a fresh verification pass against the project and get an updated report.
       </p>
 
@@ -286,8 +272,7 @@ const ClaimsExtractionContent: React.FC = () => {
       <p>
         All outputs are validated against a required structure (claim and pass condition). Invalid or malformed entries
         are removed, and extraction runs with low-variation settings to keep results consistent. Token usage and costs
-        are tracked for each run, and the final set of claims is passed to the browser agent as verification
-        objectives.
+        are tracked for each run, and the final set of claims is passed to the browser agent as verification objectives.
       </p>
 
       <p>
@@ -340,8 +325,8 @@ const BrowserAgentContent: React.FC = () => {
         <li>
           <span className="font-semibold text-white">Executes claim-by-claim investigation</span>
           <br />
-          For every claim, the agent follows a reasoning loop: observe page state, choose the next best action,
-          execute it, and evaluate the response.
+          For every claim, the agent follows a reasoning loop: observe page state, choose the next best action, execute
+          it, and evaluate the response.
         </li>
         <li>
           <span className="font-semibold text-white">Collects evidence continuously</span>
@@ -375,8 +360,8 @@ const BrowserAgentContent: React.FC = () => {
         The key point is that this is <span className="font-semibold text-white">execution-based verification</span>,
         not content scoring.
         <br />
-        Qualty validates utility through live interaction and observable system response, which is why the final
-        output is an evidence-backed receipt rather than a narrative rating.
+        Qualty validates utility through live interaction and observable system response, which is why the final output
+        is an evidence-backed receipt rather than a narrative rating.
       </p>
     </div>
   );
@@ -407,9 +392,9 @@ const LearningsContent: React.FC = () => {
 
       <p>
         After each run, Qualty stores <span className="font-semibold text-white">structured learnings</span> from
-        decisive outcomes (especially clear verified or disproved cases): what obstacle appeared, what strategy
-        worked, and what evidence pattern was reliable. On future runs, the agent retrieves relevant patterns to
-        prioritize better actions earlier, reduce wasted steps, and lower inconclusive outcomes.
+        decisive outcomes (especially clear verified or disproved cases): what obstacle appeared, what strategy worked,
+        and what evidence pattern was reliable. On future runs, the agent retrieves relevant patterns to prioritize
+        better actions earlier, reduce wasted steps, and lower inconclusive outcomes.
       </p>
 
       <p>
@@ -453,8 +438,8 @@ const FeaturesContent: React.FC = () => {
       </p>
 
       <p>
-        When verification requires it, Qualty can also execute real transactions - including swaps or token
-        acquisition - to access token-gated functionality.
+        When verification requires it, Qualty can also execute real transactions - including swaps or token acquisition
+        - to access token-gated functionality.
       </p>
 
       <div className="h-px w-full bg-white/14" />
@@ -463,9 +448,7 @@ const FeaturesContent: React.FC = () => {
         On-Chain Data Verification
       </h2>
 
-      <p>
-        Qualty validates UI behavior against live blockchain data using RPC reads.
-      </p>
+      <p>Qualty validates UI behavior against live blockchain data using RPC reads.</p>
 
       <p>It checks:</p>
 
@@ -484,18 +467,14 @@ const FeaturesContent: React.FC = () => {
 
       <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Terminal Access</h2>
 
-      <p>
-        Qualty will include controlled terminal execution for deeper diagnostics and reproducible checks.
-      </p>
+      <p>Qualty will include controlled terminal execution for deeper diagnostics and reproducible checks.</p>
 
       <p>
         Terminal access is used to verify utilities that require running commands - for example CLI tools, install
         scripts, or developer workflows that cannot be validated through the browser alone.
       </p>
 
-      <p>
-        Execution remains restricted, monitored, and auditable to ensure safe verification.
-      </p>
+      <p>Execution remains restricted, monitored, and auditable to ensure safe verification.</p>
     </div>
   );
 };
@@ -508,8 +487,7 @@ const QualtyMonitorContent: React.FC = () => {
       <div className="space-y-3">
         <p>
           Monitor shifts Qualty from purely on-demand scans to a{" "}
-          <span className="font-semibold text-white">scan-ahead</span>{" "}
-          model:
+          <span className="font-semibold text-white">scan-ahead</span> model:
         </p>
         <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
           <li>New projects are processed instantly after mint</li>
@@ -532,9 +510,9 @@ const QualtyMonitorContent: React.FC = () => {
       </div>
 
       <p>
-        Monitor also focuses on keeping data up to date over time. Project claims are re-checked regularly, and
-        records are updated as product behavior changes. This ensures reports stay current and prevents a
-        &ldquo;verified&rdquo; status from becoming outdated.
+        Monitor also focuses on keeping data up to date over time. Project claims are re-checked regularly, and records
+        are updated as product behavior changes. This ensures reports stay current and prevents a &ldquo;verified&rdquo;
+        status from becoming outdated.
       </p>
     </div>
   );
@@ -554,17 +532,17 @@ const QualtySuiteContent: React.FC = () => {
       </p>
 
       <p>
-        <span className="font-semibold text-white">Qualty Sprinter</span> is optimized for fast authenticity checks.
-        It focuses on confirming that the website, social accounts, and token identity consistently refer to the same
+        <span className="font-semibold text-white">Qualty Sprinter</span> is optimized for fast authenticity checks. It
+        focuses on confirming that the website, social accounts, and token identity consistently refer to the same
         project. This profile prioritizes speed and clear signals, making it useful for quick filtering.
       </p>
 
       <div className="h-px w-full bg-white/14" />
 
       <p>
-        <span className="font-semibold text-white">Qualty Architect</span> focuses on deeper verification. It
-        allocates more reasoning time to handle complex workflows, unfamiliar interfaces, and advanced utility claims
-        more reliably. This mode is designed for users who want stronger assurance before making decisions.
+        <span className="font-semibold text-white">Qualty Architect</span> focuses on deeper verification. It allocates
+        more reasoning time to handle complex workflows, unfamiliar interfaces, and advanced utility claims more
+        reliably. This mode is designed for users who want stronger assurance before making decisions.
       </p>
 
       <p>Additional profiles will be added over time based on user feedback and observed scan patterns.</p>
@@ -581,9 +559,9 @@ const QualityAssuranceContent: React.FC = () => {
       </p>
 
       <p>
-        Instead of generating a single report, Qualty runs checks continuously on a preset schedule chosen by the
-        team. Key product workflows are re-tested against the live application, ensuring things keep working over time
-        - not just right after a release.
+        Instead of generating a single report, Qualty runs checks continuously on a preset schedule chosen by the team.
+        Key product workflows are re-tested against the live application, ensuring things keep working over time - not
+        just right after a release.
       </p>
 
       <p>
@@ -605,8 +583,8 @@ const QualityAssuranceContent: React.FC = () => {
       </p>
 
       <p>
-        Qualty complements existing CI/CD and testing setups by validating the live product itself - making sure
-        shipped features continue to work in real conditions.
+        Qualty complements existing CI/CD and testing setups by validating the live product itself - making sure shipped
+        features continue to work in real conditions.
       </p>
     </div>
   );
@@ -631,9 +609,9 @@ export const DocsContentArea: React.FC<DocsContentAreaProps> = ({ page, onNaviga
 
   return (
     <div className="min-h-[calc(100vh-6rem)] px-6 pt-8 pb-10 md:px-8 xl:px-12">
-      <article className="mx-auto w-full max-w-[780px]">
+      <article className="mx-auto w-full max-w-195">
         <div className="mb-3">
-          <p className="text-[12px] font-semibold tracking-[0.12em] text-brand uppercase">{sectionLabel}</p>
+          <p className="text-brand text-[12px] font-semibold tracking-[0.12em] uppercase">{sectionLabel}</p>
         </div>
 
         <h1 className="landing-space-font text-[42px] leading-[1.1] font-semibold text-white">{page.title}</h1>

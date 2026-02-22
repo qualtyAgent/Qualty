@@ -8,7 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { BrowserContext, Page } from 'playwright';
 
-import { LearningsRepository } from '../../infrastructure/persistence/repositories/learnings.repository';
+import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';
 import { randomId } from '../../utils/random';
 import { closePage, getContext } from '../browser/browser.runtime';
 import { pickAdapter } from './adapters';
@@ -56,17 +56,17 @@ import {
   ClaimReasonCode,
   ClaimStatus,
   ClaimType,
-  ClaimVerification,
+  ClaimVerdict,
   computeActivationState,
   EMPTY_INVESTIGATION_STATS,
   EvidenceArtifact,
+  ExtractedClaim,
   InvestigationStats,
   Learning,
   OpusResponse,
   PreflightReport,
   SingleClaimResult,
   VerificationResult,
-  VerifyClaim,
 } from './types';
 import { extractDOM } from './utils/domSummary';
 import { ConsoleMonitor, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
@@ -103,10 +103,10 @@ function mapStatusForFlags(status: ClaimStatus): ClaimStatus {
   return status;
 }
 
-function mapClaimForFlags(result: ClaimVerification): ClaimVerification {
+function mapClaimForFlags(result: ClaimVerdict): ClaimVerdict {
   const mappedStatus = mapStatusForFlags(result.status);
   if (!shouldExposeExtendedFields()) {
-    return { claim: result.claim, status: mappedStatus, evidence: result.evidence } as ClaimVerification;
+    return { claim: result.claim, status: mappedStatus, evidence: result.evidence } as ClaimVerdict;
   }
   return { ...result, status: mappedStatus };
 }
@@ -283,7 +283,7 @@ function hasFallbackBudgetForAnyUnmetLane(unmetLanes: ClaimType[], remainingMs: 
 async function verifySingleClaim(
   page: Page,
   context: BrowserContext,
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   baseUrl: string,
   learnings: Learning[],
   vlog: VLog, // Accepts both VerifyLogger (unprefixed) and ClaimLogger (auto-prefixed with [CN])
@@ -419,7 +419,7 @@ async function verifySingleClaim(
     confidenceScore: number,
     missing: string[] = [],
   ): SingleClaimResult => {
-    const result: ClaimVerification = {
+    const result: ClaimVerdict = {
       claim: claim.claim,
       status,
       evidence: evidenceText,
@@ -1440,7 +1440,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
       }
     }
 
-    // ---- 10. Map verdict to ClaimVerification ----
+    // ---- 10. Map verdict to ClaimVerdict ----
     // The verdict detail gets appended to evidence for richer output
     const evidenceSummary = finalVerdict.detail
       ? `${finalVerdict.evidence} (${finalVerdict.detail})`
@@ -1611,9 +1611,9 @@ async function setupClaimPage(
 //      - All LLM calls go through the shared scheduler
 //   5. Aggregate results, save learnings (sequentially — no race conditions)
 export async function verifyClaims(
-  claims: VerifyClaim[],
+  claims: ExtractedClaim[],
   websiteUrl: string,
-  learningsRepo: LearningsRepository,
+  learningsRepo: LearningRepository,
 ): Promise<VerificationResult> {
   const startTime = Date.now();
   const vlog = new VerifyLogger(websiteUrl);
@@ -1630,7 +1630,7 @@ export async function verifyClaims(
   logStructured(vlog, { runId, stage: 'run_start', websiteUrl, claimCount: claims.length });
 
   // Aggregate results — pre-allocate to maintain original claim order
-  const results: ClaimVerification[] = new Array(claims.length);
+  const results: ClaimVerdict[] = new Array(claims.length);
   const reasonCodesByIndex: ClaimReasonCode[] = new Array(claims.length).fill('SYSTEM_ERROR');
   const evidenceByIndex: EvidenceArtifact[][] = claims.map(() => []);
   const durationMsByIndex: number[] = new Array(claims.length).fill(0);
@@ -1668,7 +1668,7 @@ export async function verifyClaims(
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       metrics.recordRun('failed');
       return {
-        verified: claims.map((c) =>
+        verdicts: claims.map((c) =>
           mapClaimForFlags({
             claim: c.claim,
             status: 'inconclusive' as ClaimStatus,
@@ -1677,9 +1677,7 @@ export async function verifyClaims(
             confidence: 0.1,
           }),
         ),
-        stepsUsed: 0,
-        totalTimeMs: Date.now() - startTime,
-        runId,
+        metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
         error: 'Invalid URL scheme — only http/https allowed',
       };
     }
@@ -1745,7 +1743,7 @@ export async function verifyClaims(
       vlog.log('Cloudflare detected — all claims inconclusive');
       metrics.recordRun('failed');
       return {
-        verified: claims.map((c) =>
+        verdicts: claims.map((c) =>
           mapClaimForFlags({
             claim: c.claim,
             status: 'untestable',
@@ -1755,9 +1753,7 @@ export async function verifyClaims(
             preconditionsMissing: ['Access blocked by challenge layer (Cloudflare/CAPTCHA)'],
           }),
         ),
-        stepsUsed: 0,
-        totalTimeMs: Date.now() - startTime,
-        runId,
+        metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
       };
     }
 
@@ -1837,7 +1833,9 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
             },
           );
 
-          cvlog.log(`Result: ${claimResult.result.status} — ${claimResult.result.evidence.slice(0, 150)}`);
+          cvlog.log(
+            `Result: ${claimResult.result.status} — ${claimResult.result.evidence?.slice(0, 150) ?? '(no evidence)'}`,
+          );
           return claimResult;
         } finally {
           // Clean up the claim's page (tab) regardless of success or failure.
@@ -2044,8 +2042,8 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
   // ---- Final log ----
   vlog.section('FINAL RESULTS');
   vlog.humanSection('RUN RESULT');
-  results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
-  results.forEach((r) => vlog.human(`${r.status}: "${r.claim}" — ${r.evidence}`));
+  results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence?.slice(0, 200) ?? '(no evidence)'}`));
+  results.forEach((r) => vlog.human(`${r.status}: "${r.claim}" — ${r.evidence ?? '(no evidence)'}`));
   vlog.log('');
   vlog.log(`Total: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel)`);
   vlog.log(`\
@@ -2101,11 +2099,13 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   );
 
   return {
-    verified: results.map((result) => mapClaimForFlags(result)),
-    stepsUsed: totalSteps,
-    totalTimeMs: totalMs,
-    apiCost: totalCost,
-    llmCalls: totalSonnetCalls + totalOpusCalls,
-    runId,
+    verdicts: results.map((result) => mapClaimForFlags(result)),
+    metadata: {
+      stepsUsed: totalSteps,
+      totalTimeMs: totalMs,
+      apiCost: totalCost,
+      llmCalls: totalSonnetCalls + totalOpusCalls,
+      runId,
+    },
   };
 }

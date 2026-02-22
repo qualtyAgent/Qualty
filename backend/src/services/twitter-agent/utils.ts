@@ -1,23 +1,28 @@
-// ============================================
-// utils.ts — Shared utilities for the Twitter agent
-// ============================================
-// Small helper functions used across multiple twitter agent files.
-// withRetry is used by both socialData.ts and prompt.ts.
-// extractHandle is used by index.ts.
+/**
+ * Shared utilities for the Twitter agent.
+ *
+ * Small helper functions used across multiple twitter agent files.
+ */
 
-// Retry config constants
+import { LogFn } from '../../types/common';
 import { MAX_RETRIES, RETRY_BASE_DELAY, RETRYABLE_STATUS_CODES } from './config';
+import { SocialDataTweet } from './types';
 
-// ============================================
-// withRetry — Retry wrapper with exponential backoff
-// ============================================
-// Wraps an async function and retries it on transient failures (network errors, 5xx).
-// Non-retryable status codes (400, 401, 403, 404) fail immediately.
-// Exponential backoff: 500ms → 1000ms → 2000ms between attempts.
-//
-// Usage:
-//   const data = await withRetry(() => fetch(url), "SocialData /twitter/user");
-export async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
+/**
+ * Retry wrapper with exponential backoff.
+ *
+ * Wraps an async function and retries it on transient failures (network errors, 5xx).
+ * Non-retryable status codes (400, 401, 403, 404) fail immediately.
+ * Exponential backoff: 500 ms → 1 000 ms → 2 000 ms between attempts.
+ *
+ * @param fn    - Async function to execute (and potentially retry).
+ * @param label - Human-readable label for log messages (e.g. `"SocialData /twitter/user"`).
+ * @returns The resolved value of `fn`.
+ *
+ * @example
+ * const data = await withRetry(() => fetch(url), "SocialData /twitter/user");
+ */
+export const withRetry = async <T>(fn: () => Promise<T>, label: string): Promise<T> => {
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -44,22 +49,14 @@ export async function withRetry<T>(fn: () => Promise<T>, label: string): Promise
   }
 
   throw lastError!;
-}
+};
 
-// ============================================
-// extractHandle — Parse X/Twitter handle from URL or raw text
-// ============================================
-// Accepts various formats:
-//   "https://x.com/uniswap"      → "uniswap"
-//   "https://twitter.com/@dex"   → "dex"
-//   "@uniswap"                   → "uniswap"
-//   "uniswap"                    → "uniswap"
-// Returns null if the URL points to a non-profile page (search, settings, etc.)
-// or can't be parsed.
-
-// Set of X/Twitter URL paths that are NOT user profiles.
-// e.g., x.com/search, x.com/settings, x.com/home — these look like handles
-// in the URL but are actually platform pages.
+/**
+ * X/Twitter URL paths that are NOT user profiles.
+ *
+ * e.g., x.com/search, x.com/settings, x.com/home — these look like handles
+ * in the URL but are actually platform pages.
+ */
 const NON_HANDLE_PATHS = new Set([
   'i',
   'intent',
@@ -73,14 +70,29 @@ const NON_HANDLE_PATHS = new Set([
   'compose',
 ]);
 
-export function extractHandle(twitterUrl: string): string | null {
+/**
+ * Parses an X/Twitter handle from a URL or raw text.
+ *
+ * Accepts various formats:
+ * - `"https://x.com/uniswap"`      → `"uniswap"`
+ * - `"https://twitter.com/@dex"`    → `"dex"`
+ * - `"@uniswap"`                    → `"uniswap"`
+ * - `"uniswap"`                     → `"uniswap"`
+ *
+ * @param twitterUrl - URL or raw handle string to parse.
+ * @returns The extracted handle (without `@`), or `null` if the input points
+ *          to a non-profile page (search, settings, etc.) or can't be parsed.
+ */
+export const extractHandle = (twitterUrl: string): string | null => {
   // Try to match a full URL like https://x.com/uniswap or https://twitter.com/@dex
   const match = twitterUrl.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
   if (match) {
     // Strip leading @ if present
     const handle = match[1].replace(/^@/, '');
+
     // Filter out platform pages that look like handles
     if (NON_HANDLE_PATHS.has(handle.toLowerCase())) return null;
+
     return handle;
   }
 
@@ -90,4 +102,69 @@ export function extractHandle(twitterUrl: string): string | null {
   if (/^[\w]{1,15}$/.test(clean)) return clean;
 
   return null;
-}
+};
+
+/**
+ * Extracts text from all tweets for LLM consumption.
+ *
+ * Takes raw tweets from the SocialData API and returns every tweet's text.
+ * No filtering, no scoring, no ranking — all tweets go to the LLM.
+ * Only skips tweets with completely empty text after trimming.
+ *
+ * Sorts newest-first for stable ordering, then deduplicates by normalized
+ * text so repeated timeline/search rows don't add prompt noise.
+ *
+ * @param raw - Raw tweets from SocialData's search or timeline endpoints.
+ * @param log - SSE log callback for progress messages shown to the user.
+ * @returns Array of unique tweet text strings, newest first.
+ */
+export const processTweets = (raw: SocialDataTweet[], log: LogFn): string[] => {
+  // Stabilize ordering across runs:
+  // 1) newer tweets first by tweet_created_at
+  // 2) deterministic fallback by tweet ID when timestamps are missing/equal
+  const sorted = [...raw].sort((a, b) => {
+    const aTime = Date.parse(a.tweet_created_at || '');
+    const bTime = Date.parse(b.tweet_created_at || '');
+    const aHasTime = Number.isFinite(aTime);
+    const bHasTime = Number.isFinite(bTime);
+
+    if (aHasTime && bHasTime && aTime !== bTime) return bTime - aTime;
+    if (aHasTime !== bHasTime) return bHasTime ? 1 : -1;
+
+    const aId = (a.id_str || String(a.id || '')).toString();
+    const bId = (b.id_str || String(b.id || '')).toString();
+    if (aId === bId) return 0;
+    return aId < bId ? 1 : -1;
+  });
+
+  // Deduplicate by normalized text so duplicated timeline/search rows
+  // don't add random prompt noise for claim extraction.
+  const seen = new Set<string>();
+  const texts: string[] = [];
+  let droppedDuplicates = 0;
+
+  for (const tweet of sorted) {
+    const text = (tweet.full_text || tweet.text || '').trim();
+    if (text.length === 0) continue;
+
+    const normalized = text.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (seen.has(normalized)) {
+      droppedDuplicates++;
+      continue;
+    }
+
+    seen.add(normalized);
+    texts.push(text);
+  }
+
+  log(
+    `Processing: ${raw.length} raw tweets → ${texts.length} unique text tweets ` +
+      `(dropped ${droppedDuplicates} duplicate text entries)`,
+  );
+  console.log(
+    `[X] ${raw.length} raw tweets → ${texts.length} unique texts sent to LLM ` +
+      `(dropped ${droppedDuplicates} duplicate text entries)`,
+  );
+
+  return texts;
+};

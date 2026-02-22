@@ -55,6 +55,10 @@ npm run lint             # Lint both frontend and backend
 npm run lint:fix         # Lint + auto-fix both
 npm run format           # Prettier format both
 npm run format:check     # Prettier check both (no write)
+
+# Tests (run from backend/)
+npm test                 # Run all backend tests (Jest 30 + ts-jest)
+npx jest tests/verification-pipeline/  # Run a specific test folder
 ```
 
 ESLint and Prettier are configured per service. Frontend uses React plugins + browser globals. Backend uses Node.js globals.
@@ -105,8 +109,8 @@ The scan pipeline has three stages. Each stage's results are persisted to Postgr
 
 ```
 Stage 1: Token metadata  → DexScreener / pump.fun → tokens table
-Stage 2: Claim extraction → SocialData + Claude Sonnet → claims table
-Stage 3: Verification     → Browser agent (Playwright + Claude) → claims table (status columns)
+Stage 2: Claim extraction → SocialData + Claude Sonnet → verifications + claims tables
+Stage 3: Verification     → Browser agent (Playwright + Claude) → claims table (verdict columns)
 ```
 
 Cache lookup order:
@@ -129,20 +133,20 @@ NestJS with dependency injection. All services are registered as providers in `a
 
 - `main.ts` — Nest bootstrap, CORS config, global prefix (`api/v1`), global pipes and filters.
 - `app.module.ts` — Nest wiring for controllers and providers. Uses `ConfigModule.forRoot()` for env loading.
-- `controllers/claims.controller.ts` — `GET /api/v1/claims/:address/extract`, calls `ClaimsService` via `withSse()`.
-- `controllers/verifications.controller.ts` — `POST /api/v1/verifications`, calls `VerificationsService` via `withSse()`.
-- `validators/claims.dto.ts` — DTO for the `:address` route param (trim + non-empty).
-- `validators/verification.dto.ts` — DTOs for the verifications body (url + validated claim objects).
-- `services/claims.service.ts` — Claim extraction orchestration (metadata fetch → domain check → Twitter analysis → persist).
-- `services/verifications.service.ts` — Browser verification orchestration (queue-aware).
-- `services/token-metadata.service.ts` — DexScreener + pump.fun fetch logic.
-- `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction). Entry: `twitter-agent.service.ts`.
+- `controllers/verification.controller.ts` — `GET /api/v1/verifications/:address?force=true`, calls `VerificationPipelineService` via `withSse()`.
+- `validators/verification-pipeline.dto.ts` — DTO for the `:address` route param (trim + non-empty).
+- `services/verification-pipeline.service.ts` — Cache-aware pipeline orchestrator. Checks DB at each stage, only runs what's missing. Coordinates TokenService, ClaimService, VerificationService.
+- `services/token.service.ts` — Token persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`.
+- `services/token-metadata.service.ts` — DexScreener + pump.fun fetch logic (external API calls).
+- `services/claim.service.ts` — Claim extraction (`extractClaims()`) and verdict persistence (`saveVerdicts()`).
+- `services/verification.service.ts` — Verification run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support).
+- `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction). Entry: `twitter-agent.service.ts`. Uses Zod validation (`SocialDataRawTwitterProfileSchema`) on SocialData API responses.
 - `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
 - `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium.
 - `infrastructure/persistence/` — TypeORM entities, repositories, migrations, and DB config (see Database section below).
-- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `common.ts`.
-- `utils/domain.ts` — Domain classification helper (`runTier1`).
+- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`.
+- `utils/domain.ts` — Domain classification helper (`runDomainCheck`).
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper for automatic error handling.
 - `utils/global-exception.filter.ts` — Global exception filter for non-SSE routes.
 - `utils/api-validation.pipe.ts` — Global DTO validation + error formatting.
@@ -156,12 +160,14 @@ TypeORM with PostgreSQL. SnakeNamingStrategy converts camelCase properties to sn
 - `typeorm.config.ts` — DB connection config from env vars (see Environment Variables).
 - `data-source.ts` — DataSource for CLI-based migrations.
 - `persistence.module.ts` — NestJS module registering TypeORM + entities + repositories.
-- `entities/token.entity.ts` — `tokens` table: address (PK), symbol, name, twitterUrl, website, image, marketCap, liquidity, dexUrl, telegram, websites (jsonb), twitterHandle, twitterBio, twitterFollowers, tweetsUsed (jsonb), cost (jsonb), verificationMeta (jsonb). One-to-many with claims.
-- `entities/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, status, evidence, reasonCode, confidence. Many-to-one FK to tokens.
-- `repositories/token.repository.ts` — `saveTokenExtraction()`, `findByAddress()`.
-- `repositories/claims.repository.ts` — `replaceTokenClaims()`, `updateClaimVerifications()`.
+- `entities/token.entity.ts` — `tokens` table: address (PK), symbol, name, image, marketCap, liquidity, dexUrl, telegram, websites (jsonb), website, twitterUrl, twitterHandle, twitterBio, twitterFollowers. One-to-many with verifications. Has `toToken()` and `toTwitterProfile()` conversion methods.
+- `entities/verification.entity.ts` — `verifications` table: id (PK auto), tweetsUsed (jsonb), cost (jsonb), verificationMetadata (jsonb). Many-to-one FK to tokens, one-to-many with claims. Has `allClaimsVerified` getter and `toVerificationResult()` conversion method.
+- `entities/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, status, evidence, reasonCode, confidence. Many-to-one FK to verifications. Has `toClaimVerdict()` conversion method.
+- `repositories/token.repository.ts` — `saveToken()`, `findByAddress()`, `updateTwitterProfile()`.
+- `repositories/verification.repository.ts` — `findLatestByAddress()`, `createForToken()`, `saveVerificationMetadata()`.
+- `repositories/claim.repository.ts` — `updateClaimVerdicts()`.
 - `dynamodb.service.ts` — DynamoDB client lifecycle + convenience methods (scan, get, put, delete, update).
-- `repositories/learnings.repository.ts` — Browser agent learning CRUD (uses `DynamoDBService`).
+- `repositories/learning.repository.ts` — Browser agent learning CRUD (uses `DynamoDBService`).
 - `migrations/` — TypeORM auto-generated migrations.
 
 **Frontend (`frontend/src/`):**
@@ -174,9 +180,9 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
 - **Layouts:** `layouts/RootLayout.tsx` — Shared layout with centered brand name, background spheres (no nav — single page app)
 - **Pages:** `pages/ScanPage.tsx` — Unified scan page: address input → scan pipeline → results
 - **Features:** Feature-based organization under `features/`:
-  - `features/scan/` — Scan pipeline: `hooks/useScan.ts` (TanStack Query mutation wrapping the SSE scan call), `components/ScanForm.tsx` (address input + force re-scan), `components/ScanLogPanel.tsx` (unified log panel)
+  - `features/scan/` — Verification flow: `hooks/useVerify.ts` (TanStack Query mutation wrapping the SSE verification call), `components/ScanForm.tsx` (address input + force re-scan), `components/ScanLogPanel.tsx` (unified log panel)
 - **Shared components:** `components/TokenCard.tsx`, `components/TwitterClaims.tsx`, `components/DomainBadge.tsx`, `components/ClaimVerification.tsx`, `components/NoSocialsNotice.tsx`
-- **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/` (typed endpoint functions), `api/types/` (response types). Barrel export from `api/index.ts`.
+- **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts` (`verifyToken()` function), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`). Barrel export from `api/index.ts`.
 - **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
 - **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd)
 - **Styles:** `index.css` — Tailwind v4 `@import` + `@theme` with brand colors and animations
@@ -217,6 +223,19 @@ Match the commenting style already present in the codebase — section headers w
 - Entities live in `infrastructure/persistence/entities/`, repositories in `repositories/`.
 - Generate migrations with `npm run migration:generate`, run with `npm run migration:run`.
 - All new nullable columns should use `nullable: true` in the `@Column` decorator and `?: T | null` in TypeScript.
+- Entities have conversion methods (`toToken()`, `toTwitterProfile()`, `toClaimVerdict()`, `toVerificationResult()`) to map nullable DB columns to clean optional interfaces. Use `?? undefined` for nullable → optional, `?? []` for nullable arrays.
+
+**Service layering:**
+- Pipeline orchestrator (`VerificationPipelineService`) → domain services (`TokenService`, `ClaimService`, `VerificationService`) → repositories → TypeORM.
+- `TokenMetadataService` is for external API fetching only (DexScreener, pump.fun). `TokenService` handles DB persistence.
+- Services should not skip layers (e.g. don't call repositories directly from the pipeline service).
+
+**Testing conventions:**
+- Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`.
+- Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for `Token`, `TwitterProfile`, `VerificationResult`, `TokenEntity`, `VerificationEntity`, etc.
+- For services with DI, construct manually with `jest.fn()` mocks — no NestJS testing module needed.
+- Entity conversion methods are pure functions — test directly with `Object.assign(new Entity(), { ... })`.
+- Zod schemas validate at external API boundaries (e.g. SocialData responses) — return `null` on validation failure.
 
 ## Key Details
 

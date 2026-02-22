@@ -1,5 +1,3 @@
-import React from "react";
-
 import { Link } from "@tanstack/react-router";
 
 import { Button } from "../ui/button";
@@ -15,8 +13,7 @@ interface SiteTopNavProps {
   ctaHref: string;
 }
 
-const navItemClass =
-  "site-body-font text-[10px] tracking-[0.2em] uppercase transition-colors hover:text-purple-300";
+const navItemClass = "site-body-font text-[10px] tracking-[0.2em] uppercase transition-colors hover:text-purple-300";
 
 export const SiteTopNav: React.FC<SiteTopNavProps> = ({ activeSection, ctaLabel, ctaHref }) => {
   return (
@@ -55,8 +52,8 @@ export const SiteTopNav: React.FC<SiteTopNavProps> = ({ activeSection, ctaLabel,
 
           <Button
             asChild
-            className="site-subheader-font h-9 cursor-pointer rounded border border-purple-500 bg-black px-5
-              text-[10px] font-bold tracking-[0.2em] text-purple-300 uppercase hover:bg-purple-500 hover:text-white"
+            className="site-subheader-font h-9 cursor-pointer rounded border border-purple-500 bg-black px-5 text-[10px]
+              font-bold tracking-[0.2em] text-purple-300 uppercase hover:bg-purple-500 hover:text-white"
           >
             <a href={ctaHref}>{ctaLabel}</a>
           </Button>

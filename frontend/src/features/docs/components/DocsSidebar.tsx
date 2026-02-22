@@ -1,6 +1,3 @@
-import React from "react";
-
-
 import {
   Sidebar,
   SidebarContent,
@@ -23,14 +20,11 @@ export const DocsSidebar: React.FC<DocsSidebarProps> = ({ currentSlug, onNavigat
     <Sidebar
       collapsible="none"
       aria-label="Documentation navigation"
-      className="sticky top-24 hidden h-[calc(100vh-6rem)] !w-[290px] shrink-0 self-start border-r border-white/10
-        bg-black lg:flex xl:!w-[310px]"
+      className="sticky top-24 hidden h-[calc(100vh-6rem)] w-72.5! shrink-0 self-start border-r border-white/10 bg-black
+        lg:flex xl:w-77.5!"
     >
       <SidebarContent className="custom-scrollbar h-full overflow-y-auto px-2 pt-8 pb-6">
-        <p
-          className="site-subheader-font mb-3 px-2 text-[10px] font-semibold tracking-[0.14em] text-white/55
-            uppercase"
-        >
+        <p className="site-subheader-font mb-3 px-2 text-[10px] font-semibold tracking-[0.14em] text-white/55 uppercase">
           Documentation
         </p>
 
@@ -69,13 +63,13 @@ export const DocsSidebar: React.FC<DocsSidebarProps> = ({ currentSlug, onNavigat
                     }}
                     className={cn(
                       [
-                        "site-body-font mx-2 w-[calc(100%-1rem)] h-auto min-h-10 cursor-pointer justify-start",
+                        "site-body-font mx-2 h-auto min-h-10 w-[calc(100%-1rem)] cursor-pointer justify-start",
                         "rounded-md px-2 py-1 text-left text-[14px]",
                         "leading-[1.24] font-normal transition-colors focus-visible:ring-2",
                         "focus-visible:ring-purple-300/60 data-[active=true]:bg-purple-500/12",
                         "data-[active=true]:font-normal data-[active=true]:text-purple-200",
                         "data-[active=true]:hover:bg-purple-500/16",
-                        "data-[active=true]:hover:text-purple-100 active:bg-purple-500/14 active:text-purple-100",
+                        "active:bg-purple-500/14 active:text-purple-100 data-[active=true]:hover:text-purple-100",
                       ].join(" "),
                       item.id === "what-is-qualty" && "mb-8",
                       !isActive && isAvailable && "text-white/56 hover:bg-white/6 hover:text-white/82",

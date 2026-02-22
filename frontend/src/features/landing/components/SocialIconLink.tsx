@@ -1,6 +1,3 @@
-import React from "react";
-
-
 import type { SocialLinkConfig } from "../constants/socialLinks";
 
 export const SocialIconLink: React.FC<SocialLinkConfig> = ({ href, label, iconSrc, iconClassName }) => (

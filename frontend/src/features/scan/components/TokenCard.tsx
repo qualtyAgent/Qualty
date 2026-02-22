@@ -1,16 +1,15 @@
-import React, { useState } from "react";
+import { useState } from "react";
 
-
-import type { Tier1Result, Token } from "../../../api/types";
+import type { DomainCheckResult, Token } from "../../../api/types";
 import { cleanUrl, formatUsd, shortenAddress } from "../../../utils/string";
 import { DomainBadge } from "./DomainBadge";
 
 interface TokenCardProps {
   token: Token;
-  tier1: Tier1Result | null;
+  domainCheck: DomainCheckResult | null;
 }
 
-export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
+export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck }) => {
   // Track whether the token image failed to load.
   // When true, we show a symbol placeholder instead of a broken <img>.
   const [imgError, setImgError] = useState(false);
@@ -64,7 +63,7 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
           <div className="mb-2 flex flex-wrap items-baseline gap-2">
             <span className="truncate text-base font-semibold text-white">{token.name}</span>
             <span className="text-brand text-sm font-medium">${token.symbol}</span>
-            <DomainBadge tier1={tier1} />
+            <DomainBadge domainCheck={domainCheck} />
           </div>
 
           {/* External link pills — each link is a small clickable tag */}
