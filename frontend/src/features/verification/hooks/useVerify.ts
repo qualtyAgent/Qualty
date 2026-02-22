@@ -1,17 +1,20 @@
 // ============================================
-// useVerify.ts — Unified verification pipeline hook
+// useVerify.ts — Verification pipeline hook
 // ============================================
 // Wraps the single verification pipeline SSE endpoint in a TanStack Query
 // mutation. The backend handles all stages (metadata → claims → verification)
 // in one request, streaming SSE logs along the way.
 //
+// This hook only manages pipeline lifecycle — form input state (address,
+// forceRescan) lives inside VerificationForm, keeping concerns separated.
+//
 // Phases reflect the pipeline state:
-//   idle      → nothing running, form is enabled
+//   idle      → nothing running
 //   verifying → SSE stream in progress (backend is running the pipeline)
 //   done      → stream finished (or errored)
 
 import { useMutation } from "@tanstack/react-query";
-import { useState, type SubmitEvent } from "react";
+import { useState } from "react";
 
 import { verifyToken } from "../../../api";
 import type { VerificationPipelineResult } from "../../../api/types";
@@ -19,36 +22,26 @@ import type { VerificationPipelineResult } from "../../../api/types";
 // ============================================
 // Phase type — tracks where we are in the pipeline
 // ============================================
-// idle      → nothing running, form is enabled
+// idle      → nothing running
 // verifying → SSE stream in progress
 // done      → stream finished (success or error)
 export type VerificationPhase = "idle" | "verifying" | "done";
 
 // ============================================
-// Hook return type
+// Hook return type — ordered by lifecycle: action → status → output
 // ============================================
-interface UseVerifyResponse {
-  // Input
-  address: string;
-  setAddress: (value: string) => void;
+interface UseVerifyReturn {
+  // Action — triggers the verification pipeline
+  verify: (address: string, force: boolean) => void;
 
-  // Force re-scan toggle — bypasses all cache when enabled
-  forceRescan: boolean;
-  setForceRescan: (value: boolean) => void;
-
-  // Pipeline state
+  // Status — where the pipeline is right now
   phase: VerificationPhase;
   loading: boolean;
-  error: string | null;
 
-  // Unified result from the verification pipeline
+  // Output — what the pipeline produced
   result: VerificationPipelineResult | null;
-
-  // Streaming log lines from the backend
+  error: string | null;
   logs: string[];
-
-  // Actions
-  handleSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
 }
 
 // ============================================
@@ -62,9 +55,7 @@ const getErrorMessage = (error: unknown): string => {
 // ============================================
 // useVerify — Main export
 // ============================================
-export const useVerify = (): UseVerifyResponse => {
-  const [address, setAddress] = useState("");
-  const [forceRescan, setForceRescan] = useState(false);
+export const useVerify = (): UseVerifyReturn => {
   const [phase, setPhase] = useState<VerificationPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VerificationPipelineResult | null>(null);
@@ -79,8 +70,8 @@ export const useVerify = (): UseVerifyResponse => {
   // verifyToken() streams logs via the onLog callback and resolves
   // with the final VerificationPipelineResult.
   const mutation = useMutation({
-    mutationFn: (trimmedAddress: string) =>
-      verifyToken(trimmedAddress, forceRescan, (message) => {
+    mutationFn: ({ address, force }: { address: string; force: boolean }) =>
+      verifyToken(address, force, (message) => {
         appendLog(message);
       }),
     onSuccess: (data) => {
@@ -94,11 +85,9 @@ export const useVerify = (): UseVerifyResponse => {
   });
 
   // ============================================
-  // handleSubmit — Kick off the pipeline
+  // verify — Kick off the pipeline with the given address and force flag
   // ============================================
-  const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-
+  const verify = (address: string, force: boolean): void => {
     const trimmedAddress = address.trim();
     if (!trimmedAddress) return;
 
@@ -109,19 +98,15 @@ export const useVerify = (): UseVerifyResponse => {
     setLogs([]);
 
     // Fire the mutation — onSuccess/onError handle the rest
-    mutation.mutate(trimmedAddress);
+    mutation.mutate({ address: trimmedAddress, force });
   };
 
   return {
-    address,
-    setAddress,
-    forceRescan,
-    setForceRescan,
+    verify,
     phase,
     loading: phase === "verifying",
-    error,
     result,
+    error,
     logs,
-    handleSubmit,
   };
 };

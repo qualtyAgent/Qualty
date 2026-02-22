@@ -2,25 +2,22 @@
 // VerificationForm.tsx — Landing-style token CA input form
 // ============================================
 // Main CTA for the product landing page. Uses shadcn Input/Button
-// for consistent styling. Passes the form submit event back to useVerify.
+// for consistent styling. Owns its own form state (address, forceRescan)
+// and calls onVerify() when the user submits.
 
-import type { SubmitEventHandler } from "react";
+import { useState, type SubmitEvent } from "react";
 
 import { Button } from "../../../components/ui/button";
+import { Checkbox } from "../../../components/ui/checkbox";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { Checkbox } from "../../../components/ui/checkbox";
 
 import type { VerificationPhase } from "../hooks/useVerify";
 
 interface VerificationFormProps {
-  address: string;
-  loading: boolean;
   phase: VerificationPhase;
-  forceRescan: boolean;
-  onForceRescanChange: (value: boolean) => void;
-  onAddressChange: (value: string) => void;
-  onSubmit: SubmitEventHandler<HTMLFormElement>;
+  loading: boolean;
+  onVerify: (address: string, force: boolean) => void;
 }
 
 const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
@@ -32,19 +29,21 @@ const BUTTON_LABELS: Record<VerificationPhase, string> = {
   done: "Analyse",
 };
 
-export const VerificationForm: React.FC<VerificationFormProps> = ({
-  address,
-  loading,
-  phase,
-  forceRescan,
-  onForceRescanChange,
-  onAddressChange,
-  onSubmit,
-}) => {
+export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loading, onVerify }) => {
+  // Form owns its own input state — the parent hook only cares about pipeline lifecycle
+  const [address, setAddress] = useState("");
+  const [forceRescan, setForceRescan] = useState(false);
+
+  // On submit, pass the current form values up to the pipeline hook
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    onVerify(address, forceRescan);
+  };
+
   return (
     <div>
       {/* Main row: address input + submit button */}
-      <form onSubmit={onSubmit} className="flex flex-col gap-4 md:flex-row">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4 md:flex-row">
         <div className="relative flex-1">
           <label htmlFor={TOKEN_ADDRESS_FIELD_ID} className="sr-only">
             Token contract address
@@ -54,7 +53,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({
             name={TOKEN_ADDRESS_FIELD_ID}
             type="text"
             value={address}
-            onChange={(event) => onAddressChange(event.target.value)}
+            onChange={(event) => setAddress(event.target.value)}
             placeholder="Enter token CA (e.g. 0x... or 7n...)"
             autoComplete="off"
             spellCheck={false}
@@ -78,12 +77,12 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({
         </Button>
       </form>
 
-      {/* Force re-scan toggle — bypasses cache and re-runs all pipeline stages */}
+      {/* Force re-verify toggle — bypasses cache and re-runs all pipeline stages */}
       <div className="mt-3 flex items-center gap-2">
         <Checkbox
           id="force-rescan"
           checked={forceRescan}
-          onCheckedChange={(checked) => onForceRescanChange(checked === true)}
+          onCheckedChange={(checked) => setForceRescan(checked === true)}
           disabled={loading}
           className="ml-1 data-[state=checked]:border-purple-500 data-[state=checked]:bg-purple-500"
         />

@@ -176,11 +176,11 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
 
 - **Routing:** TanStack Router with file-based route generation. Routes live in `routes/`, auto-generated tree in `routeTree.gen.ts`. The Vite plugin (`@tanstack/router-plugin/vite`) regenerates the route tree on file changes.
   - `routes/__root.tsx` — Root route, renders `RootLayout`
-  - `routes/index.tsx` — Home page, renders `ScanPage` (unified scan pipeline)
+  - `routes/index.tsx` — Home page, renders `VerificationPage` (unified verification pipeline)
 - **Layouts:** `layouts/RootLayout.tsx` — Shared layout with centered brand name, background spheres (no nav — single page app)
-- **Pages:** `pages/ScanPage.tsx` — Unified scan page: address input → scan pipeline → results
+- **Pages:** `pages/VerificationPage.tsx` — Unified verification page: address input → verification pipeline → results
 - **Features:** Feature-based organization under `features/`:
-  - `features/scan/` — Verification flow: `hooks/useVerify.ts` (TanStack Query mutation wrapping the SSE verification call), `components/ScanForm.tsx` (address input + force re-scan), `components/ScanLogPanel.tsx` (unified log panel)
+  - `features/verification/` — Verification flow: `hooks/useVerify.ts` (pipeline lifecycle hook — exposes `verify()`, phase, result, error, logs), `components/VerificationForm.tsx` (address input + force re-verify, owns its own form state), `components/VerificationLogPanel.tsx` (unified log panel)
 - **Shared components:** `components/TokenCard.tsx`, `components/TwitterClaims.tsx`, `components/DomainBadge.tsx`, `components/ClaimVerification.tsx`, `components/NoSocialsNotice.tsx`
 - **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts` (`verifyToken()` function), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`). Barrel export from `api/index.ts`.
 - **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)

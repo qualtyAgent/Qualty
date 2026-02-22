@@ -24,8 +24,7 @@ import { TwitterClaims } from "../features/verification/components/TwitterClaims
 import { useVerify } from "../features/verification/hooks/useVerify";
 
 export const VerificationPage: React.FC = () => {
-  const { address, setAddress, forceRescan, setForceRescan, phase, loading, error, result, logs, handleSubmit } =
-    useVerify();
+  const { verify, phase, loading, result, error, logs } = useVerify();
 
   // Determine whether to show the analysis output section at all.
   // True when any pipeline output exists (error, logs, token data, or verification).
@@ -74,15 +73,7 @@ export const VerificationPage: React.FC = () => {
 
               <Card id="analyse" className="border-white/20 bg-black">
                 <CardContent className="p-5">
-                  <VerificationForm
-                    address={address}
-                    loading={loading}
-                    phase={phase}
-                    forceRescan={forceRescan}
-                    onForceRescanChange={setForceRescan}
-                    onAddressChange={setAddress}
-                    onSubmit={handleSubmit}
-                  />
+                  <VerificationForm phase={phase} loading={loading} onVerify={verify} />
 
                   <div className="mt-4 flex justify-between px-1 text-sm tracking-tight text-white/45 uppercase">
                     <span>Security Rating: Stable</span>
