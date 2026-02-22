@@ -1,5 +1,4 @@
-import type { FC } from "react";
-
+import React from "react";
 
 import type { Tier1Result } from "../api/types";
 
@@ -7,7 +6,7 @@ interface DomainBadgeProps {
   tier1: Tier1Result | null;
 }
 
-export const DomainBadge: FC<DomainBadgeProps> = ({ tier1 }) => {
+export const DomainBadge: React.FC<DomainBadgeProps> = ({ tier1 }) => {
   if (!tier1) {
     return (
       <span

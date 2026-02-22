@@ -1,5 +1,4 @@
-import { useState, type FC } from "react";
-
+import React, { useState } from "react";
 
 import type { ClaimInstruction, CostBreakdown, TwitterAnalysis } from "../api/types";
 
@@ -14,7 +13,7 @@ interface TwitterClaimsProps {
 
 // Renders a list of structured claims. Each claim shows the feature name
 // and an expandable pass condition.
-const ClaimList: FC<{ claims: ClaimInstruction[] }> = ({ claims }) => {
+const ClaimList: React.FC<{ claims: ClaimInstruction[] }> = ({ claims }) => {
   // Track which claim's pass condition is expanded (null = all collapsed)
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
 
@@ -61,7 +60,7 @@ const formatCost = (amount: number): string => {
 };
 
 // Small inline cost breakdown shown below the header.
-const CostLine: FC<{ cost: CostBreakdown }> = ({ cost }) => (
+const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
   <div className="text-[11px] text-gray-500">
     <span className="font-medium text-gray-400">{formatCost(cost.total)}</span>
     <span className="mx-1.5 text-gray-600">—</span>
@@ -71,7 +70,7 @@ const CostLine: FC<{ cost: CostBreakdown }> = ({ cost }) => (
   </div>
 );
 
-export const TwitterClaims: FC<TwitterClaimsProps> = ({ twitter, onSendToAgent, website }) => {
+export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter, onSendToAgent, website }) => {
   const [showTweets, setShowTweets] = useState(false);
   // Track which copy button was recently clicked (for visual feedback)
   const [copied, setCopied] = useState<"json" | "text" | false>(false);

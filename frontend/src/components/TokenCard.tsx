@@ -1,5 +1,4 @@
-import { useState, type FC } from "react";
-
+import React, { useState } from "react";
 
 import type { Tier1Result, Token } from "../api/types";
 import { cleanUrl, formatUsd, shortenAddress } from "../utils/string";
@@ -10,7 +9,7 @@ interface TokenCardProps {
   tier1: Tier1Result | null;
 }
 
-export const TokenCard: FC<TokenCardProps> = ({ token, tier1 }) => {
+export const TokenCard: React.FC<TokenCardProps> = ({ token, tier1 }) => {
   // Track whether the token image failed to load.
   // When true, we show a symbol placeholder instead of a broken <img>.
   const [imgError, setImgError] = useState(false);
