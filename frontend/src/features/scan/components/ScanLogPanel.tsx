@@ -1,3 +1,5 @@
+import React, { useEffect, useRef } from "react";
+
 // ============================================
 // ScanLogPanel.tsx — Unified log panel for the scan pipeline
 // ============================================
@@ -5,7 +7,6 @@
 // Phase 2 (browser verification) in a single scrollable panel.
 // Auto-scrolls to the bottom as new lines arrive.
 
-import React, { useEffect, useRef } from "react";
 
 import type { ScanPhase } from "../hooks/useScan";
 
@@ -43,14 +44,11 @@ export const ScanLogPanel: React.FC<ScanLogPanelProps> = ({ logs, loading, phase
       <div className="mb-3 flex items-center gap-2">
         {loading ? (
           <>
-            <div
-              className="border-surface-3 border-t-brand h-3.5 w-3.5 animate-[spin_0.8s_linear_infinite] rounded-full
-                border-2"
-            />
-            <span className="text-[11px] font-medium text-gray-400">{PHASE_LABELS[phase]}</span>
+            <span className="h-2 w-2 rounded-full bg-purple-400" />
+            <span className="text-[11px] font-medium text-white/65">{PHASE_LABELS[phase]}</span>
           </>
         ) : (
-          <span className="text-[11px] text-gray-500">Log ({logs.length} lines)</span>
+          <span className="text-[11px] text-white/45">Log ({logs.length} lines)</span>
         )}
       </div>
 

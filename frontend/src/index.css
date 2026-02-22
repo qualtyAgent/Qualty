@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Krub:wght@400;500;600;700&display=swap");
+
 /* ============================================
    index.css — Global styles + Tailwind CSS v4 setup
    ============================================
@@ -12,8 +14,6 @@
 */
 
 @import "tailwindcss";
-
-@import "tw-animate-css";
 
 @import "shadcn/tailwind.css";
 
@@ -37,12 +37,34 @@
   color-scheme: dark;
 }
 
+.docs-no-overscroll {
+  overscroll-behavior: auto;
+  background: #000;
+  color-scheme: dark;
+}
+
 .coming-soon-display-font {
-  font-family: "Charlie Dotted", "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+}
+
+.landing-space-font {
+  font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+}
+
+.site-header-font {
+  font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+}
+
+.site-subheader-font {
+  font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+}
+
+.site-body-font {
+  font-family: "Krub", "Avenir Next", "Segoe UI", sans-serif;
 }
 
 /* ============================================
-   Custom theme — brand colors, surfaces, animations
+   Custom theme — brand colors and surfaces
    ============================================
    @theme defines CSS custom properties that Tailwind v4 uses to generate
    utility classes. Each --color-* variable creates a full set of utilities.
@@ -58,48 +80,10 @@
 
   /* Surface colors — dark theme background layers (darkest → lightest).
      These create a visual hierarchy: page bg → headers → cards → borders */
-  --color-surface-0: #0a0a0f; /* Darkest — page background */
-  --color-surface-1: #12121a; /* Headers, footers */
-  --color-surface-2: #14141e; /* Card backgrounds */
-  --color-surface-3: #1e1e2e; /* Borders, dividers, input backgrounds */
-
-  /* Fade-in animation for results appearing after a search */
-  --animate-fade-in: fade-in 0.3s ease-out;
-}
-
-/* Keyframes for the loading spinner rotation.
-   Simply rotates the element 360 degrees (one full circle).
-   Applied via Tailwind's arbitrary value: animate-[spin_0.8s_linear_infinite] */
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Fade-in keyframes — used when results appear after a check completes.
-   Starts invisible and slightly shifted down, ends fully visible in place. */
-@keyframes fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Subtle glow effect for the input field on focus.
-   Uses a brand-colored box-shadow to draw attention without being harsh. */
-.input-glow:focus {
-  box-shadow:
-    0 0 0 1px rgba(124, 92, 252, 0.3),
-    0 0 16px -4px rgba(124, 92, 252, 0.15);
-}
-
-/* Subtle shadow for primary action button — adds depth on hover */
-.btn-glow:hover {
-  box-shadow: 0 0 20px -4px rgba(124, 92, 252, 0.4);
+  --color-surface-0: #000000; /* Darkest — page background */
+  --color-surface-1: #0a0a0a; /* Headers, footers */
+  --color-surface-2: #101010; /* Card backgrounds */
+  --color-surface-3: #1a1a1a; /* Borders, dividers, input backgrounds */
 }
 
 /* Scrollbar styling for log panels and tweet lists — keeps the dark theme
@@ -206,12 +190,12 @@
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
+  --card: oklch(0.17 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
+  --popover: oklch(0.17 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
+  --primary: oklch(0.58 0.21 300);
+  --primary-foreground: oklch(0.99 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
@@ -219,9 +203,9 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
+  --border: oklch(1 0 0 / 14%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --ring: oklch(0.58 0.21 300);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -246,5 +230,18 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-family: "Krub", "Avenir Next", "Segoe UI", sans-serif;
+  }
+
+  h1 {
+    font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+  }
+
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
   }
 }

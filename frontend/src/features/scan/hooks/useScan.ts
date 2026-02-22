@@ -1,3 +1,5 @@
+import React, { useState } from "react";
+
 // ============================================
 // useScan.ts — Unified scan pipeline hook
 // ============================================
@@ -9,7 +11,6 @@
 // If either is missing, Phase 2 is skipped with a reason string.
 // Results render progressively — token card + claims appear before verification.
 
-import React, { useState } from "react";
 
 import { checkToken, createVerification } from "../../../api";
 import type { CheckResult, VerificationResult } from "../../../api/types";
@@ -154,9 +155,16 @@ export const useScan = (): UseScanResult => {
     }));
 
     try {
-      const verifyResult = await createVerification(website, claimInstructions, (message) => {
-        appendLog(message);
-      });
+      // Pass the token address (trimmedAddress) so the browser agent's swap_tokens
+      // tool can default to the scanned token when acquiring tokens for verification.
+      const verifyResult = await createVerification(
+        website,
+        claimInstructions,
+        (message) => {
+          appendLog(message);
+        },
+        trimmedAddress,
+      );
 
       // If the browser agent returned an error with no verification data, throw
       if (verifyResult.error && !verifyResult.verification) {

@@ -1,3 +1,5 @@
+import React from "react";
+
 // ============================================
 // main.tsx — React app entry point
 // ============================================
@@ -9,9 +11,8 @@
 // problems (like deprecated APIs or side effects). It doesn't affect
 // the production build at all.
 
-import { RouterProvider } from "@tanstack/react-router";
-import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { RouterProvider } from "@tanstack/react-router";
 
 import { router } from "./router";
 
@@ -23,7 +24,7 @@ import "./index.css";
 // The "!" after getElementById tells TypeScript "I promise this element exists"
 // (called a non-null assertion). We know it exists because we put it in index.html.
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
+  <React.StrictMode>
     <RouterProvider router={router} />
-  </StrictMode>,
+  </React.StrictMode>,
 );
