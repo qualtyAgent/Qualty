@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, JSX } from "react";
 
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
