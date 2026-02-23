@@ -1,10 +1,20 @@
+# ============================================
+# docker-compose.observability.yml — Prometheus + Grafana + DB exporter
+# ============================================
+# Included by docker-compose.prod.yml via the `include` directive.
+# All ports are bound to 127.0.0.1 — access via SSH tunnel only:
+#   ssh -L 3001:localhost:3001 -L 9090:localhost:9090 user@your-vps
+#
+# Prometheus scrapes the backend's /api/v1/metrics endpoint and the
+# postgres-exporter. Grafana reads from Prometheus for dashboards.
+
 services:
   prometheus:
     image: prom/prometheus:v3.7.3
     container_name: qualty-prometheus
     restart: unless-stopped
     ports:
-      - '9090:9090'
+      - '127.0.0.1:9090:9090'
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -19,7 +29,7 @@ services:
     container_name: qualty-grafana
     restart: unless-stopped
     ports:
-      - '3001:3000'
+      - '127.0.0.1:3001:3000'
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}

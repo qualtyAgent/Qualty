@@ -1,16 +1,23 @@
 # ============================================
 # docker-compose.langfuse.yml — Langfuse v3 self-hosted stack
 # ============================================
+# Included by docker-compose.prod.yml via the `include` directive.
 # Provides LLM agent trace visualization for debugging the browser agent.
-# Start with: docker compose -f docker-compose.langfuse.yml up -d
-# Access UI at: http://localhost:3002
 #
-# After first login, create an API key in Settings → API Keys,
-# then add LANGFUSE_SECRET_KEY, LANGFUSE_PUBLIC_KEY, and LANGFUSE_BASE_URL
-# to backend/.env to enable tracing.
+# Port is bound to 127.0.0.1 — access via SSH tunnel only:
+#   ssh -L 3002:localhost:3002 user@your-vps
+#
+# Both local dev and prod backends push traces to this same Langfuse instance.
+# Prod backend: LANGFUSE_BASE_URL=http://langfuse-web:3000 (Docker network)
+# Local dev:    LANGFUSE_BASE_URL=http://localhost:3002     (via SSH tunnel)
+#
+# Security-critical env vars (LANGFUSE_NEXTAUTH_SECRET, LANGFUSE_SALT,
+# LANGFUSE_ENCRYPTION_KEY) have no defaults and MUST be set in .env for prod.
+# Internal service passwords (Postgres, ClickHouse, MinIO) have safe defaults
+# since they're only accessible within the Docker network.
 #
 # Services:
-#   - langfuse-web: Main web UI + API (port 3002)
+#   - langfuse-web: Main web UI + API (port 3002 → internal 3000)
 #   - langfuse-worker: Background job processor for async event ingestion
 #   - langfuse-postgres: Transactional database (separate from app DB)
 #   - langfuse-clickhouse: OLAP database for traces and observations
@@ -23,7 +30,7 @@ services:
     container_name: qualty-langfuse-web
     restart: unless-stopped
     ports:
-      - '3002:3000'
+      - '127.0.0.1:3002:3000'
     depends_on:
       langfuse-postgres:
         condition: service_healthy
@@ -35,8 +42,8 @@ services:
         condition: service_started
     environment:
       # --- Database ---
-      DATABASE_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
-      DIRECT_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
+      DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:-langfuse}@langfuse-postgres:5432/langfuse
+      DIRECT_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:-langfuse}@langfuse-postgres:5432/langfuse
       # --- ClickHouse ---
       CLICKHOUSE_URL: http://langfuse-clickhouse:8123
       CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
@@ -49,23 +56,23 @@ services:
       LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse-media
       LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
       LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
-      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:-langfuse-secret}
       LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
       LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: 'true'
       LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
       LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
       LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: langfuse
-      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:-langfuse-secret}
       LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
       LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: 'true'
       LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
       AWS_REGION: us-east-1
       AWS_DEFAULT_REGION: us-east-1
-      # --- Security (change these in production) ---
-      NEXTAUTH_URL: http://localhost:3002
-      NEXTAUTH_SECRET: qualty-langfuse-dev-secret-change-in-prod
-      SALT: qualty-langfuse-dev-salt-change-in-prod
-      ENCRYPTION_KEY: 30a03defa79a94371bce9bd112de0e433b380f39bc045367849f1dae5135b11e
+      # --- Security (no defaults — must be set in .env for production) ---
+      NEXTAUTH_URL: ${LANGFUSE_NEXTAUTH_URL:-http://localhost:3002}
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
+      SALT: ${LANGFUSE_SALT}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
       # --- Server ---
       PORT: '3000'
       HOSTNAME: 0.0.0.0
@@ -87,8 +94,8 @@ services:
       langfuse-minio:
         condition: service_started
     environment:
-      DATABASE_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
-      DIRECT_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
+      DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:-langfuse}@langfuse-postgres:5432/langfuse
+      DIRECT_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:-langfuse}@langfuse-postgres:5432/langfuse
       CLICKHOUSE_URL: http://langfuse-clickhouse:8123
       CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
       CLICKHOUSE_USER: default
@@ -98,20 +105,20 @@ services:
       LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse-media
       LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
       LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
-      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:-langfuse-secret}
       LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
       LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: 'true'
       LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
       LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
       LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: langfuse
-      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:-langfuse-secret}
       LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
       LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: 'true'
       LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
       AWS_REGION: us-east-1
       AWS_DEFAULT_REGION: us-east-1
-      SALT: qualty-langfuse-dev-salt-change-in-prod
-      ENCRYPTION_KEY: 30a03defa79a94371bce9bd112de0e433b380f39bc045367849f1dae5135b11e
+      SALT: ${LANGFUSE_SALT}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
       PORT: '3030'
       HOSTNAME: 0.0.0.0
       TELEMETRY_ENABLED: 'false'
@@ -123,7 +130,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: langfuse
-      POSTGRES_PASSWORD: langfuse
+      POSTGRES_PASSWORD: ${LANGFUSE_DB_PASSWORD:-langfuse}
       POSTGRES_DB: langfuse
     volumes:
       - langfuse_postgres_data:/var/lib/postgresql/data
@@ -168,14 +175,14 @@ services:
       /bin/sh -c "
       minio server /data --console-address ':9001' &
       sleep 2;
-      mc alias set local http://localhost:9000 langfuse langfuse-secret;
+      mc alias set local http://localhost:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD;
       mc mb --ignore-existing local/langfuse-events;
       mc mb --ignore-existing local/langfuse-media;
       wait
       "
     environment:
       MINIO_ROOT_USER: langfuse
-      MINIO_ROOT_PASSWORD: langfuse-secret
+      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD:-langfuse-secret}
     volumes:
       - langfuse_minio_data:/data
 

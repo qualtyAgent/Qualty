@@ -28,7 +28,9 @@ export const buildTypeOrmOptions = (overrides: TypeOrmOptionOverrides = {}): Dat
   port: parseInteger(process.env.DB_PORT, DEFAULT_DB_PORT),
   username: process.env.DB_USER_NAME ?? process.env.DB_USERNAME ?? 'postgres',
   password: String(process.env.DB_USER_PASSWORD ?? process.env.DB_PASSWORD ?? 'postgres'),
-  database: process.env.DB_NAME ?? 'qualty-dev',
+  // DB_NAME is set explicitly by docker-compose in prod. In local dev it's
+  // not set, so we construct it from DB_NAME_PREFIX (defaults to "qualty-dev").
+  database: process.env.DB_NAME ?? `${process.env.DB_NAME_PREFIX ?? 'qualty'}-dev`,
   namingStrategy: new SnakeNamingStrategy(),
   logging: process.env.DB_LOGGING === 'true',
   entities: [TokenEntity, VerificationEntity, ClaimEntity],
