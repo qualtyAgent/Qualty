@@ -5,9 +5,9 @@ import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-option
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
-import { ApiValidationPipe } from './utils/api-validation.pipe';
-import { GlobalExceptionFilter } from './utils/global-exception.filter';
-import { HttpMetricsInterceptor } from './utils/http-metrics.interceptor';
+import { ApiValidationPipe } from './infrastructure/http/api-validation.pipe';
+import { GlobalExceptionFilter } from './infrastructure/http/global-exception.filter';
+import { HttpMetricsInterceptor } from './infrastructure/http/http-metrics.interceptor';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 const API_PREFIX = 'api/v1';

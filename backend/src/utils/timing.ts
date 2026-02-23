@@ -1,31 +1,23 @@
-// ============================================
-// timing.ts — Reusable async timing wrapper and reliability event logger
-// ============================================
-// Provides one utility used across the entire scan pipeline:
-//
-//   - withTiming(name, fn, options?) — Generic async wrapper that:
-//      - Measures high-resolution duration via performance.now()
-//      - Optionally enforces a timeout with proper AbortController cleanup
-//      - Logs duration to console and optionally to SSE stream
-//
-// WHY THIS EXISTS:
-//   The scan pipeline has 7+ major stages (token fetch, claim extraction,
-//   preflight, wallet funding, investigation, judge, reclaim). Before this
-//   utility, each stage used ad-hoc Date.now() timing scattered across files.
-//   withTiming() centralizes instrumentation into a single reusable wrapper.
-//
-// CRITICAL DESIGN DECISIONS:
-//   - Uses perf_hooks performance.now() for monotonic high-resolution timing
-//     (unaffected by system clock adjustments, microsecond precision)
-//   - AbortController-based timeout cleanup prevents Promise.race memory leaks
-//     (INST-03 requirement — the losing branch is always aborted)
-//   - Console format: "[Timing] name: 420ms" (human-readable, grep-friendly)
+/**
+ * Reusable async timing wrapper used across the entire scan pipeline.
+ *
+ * WHY THIS EXISTS:
+ * The scan pipeline has 7+ major stages (token fetch, claim extraction,
+ * preflight, wallet funding, investigation, judge, reclaim). Before this
+ * utility, each stage used ad-hoc `Date.now()` timing scattered across files.
+ * `withTiming()` centralizes instrumentation into a single reusable wrapper.
+ *
+ * CRITICAL DESIGN DECISIONS:
+ * - Uses `perf_hooks` `performance.now()` for monotonic high-resolution timing
+ *   (unaffected by system clock adjustments, microsecond precision)
+ * - `AbortController`-based timeout cleanup prevents `Promise.race` memory leaks
+ *   (INST-03 requirement — the losing branch is always aborted)
+ * - Console format: `[Timing] name: 420ms` (human-readable, grep-friendly)
+ *
+ * @module
+ */
 
 import { performance } from 'perf_hooks';
-
-// ============================================
-// Types
-// ============================================
 
 /**
  * Options for the withTiming() wrapper.
@@ -47,23 +39,6 @@ export interface TimingOptions {
    */
   sseLabel?: string;
 }
-
-// ============================================
-// withTiming — Generic async timing wrapper with optional timeout
-// ============================================
-// This is the primary export. Every pipeline stage wraps its core operation
-// with withTiming() to get automatic timing, logging, and optional timeout.
-//
-// How it works:
-//   1. Records start time via performance.now() (monotonic clock)
-//   2. If timeoutMs is set: creates AbortController, races fn vs timeout
-//   3. If timeoutMs is NOT set: just awaits fn()
-//   4. In the finally block (always runs): computes duration, logs everywhere
-//
-// The AbortController pattern ensures no Promise.race memory leaks:
-//   - The timeout callback calls abort() before rejecting → fn's signal fires
-//   - The finally block calls clearTimeout() → timeout callback never fires after success
-//   - fn receives the AbortSignal so it can check signal.aborted and clean up
 
 /**
  * Wraps an async operation with high-resolution timing and optional timeout.
@@ -95,11 +70,11 @@ export interface TimingOptions {
  *   return fundWallet(session, signal);
  * }, { timeoutMs: 15_000, sendLog, sseLabel: 'Wallet funded' });
  */
-export async function withTiming<T>(
+export const withTiming = async <T>(
   name: string,
   fn: (signal?: AbortSignal) => Promise<T>,
   options?: TimingOptions,
-): Promise<T> {
+): Promise<T> => {
   // Record the start time using the monotonic high-resolution clock.
   // performance.now() returns milliseconds with sub-millisecond precision.
   // Unlike Date.now(), it's never affected by system clock adjustments.
@@ -180,4 +155,4 @@ export async function withTiming<T>(
       options.sendLog(`${options.sseLabel} (${formatted})`);
     }
   }
-}
+};

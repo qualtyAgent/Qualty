@@ -3,13 +3,14 @@ import type { Request, Response } from 'express';
 import { Observable } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 
-import {
-  decHttpRequestsInFlight,
-  incHttpRequestsInFlight,
-  observeHttpRequestMetrics,
-} from '../services/browser-agent/metrics';
+import { decHttpRequestsInFlight, incHttpRequestsInFlight, observeHttpRequestMetrics } from './http-metrics';
 
-function resolveRouteLabel(request: Request): string {
+/**
+ * Extracts a stable route label from an Express request for use in metrics.
+ * Prefers the parameterized route path (e.g. `/api/v1/verifications/:address`)
+ * over the raw URL to avoid high-cardinality metric labels.
+ */
+const resolveRouteLabel = (request: Request): string => {
   if (typeof request.route?.path === 'string') {
     const baseUrl = request.baseUrl ?? '';
     return `${baseUrl}${request.route.path}`;
@@ -18,8 +19,13 @@ function resolveRouteLabel(request: Request): string {
   if (request.path) return request.path;
   if (request.url) return request.url;
   return 'unknown';
-}
+};
 
+/**
+ * NestJS interceptor that records HTTP request metrics (duration, status code,
+ * in-flight count) for Prometheus scraping. Silently skips `/metrics` requests
+ * to avoid counting Prometheus's own scrape traffic.
+ */
 @Injectable()
 export class HttpMetricsInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {

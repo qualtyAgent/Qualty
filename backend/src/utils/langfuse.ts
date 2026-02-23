@@ -1,30 +1,41 @@
-// ============================================
-// langfuse.ts — Langfuse client singleton (opt-in tracing)
-// ============================================
-// Initializes the Langfuse SDK for LLM agent trace visualization.
-// The client is created lazily on first use and cached for the process lifetime.
-// When LANGFUSE_SECRET_KEY / LANGFUSE_PUBLIC_KEY are not set, getLangfuse()
-// returns null — all tracing code becomes a no-op with zero overhead.
-//
-// Required env vars (add to backend/.env):
-//   LANGFUSE_SECRET_KEY=sk-lf-...
-//   LANGFUSE_PUBLIC_KEY=pk-lf-...
-//   LANGFUSE_BASE_URL=http://localhost:3002   (defaults to this if omitted)
+/**
+ * Langfuse client singleton — opt-in LLM trace visualization.
+ *
+ * The client is created lazily on first use and cached for the process lifetime.
+ * When `LANGFUSE_SECRET_KEY` / `LANGFUSE_PUBLIC_KEY` are not set, {@link getLangfuse}
+ * returns `null` — all tracing code becomes a no-op with zero overhead.
+ *
+ * Required env vars (add to `backend/.env`):
+ * - `LANGFUSE_SECRET_KEY=sk-lf-...`
+ * - `LANGFUSE_PUBLIC_KEY=pk-lf-...`
+ * - `LANGFUSE_BASE_URL=http://localhost:3002` (defaults to this if omitted)
+ *
+ * @module
+ */
 
 import { Langfuse } from 'langfuse';
 
+/** Regex matching env var key names that contain secrets (api_key, password, private_key, etc.). */
 const SENSITIVE_KEY_PATTERN =
   /(api[-_]?key|secret|token|authorization|password|private[-_]?key|mnemonic|seed|signature)/i;
+
+/** Inline patterns for Langfuse keys and Bearer tokens that appear inside string values. */
 const INLINE_SECRET_PATTERNS = [/sk-lf-[a-z0-9-]{8,}/gi, /pk-lf-[a-z0-9-]{8,}/gi, /Bearer\s+[A-Za-z0-9._-]{8,}/gi];
 
-function isLikelyBase64Blob(value: string): boolean {
+/** Heuristic: returns `true` if the string looks like a base64 blob (>=200 chars, valid alphabet). */
+const isLikelyBase64Blob = (value: string): boolean => {
   if (value.length < 200) return false;
   const compact = value.replace(/\s+/g, '');
   if (compact.length < 200 || compact.length % 4 !== 0) return false;
   return /^[A-Za-z0-9+/=]+$/.test(compact);
-}
+};
 
-function maskString(value: string, key: string): string {
+/**
+ * Redact a single string value. If the key name matches a sensitive pattern,
+ * the entire value is replaced. Otherwise, inline secret patterns are scrubbed
+ * and large base64 blobs (screenshots, encoded data) are omitted to save space.
+ */
+const maskString = (value: string, key: string): string => {
   if (SENSITIVE_KEY_PATTERN.test(key)) {
     return `[REDACTED:${key}]`;
   }
@@ -36,9 +47,13 @@ function maskString(value: string, key: string): string {
     return `[OMITTED_BASE64 length=${redacted.length}]`;
   }
   return redacted;
-}
+};
 
-function maskValue(value: unknown, key: string = 'root', seen: WeakSet<object> = new WeakSet<object>()): unknown {
+/**
+ * Recursively walk an arbitrary value tree, redacting sensitive strings and
+ * base64 blobs. Tracks visited objects via a `WeakSet` to handle circular refs.
+ */
+const maskValue = (value: unknown, key: string = 'root', seen: WeakSet<object> = new WeakSet<object>()): unknown => {
   if (value === null || value === undefined) return value;
 
   if (typeof value === 'string') return maskString(value, key);
@@ -65,32 +80,35 @@ function maskValue(value: unknown, key: string = 'root', seen: WeakSet<object> =
   }
 
   return String(value);
-}
+};
 
-function maskLangfuseEvent({ data }: { data: unknown }): unknown {
-  return maskValue(data);
-}
+/** Langfuse `mask` callback — entry point for redacting trace event payloads. */
+const maskLangfuseEvent = ({ data }: { data: unknown }): unknown => maskValue(data);
 
-function parseSampleRate(value: string | undefined): number | undefined {
+/** Parse `LANGFUSE_SAMPLE_RATE` env var, clamping to [0, 1]. Returns `undefined` if unset/invalid. */
+const parseSampleRate = (value: string | undefined): number | undefined => {
   if (!value) return undefined;
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return undefined;
   if (parsed <= 0) return 0;
   if (parsed >= 1) return 1;
   return parsed;
-}
+};
 
-// Singleton instance — created once, reused across all verification runs.
-// null means "not initialized yet", undefined means "disabled (no env vars)".
+/**
+ * Singleton instance — created once, reused across all verification runs.
+ * `null` means "not initialized yet", `undefined` means "disabled (no env vars)".
+ */
 let instance: Langfuse | null | undefined;
 
-// ============================================
-// getLangfuse — Returns the shared Langfuse client or null if disabled
-// ============================================
-// Call this wherever you need to create traces. The first call initializes
-// the client from env vars; subsequent calls return the cached instance.
-// Returns null when env vars are missing — callers should check for null.
-export function getLangfuse(): Langfuse | null {
+/**
+ * Returns the shared Langfuse client, or `null` if tracing is disabled.
+ *
+ * The first call initializes the client from env vars; subsequent calls return
+ * the cached instance. Returns `null` when `LANGFUSE_SECRET_KEY` or
+ * `LANGFUSE_PUBLIC_KEY` are missing — callers should check for `null`.
+ */
+export const getLangfuse = (): Langfuse | null => {
   // Already resolved (either a client or explicitly disabled)
   if (instance !== undefined) return instance ?? null;
 
@@ -131,16 +149,16 @@ export function getLangfuse(): Langfuse | null {
   );
 
   return instance;
-}
+};
 
-// ============================================
-// shutdownLangfuse — Flush pending events and close the client
-// ============================================
-// Call during NestJS application shutdown (onModuleDestroy / beforeApplicationShutdown)
-// to ensure all buffered trace events are sent before the process exits.
-export async function shutdownLangfuse(): Promise<void> {
+/**
+ * Flush pending Langfuse events and close the client. Call during NestJS
+ * application shutdown to ensure all buffered trace events are sent
+ * before the process exits.
+ */
+export const shutdownLangfuse = async (): Promise<void> => {
   if (instance) {
     await instance.shutdownAsync();
     console.log('[Langfuse] Shutdown complete — all events flushed');
   }
-}
+};

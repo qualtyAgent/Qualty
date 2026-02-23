@@ -3,27 +3,36 @@ import { Response } from 'express';
 
 import { LogFn } from '../types/common';
 
+/** SSE event carrying a progress log message for the frontend. */
 export interface SseLogEvent {
   type: 'log';
   message: string;
 }
 
+/** SSE event carrying the final result payload, sent once at the end. */
 export interface SseResultEvent<TResult> {
   type: 'result';
   data: TResult;
 }
 
+/** Discriminated union of all SSE event shapes. */
 export type SseEvent<TResult> = SseLogEvent | SseResultEvent<TResult>;
 
+/** Handle returned by {@link setupSse} for sending log and result events. */
 export interface SseStream<TResult> {
   sendLog: LogFn;
   sendResult: (data: TResult) => void;
 }
 
+/** Serialize an SSE event and write it to the response in `data:` format. */
 const writeEvent = <TResult>(res: Response, event: SseEvent<TResult>): void => {
   res.write(`data: ${JSON.stringify(event)}\n\n`);
 };
 
+/**
+ * Initialize SSE headers on the response and return `sendLog` / `sendResult`
+ * helpers. Tracks connection state so writes after client disconnect are no-ops.
+ */
 export const setupSse = <TResult>(res: Response): SseStream<TResult> => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -53,12 +62,11 @@ export const setupSse = <TResult>(res: Response): SseStream<TResult> => {
   return { sendLog, sendResult };
 };
 
-// ====================================================================
-// withSse — wraps an SSE handler with automatic error handling.
-// Controllers call this instead of manually setting up try/catch.
-// Known NestJS errors (HttpException) get a clean warn-level log,
-// while unexpected errors get a full stack trace in the console.
-// ====================================================================
+/**
+ * Wraps an SSE handler with automatic error handling. Controllers call this
+ * instead of manually setting up try/catch. Known `HttpException`s get a clean
+ * warn-level log, while unexpected errors get a full stack trace in the console.
+ */
 export const withSse = async <TResult>(
   res: Response,
   handler: (stream: SseStream<TResult>) => Promise<void>,

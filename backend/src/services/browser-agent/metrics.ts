@@ -42,34 +42,6 @@ function labelsToPrometheus(labels: LabelMap): string {
   return `{${parts.join(',')}}`;
 }
 
-function normalizeHttpMethod(method: string): string {
-  const normalized = method.trim().toUpperCase();
-  if (!normalized) return 'UNKNOWN';
-  const allowed = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
-  return allowed.has(normalized) ? normalized : 'OTHER';
-}
-
-function normalizeStatusCode(statusCode: number): string {
-  if (!Number.isFinite(statusCode) || statusCode <= 0) return '000';
-  return String(Math.trunc(statusCode));
-}
-
-function normalizeRoute(route: string): string {
-  const noQuery = (route || 'unknown').split('?')[0];
-  const cleanRoute = noQuery
-    .split('/')
-    .map((segment) => {
-      if (!segment) return segment;
-      if (/^\d+$/.test(segment)) return ':id';
-      if (/^[0-9a-fA-F]{8,}$/.test(segment)) return ':id';
-      if (/^[1-9A-HJ-NP-Za-km-z]{24,}$/.test(segment)) return ':id';
-      return segment;
-    })
-    .join('/');
-
-  return cleanRoute.slice(0, 160) || 'unknown';
-}
-
 class CounterStore {
   private values = new Map<string, MetricPoint>();
 
@@ -203,13 +175,8 @@ class BrowserAgentMetrics {
     this.cost.observe({}, usd);
   }
 
-  observeHttpRequest(method: string, route: string, statusCode: number, durationMs: number): void {
-    const labels = {
-      method: normalizeHttpMethod(method),
-      route: normalizeRoute(route),
-      status_code: normalizeStatusCode(statusCode),
-    };
-
+  observeHttpRequest(method: string, route: string, statusCode: string, durationMs: number): void {
+    const labels = { method, route, status_code: statusCode };
     this.httpRequests.inc(labels);
     this.httpRequestLatency.observe(labels, durationMs);
   }
@@ -369,17 +336,6 @@ export async function renderBrowserAgentPrometheusMetrics(): Promise<string> {
   return metrics.renderPrometheus();
 }
 
-export function observeHttpRequestMetrics(method: string, route: string, statusCode: number, durationMs: number): void {
-  metrics.observeHttpRequest(method, route, statusCode, durationMs);
-}
-
-export function incHttpRequestsInFlight(): void {
-  metrics.incHttpInFlight();
-}
-
-export function decHttpRequestsInFlight(): void {
-  metrics.decHttpInFlight();
-}
 
 export function logStructured(vlog: VLog, event: Record<string, unknown>): void {
   vlog.log(`[JSON] ${JSON.stringify(event)}`);

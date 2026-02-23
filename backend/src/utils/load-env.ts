@@ -1,9 +1,17 @@
+/**
+ * Side-effect module — imported in `main.ts` to load `.env` and `.env.local`
+ * files before NestJS boots. Searches backend/ first, then monorepo root,
+ * then CWD. `.env.local` overrides `.env` values (useful for per-developer secrets).
+ *
+ * @module
+ */
+
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import dotenv from 'dotenv';
 
-// Resolve env files relative to this backend package (works in src/ and dist/).
+// Resolve env files relative to this backend package (works in both src/ and dist/).
 const BACKEND_ROOT = resolve(__dirname, '../..');
 const BACKEND_ENV = resolve(BACKEND_ROOT, '.env');
 const BACKEND_ENV_LOCAL = resolve(BACKEND_ROOT, '.env.local');
