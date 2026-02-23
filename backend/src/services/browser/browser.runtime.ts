@@ -1,100 +1,78 @@
-// ============================================
-// browser.ts — Playwright browser management
-// ============================================
-// This module manages a single shared Chromium browser instance
-// using the "lazy singleton" pattern. The browser launches on the
-// first request (~2 seconds startup) and stays alive for reuse.
-//
-// Each verification request gets its own BrowserContext — think of
-// it like opening a new incognito window. This isolates cookies,
-// localStorage, and other state between requests so one site's
-// data can't leak into another check.
-//
-// Exports:
-//   getPage()      — Opens a fresh incognito-like page (launches browser if needed)
-//   getContext()   — Creates a BrowserContext without a page (for parallel claim pages)
-//   closePage()    — Closes a page and its context when done
-//   closeBrowser() — Shuts down the entire browser (called on server exit)
+/**
+ * Playwright browser singleton — lazy-launched Chromium shared across verifications.
+ *
+ * Manages a single Chromium process using the "lazy singleton" pattern: the browser
+ * launches on the first request (~2 s startup) and stays alive for reuse. Each
+ * verification gets its own `BrowserContext` (like an incognito window) so cookies,
+ * localStorage, and state are fully isolated between requests.
+ *
+ * @module
+ */
 
-// Import Playwright types. Browser is the main browser instance,
-// BrowserContext is an isolated "incognito window", and Page is a
-// single tab within a context.
 import { Browser, BrowserContext, BrowserContextOptions, chromium, Page } from 'playwright';
 
-// ============================================
-// Debug mode — watch the browser agent in real time
-// ============================================
-// Set BROWSER_VISIBLE=true in your .env file to open a visible Chromium
-// window so you can watch the AI agent navigate, click, and scroll.
-// When true:
-//   - headless is OFF → you see the actual browser window
-//   - slowMo adds a 500ms delay between every Playwright action so
-//     clicks and scrolls happen slowly enough to follow with your eyes
-//
-// Default is headless (invisible) for production/normal use.
+/**
+ * Debug mode — set `BROWSER_VISIBLE=true` in `.env` to open a visible Chromium
+ * window and watch the agent navigate in real time. Adds a 500 ms slowMo delay
+ * between every Playwright action so clicks/scrolls are easy to follow.
+ */
 const VISIBLE = process.env.BROWSER_VISIBLE === 'true';
 
+/** Shared context options applied to every new BrowserContext (viewport, UA, stealth). */
 const buildContextOptions = (): BrowserContextOptions => ({
   viewport: { width: 1920, height: 1080 }, // Full HD desktop viewport (most common resolution)
   deviceScaleFactor: 1, // Force 1x — prevents Retina 2x screenshots (4× pixels)
-  userAgent: USER_AGENT, // Use our realistic user-agent string
+  userAgent: USER_AGENT,
   ignoreHTTPSErrors: true, // Don't fail on self-signed SSL certificates
-  permissions: ['clipboard-read', 'clipboard-write'], // Allow clipboard access for v2 output extraction
+  permissions: ['clipboard-read', 'clipboard-write'], // Clipboard access for output extraction
 });
 
-// ============================================
-// Lazy singleton browser instance
-// ============================================
-// We store the browser in a module-level variable. It starts as null
-// and gets set the first time getPage() is called. After that, every
-// subsequent call reuses this same browser instance.
-//
-// Why a singleton? Launching a browser is expensive (~2s). By keeping
-// one alive, subsequent checks start instantly (just open a new tab).
+/**
+ * Lazy singleton browser instance. Starts as `null` and launches on the first
+ * `getPage()` / `getContext()` call. Reused for all subsequent requests because
+ * launching Chromium is expensive (~2 s); opening a new tab is near-instant.
+ */
 let browser: Browser | null = null;
 
-// A realistic user-agent string so websites don't detect us as a bot.
-// Some sites block requests from headless browsers — a normal-looking
-// user-agent helps avoid that. This is Chrome 131 on macOS.
+/**
+ * Realistic Chrome-on-macOS user-agent string. Sites that block headless
+ * browsers check this header — a normal-looking UA avoids detection.
+ * macOS + Chrome is the most common combo on the web, so it blends in
+ * well regardless of the actual host OS.
+ */
 const USER_AGENT = `\
 Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`;
 
-// ============================================
-// getPage() — Get a fresh browser page
-// ============================================
-// Returns a new Page inside a new BrowserContext (incognito).
-// Launches the browser if it's not running yet.
-//
-// The caller is responsible for calling closePage() when done
-// to clean up the context and free memory.
-export async function getPage(): Promise<{ page: Page; context: BrowserContext }> {
-  // Launch the browser if this is the first call (lazy init).
-  // chromium.launch() downloads and starts a Chromium process.
-  //
-  // When BROWSER_VISIBLE is true, we run in headed mode so you can
-  // watch the agent work. slowMo adds a delay (in ms) between every
-  // Playwright action — clicks, scrolls, typing — so they're slow
-  // enough to follow visually. Without slowMo the actions happen
-  // in milliseconds and you'd barely see anything.
+/**
+ * Open a fresh incognito-like page, launching Chromium if needed.
+ *
+ * Returns a `Page` inside a new `BrowserContext` with stealth patches applied
+ * (`navigator.webdriver = false`) and JS dialogs auto-dismissed. The caller
+ * must call {@link closePage} when done to free the context.
+ */
+export const getPage = async (): Promise<{ page: Page; context: BrowserContext }> => {
+  // Lazy-launch Chromium on first call. chromium.launch() starts a Chromium process.
+  // When BROWSER_VISIBLE is true, we run in headed mode so you can watch the agent
+  // work. slowMo adds a delay (in ms) between every Playwright action — clicks,
+  // scrolls, typing — so they're slow enough to follow visually.
   if (!browser) {
     console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
     browser = await chromium.launch({
       headless: !VISIBLE, // false = visible window, true = invisible background
-      slowMo: VISIBLE ? 500 : 0, // 500ms delay between actions when visible
+      slowMo: VISIBLE ? 500 : 0, // 500 ms delay between actions when visible
     });
     console.log('[Browser] Chromium ready');
   }
 
-  // Create a new BrowserContext — this is like opening a new
-  // incognito/private browsing window. Each context has its own
-  // cookies, localStorage, and session — completely isolated.
+  // Create a new BrowserContext — like opening a new incognito/private browsing
+  // window. Each context has its own cookies, localStorage, and session —
+  // completely isolated so one site's data can't leak into another check.
   const context = await browser.newContext(buildContextOptions());
 
-  // ---- Stealth patches ----
-  // Patch navigator.webdriver to false. This runs before any page scripts
-  // on every page load in this context, making the browser appear
+  // Stealth: patch navigator.webdriver to false. This runs before any page
+  // scripts on every page load in this context, making the browser appear
   // non-automated to sites that check this property for bot detection.
-  // Uses Object.defineProperty (not deletion) so 'webdriver' in navigator
+  // Uses Object.defineProperty (not deletion) so `'webdriver' in navigator`
   // still returns true — matching real browser behavior where the property
   // exists but returns false.
   await context.addInitScript(() => {
@@ -107,7 +85,6 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
     console.log('[Browser] Stealth patches applied (webdriver=false, viewport=1920x1080)');
   }
 
-  // Open a new page (tab) inside this context
   const page = await context.newPage();
 
   // Dismiss any JavaScript dialogs (alert/confirm/prompt) automatically.
@@ -117,21 +94,17 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
   page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
 
   return { page, context };
-}
+};
 
-// ============================================
-// getContext() — Get a fresh BrowserContext without creating a page
-// ============================================
-// Used by the parallel claim orchestrator. Returns a BrowserContext
-// with the same configuration as getPage() (viewport, user-agent, etc.)
-// but does NOT create a page. The caller creates pages per-claim via
-// context.newPage(). This allows multiple claims to run on separate
-// tabs within the same context (shared cookies, localStorage, etc.
-// which is important for future wallet-connect auth sharing).
-//
-// The caller is responsible for calling closePage(context) when done.
-export async function getContext(): Promise<BrowserContext> {
-  // Launch the browser if this is the first call (same lazy init as getPage).
+/**
+ * Create a fresh `BrowserContext` without opening a page, launching Chromium if needed.
+ *
+ * Used by the parallel claim orchestrator — the caller opens pages per-claim via
+ * `context.newPage()`. Claims in the same context share cookies/localStorage
+ * (important for wallet-connect auth sharing). Same viewport, UA, and stealth
+ * patches as {@link getPage}. The caller must call {@link closePage} when done.
+ */
+export const getContext = async (): Promise<BrowserContext> => {
   if (!browser) {
     console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
     browser = await chromium.launch({
@@ -141,15 +114,12 @@ export async function getContext(): Promise<BrowserContext> {
     console.log('[Browser] Chromium ready');
   }
 
-  // Create a new BrowserContext with the same config as getPage().
-  // No page is created — the orchestrator opens pages per-claim.
   const context = await browser.newContext(buildContextOptions());
 
-  // ---- Stealth patches ----
-  // Patch navigator.webdriver to false. This runs before any page scripts
-  // on every page load in this context, making the browser appear
+  // Stealth: patch navigator.webdriver to false. This runs before any page
+  // scripts on every page load in this context, making the browser appear
   // non-automated to sites that check this property for bot detection.
-  // Uses Object.defineProperty (not deletion) so 'webdriver' in navigator
+  // Uses Object.defineProperty (not deletion) so `'webdriver' in navigator`
   // still returns true — matching real browser behavior where the property
   // exists but returns false.
   await context.addInitScript(() => {
@@ -163,32 +133,29 @@ export async function getContext(): Promise<BrowserContext> {
   }
 
   return context;
-}
+};
 
-// ============================================
-// closePage() — Clean up a page and its context
-// ============================================
-// Called after each verification is complete. Closes the context
-// (which also closes all pages inside it) to free memory.
-// Uses try/catch because the browser might have already been closed.
-export async function closePage(context: BrowserContext): Promise<void> {
+/**
+ * Close a `BrowserContext` (and all pages inside it) to free memory.
+ * Safe to call even if the browser was already shut down.
+ */
+export const closePage = async (context: BrowserContext): Promise<void> => {
   try {
     await context.close();
   } catch {
-    // Ignore errors — the browser might already be closed (e.g. during shutdown)
+    // Browser might already be closed (e.g. during shutdown).
   }
-}
+};
 
-// ============================================
-// closeBrowser() — Shut down the entire browser
-// ============================================
-// Called when the server is shutting down (SIGINT/SIGTERM).
-// Kills the Chromium process completely to free system resources.
-export async function closeBrowser(): Promise<void> {
+/**
+ * Shut down the shared Chromium process entirely. Called on SIGTERM/SIGINT
+ * by {@link BrowserLifecycleService} to free system resources.
+ */
+export const closeBrowser = async (): Promise<void> => {
   if (browser) {
     console.log('[Browser] Shutting down Chromium...');
     await browser.close();
     browser = null; // Reset so getPage() would re-launch if needed
     console.log('[Browser] Chromium closed');
   }
-}
+};
