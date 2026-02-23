@@ -67,7 +67,6 @@ blocker (disabled CTA, auth gate, terminal round state).`;
 
 // Investigator: gathers evidence autonomously with activation-based verification.
 // Optimized for Sonnet 4.6 — softer directives, XML-tagged sections, anti-overthinking guard.
-// Original v1 prompt backed up in prompts-backup-v1.ts.
 export const INVESTIGATOR_PROMPT = `\
 You are a web investigator gathering structured evidence about whether a claimed feature exists on a crypto project's \
 website. You do not make the final verdict — a separate Judge evaluates your evidence.

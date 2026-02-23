@@ -21,18 +21,12 @@ export const CLAIM_REASON_CODES = [
 /** Machine-readable reason code explaining why a claim received its status. */
 export type ClaimReasonCode = (typeof CLAIM_REASON_CODES)[number];
 
-// ====================================================================
-// DrainReport — user-facing drain summary (public API surface)
-// ====================================================================
-// Minimal drain evidence shown to users when the investigation wallet
-// was drained. This is a separate definition from the internal
-// DrainReport in wallet-types.ts — same shape, different layer.
-// The internal one is for drain detection logic; this one flows to
-// the frontend via the VerificationResult API response.
-
-/** User-facing drain report — minimal per locked decision.
- * Only contains starting balance, ending balance, and amount drained.
- * No approved-spend breakdown exposed to users. */
+/**
+ * User-facing drain summary included in the VerificationResult API response.
+ * Separate from the internal `DrainReport` in `wallet-types.ts` — same shape, different layer.
+ * The internal one drives drain detection logic; this one flows to the frontend.
+ * Only exposes starting/ending balance and amount drained (no approved-spend breakdown).
+ */
 export interface DrainReport {
   /** SOL balance in lamports right after wallet funding */
   startingBalanceLamports: number;
@@ -93,21 +87,20 @@ export interface VerificationResult {
   /** Top-level error message if the entire run failed. */
   error?: string;
 
-  // Whether a funded ephemeral wallet was available for this verification run.
-  // When false or undefined, wallet-gated claims could not be verified.
-  // The frontend can display "Wallet verification unavailable" to inform the user
-  // that certain claims (e.g., "connect wallet to see portfolio") were not testable
-  // because the wallet infrastructure was not configured or funding failed.
+  /**
+   * Whether a funded ephemeral wallet was available for this verification run.
+   * When false/undefined, wallet-gated claims (e.g. "connect wallet to see portfolio")
+   * could not be verified because wallet infrastructure was not configured or funding failed.
+   */
   walletAvailable?: boolean;
 
-  // Whether the site drained the investigation wallet (Phase 8 drain detection).
-  // true = confirmed drainer — unauthorized balance decrease detected.
-  // When true, all claims are automatically set to "larp" with drainer evidence.
-  // The frontend can display a prominent "DRAINER" warning.
+  /**
+   * Whether the site drained the investigation wallet (drain detection).
+   * When true, all claims are automatically set to "larp" with drainer evidence
+   * and the frontend can display a prominent "DRAINER" warning.
+   */
   isDrainer?: boolean;
 
-  // Detailed drain report — only present when isDrainer is true.
-  // Contains starting balance, ending balance, and amount drained.
-  // Uses the public DrainReport interface defined above (not the internal wallet type).
+  /** Detailed drain report — only present when `isDrainer` is true. */
   drainReport?: DrainReport;
 }
