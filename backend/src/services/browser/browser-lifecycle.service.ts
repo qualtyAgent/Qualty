@@ -20,7 +20,6 @@
 
 import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 
-import { shutdownLangfuse } from '../../utils/langfuse';
 // Import wallet startup functions.
 // validateFunderWallet: checks env vars, restores keypair, queries balance
 // recoverOrphanedWallets: finds + reclaims any wallets left from previous crashes
@@ -92,10 +91,5 @@ export class BrowserLifecycleService implements OnModuleInit, OnApplicationShutd
 
     // Close the shared Playwright browser instance (if open)
     await closeBrowser();
-    try {
-      await shutdownLangfuse();
-    } catch {
-      // Langfuse flush errors should not block process shutdown.
-    }
   }
 }
