@@ -198,9 +198,16 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
 - How APIs, libraries, and built-in functions work
 - Why certain design decisions were made
 
-Match the commenting style already present in the codebase — section headers with `// ====`, inline comments on most lines, and block comments before functions explaining their purpose and flow.
+Match the commenting style already present in the codebase — use JSDoc (`/** */`) before exported functions, components, constants, interfaces, and their fields. JSDoc shows up in IDE hover tooltips and autocomplete — use it instead of `//` for anything that's exported.
+
+**JSDoc quality rules:**
+- Every JSDoc must add value beyond the name. Don't restate the name in different words (e.g. `/** Fetches data. */` on `fetchData` is useless).
+- For utility functions where the name alone isn't enough, add `@example` tags showing real usage.
+- Don't add JSDoc to self-explanatory things like `createdAt`/`updatedAt` timestamp fields.
 
 **Use arrow functions for standalone/outside functions** (`const foo = () => {}`), not `function` declarations. Class methods should use regular method syntax (`methodName() {}`), not arrow function properties.
+
+**Form submit handlers use `SubmitEvent<HTMLFormElement>`** (imported from `react` as `type SubmitEvent`), NOT `FormEvent<HTMLFormElement>`.
 
 ## Best Practices
 
