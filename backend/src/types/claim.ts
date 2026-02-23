@@ -4,8 +4,17 @@
  * browser agent exactly what to look for when verifying.
  */
 export interface ExtractedClaim {
-  /** Short display label, e.g. `"Token swap aggregator"`. */
+  /**
+   * Factual assertion extracted by the LLM from the project's tweets.
+   *
+   * @example "Integrates with Raydium for token swaps"
+   */
   claim: string;
-  /** Observable outcome that proves the claim, e.g. `"Pass if swap returns a price quote after entering amounts"`. */
+  /**
+   * Acceptance criteria for the browser agent — the observable
+   * outcome that proves the claim true.
+   *
+   * @example "Pass if the site shows a working swap interface connected to Raydium"
+   */
   passCondition: string;
 }

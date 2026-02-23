@@ -1,7 +1,6 @@
 import { Menu } from "lucide-react";
 import { useState, useEffect, useMemo, useCallback } from "react";
 
-import { SiteSection } from "../components/navigation/siteSection";
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { Button } from "../components/ui/button";
 import { SidebarProvider } from "../components/ui/sidebar";
@@ -14,8 +13,15 @@ import { DocsSidebar } from "../features/docs/components/DocsSidebar";
 import { DOC_NAV, DOC_PAGES } from "../features/docs/constants";
 import { cn } from "../lib/utils";
 
+/** Default doc page slug used when no URL hash matches a known page. */
 const FALLBACK_PAGE_SLUG = "what-is-qualty";
 
+/**
+ * Documentation page with hash-based article navigation.
+ *
+ * Layout: {@link SiteTopNav}, mobile sheet nav (lg:hidden),
+ * desktop {@link DocsSidebar}, and {@link DocsContentArea}.
+ */
 export const DocsPage: React.FC = () => {
   const [currentSlug, setCurrentSlug] = useState(FALLBACK_PAGE_SLUG);
 
@@ -64,7 +70,7 @@ export const DocsPage: React.FC = () => {
         Skip to documentation content
       </a>
 
-      <SiteTopNav activeSection={SiteSection.DOCS} />
+      <SiteTopNav />
 
       <div className="w-full pt-24 pb-0">
         <div className="border-b border-white/10 px-4 py-3 md:px-6 lg:hidden">

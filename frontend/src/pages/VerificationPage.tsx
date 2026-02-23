@@ -1,6 +1,5 @@
 import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
-import { SiteSection } from "../components/navigation/siteSection";
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { FeatureCard } from "../features/landing/components/FeatureCard";
 import { ClaimVerification } from "../features/verification/components/ClaimVerification";
@@ -42,7 +41,7 @@ export const VerificationPage: React.FC = () => {
       </a>
 
       <div className="flex min-h-screen flex-col">
-        <SiteTopNav activeSection={SiteSection.HOME} />
+        <SiteTopNav />
 
         <main id="main-content" className="flex-1">
           <header className="mx-auto w-full max-w-7xl px-8 pt-44 pb-20 md:px-12 lg:px-16">
