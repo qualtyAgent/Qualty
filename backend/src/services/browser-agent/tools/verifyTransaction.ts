@@ -371,7 +371,9 @@ export async function executeVerifyTransaction(
             balanceChecks.push({
               label: 'SOL',
               pass: false,
-              detail: `Expected SOL decrease but delta was ${solChange.delta >= 0 ? '+' : ''}${solChange.delta.toFixed(6)} SOL`,
+              detail:
+                `Expected SOL decrease but delta was ` +
+                `${solChange.delta >= 0 ? '+' : ''}${solChange.delta.toFixed(6)} SOL`,
             });
             overallStatus = 'disproven';
           } else {
@@ -412,7 +414,9 @@ export async function executeVerifyTransaction(
             balanceChecks.push({
               label: 'SOL',
               pass: false,
-              detail: `Expected SOL increase but delta was ${solChange.delta >= 0 ? '+' : ''}${solChange.delta.toFixed(6)} SOL`,
+              detail:
+                `Expected SOL increase but delta was ` +
+                `${solChange.delta >= 0 ? '+' : ''}${solChange.delta.toFixed(6)} SOL`,
             });
             overallStatus = 'disproven';
           } else {

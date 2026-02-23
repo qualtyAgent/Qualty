@@ -235,7 +235,7 @@ interface FallbackConfirmOptions {
  */
 
 export async function sendAndConfirmWithFallback(
-  // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types, @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
   signedTransaction: any,
   options: FallbackConfirmOptions,
 ): Promise<void> {

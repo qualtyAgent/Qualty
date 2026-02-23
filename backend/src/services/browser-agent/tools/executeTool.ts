@@ -777,7 +777,10 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
         );
         if (drainResult.drained) {
           return {
-            text: `DRAIN DETECTED: Unauthorized balance decrease of ${drainResult.report!.amountDrainedLamports} lamports detected after ${toolName}. Investigation aborted immediately.`,
+            text:
+              `DRAIN DETECTED: Unauthorized balance decrease of ` +
+              `${drainResult.report!.amountDrainedLamports} lamports detected after ${toolName}. ` +
+              `Investigation aborted immediately.`,
             guidanceRequested: false,
             drainDetected: true,
             drainReport: drainResult.report, // Carry drain report on the ToolResult for the caller to read

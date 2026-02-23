@@ -86,9 +86,14 @@ const REBROADCAST_CONNECT_EVENTS_JS = `
 const FIND_CONNECT_BUTTON_JS = `
 (() => {
   const elements = document.querySelectorAll('button, a, [role="button"]');
+  const wallets = 'phantom|backpack|solflare';
+  const re = new RegExp(
+    'connect\\\\s*wallet|^connect$|connect\\\\s+with\\\\s+(' + wallets + '|browser\\\\s*wallet)' +
+    '|sign\\\\s+in\\\\s+with\\\\s+(' + wallets + ')', 'i'
+  );
   for (const el of elements) {
     const text = (el.textContent || '').trim();
-    if (/connect\\s*wallet/i.test(text) || /^connect$/i.test(text) || /connect\\s+with\\s+(phantom|backpack|solflare|browser\\s*wallet)/i.test(text) || /sign\\s+in\\s+with\\s+(phantom|backpack|solflare)/i.test(text)) {
+    if (re.test(text)) {
       return {
         found: true,
         tag: el.tagName.toLowerCase(),
@@ -133,7 +138,9 @@ const ASSESS_SITE_WALLET_STATE_JS = `
     .slice(0, 8);
 
   const walletOptionLabels = Array.from(
-    document.querySelectorAll('[role="menuitem"], [role="option"], li, button, [data-testid*="wallet"], [class*="wallet"]'),
+    document.querySelectorAll(
+      '[role="menuitem"], [role="option"], li, button, [data-testid*="wallet"], [class*="wallet"]',
+    ),
   )
     .map((el) => (el.textContent || el.getAttribute('aria-label') || '').trim())
     .filter((label) => /phantom|browser\\s*wallet|injected|detected\\s*wallet|backpack|solflare/i.test(label))
@@ -293,10 +300,14 @@ export async function executeConnectWallet(
   // to the site's Connect button flow than direct provider.connect().
   // Match common patterns: "Connect Wallet", "Connect", "Connect with Phantom",
   // "Sign in with Phantom", etc. — many crypto sites use wallet-specific labels.
-  const clickedConnectUi = await clickByPattern(
-    page,
-    /connect\s*wallet|^connect$|connect\s+with\s+(phantom|backpack|solflare|browser\s*wallet)|sign\s+in\s+with\s+(phantom|backpack|solflare)/i,
+  // Combined pattern: "Connect Wallet", "Connect", "Connect with Phantom", "Sign in with Phantom"
+  const wallets = 'phantom|backpack|solflare';
+  const walletConnectRe = new RegExp(
+    `connect\\s*wallet|^connect$|connect\\s+with\\s+(${wallets}|browser\\s*wallet)` +
+      `|sign\\s+in\\s+with\\s+(${wallets})`,
+    'i',
   );
+  const clickedConnectUi = await clickByPattern(page, walletConnectRe);
   if (clickedConnectUi) {
     connectedVia = 'ui-click';
     vlog.log('  [connect_wallet] UI-first connect click dispatched');
@@ -454,7 +465,8 @@ export async function executeConnectWallet(
     : siteStillGated
       ? `Wallet provider connected (${shortAddr}), but app UI still shows wallet-connect gate. ` +
         `This may be a wallet picker/menu state, not a completed in-app connection.`
-      : `Wallet connected (${shortAddr}) but page didn't react. Site may not support wallet integration or may need a page refresh.`;
+      : `Wallet connected (${shortAddr}) but page didn't react. ` +
+        `Site may not support wallet integration or may need a page refresh.`;
 
   // Always return updatedSnapshot so the investigator loop gets fresh refs
   // after the page state change (or the current state if no change).

@@ -176,8 +176,10 @@ export function buildConsentGateFallbackCode(ctaLabel?: string): string {
     return Array.from(document.querySelectorAll(selector));
   };
 
-  const checkboxSelector =
-    'input[type="checkbox"], [role="checkbox"], [role="switch"], [aria-checked], [class*="checkbox" i], [class*="checkmark" i]';
+  const checkboxSelector = [
+    'input[type="checkbox"]', '[role="checkbox"]', '[role="switch"]',
+    '[aria-checked]', '[class*="checkbox" i]', '[class*="checkmark" i]',
+  ].join(', ');
   const checkboxCandidates = scopedQuery(checkboxSelector);
   const textAnchors = scopedQuery('label, p, div, span').filter((el) =>
     termsRe.test((el.textContent || '').trim()),
@@ -187,7 +189,10 @@ export function buildConsentGateFallbackCode(ctaLabel?: string): string {
     if (!el || !(el instanceof HTMLElement)) return false;
     const tag = el.tagName.toLowerCase();
     if (tag === 'a') return false;
-    if (el.matches('label, [role="checkbox"], [role="switch"], [aria-checked], [class*="checkbox" i], [class*="checkmark" i]')) {
+    const toggleSelector =
+      'label, [role="checkbox"], [role="switch"], [aria-checked], ' +
+      '[class*="checkbox" i], [class*="checkmark" i]';
+    if (el.matches(toggleSelector)) {
       return true;
     }
     const role = (el.getAttribute('role') || '').toLowerCase();
@@ -503,7 +508,9 @@ export async function verifyConsentGateUnlock(
   });
   const cta = ctaCandidates.find(isVisible) || null;
   const ctaDisabled = cta
-    ? !!((cta instanceof HTMLButtonElement && cta.disabled) || cta.getAttribute('aria-disabled') === 'true' || cta.hasAttribute('disabled'))
+    ? !!((cta instanceof HTMLButtonElement && cta.disabled) ||
+        cta.getAttribute('aria-disabled') === 'true' ||
+        cta.hasAttribute('disabled'))
     : null;
 
   const termsVisible = Array.from(document.querySelectorAll('label, p, div, span')).some((el) => {
@@ -531,7 +538,8 @@ export async function verifyConsentGateUnlock(
       return true;
     }
     vlog.log(
-      `[CONSENT_GATE] unlock probe: ctaFound=${probe.ctaFound} ctaDisabled=${probe.ctaDisabled} termsVisible=${probe.termsVisible}`,
+      `[CONSENT_GATE] unlock probe: ctaFound=${probe.ctaFound} ` +
+        `ctaDisabled=${probe.ctaDisabled} termsVisible=${probe.termsVisible}`,
     );
     return false;
   } catch (err: any) {

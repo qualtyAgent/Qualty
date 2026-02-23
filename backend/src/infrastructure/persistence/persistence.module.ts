@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { DynamoDBService } from './dynamodb.service';
 import { ClaimEntity } from './entities/claim.entity';
 import { TokenEntity } from './entities/token.entity';
 import { VerificationEntity } from './entities/verification.entity';
-import { DynamoDBService } from './dynamodb.service';
 import { ClaimRepository } from './repositories/claim.repository';
 import { LearningRepository } from './repositories/learning.repository';
 import { TokenRepository } from './repositories/token.repository';

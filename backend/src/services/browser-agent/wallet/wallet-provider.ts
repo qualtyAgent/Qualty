@@ -56,6 +56,15 @@
  * - Wallet Standard registration (register-wallet + app-ready events)
  * - Installation at window.solana and window.phantom.solana
  */
+
+// Phantom's purple ghost icon as a minimal base64-encoded SVG.
+// Extracted here to keep the inline object literal under the line-length limit.
+const PHANTOM_ICON_BASE64 =
+  'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIH' +
+  'dpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj48cmVjdCB3aWR0aD0iMzIi' +
+  'IGhlaWdodD0iMzIiIHJ4PSI4IiBmaWxsPSIjQUIxM0YwIi8+PHRleHQgeD0iMTYiIHk9IjIxIiBmb2' +
+  '50LXNpemU9IjE4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSJ3aGl0ZSI+UDwvdGV4dD48L3N2Zz4=';
+
 export const WALLET_PROVIDER_SOURCE = `(function() {
   'use strict';
 
@@ -89,7 +98,10 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
   // script in the concatenated string. It assigns to self.nacl in a browser context.
   // If it's missing, nothing else will work — we can't sign messages without it.
   if (typeof nacl === 'undefined') {
-    console.error('[Phantom Mock] FATAL: nacl (tweetnacl) is not defined. nacl-fast.min.js must be loaded before the provider script.');
+    console.error(
+      '[Phantom Mock] FATAL: nacl (tweetnacl) is not defined. ' +
+      'nacl-fast.min.js must be loaded before the provider script.',
+    );
     return;
   }
 
@@ -699,8 +711,10 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
   // (Solana's #[frozen_abi] guarantees backward compatibility).
   //
   // Binary format overview:
-  //   Legacy:  [3-byte header] [compact-u16 numKeys] [32B keys...] [32B blockhash] [compact-u16 numIx] [instructions...]
-  //   V0:      [0x80 prefix] [3-byte header] [keys...] [blockhash] [instructions...] [address table lookups...]
+  //   Legacy:  [3-byte header] [compact-u16 numKeys] [32B keys...]
+  //            [32B blockhash] [compact-u16 numIx] [instructions...]
+  //   V0:      [0x80 prefix] [3-byte header] [keys...] [blockhash]
+  //            [instructions...] [address table lookups...]
   //
   // See: https://solana.com/docs/core/transactions
 
@@ -1835,7 +1849,10 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
       } catch (err) {
         // One transaction failed — reject the entire batch.
         // Log a single batch-failure evidence entry.
-        logTransactionEvidence('signAllTransactions', null, false, false, null, 'Batch signing failed: ' + err.message, null);
+        logTransactionEvidence(
+          'signAllTransactions', null, false, false, null,
+          'Batch signing failed: ' + err.message, null,
+        );
 
         // Use the original error code if available (e.g., 4001 from pre-sign hook)
         reject(createPhantomError(err.code || -32603, 'Batch signing failed: ' + (err.message || 'Unknown error')));
@@ -2070,10 +2087,8 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
       }
     },
 
-    // Phantom's purple ghost icon as a minimal SVG encoded in base64.
-    // Wallet adapter UIs display this icon next to the wallet name.
-    // This is a simplified version — just enough to be recognizable.
-    icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj48cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI4IiBmaWxsPSIjQUIxM0YwIi8+PHRleHQgeD0iMTYiIHk9IjIxIiBmb250LXNpemU9IjE4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSJ3aGl0ZSI+UDwvdGV4dD48L3N2Zz4=',
+    // Phantom's purple ghost icon — base64-encoded SVG extracted to PHANTOM_ICON_BASE64 constant.
+    icon: '${PHANTOM_ICON_BASE64}',
 
     // Name displayed in wallet adapter UIs
     name: 'Phantom',

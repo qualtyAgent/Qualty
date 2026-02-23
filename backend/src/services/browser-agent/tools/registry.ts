@@ -237,7 +237,8 @@ this tool so the Judge has evidence to work with.`,
         reason: {
           type: 'string',
           description:
-            'Brief explanation of why the investigation is complete (e.g., "Terminal PURGED state confirmed with wallet connected, all buy buttons disabled")',
+            'Brief explanation of why the investigation is complete ' +
+            '(e.g., "Terminal PURGED state confirmed with wallet connected, all buy buttons disabled")',
         },
       },
       required: ['reason'],

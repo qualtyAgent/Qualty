@@ -88,9 +88,9 @@ INPUT ACQUISITION LADDER — when a feature requires input you don't have:
   Tier 3: Inspect page data — links with query params, __NEXT_DATA__, localStorage, JS bundle strings
   Tier 4: Try generic safe inputs ("test", "example@email.com", "0x" + "0".repeat(40)) ONLY if non-destructive and no \
 auth/payment/wallet. An error response like "invalid input" is still execution_attempted.
-  Tier 5: If blocked by auth/paywall/wallet, connect_wallet first, then retry. If still blocked after wallet connection, \
-gather endpoint evidence (routes in JS, status codes) and report as stage=interaction_possible, strength=medium. \
-Then call request_guidance.
+  Tier 5: If blocked by auth/paywall/wallet, connect_wallet first, then retry. If still blocked after wallet \
+connection, gather endpoint evidence (routes in JS, status codes) and report as stage=interaction_possible, \
+strength=medium. Then call request_guidance.
 Do NOT navigate away from the feature to search for inputs unless tiers 1-4 have all failed.
 
 EVIDENCE RULES:

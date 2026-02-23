@@ -319,7 +319,6 @@ export async function executeJupiterSwap(
           // If the swap failed on-chain, update the result to indicate failure.
           if (status.err) {
             console.warn(`[Wallet] Swap transaction failed on-chain: ${JSON.stringify(status.err)}`);
-            const verifyDurationMs = Math.round(performance.now() - verifyStart);
 
             return {
               success: false,
@@ -475,7 +474,8 @@ export async function sellBackTokens(session: WalletSession): Promise<void> {
         if (settled.value.success) {
           console.log(
             `[Wallet] Sellback succeeded: ${mintShort}... ` +
-              `${tokensToSell[i].rawAmount} tokens -> ${settled.value.outputAmount} lamports SOL | sig=${settled.value.signature}`,
+              `${tokensToSell[i].rawAmount} tokens -> ` +
+              `${settled.value.outputAmount} lamports SOL | sig=${settled.value.signature}`,
           );
         } else {
           // Swap completed but Jupiter returned an error (no route, simulation fail, etc.)
