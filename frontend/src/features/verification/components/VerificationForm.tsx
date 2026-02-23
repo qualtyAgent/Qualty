@@ -8,11 +8,15 @@ import { Label } from "../../../components/ui/label";
 import type { VerificationPhase } from "../types";
 
 interface VerificationFormProps {
+  /** Current pipeline phase — controls button label and disabled state. */
   phase: VerificationPhase;
+  /** `true` while the SSE stream is in progress. */
   loading: boolean;
+  /** Called on submit with the entered address and force-rescan flag. */
   onVerify: (address: string, force: boolean) => void;
 }
 
+/** HTML `id` for the token address input — used by both `<label>` and `<Input>`. */
 const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
 
 /** Maps each pipeline phase to the button label shown during that phase. */

@@ -11,10 +11,13 @@ import { cn } from "../../../lib/utils";
 import { DOC_NAV, DOC_PAGES } from "../constants";
 
 interface DocsSidebarProps {
+  /** Slug of the currently active page — used to highlight the active nav item. */
   currentSlug: string;
+  /** Callback to navigate to a different doc page by slug. */
   onNavigate: (slug: string) => void;
 }
 
+/** Desktop-only sticky sidebar with section headers and page links. Hidden below `lg` breakpoint. */
 export const DocsSidebar: React.FC<DocsSidebarProps> = ({ currentSlug, onNavigate }) => {
   return (
     <Sidebar

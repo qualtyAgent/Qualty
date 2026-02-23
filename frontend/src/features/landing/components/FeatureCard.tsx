@@ -1,11 +1,14 @@
 import { Card, CardContent } from "../../../components/ui/card";
 
+/** Props for a single feature highlight card on the landing page. */
 interface FeatureCardProps {
   title: string;
   description: string;
+  /** 1-based display number shown above the title (renders as "01", "02", etc.). */
   index: number;
 }
 
+/** Numbered feature highlight card used in the landing page grid. */
 export const FeatureCard: React.FC<FeatureCardProps> = ({ title, description, index }) => (
   <Card className="border-white/15 bg-black">
     <CardContent className="p-8">

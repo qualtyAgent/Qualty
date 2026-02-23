@@ -1,5 +1,6 @@
 import { DocsNavItem, DocsPageContent } from "./types";
 
+/** Ordered sidebar navigation items — section headers + page links. */
 export const DOC_NAV: DocsNavItem[] = [
   { id: "what-is-qualty", title: "What is Qualty", slug: "what-is-qualty" },
 
@@ -20,6 +21,7 @@ export const DOC_NAV: DocsNavItem[] = [
   { id: "quality-assurance", title: "Quality Assurance", slug: "quality-assurance" },
 ];
 
+/** Slug-to-page-content map — drives which pages are "available" in the sidebar. */
 export const DOC_PAGES: Record<string, DocsPageContent> = {
   "what-is-qualty": {
     id: "what-is-qualty",

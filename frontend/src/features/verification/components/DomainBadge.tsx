@@ -1,9 +1,11 @@
 import type { DomainCheckResult } from "../../../api/types";
 
 interface DomainBadgeProps {
+  /** Domain check output — `null` when the token has no linked website. */
   domainCheck: DomainCheckResult | null;
 }
 
+/** Inline badge showing domain classification: "No Website", "Custom Domain", "Dev Platform", or rejection reason. */
 export const DomainBadge: React.FC<DomainBadgeProps> = ({ domainCheck }) => {
   if (!domainCheck) {
     return (

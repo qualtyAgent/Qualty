@@ -1,10 +1,13 @@
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
 
 interface ClaimVerificationProps {
+  /** Full verification result containing verdicts and run metadata. */
   verification: VerificationResult;
+  /** Optional tag rendered before the "Claim Verification" heading. */
   label?: string;
 }
 
+/** Display label and Tailwind color classes for each claim status badge. */
 const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
   verified: {
     label: "Verified",
@@ -28,6 +31,7 @@ const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
   },
 };
 
+/** Renders browser agent verdicts — claim-by-claim status badges, evidence, and run metadata. */
 export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, label }) => {
   // Access run-level stats from the nested metadata object
   const { metadata } = verification;

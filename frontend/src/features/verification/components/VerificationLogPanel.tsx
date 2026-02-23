@@ -3,8 +3,11 @@ import { useEffect, useRef } from "react";
 import type { VerificationPhase } from "../types";
 
 interface VerificationLogPanelProps {
+  /** Accumulated SSE log lines from the backend. */
   logs: string[];
+  /** `true` while the SSE stream is in progress. */
   loading: boolean;
+  /** Current pipeline phase — drives the spinner label. */
   phase: VerificationPhase;
 }
 

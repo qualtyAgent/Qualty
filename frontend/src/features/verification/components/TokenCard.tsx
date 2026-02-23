@@ -5,10 +5,13 @@ import { cleanUrl, formatUsd, shortenAddress } from "../../../utils/string";
 import { DomainBadge } from "./DomainBadge";
 
 interface TokenCardProps {
+  /** Token metadata from DexScreener / pump.fun. */
   token: Token;
+  /** Domain classification result — passed alongside token for the {@link DomainBadge}. */
   domainCheck: DomainCheckResult | null;
 }
 
+/** Token metadata card — image, name, symbol, external links, address, market cap, and liquidity. */
 export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck }) => {
   // Track whether the token image failed to load.
   // When true, we show a symbol placeholder instead of a broken <img>.

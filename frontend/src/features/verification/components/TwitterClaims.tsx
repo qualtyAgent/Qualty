@@ -2,8 +2,10 @@ import { useState } from "react";
 
 import type { ExtractedClaim, CostBreakdown, TwitterAnalysis } from "../../../api/types";
 import { Button } from "../../../components/ui/button";
+import { formatCost } from "../../../utils/string";
 
 interface TwitterClaimsProps {
+  /** LLM analysis result containing profile, extracted claims, cost, and tweets used. */
   twitter: TwitterAnalysis;
 }
 
@@ -31,12 +33,6 @@ const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
       ))}
     </ul>
   );
-};
-
-/** Format a dollar amount for display (2 decimals for >= $1, 4 for smaller). */
-const formatCost = (amount: number): string => {
-  if (amount >= 1) return `$${amount.toFixed(2)}`;
-  return `$${amount.toFixed(4)}`;
 };
 
 /** Small inline cost breakdown (SocialData + LLM) shown below the header. */

@@ -45,6 +45,17 @@ export const lamportsToSol = (lamports: number): string => {
 };
 
 /**
+ * Format a dollar amount for display — 2 decimals for >= $1, 4 for smaller.
+ *
+ * @example formatCost(12.5)    // → "$12.50"
+ * @example formatCost(0.0042)  // → "$0.0042"
+ */
+export const formatCost = (amount: number): string => {
+  if (amount >= 1) return `$${amount.toFixed(2)}`;
+  return `$${amount.toFixed(4)}`;
+};
+
+/**
  * Format a number as a human-readable USD string with M/K suffixes.
  *
  * Returns an em-dash for null/undefined values.

@@ -4,10 +4,13 @@ import { DOC_NAV } from "../constants";
 import { DocsPageContent } from "../types";
 
 interface DocsContentAreaProps {
+  /** The page content object to render. */
   page: DocsPageContent;
+  /** Callback to navigate to a different doc page by slug. */
   onNavigate: (slug: string) => void;
 }
 
+/** Walks {@link DOC_NAV} to find the section header that owns the given page slug. */
 const getSectionLabel = (slug: string): string => {
   let activeHeader = "";
 
@@ -23,18 +26,23 @@ const getSectionLabel = (slug: string): string => {
   return "";
 };
 
+/** Quick-nav buttons shown on the "What is Qualty" intro page — one per major section. */
 const WHAT_IS_QUALTY_JUMPS = [
   { label: "Using Qualty", title: "Verification", slug: "verification" },
   { label: "How It Works", title: "Claims Extraction", slug: "claims-extraction" },
   { label: "Roadmap", title: "Qualty Monitor", slug: "qualty-monitor" },
 ];
 
+/** Props for a section jump button on the intro page. */
 interface DocsJumpButtonProps {
+  /** Small uppercase label above the title (e.g. "Using Qualty"). */
   label: string;
+  /** Page title shown as the main button text. */
   title: string;
   onClick: () => void;
 }
 
+/** Clickable card that navigates to a documentation section. */
 const DocsJumpButton: React.FC<DocsJumpButtonProps> = ({ label, title, onClick }) => {
   return (
     <button
@@ -591,6 +599,7 @@ const QualityAssuranceContent: React.FC = () => {
   );
 };
 
+/** Maps page slugs to their React content components. */
 const DOC_CONTENT_COMPONENTS: Record<string, React.FC> = {
   verification: VerificationContent,
   results: ResultsContent,
@@ -604,6 +613,7 @@ const DOC_CONTENT_COMPONENTS: Record<string, React.FC> = {
   "quality-assurance": QualityAssuranceContent,
 };
 
+/** Main content area — renders the section label, page title, and the matching content component. */
 export const DocsContentArea: React.FC<DocsContentAreaProps> = ({ page, onNavigate }) => {
   const sectionLabel = getSectionLabel(page.id);
   const PageContent = DOC_CONTENT_COMPONENTS[page.id];
