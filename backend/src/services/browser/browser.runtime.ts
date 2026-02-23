@@ -19,9 +19,7 @@
 // Import Playwright types. Browser is the main browser instance,
 // BrowserContext is an isolated "incognito window", and Page is a
 // single tab within a context.
-import fs from 'fs';
-import path from 'path';
-import { Browser, BrowserContext, BrowserContextOptions, chromium, Page, Video } from 'playwright';
+import { Browser, BrowserContext, BrowserContextOptions, chromium, Page } from 'playwright';
 
 // ============================================
 // Debug mode — watch the browser agent in real time
@@ -35,87 +33,14 @@ import { Browser, BrowserContext, BrowserContextOptions, chromium, Page, Video }
 //
 // Default is headless (invisible) for production/normal use.
 const VISIBLE = process.env.BROWSER_VISIBLE === 'true';
-const RECORD_VIDEO = process.env.BROWSER_RECORD_VIDEO === 'true';
-const RECORD_VIDEO_SIZE = { width: 1280, height: 720 };
 
-// Video save directory — always backend/logs/videos regardless of cwd.
-// __dirname points to the compiled .js location (backend/dist/services/browser/),
-// so we walk up to the backend root and into logs/videos.
-const VIDEO_DIR = process.env.BROWSER_VIDEO_DIR || path.resolve(__dirname, '..', '..', '..', 'logs', 'videos');
-
-// ============================================
-// Fake cursor script — injected into every page when RECORD_VIDEO is true
-// ============================================
-// Playwright doesn't render a mouse cursor in headless mode, so videos
-// show actions happening with no visible pointer. This script creates a
-// small colored circle that follows mousemove events and pulses on click,
-// making the recorded videos much easier to follow.
-//
-// The element uses pointer-events:none so it never interferes with actual
-// page interactions — clicks pass straight through it to the real target.
-const CURSOR_INIT_SCRIPT = `
-(() => {
-  // Don't inject twice (page might reload)
-  if (document.getElementById('__pw_cursor')) return;
-
-  // Create the cursor dot — a small red circle with a subtle glow
-  const dot = document.createElement('div');
-  dot.id = '__pw_cursor';
-  dot.style.cssText = [
-    'position: fixed',
-    'top: 0',
-    'left: 0',
-    'width: 16px',
-    'height: 16px',
-    'border-radius: 50%',
-    'background: rgba(255, 60, 60, 0.75)',
-    'box-shadow: 0 0 8px rgba(255, 60, 60, 0.5)',
-    'pointer-events: none',           // never intercept clicks
-    'z-index: 2147483647',            // always on top
-    'transform: translate(-50%, -50%)', // center on cursor position
-    'transition: transform 0.08s ease-out, background 0.1s',
-    'will-change: left, top',
-  ].join(';');
-
-  document.documentElement.appendChild(dot);
-
-  // Track mouse position — update cursor dot on every move
-  document.addEventListener('mousemove', (e) => {
-    dot.style.left = e.clientX + 'px';
-    dot.style.top  = e.clientY + 'px';
-  }, true);
-
-  // Click animation — briefly scale up and brighten, then revert
-  document.addEventListener('mousedown', () => {
-    dot.style.transform = 'translate(-50%, -50%) scale(2)';
-    dot.style.background = 'rgba(255, 60, 60, 1)';
-  }, true);
-  document.addEventListener('mouseup', () => {
-    dot.style.transform = 'translate(-50%, -50%) scale(1)';
-    dot.style.background = 'rgba(255, 60, 60, 0.75)';
-  }, true);
-})();
-`;
-
-function buildContextOptions(): BrowserContextOptions {
-  const options: BrowserContextOptions = {
-    viewport: { width: 1920, height: 1080 }, // Full HD desktop viewport (most common resolution)
-    deviceScaleFactor: 1, // Force 1x — prevents Retina 2x screenshots (4× pixels)
-    userAgent: USER_AGENT, // Use our realistic user-agent string
-    ignoreHTTPSErrors: true, // Don't fail on self-signed SSL certificates
-    permissions: ['clipboard-read', 'clipboard-write'], // Allow clipboard access for v2 output extraction
-  };
-
-  if (RECORD_VIDEO) {
-    fs.mkdirSync(VIDEO_DIR, { recursive: true });
-    options.recordVideo = {
-      dir: VIDEO_DIR,
-      size: RECORD_VIDEO_SIZE,
-    };
-  }
-
-  return options;
-}
+const buildContextOptions = (): BrowserContextOptions => ({
+  viewport: { width: 1920, height: 1080 }, // Full HD desktop viewport (most common resolution)
+  deviceScaleFactor: 1, // Force 1x — prevents Retina 2x screenshots (4× pixels)
+  userAgent: USER_AGENT, // Use our realistic user-agent string
+  ignoreHTTPSErrors: true, // Don't fail on self-signed SSL certificates
+  permissions: ['clipboard-read', 'clipboard-write'], // Allow clipboard access for v2 output extraction
+});
 
 // ============================================
 // Lazy singleton browser instance
@@ -152,10 +77,7 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
   // enough to follow visually. Without slowMo the actions happen
   // in milliseconds and you'd barely see anything.
   if (!browser) {
-    console.log(
-      `[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})` +
-        `${RECORD_VIDEO ? ` with video recording -> ${VIDEO_DIR}` : ''}...`,
-    );
+    console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
     browser = await chromium.launch({
       headless: !VISIBLE, // false = visible window, true = invisible background
       slowMo: VISIBLE ? 500 : 0, // 500ms delay between actions when visible
@@ -180,11 +102,6 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
       get: () => false,
     });
   });
-
-  // Inject fake cursor when recording video — makes the pointer visible in playback
-  if (RECORD_VIDEO) {
-    await context.addInitScript(CURSOR_INIT_SCRIPT);
-  }
 
   if (VISIBLE) {
     console.log('[Browser] Stealth patches applied (webdriver=false, viewport=1920x1080)');
@@ -216,10 +133,7 @@ export async function getPage(): Promise<{ page: Page; context: BrowserContext }
 export async function getContext(): Promise<BrowserContext> {
   // Launch the browser if this is the first call (same lazy init as getPage).
   if (!browser) {
-    console.log(
-      `[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})` +
-        `${RECORD_VIDEO ? ` with video recording -> ${VIDEO_DIR}` : ''}...`,
-    );
+    console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
     browser = await chromium.launch({
       headless: !VISIBLE,
       slowMo: VISIBLE ? 500 : 0,
@@ -244,11 +158,6 @@ export async function getContext(): Promise<BrowserContext> {
     });
   });
 
-  // Inject fake cursor when recording video — makes the pointer visible in playback
-  if (RECORD_VIDEO) {
-    await context.addInitScript(CURSOR_INIT_SCRIPT);
-  }
-
   if (VISIBLE) {
     console.log('[Browser] Stealth patches applied (webdriver=false, viewport=1920x1080)');
   }
@@ -263,25 +172,8 @@ export async function getContext(): Promise<BrowserContext> {
 // (which also closes all pages inside it) to free memory.
 // Uses try/catch because the browser might have already been closed.
 export async function closePage(context: BrowserContext): Promise<void> {
-  const videos: Video[] = RECORD_VIDEO
-    ? context
-        .pages()
-        .map((page) => page.video())
-        .filter((video): video is Video => !!video)
-    : [];
-
   try {
     await context.close();
-    if (RECORD_VIDEO) {
-      for (const video of videos) {
-        try {
-          const savedPath = await video.path();
-          console.log(`[Browser] Video saved: ${savedPath}`);
-        } catch {
-          // Best effort — if path isn't available we still keep normal cleanup flow.
-        }
-      }
-    }
   } catch {
     // Ignore errors — the browser might already be closed (e.g. during shutdown)
   }

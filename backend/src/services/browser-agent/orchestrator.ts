@@ -2078,7 +2078,7 @@ async function runCleanup(
 export async function verifyClaims(
   claims: ExtractedClaim[],
   websiteUrl: string,
-  learningsRepo: LearningRepository,
+  learningRepo: LearningRepository,
   tokenAddress?: string,
   onLog?: LogFn,
 ): Promise<VerificationResult> {
@@ -2157,7 +2157,7 @@ export async function verifyClaims(
   let fundingMode: 'upfront' | 'skipped' | 'on-demand' = 'skipped';
 
   // Load learnings from DynamoDB (read-only during parallel execution — saves happen after)
-  const learnings = await learningsRepo.findAll();
+  const learnings = await learningRepo.findAll();
   vlog.log(`Loaded ${learnings.length} learnings from past runs`);
 
   // Browser management — context-level (pages created per-claim)
@@ -2907,7 +2907,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
       // Update learning scores for used learnings
       const success = claimResult.result.status === 'verified';
       for (const learningId of claimResult.usedLearningIds) {
-        await learningsRepo.updateScore(learningId, success);
+        await learningRepo.updateScore(learningId, success);
       }
 
       // Save new learning if Opus helped — deferred to here (post-pool)
@@ -2941,7 +2941,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
           times_succeeded: 0,
         };
 
-        await learningsRepo.save(newLearning);
+        await learningRepo.save(newLearning);
         vlog.log(`Saved new learning: "${newLearning.site_pattern}"`);
       }
     }
