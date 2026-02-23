@@ -7,8 +7,7 @@ interface TwitterClaimsProps {
   twitter: TwitterAnalysis;
 }
 
-// Renders a list of structured claims. Each claim shows the claim text
-// and the pass condition (the test the browser agent will run).
+/** Renders a list of structured claims with their pass conditions. */
 const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
   if (!claims || claims.length === 0) {
     return <p className="text-[13px] text-gray-500 italic">No concrete claims found</p>;
@@ -34,13 +33,13 @@ const ClaimList: React.FC<{ claims: ExtractedClaim[] }> = ({ claims }) => {
   );
 };
 
-// Format a dollar amount for display.
+/** Format a dollar amount for display (2 decimals for >= $1, 4 for smaller). */
 const formatCost = (amount: number): string => {
   if (amount >= 1) return `$${amount.toFixed(2)}`;
   return `$${amount.toFixed(4)}`;
 };
 
-// Small inline cost breakdown shown below the header.
+/** Small inline cost breakdown (SocialData + LLM) shown below the header. */
 const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
   <div className="text-[11px] text-gray-500">
     <span className="font-medium text-gray-400">{formatCost(cost.total)}</span>
@@ -51,6 +50,13 @@ const CostLine: React.FC<{ cost: CostBreakdown }> = ({ cost }) => (
   </div>
 );
 
+/**
+ * Extracted Twitter/X claims card.
+ *
+ * Shows the profile handle, follower count, cost breakdown, extracted
+ * claims with pass conditions, and a collapsible section of the tweets
+ * that were sent to the LLM for analysis.
+ */
 export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
   const [showTweets, setShowTweets] = useState(false);
 

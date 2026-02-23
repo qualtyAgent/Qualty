@@ -21,7 +21,6 @@ import { router } from "./router";
 import "./index.css";
 
 // Create a single QueryClient instance for TanStack Query.
-// Used for mutations (scan pipeline) and any future queries.
 const queryClient = new QueryClient();
 
 // Find the #root div in index.html and render our React app into it.

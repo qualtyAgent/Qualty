@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
 
+/** Viewport width threshold (px) — anything below this is considered mobile. */
 const MOBILE_BREAKPOINT = 768;
 
+/** Reactive hook that returns `true` when the viewport is below {@link MOBILE_BREAKPOINT}. */
 export const useIsMobile = (): boolean => {
   const [isMobile, setIsMobile] = useState<boolean | undefined>(undefined);
 

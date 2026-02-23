@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { Button } from "../components/ui/button";
 
+/** Pre-launch landing page with logo, tagline, and CTA buttons (Docs + Follow on X). */
 export const ComingSoonPage: React.FC = () => {
   useEffect(() => {
     const html = document.documentElement;
