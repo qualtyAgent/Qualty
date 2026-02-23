@@ -13,12 +13,25 @@ import {
   VerificationResult,
   VerifyClaim,
 } from '../../types/verification';
+// DrainReport from the wallet module — attached to per-claim results when drain is detected.
+import type { DrainReport } from './wallet';
 
 // Re-export shared types so other v3 modules can import from one place
 export type { ClaimReasonCode, ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult };
 
 // Claim lanes used by the classifier and evidence gate.
-export type ClaimType = 'api' | 'ui' | 'realtime';
+// - api: claim involves HTTP endpoints, APIs, tokens, headers
+// - ui: claim involves interactive UI workflows (forms, buttons, pages)
+// - realtime: claim involves live/streaming data (WebSocket, SSE, feeds)
+// - wallet-connect: wallet connection, message signing, portfolio views, token balance checks
+//   (read-only wallet interaction — no on-chain writes, no funding needed)
+// - wallet-transact: swaps, buy/sell, SOL transfers, staking, holder-gated content
+//   (on-chain writes that require a funded wallet — triggers wallet funding)
+//   wallet-transact implies wallet-connect (you need a connected wallet to transact).
+//
+// Both wallet sub-lanes are additive — a claim can have ['wallet-connect', 'ui'] etc.
+// Used by degraded mode to skip wallet-dependent claims when funding fails.
+export type ClaimType = 'api' | 'ui' | 'realtime' | 'wallet-connect' | 'wallet-transact';
 
 // Minimal deterministic attempt counters used by the evidence gate.
 export interface InvestigationStats {
@@ -296,4 +309,5 @@ export interface SingleClaimResult {
   usedLearningIds: string[]; // Which learnings were used
   authBlocked?: boolean; // Whether the feature was behind an auth wall
   authType?: string; // Type of auth wall: "wallet-connect", "email-oauth", "paywall", "unknown"
+  drainReport?: DrainReport; // Set when the investigation wallet was drained during this claim
 }

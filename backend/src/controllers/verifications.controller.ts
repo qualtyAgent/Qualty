@@ -17,7 +17,7 @@ export class VerificationsController {
   // Error handling is done automatically by withSse().
   @Post()
   async createVerification(@Body() body: CreateVerificationBodyDto, @Res() res: Response): Promise<void> {
-    const { url } = body;
+    const { url, tokenAddress } = body;
     const claims: VerifyClaim[] = body.claims.map((claim) => ({
       claim: claim.claim,
       passCondition: claim.passCondition ?? claim.claim,
@@ -25,7 +25,10 @@ export class VerificationsController {
 
     await withSse<VerificationSseResult>(res, async ({ sendLog, sendResult }) => {
       sendLog(`Verifying ${claims.length} claim(s) against ${url}`);
-      const verification = await this.verificationsService.verify(url, claims);
+      // Pass tokenAddress (optional) so swap_tokens can default to the scanned token.
+      // Pass sendLog as onLog so per-stage timing durations reach the SSE stream
+      // (Phase 13: bridges dual-logging gap between vlog files and frontend log panel).
+      const verification = await this.verificationsService.verify(url, claims, tokenAddress, sendLog);
 
       const summary =
         `Done: ${verification.verified.length} claims in ${verification.stepsUsed} steps ` +

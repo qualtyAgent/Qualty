@@ -1,7 +1,7 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 12 general-purpose tools — no domain-specific skills.
+// 17 tools — 13 general-purpose + 4 wallet tools (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction).
 // The Investigator figures out what to do on its own.
 // Tools support ref-based element targeting via @eN IDs from the snapshot.
 
@@ -41,7 +41,8 @@ Optional ARIA role from the snapshot (e.g., "button", "link", "tab"). Used with 
     name: 'type_text',
     description: `\
 Type text into an input field. PREFERRED: use "ref" from the aria snapshot (e.g., ref="@e4"). Alternatively, provide \
-"role" + "field" or just "field" to identify by placeholder/label. Clears existing value first.`,
+"role" + "field" or just "field" to identify by placeholder/label. Clears existing value first. \
+Set submit=true to press Enter after typing — use for chat messages, search fields, and forms that submit on Enter.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -57,6 +58,11 @@ Type text into an input field. PREFERRED: use "ref" from the aria snapshot (e.g.
           description: `\
 Optional ARIA role from the snapshot (e.g., "textbox", "searchbox", "spinbutton"). Used with field for role-based \
 targeting.`,
+        },
+        submit: {
+          type: 'boolean',
+          description:
+            'Press Enter after typing to submit the input (chat messages, search boxes, forms). Default: false.',
         },
       },
       required: ['text'],
@@ -117,7 +123,9 @@ endpoints, verifying URLs load, testing webhooks.`,
     description: `\
 Execute JavaScript in the page context. READ-ONLY by default — DOM inspection, localStorage reads, computed styles, \
 checking route tables, inspecting JS bundles. For write operations (setting form values), provide write_reason. Never \
-use for signing transactions or modifying credentials.`,
+use for signing transactions or modifying credentials. \
+If you need return values, wrap your code in an IIFE: (() => { ...; return result; })(). \
+Do not use top-level return statements.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -216,7 +224,26 @@ why you're stuck. The advisor will suggest creative strategies.`,
       required: ['tried', 'stuck_reason'],
     },
   },
-  // 12. snapshot_interactive — request a fresh full aria snapshot
+  // 12. stop_investigation — agent signals it's done investigating
+  {
+    name: 'stop_investigation',
+    description: `\
+Signal that the investigation is complete and no further steps are needed. Call this when you have gathered sufficient \
+evidence (positive or negative) and continuing would waste steps. You MUST call report_evidence BEFORE or alongside \
+this tool so the Judge has evidence to work with.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        reason: {
+          type: 'string',
+          description:
+            'Brief explanation of why the investigation is complete (e.g., "Terminal PURGED state confirmed with wallet connected, all buy buttons disabled")',
+        },
+      },
+      required: ['reason'],
+    },
+  },
+  // 13. snapshot_interactive — request a fresh full aria snapshot
   {
     name: 'snapshot_interactive',
     description: `\
@@ -248,6 +275,84 @@ Which token source to fetch from. live_pump = currently live-streaming token on 
         },
       },
       required: ['source'],
+    },
+  },
+  // 14. connect_wallet — trigger wallet connect flow on the current page
+  {
+    name: 'connect_wallet',
+    description: `\
+Connect the session wallet to the current page. Triggers the Phantom wallet's connect() flow. Use when a page \
+requires wallet connection to access content or features. Idempotent — safe to call multiple times. Returns the \
+updated page state after connection. Do NOT click "Connect Wallet" buttons directly — always use this tool instead.`,
+    input_schema: { type: 'object' as const, properties: {} },
+  },
+  // 15. get_wallet_balance — check SOL and scanned token balance
+  {
+    name: 'get_wallet_balance',
+    description: `\
+Check the session wallet's SOL balance and whether it holds the scanned project's token. Use before/after \
+transactions to verify balance changes, or to check if you have enough SOL for an interaction. Returns SOL balance \
+and scanned token balance only (other tokens are ignored for safety).`,
+    input_schema: { type: 'object' as const, properties: {} },
+  },
+  // 16. swap_tokens — acquire a specific token via Jupiter aggregator
+  {
+    name: 'swap_tokens',
+    description: `\
+Acquire a specific token by swapping SOL via Jupiter aggregator. Use when a site requires token holdings \
+to access features (staking, governance, token-gated content). The swap executes server-side via Jupiter API, \
+not through the browser. Pass the token mint address, or omit it to swap for the investigation's target token. \
+Returns the swap result with transaction signature and amounts.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        mint: {
+          type: 'string',
+          description: 'Solana mint address of the token to acquire. Omit to use the scanned token.',
+        },
+        amount_sol: {
+          type: 'number',
+          description: 'Amount of SOL to swap (default: 0.005 SOL). Minimum 0.005 SOL.',
+        },
+      },
+      required: [],
+    },
+  },
+  // 17. verify_transaction — verify on-chain transaction outcome
+  {
+    name: 'verify_transaction',
+    description: `\
+Verify a transaction landed on-chain and check resulting state. Call this after swap_tokens or any \
+on-chain interaction to confirm the transaction succeeded. Returns transaction status, before/after \
+balances, and account existence checks. Use the results to report_evidence with on-chain proof.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        signature: {
+          type: 'string',
+          description: 'The Solana transaction signature (base58 string) to verify.',
+        },
+        expected_balance_direction: {
+          type: 'string',
+          enum: ['sol_decrease_token_increase', 'sol_increase_token_decrease', 'token_transfer', 'custom'],
+          description: `\
+Expected balance change pattern. sol_decrease_token_increase = typical swap (SOL spent, tokens received). \
+sol_increase_token_decrease = sellback/unstake. token_transfer = token moved. custom = just check tx status.`,
+        },
+        check_accounts: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              address: { type: 'string', description: 'Solana account address to check' },
+              expected_owner: { type: 'string', description: 'Expected program owner (optional)' },
+            },
+            required: ['address'],
+          },
+          description: 'Optional accounts to check for existence and program ownership after the transaction.',
+        },
+      },
+      required: ['signature'],
     },
   },
 ];

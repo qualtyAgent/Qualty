@@ -5,6 +5,8 @@
 // Imported by every other module in browserAgent3/.
 
 import Anthropic from '@anthropic-ai/sdk';
+import { existsSync } from 'fs';
+import path from 'path';
 
 function readPositiveIntEnv(name: string, fallback: number): number {
   const raw = Number.parseInt(process.env[name] || '', 10);
@@ -95,7 +97,7 @@ export const MAX_ARIA_SNAPSHOT_CHARS = 4500;
 export const LARGE_SNAPSHOT_THRESHOLD = 4000;
 
 // --- Model IDs ---
-export const SONNET_MODEL = 'claude-sonnet-4-5-20250929';
+export const SONNET_MODEL = 'claude-sonnet-4-6';
 export const OPUS_MODEL = 'claude-opus-4-6';
 
 // --- Temperature controls (consistency tuning) ---
@@ -119,11 +121,34 @@ export const VERIFY_COST_SOFT_CAP_USD = 0.5;
 // Hard cap: stop remaining non-conclusive claims as untestable.
 export const VERIFY_COST_HARD_CAP_USD = 0.7;
 
+// --- Learning system ---
+// Maximum number of learnings stored. When full, lowest-scored is replaced.
+export const MAX_LEARNINGS = 50;
+
+// Path to the learnings JSON file (persists across runs).
+const learningsCandidates = [
+  path.resolve(process.cwd(), 'data', 'browser-agent-learnings.json'),
+  path.resolve(process.cwd(), 'backend', 'data', 'browser-agent-learnings.json'),
+];
+export const LEARNINGS_FILE =
+  learningsCandidates.find((candidate) => existsSync(path.dirname(candidate))) ?? learningsCandidates[0];
+
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();
 
 // Verbose logging: set VERIFY_VERBOSE=true in .env to also print to console.
 export const VERBOSE = process.env.VERIFY_VERBOSE === 'true';
+
+// Session transcript logging: writes a full per-run transcript to disk.
+// Default is enabled so local debugging always has a single artifact.
+// Set VERIFY_SESSION_LOGS=false to disable file transcripts.
+export const VERIFY_SESSION_LOGS = process.env.VERIFY_SESSION_LOGS !== 'false';
+
+// Directory for per-run verification transcript files.
+// Always backend/logs regardless of cwd. __dirname points to the compiled
+// .js location (backend/dist/services/browser-agent/), so we walk up to
+// the backend root and into logs/.
+export const VERIFY_SESSION_LOG_DIR = path.resolve(__dirname, '..', '..', '..', 'logs');
 
 // --- Strategist experiment ---
 // When true, skip the Strategist LLM call and pass raw preflight + learnings
@@ -133,12 +158,20 @@ export const VERBOSE = process.env.VERIFY_VERBOSE === 'true';
 // context (nav links, endpoints, patterns) which preflight provides.
 export const SKIP_STRATEGIST = true;
 
+// --- Wallet infrastructure ---
+// Whether wallet infrastructure is configured (both env vars present).
+// Used by the orchestrator to skip wallet operations when not configured.
+// Checked at module load time — if the env vars are set when the server starts,
+// this will be true for the lifetime of the process.
+// Placed here (above auth gate config) because AUTH_ENABLED depends on it.
+export const WALLET_ENABLED = !!(process.env.HELIUS_RPC_URL && process.env.FUNDER_PRIVATE_KEY);
+
 // --- Auth gate configuration ---
 // When AUTH_ENABLED is true and the detected auth type is in AUTH_TYPES_ALLOWED,
-// the Investigator will attempt to authenticate instead of early-stopping.
-// Currently disabled — set to true when wallet-connect or login automation is implemented.
-export const AUTH_ENABLED = false;
-export const AUTH_TYPES_ALLOWED: string[] = []; // e.g., ["wallet-connect"] when ready
+// the Investigator will attempt to bypass the auth wall automatically (e.g. by
+// calling connect_wallet). When false, the auth gate triggers early-stop.
+export const AUTH_ENABLED = WALLET_ENABLED;
+export const AUTH_TYPES_ALLOWED: string[] = WALLET_ENABLED ? ['wallet-connect'] : [];
 
 // --- Ref-based snapshot system ---
 // Interactive ARIA roles that receive ref IDs in the snapshot.
@@ -218,3 +251,44 @@ export const PRUNE_SHRINK_AFTER = 6;
 
 // Start Phase 2 (old message removal) once this many messages accumulate.
 export const PRUNE_REMOVE_AFTER = 18;
+
+// --- Jupiter swap parameters ---
+// Constants for the Jupiter V6 swap infrastructure (wallet-swap.ts).
+// These control swap amounts, slippage tolerance, and priority fees.
+
+// Minimum swap amount in SOL. Per locked decision: "0.005 SOL floor."
+// This prevents the agent from making swaps so small that fees exceed value.
+// 0.005 SOL = 5,000,000 lamports — enough to acquire a meaningful amount
+// of most tokens while keeping individual swap exposure very low.
+export const SWAP_FLOOR_SOL = 0.005;
+
+// Slippage tolerance for token acquisition swaps (basis points).
+// Per locked decision: "moderate (3-5%) to handle memecoins."
+// 300 bps = 3% — the swap will fail if the price moves more than 3%
+// between the quote and the execution. This is a good balance between
+// executing successfully and not overpaying.
+export const SWAP_DEFAULT_SLIPPAGE_BPS = 300;
+
+// Slippage tolerance for selling tokens back to SOL (basis points).
+// Higher than the acquisition slippage because we want sellback to succeed
+// even if the token has moved against us. 500 bps = 5%.
+// Per locked decision: "After testing, swap acquired tokens back to SOL."
+export const SWAP_SELLBACK_SLIPPAGE_BPS = 500;
+
+// Maximum priority fee in lamports for Jupiter swap transactions.
+// Priority fees help transactions land faster during network congestion.
+// 500,000 lamports = 0.0005 SOL — a reasonable max for a single swap.
+// Jupiter's `prioritizationFeeLamports.priorityLevelWithMaxLamports` uses
+// this as the ceiling; the actual fee may be lower based on network conditions.
+export const SWAP_MAX_PRIORITY_FEE_LAMPORTS = 500_000;
+
+// (WALLET_ENABLED is declared earlier in this file, above the auth gate config,
+// because AUTH_ENABLED and AUTH_TYPES_ALLOWED depend on it at module load time.)
+
+// --- Drain detection ---
+// Tolerance buffer for drain detection (in lamports).
+// Accounts for priority fees, rent deposits, ATA creation costs, and rounding
+// that the approved-spend ledger can't perfectly track.
+// 5,000,000 lamports = 0.005 SOL — enough for ~2 ATA rent deposits plus fees.
+// If the actual balance drops below (expected - tolerance), it's a confirmed drain.
+export const DRAIN_TOLERANCE_LAMPORTS = 5_000_000;

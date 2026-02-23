@@ -12,9 +12,11 @@
 // - Old screenshots replaced with "[previous screenshot]" to keep context lean
 
 import Anthropic from '@anthropic-ai/sdk';
+import type { LangfuseSpanClient } from 'langfuse';
 import { BrowserContext, Page } from 'playwright';
 
 import { INPUT_UNLOCK_PROMPT, INVESTIGATOR_PROMPT } from './agents';
+import { classifyClaimTypes } from './claimClassifier';
 import {
   AUTH_ENABLED,
   AUTH_TYPES_ALLOWED,
@@ -41,10 +43,12 @@ import { LLMScheduler } from './llmScheduler';
 // Logger — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
 import { getBrowserAgentMetrics } from './metrics';
-import { executeTool } from './tools/executeTool';
+import { executeTool, WalletToolContext } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
+import { VerifyTracer } from './tracer';
 import { ActivationState, computeActivationState, EvidenceArtifact, SnapshotResult, VerifyClaim } from './types';
 import { AuthType, detectAuthGate } from './utils/authGate';
+import { buildConsentGateFallbackCode, detectConsentGate, verifyConsentGateUnlock } from './utils/consentGate';
 import { extractDOM } from './utils/domSummary';
 import {
   capturePreUnlockState,
@@ -57,6 +61,10 @@ import {
 import { PageMonitors } from './utils/pageMonitors';
 import { checkProgress, NON_VISUAL_TOOLS } from './utils/progress';
 import { takeScreenshot } from './utils/screenshot';
+import type { DrainReport } from './wallet';
+
+const TRANSACTIONAL_CLAIM_PATTERN =
+  /\b(buy|buying|purchase|purchasing|ticket|swap|stake|staking|mint|deposit|withdraw|trade|sell)\b/i;
 
 function clipText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
@@ -126,6 +134,102 @@ function logResponseBlocksHuman(
   }
 }
 
+function formatMessageForTranscript(message: Anthropic.Messages.MessageParam): string {
+  const role = message.role;
+  if (typeof message.content === 'string') {
+    return `[role=${role}]\n${message.content}`;
+  }
+
+  const blocks = message.content as Array<any>;
+  const rendered = blocks.map((block, idx) => {
+    if (block.type === 'text') {
+      return `[${idx}] text\n${block.text ?? ''}`;
+    }
+    if (block.type === 'image') {
+      const mediaType = block.source?.media_type ?? 'unknown';
+      const base64Size = typeof block.source?.data === 'string' ? block.source.data.length : 0;
+      return `[${idx}] image (omitted) media=${mediaType} base64_chars=${base64Size}`;
+    }
+    if (block.type === 'tool_use') {
+      return `[${idx}] tool_use name=${block.name} id=${block.id}\n${JSON.stringify(block.input)}`;
+    }
+    if (block.type === 'tool_result') {
+      const content = typeof block.content === 'string' ? block.content : JSON.stringify(block.content);
+      return `[${idx}] tool_result tool_use_id=${block.tool_use_id}\n${content}`;
+    }
+    return `[${idx}] ${block.type}\n${JSON.stringify(block)}`;
+  });
+
+  return `[role=${role}] blocks=${blocks.length}\n${rendered.join('\n\n')}`;
+}
+
+function buildEvidenceStateSummary(evidence: EvidenceArtifact[]): string {
+  if (evidence.length === 0) return 'Evidence state: none yet';
+
+  const stageCount = {
+    capability_detected: 0,
+    interaction_possible: 0,
+    execution_attempted: 0,
+    execution_succeeded: 0,
+    real_output_observed: 0,
+    negative: 0,
+  };
+  for (const item of evidence) {
+    stageCount[item.stage]++;
+  }
+
+  const activation = computeActivationState(evidence);
+  const latestWindow = evidence.slice(-3);
+  const latestStart = Math.max(0, evidence.length - latestWindow.length);
+  const latest = latestWindow
+    .map((item, idx) => `- [${latestStart + idx}] ${item.stage}/${item.strength}: ${clipText(item.payload, 120)}`)
+    .join('\n');
+
+  return (
+    `Evidence state: total=${evidence.length}` +
+    ` | capability=${stageCount.capability_detected}` +
+    ` interaction=${stageCount.interaction_possible}` +
+    ` attempted=${stageCount.execution_attempted}` +
+    ` success=${stageCount.execution_succeeded}` +
+    ` real_output=${stageCount.real_output_observed}` +
+    ` negative=${stageCount.negative}` +
+    `\nActivation: capability=${activation.hasCapability} ` +
+    `attempt=${activation.hasAttempt} success=${activation.hasSuccessOrRealOutput}` +
+    `\nRecent evidence:\n${latest}`
+  );
+}
+
+function buildExecutionPriorityDirective(claim: VerifyClaim): string {
+  const text = `${claim.claim} ${claim.passCondition}`;
+  const isTransactional = TRANSACTIONAL_CLAIM_PATTERN.test(text);
+  if (!isTransactional) return '';
+
+  return `EXECUTION PRIORITY (deterministic):
+- This claim is transaction-oriented; reach FIRST execution_attempted quickly.
+- Preferred path: connect wallet (if needed) -> trigger primary buy/swap/ticket action -> observe concrete state change.
+- Avoid informational surfaces (FAQ/docs/how-it-works/chat) before first execution \
+attempt unless they are the only route.
+- If blocker text appears (PURGED, round ended, sold out, paused, maintenance, closed), \
+treat it as a blocker candidate first.
+- Do at least one concrete execution attempt (connect + main CTA) before final negative conclusion.
+- Only mark negative when blocker state persists after attempts and no executable path/output is observed.`;
+}
+
+export type InvestigatorStopReason =
+  | 'step_budget_exhausted'
+  | 'claim_timeout'
+  | 'evidence_conclusive'
+  | 'no_progress'
+  | 'drain_detected'
+  | 'guidance_requested'
+  | 'activation_stall_guidance'
+  | 'llm_error'
+  | 'sonnet_timeout_no_opus_time'
+  | 'sonnet_timeout_opus_disabled'
+  | 'sonnet_timeout_no_evidence'
+  | 'sonnet_timeout_opus_failed'
+  | 'agent_requested_stop';
+
 // ============================================
 // callOpusInputUnlock — Opus mini-loop for input-gated UI flows
 // ============================================
@@ -148,6 +252,10 @@ async function callOpusInputUnlock(
   vlog: VLog,
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   monitors?: PageMonitors, // Ambient console + network monitors — forwarded to executeTool for post-action probes
+  walletContext?: WalletToolContext, // Wallet session — forwarded to executeTool for wallet tool dispatch
+  tracer?: VerifyTracer | null,
+  stepSpan?: LangfuseSpanClient,
+  investigatorStep?: number,
 ): Promise<{
   resolved: boolean; // Whether the gate was unblocked
   signal: string; // What success signal was detected
@@ -155,6 +263,8 @@ async function callOpusInputUnlock(
   outputTokens: number;
   llmCalls: number;
   updatedSnapshot: SnapshotResult; // Latest snapshot after Opus actions
+  drainDetected: boolean; // Whether a drain was detected during Opus tool calls (Phase 8)
+  drainReport?: DrainReport; // The drain report — only present when drainDetected is true
 }> {
   // Map from new InputGateDetection fields to what Opus needs:
   // textboxRef is the best ref (was textboxRefs[0] in old type)
@@ -196,10 +306,13 @@ async function callOpusInputUnlock(
       ],
     },
   ];
+  vlog.log(`[OPUS_INPUT_PROMPT_INIT]\n${formatMessageForTranscript(opusMessages[0])}`);
 
   let totalToolCalls = 0; // Hard cap: 3 tool calls across all Opus turns
   let resolved = false;
   let signal = '';
+  let opusDrainDetected = false; // Phase 8: set when drain detected during Opus tool calls
+  let opusDrainReport: DrainReport | undefined; // Phase 8: the drain report from the tool result
   let iTokens = 0;
   let oTokens = 0;
   let calls = 0;
@@ -226,10 +339,37 @@ async function callOpusInputUnlock(
     vlog.log(`[OPUS_INPUT] Step ${opusStep + 1}/${MAX_OPUS_INPUT_STEPS} (${totalToolCalls}/3 tools used)`);
     vlog.humanSection(`OPUS INPUT STEP ${opusStep + 1}/${MAX_OPUS_INPUT_STEPS}`);
     vlog.human(`Tools used so far: ${totalToolCalls}/3`);
+    const latestOpusMessage = opusMessages[opusMessages.length - 1];
+    if (latestOpusMessage) {
+      vlog.log(`[OPUS_INPUT_PROMPT_LAST_MESSAGE]\n${formatMessageForTranscript(latestOpusMessage)}`);
+    }
 
     // Call Opus with the INPUT UNLOCK MODE system prompt
     const tStart = Date.now();
     let opusResponse: Anthropic.Messages.Message;
+    const opusGeneration =
+      tracer && stepSpan
+        ? tracer.generation(stepSpan, `opus-input-unlock-${investigatorStep ?? 'x'}-turn-${opusStep + 1}`, OPUS_MODEL, {
+            input: {
+              systemPrompt: INPUT_UNLOCK_PROMPT,
+              messages: opusMessages,
+              context: {
+                claim: claim.claim,
+                passCondition: claim.passCondition,
+                pageUrl: page.url(),
+                gate: {
+                  bestRef,
+                  textboxName: gate.textboxName,
+                  disabledCtaLabels: gate.disabledCtaLabels,
+                },
+                opusStep: opusStep + 1,
+                totalSteps: MAX_OPUS_INPUT_STEPS,
+                totalToolCallsUsed: totalToolCalls,
+              },
+            },
+            metadata: { stage: 'opus-input-unlock' },
+          })
+        : undefined;
     try {
       // Queue-aware timeout: timeoutMs starts when the call is dispatched,
       // not while waiting in the scheduler queue.
@@ -244,7 +384,12 @@ async function callOpusInputUnlock(
         label: 'opus-input-unlock',
       });
     } catch (err: any) {
-      vlog.log(`[OPUS_INPUT] Call failed: ${err.message}`);
+      const errorMessage = err?.message || String(err);
+      vlog.log(`[OPUS_INPUT] Call failed: ${errorMessage}`);
+      opusGeneration?.end({
+        output: { error: errorMessage },
+        model: OPUS_MODEL,
+      });
       break;
     }
 
@@ -261,7 +406,16 @@ async function callOpusInputUnlock(
         `(${opusResponse.usage?.input_tokens || 0} in + ${opusResponse.usage?.output_tokens || 0} out)`,
     );
 
-    // Log Opus response content
+    // Log Opus response content (full transcript + compact preview)
+    vlog.log(`[OPUS_INPUT_RESPONSE_RAW] step=${opusStep + 1} blocks=${opusResponse.content.length}`);
+    for (const block of opusResponse.content) {
+      if (block.type === 'text') {
+        vlog.log(`[OPUS_INPUT_RESPONSE_TEXT]\n${block.text}`);
+      } else if (block.type === 'tool_use') {
+        vlog.log(`[OPUS_INPUT_RESPONSE_TOOL] ${block.name}\n${JSON.stringify(block.input)}`);
+      }
+    }
+    // Compact preview (kept for quick scanning).
     for (const block of opusResponse.content) {
       if (block.type === 'text') vlog.log(`  [OPUS_INPUT text] ${block.text.slice(0, 200)}`);
       else if (block.type === 'tool_use')
@@ -276,6 +430,18 @@ async function callOpusInputUnlock(
     const opusToolUses = opusResponse.content.filter(
       (block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use',
     );
+    opusGeneration?.end({
+      output: {
+        contentBlocks: opusResponse.content,
+        toolUseCount: opusToolUses.length,
+        totalToolCallsUsed: totalToolCalls,
+      },
+      usage: {
+        input: opusResponse.usage?.input_tokens || 0,
+        output: opusResponse.usage?.output_tokens || 0,
+      },
+      model: OPUS_MODEL,
+    });
 
     // If Opus made no tool calls, it's done (either gave up or reported evidence via text)
     if (opusToolUses.length === 0) {
@@ -312,6 +478,7 @@ async function callOpusInputUnlock(
         latestSnapshot.refs,
         vlog,
         monitors, // Forward monitors so Opus-driven clicks get post-action probes
+        walletContext, // Forward wallet context so Opus-driven wallet tool calls work
       );
       vlog.human(`Executed tool: ${toolUse.name}`);
       vlog.human(`Tool input: ${formatToolInputHuman(toolUse.input as Record<string, unknown>)}`);
@@ -323,7 +490,20 @@ async function callOpusInputUnlock(
       if (result.updatedSnapshot) {
         latestSnapshot = result.updatedSnapshot;
       }
+
+      // ---- Drain abort check (Phase 8) ----
+      // If the Opus-driven tool triggered a drain, break out of the tool for-loop.
+      // The outer while(true) Opus loop is broken below.
+      if (result.drainDetected) {
+        vlog.log('[DRAIN] Opus input unlock aborted — drain detected');
+        opusDrainDetected = true;
+        opusDrainReport = result.drainReport;
+        break; // Exit the for-loop over opusToolUses
+      }
     }
+
+    // If drain was detected during Opus tool execution, break the outer Opus conversation loop.
+    if (opusDrainDetected) break;
 
     // Send tool results back to Opus conversation
     opusMessages.push({ role: 'user', content: opusToolResults });
@@ -421,6 +601,8 @@ async function callOpusInputUnlock(
     outputTokens: oTokens,
     llmCalls: calls,
     updatedSnapshot: latestSnapshot,
+    drainDetected: opusDrainDetected, // Phase 8: propagate drain detection to caller
+    drainReport: opusDrainReport, // Phase 8: the drain report from the triggering tool
   };
 }
 
@@ -472,13 +654,17 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean
   }
 
   // --- Negative early exit: feature is clearly broken/missing ---
-  // If we have no success evidence but multiple negative signals (crash errors,
+  // If we have no success evidence but medium+ negative signals (crash errors,
   // server 500s, dead buttons), the feature is broken or doesn't exist.
-  // Current NO_PROGRESS_LIMIT only catches "nothing happening" — this catches
-  // "things happening but all bad."
-  const negativeCount = evidence.filter((e) => e.type === 'negative' || e.stage === 'negative').length;
-  if (!activation.hasSuccessOrRealOutput && negativeCount >= 3) {
-    vlog.log(`[EARLY_EXIT] Negative: ${negativeCount} negative items, no success evidence`);
+  // Only count medium/strong negatives — weak negatives (marketing text, vague
+  // wording) are too speculative to warrant early termination.
+  // Threshold of 2: two independent medium+ negative observations is conclusive
+  // (e.g., "buttons disabled" + "JS confirms no game state").
+  const strongNegativeCount = evidence.filter(
+    (e) => (e.type === 'negative' || e.stage === 'negative') && (e.strength === 'medium' || e.strength === 'strong'),
+  ).length;
+  if (!activation.hasSuccessOrRealOutput && strongNegativeCount >= 2) {
+    vlog.log(`[EARLY_EXIT] Negative: ${strongNegativeCount} medium+ negative items, no success evidence`);
     return true;
   }
 
@@ -629,11 +815,16 @@ export async function runInvestigatorLoop(
   options?: {
     allowOpusFallback?: boolean;
   },
+  walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
+  tracer?: VerifyTracer | null, // Langfuse tracer — null when tracing is disabled
+  claimSpan?: LangfuseSpanClient, // Langfuse claim-level span for nesting investigation spans
 ): Promise<{
   messages: Anthropic.Messages.MessageParam[];
   guidanceRequested: boolean;
   guidanceTried: string;
   guidanceStuckReason: string;
+  stopReason: InvestigatorStopReason;
+  stopDetail?: string;
   stepsUsed: number;
   sonnetInputTokens: number;
   sonnetOutputTokens: number;
@@ -648,6 +839,7 @@ export async function runInvestigatorLoop(
   authType: AuthType | null; // Type of auth wall if detected
   timedOut: boolean; // Whether the loop ended due to wall-clock timeout
   claimClockStartTime: number; // Effective claim timeout clock start after this loop
+  drainReport?: DrainReport; // Set when drain was detected during this loop run
   stats: {
     httpRequestAttempts: number;
     uiExecutionAttempts: number;
@@ -656,6 +848,12 @@ export async function runInvestigatorLoop(
   };
 }> {
   const allowOpusFallback = options?.allowOpusFallback ?? true;
+
+  // ---- Langfuse investigation span ----
+  // Creates a span for this investigator run under the claim span.
+  // Each step gets a child span with LLM generation and tool spans.
+  const investigationSpan = tracer && claimSpan ? tracer.spanInvestigation(claimSpan) : undefined;
+
   // Conversation history — continues from any existing messages
   const messages: Anthropic.Messages.MessageParam[] = [...existingMessages];
 
@@ -694,10 +892,16 @@ export async function runInvestigatorLoop(
   let goalNoProgressCount = 0;
   let lastActivationState: ActivationState = computeActivationState(evidence);
 
+  // --- Drain detection state ---
+  // Set when executeTool returns drainDetected: true.
+  // Returned as part of the loop result so the orchestrator can read it per-claim.
+  let drainReport: DrainReport | undefined;
+
   // --- Input unlock state ---
   // Tracks whether Input Unlock Mode was triggered on the current URL.
   // Prevents re-entry on the same page (guardrail: max once per URL).
   let inputUnlockUsedOnUrl = ''; // URL where input unlock was last attempted
+  let consentUnlockUsedOnUrl = ''; // URL where consent checkbox fast-path was attempted
   let samePageStepCount = 0; // Consecutive steps on the same URL (for gate detection)
 
   // Guidance request state
@@ -711,9 +915,16 @@ export async function runInvestigatorLoop(
   // renders an appropriate "auth-gated" verdict.
   let authBlocked = false;
   let authType: AuthType | null = null;
+  // Once auth has been cleared (strong evidence shows successful bypass),
+  // prevent re-detection from stale evidence text. Without this, old evidence
+  // payloads containing "sign in to" re-trigger detectAuthGate() every step,
+  // creating a ping-pong cycle that pushes spurious evidence artifacts.
+  let authWasCleared = false;
   // Set when we exhaust the claim wall-clock budget.
   // The orchestrator uses this to skip expensive retry/escalation work.
   let timedOut = false;
+  let stopReason: InvestigatorStopReason = 'step_budget_exhausted';
+  let stopDetail: string | undefined;
   // Claim timeout clock starts lazily on first LLM dispatch.
   // This prevents queued/idle claim time from burning the budget.
   let claimClockStartTime = claimStartTime;
@@ -728,6 +939,23 @@ export async function runInvestigatorLoop(
       claimClockStartTime = Date.now();
       vlog.log('Claim timeout clock started at first LLM dispatch');
     }
+  };
+
+  const endStepSpan = (
+    stepSpan: LangfuseSpanClient | undefined,
+    termination: string,
+    detail?: string,
+    actions: string = 'none',
+    outcome: string = 'n/a',
+  ): void => {
+    stepSpan?.end({
+      output: {
+        termination,
+        ...(detail ? { detail } : {}),
+        actions,
+        outcome,
+      },
+    });
   };
 
   // --- Step log for context pruning ---
@@ -757,6 +985,9 @@ export async function runInvestigatorLoop(
   let fetchedTokenAddress: string | null = null;
 
   let needsScreenshot = messages.length === 0; // First message always gets a screenshot
+  const claimTypes = classifyClaimTypes(claim);
+  const executionPriorityDirective = buildExecutionPriorityDirective(claim);
+  const executionFirstClaim = claimTypes.includes('wallet-transact') || TRANSACTIONAL_CLAIM_PATTERN.test(claim.claim);
 
   // Build system message with strategy and pass condition
   const systemMessage = `\
@@ -768,13 +999,24 @@ ${strategy}
 CLAIM TO INVESTIGATE: ${claim.claim}
 PASS CONDITION: ${claim.passCondition}
 Your investigation succeeds ONLY when you observe this condition. Do NOT report real_output_observed or \
-execution_succeeded until the pass condition is clearly met.`;
+execution_succeeded until the pass condition is clearly met.
+${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}`;
+  vlog.log(`[LLM_SYSTEM_PROMPT]\n${systemMessage}`);
+
+  // Track whether the DOM snapshot hash changed this step — used by checkProgress()
+  // to detect SPA interactions where the URL stays the same but content changes.
+  let snapshotChangedThisStep = false;
 
   for (let step = 0; step < maxSteps + bonusGranted; step++) {
+    // Reset per-step tracking
+    snapshotChangedThisStep = false;
+
     // Check wall-clock timeout
     if (claimClockStartTime > 0 && getElapsedMs() > claimTimeout) {
       vlog.log('Wall-clock timeout reached for this claim');
       timedOut = true;
+      stopReason = 'claim_timeout';
+      stopDetail = 'Claim wall-clock timeout reached before starting next step.';
       getBrowserAgentMetrics().incTimeout('claim');
       break;
     }
@@ -788,11 +1030,17 @@ execution_succeeded until the pass condition is clearly met.`;
     // the post-action page state.
     if (step >= 3 && isEvidenceConclusive(evidence, vlog)) {
       vlog.log(`[EARLY_EXIT] Evidence conclusive after ${step} steps — skipping to Judge`);
+      stopReason = 'evidence_conclusive';
+      stopDetail = `Conclusive evidence detected after ${step} completed steps.`;
       break;
     }
 
     stepsUsed = step + 1;
     const totalBudget = maxSteps + bonusGranted;
+    // ---- Langfuse step span ----
+    const stepSpan = tracer && investigationSpan ? tracer.spanStep(investigationSpan, stepsUsed) : undefined;
+    let stepActionsForTrace = 'none';
+    let stepOutcomeForTrace = 'n/a';
     vlog.log(`--- Investigator step ${stepsUsed}/${totalBudget} ---`);
     vlog.humanSection(`INVESTIGATOR STEP ${stepsUsed}/${totalBudget}`);
     vlog.human(`Current URL: ${page.url()}`);
@@ -807,11 +1055,7 @@ execution_succeeded until the pass condition is clearly met.`;
     // Instead of sending the full evidence list every step, we send:
     // 1. A one-line state summary (always present — deterministic, no LLM cost)
     // 2. Only new evidence since the last step (delta)
-    const evidenceState =
-      evidence.length > 0
-        ? `Evidence state (${evidence.length} total): ` +
-          evidence.map((e) => `${e.claim_fragment}=${e.strength}`).join(', ')
-        : 'Evidence state: none yet';
+    const evidenceState = buildEvidenceStateSummary(evidence);
 
     // New evidence since last step
     const newEvidence = evidence.slice(lastEvidenceIndex);
@@ -844,6 +1088,16 @@ execution_succeeded until the pass condition is clearly met.`;
         ? ` | TIME LOW (${remainingSeconds}s left) — report evidence NOW, do not start new exploration`
         : ` | ${remainingSeconds}s remaining`;
 
+    const activationForPrompt = computeActivationState(evidence);
+    const injectExecutionReminder =
+      executionFirstClaim && stepsUsed >= 2 && !activationForPrompt.hasAttempt && goalNoProgressCount >= 1;
+    const executionReminder = injectExecutionReminder
+      ? `\n[EXECUTION PRIORITY REMINDER]\n` +
+        `You still have 0 execution_attempted evidence for a transactional claim. ` +
+        `Next action must target the main transaction flow (connect_wallet then primary buy/swap/ticket CTA). ` +
+        `Do not detour into FAQ/docs/how-it-works/chat unless proving a blocker.`
+      : '';
+
     // --- Build the user message for this step ---
     if (needsScreenshot) {
       // Take a fresh screenshot and aria snapshot
@@ -854,6 +1108,7 @@ execution_succeeded until the pass condition is clearly met.`;
       const currentUrl = page.url();
       const urlChanged = currentUrl !== lastSnapshotUrl;
       const contentChanged = snapshot.hash !== lastSnapshotHash;
+      snapshotChangedThisStep = contentChanged;
 
       // Log snapshot info for debugging
       const snapshotChars = snapshot.full.length;
@@ -897,6 +1152,7 @@ ${snapshot.interactiveOnly}\n\n${evidenceState}`;
 Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snapshot.full}\n\n${evidenceState}`;
         }
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
+        if (executionReminder) userText += executionReminder;
       } else {
         // Tier 3: Same page, same content → compact JSON refs (much cheaper)
         // The LLM already saw the DOM — just remind it of the interactive elements.
@@ -908,6 +1164,7 @@ Interactive elements:\n${JSON.stringify(snapshot.compactJSON)}
 
 ${evidenceState}`;
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
+        if (executionReminder) userText += executionReminder;
       }
 
       messages.push({
@@ -921,7 +1178,20 @@ ${evidenceState}`;
       // Non-visual tool was used — no DOM, no screenshot needed
       let userText = `Step ${stepsUsed}/${totalBudget}${timeNote} (page unchanged)\n\n${evidenceState}`;
       if (newEvidenceText) userText += `\n${newEvidenceText}`;
+      if (executionReminder) userText += executionReminder;
       messages.push({ role: 'user', content: userText });
+    }
+
+    // Full prompt transcript for post-run debugging (DOM/ARIA, evidence state, and nudges).
+    // We log only the latest message block because earlier history is already logged
+    // when it was added in prior steps.
+    const latestPromptMessage = messages[messages.length - 1];
+    if (latestPromptMessage) {
+      vlog.log(
+        `[LLM_PROMPT] step=${stepsUsed} messages=${messages.length} ` +
+          `snapshot_chars=${currentSnapshot?.full.length ?? 0} needsScreenshot=${needsScreenshot}`,
+      );
+      vlog.log(`[LLM_PROMPT_LAST_MESSAGE]\n${formatMessageForTranscript(latestPromptMessage)}`);
     }
 
     // Call Sonnet (with Opus fallback on timeout)
@@ -936,6 +1206,28 @@ ${evidenceState}`;
     const tApiStart = Date.now();
     let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
     let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
+    // ---- Langfuse LLM generation (started before call, ended after response) ----
+    const llmGen =
+      stepSpan && tracer
+        ? tracer.generation(stepSpan, `investigator-step-${stepsUsed}`, SONNET_MODEL, {
+            input: {
+              systemPrompt: systemMessage,
+              messages,
+              context: {
+                step: stepsUsed,
+                totalBudget,
+                claim: claim.claim,
+                passCondition: claim.passCondition,
+                currentUrl: page.url(),
+                remainingMs,
+                needsScreenshot,
+                evidenceCount: evidence.length,
+                latestSnapshotHash: currentSnapshot?.hash ?? null,
+              },
+            },
+            metadata: { stage: 'investigator-step' },
+          })
+        : undefined;
     try {
       ensureClaimClockStarted();
       // Queue-aware timeout: timeoutMs starts when the call is dispatched,
@@ -965,17 +1257,31 @@ ${evidenceState}`;
         if (claimRemainingMs <= 0) {
           timedOut = true;
           vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — claim timeout reached');
+          stopReason = 'claim_timeout';
+          stopDetail = 'Sonnet timed out and claim timeout was already reached.';
+          llmGen?.end({ output: { error: 'Sonnet timeout; claim timeout reached before fallback.' } });
+          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
           break; // Proceed to Judge with current evidence
         }
         if (claimRemainingMs < OPUS_FALLBACK_MIN_REMAINING_MS) {
           vlog.log(`\
 [SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining \
 (need ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s)`);
+          stopReason = 'sonnet_timeout_no_opus_time';
+          stopDetail =
+            `Sonnet timed out; only ${Math.round(claimRemainingMs / 1000)}s remained ` +
+            `(< ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s needed for Opus fallback).`;
+          llmGen?.end({ output: { error: stopDetail } });
+          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
           break; // Proceed to Judge with current evidence
         }
 
         if (!allowOpusFallback) {
           vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — disabled by cost policy');
+          stopReason = 'sonnet_timeout_opus_disabled';
+          stopDetail = 'Sonnet timed out; Opus fallback disabled by cost policy.';
+          llmGen?.end({ output: { error: stopDetail } });
+          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
           break; // Soft cap policy
         }
 
@@ -983,6 +1289,10 @@ ${evidenceState}`;
         // In multi-claim runs this avoids high-cost retries that start from zero.
         if (evidence.length === 0) {
           vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — no evidence gathered yet');
+          stopReason = 'sonnet_timeout_no_evidence';
+          stopDetail = 'Sonnet timed out; Opus fallback skipped because no evidence existed yet.';
+          llmGen?.end({ output: { error: stopDetail } });
+          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
           break; // Proceed to Judge with current evidence
         }
 
@@ -1004,10 +1314,18 @@ ${evidenceState}`;
         } catch (opusErr: any) {
           vlog.log(`[SONNET_TIMEOUT] Opus also failed: ${opusErr.message}`);
           getBrowserAgentMetrics().incTimeout('opus_fallback');
+          stopReason = 'sonnet_timeout_opus_failed';
+          stopDetail = `Sonnet timed out, then Opus fallback failed: ${opusErr.message}`;
+          llmGen?.end({ output: { error: stopDetail } });
+          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
           break;
         }
       } else {
         vlog.log(`Sonnet call failed: ${err.message}`);
+        stopReason = 'llm_error';
+        stopDetail = `LLM call failed before tool execution: ${err.message}`;
+        llmGen?.end({ output: { error: stopDetail } });
+        endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
         break;
       }
     }
@@ -1034,7 +1352,19 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         `(${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`,
     );
 
-    // Log response
+    // Log response (full transcript + compact preview)
+    vlog.log(`[LLM_RESPONSE_RAW] step=${stepsUsed} blocks=${response.content.length}`);
+    for (const block of response.content) {
+      if (block.type === 'text') {
+        vlog.log(`[LLM_RESPONSE_TEXT]\n${block.text}`);
+      } else if (block.type === 'tool_use') {
+        vlog.log(`[LLM_RESPONSE_TOOL] ${block.name}\n${JSON.stringify(block.input)}`);
+      } else {
+        vlog.log(`[LLM_RESPONSE_BLOCK] ${block.type}`);
+      }
+    }
+
+    // Keep compact preview lines for quick scanning in the transcript.
     for (const block of response.content) {
       if (block.type === 'text') vlog.log(`  [text] ${block.text.slice(0, 200)}`);
       else if (block.type === 'tool_use')
@@ -1049,24 +1379,63 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     const toolUses = response.content.filter(
       (block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use',
     );
+    const modelUsed = usedOpusFallback ? OPUS_MODEL : SONNET_MODEL;
 
     if (toolUses.length === 0) {
+      llmGen?.end({
+        output: {
+          contentBlocks: response.content,
+          toolCallsPlanned: 0,
+          termination: 'no_tool_calls',
+        },
+        usage: {
+          input: response.usage?.input_tokens || 0,
+          output: response.usage?.output_tokens || 0,
+        },
+        model: modelUsed,
+      });
       vlog.log('No tool calls — nudging agent');
       vlog.human('No tool calls returned; nudging investigator to use tools.');
       messages.push({ role: 'user', content: 'Please use one of the available tools to continue your investigation.' });
       needsScreenshot = true;
+      stepActionsForTrace = 'none';
+      stepOutcomeForTrace = 'No tool calls returned by LLM';
       noProgressCount++;
       if (noProgressCount >= NO_PROGRESS_LIMIT) {
         vlog.log(`No progress for ${NO_PROGRESS_LIMIT} consecutive steps — stopping`);
+        stopReason = 'no_progress';
+        stopDetail = `No tool calls/no progress for ${NO_PROGRESS_LIMIT} consecutive steps.`;
+        endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
         break;
       }
+      endStepSpan(
+        stepSpan,
+        'continue',
+        'No tool calls returned; injected nudge message for next step.',
+        stepActionsForTrace,
+        stepOutcomeForTrace,
+      );
       continue;
     }
+    llmGen?.end({
+      output: {
+        contentBlocks: response.content,
+        toolCallsPlanned: toolUses.length,
+        termination: 'tool_calls_returned',
+      },
+      usage: {
+        input: response.usage?.input_tokens || 0,
+        output: response.usage?.output_tokens || 0,
+      },
+      model: modelUsed,
+    });
 
     // Execute tool calls — pass the current refMap so click/typeText can resolve @eN refs
     const toolResults: Anthropic.Messages.ToolResultBlockParam[] = [];
     let anyVisualTool = false;
     const evidenceBeforeTools = evidence.length;
+    let drainAborted = false; // Set when a drain is detected during tool execution
+    let stopRequested = false; // Set when the agent calls stop_investigation
 
     for (const toolUse of toolUses) {
       vlog.human(`Planned tool: ${toolUse.name}`);
@@ -1081,6 +1450,11 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         }
       }
 
+      // ---- Langfuse tool span ----
+      const toolSpan =
+        stepSpan && tracer
+          ? tracer.spanTool(stepSpan, toolUse.name, toolUse.input as Record<string, unknown>)
+          : undefined;
       const result = await executeTool(
         page,
         context,
@@ -1090,8 +1464,10 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         currentSnapshot?.refs ?? new Map(),
         vlog,
         monitors,
+        walletContext, // Thread wallet context for connect_wallet / get_wallet_balance
       );
       vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
+      toolSpan?.end({ output: { text: result.text, guidanceRequested: result.guidanceRequested } });
 
       toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
@@ -1101,6 +1477,10 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       // recovery in click/type_text), update our snapshot state so subsequent steps
       // use the fresh refs and content hash.
       if (result.updatedSnapshot) {
+        // Track content change for progress detection — tool changed the page
+        if (result.updatedSnapshot.hash !== lastSnapshotHash) {
+          snapshotChangedThisStep = true;
+        }
         currentSnapshot = result.updatedSnapshot;
         lastSnapshotHash = result.updatedSnapshot.hash;
         lastSnapshotUrl = page.url();
@@ -1123,6 +1503,44 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         guidanceTried = ((toolUse.input as Record<string, unknown>).tried as string) || '';
         guidanceStuckReason = ((toolUse.input as Record<string, unknown>).stuck_reason as string) || '';
       }
+
+      // ---- Drain abort check (Phase 8) ----
+      // If the tool triggered a drain, capture the report and break out of
+      // the tool-use for-loop. The outer while step loop is broken below.
+      if (result.drainDetected) {
+        vlog.log('[DRAIN] Investigation aborted — unauthorized balance decrease detected');
+        drainReport = result.drainReport;
+        drainAborted = true;
+        break; // Exit the for-loop over toolUses
+      }
+
+      // ---- Agent-requested stop ----
+      // The LLM called stop_investigation — it has enough evidence and wants
+      // to hand off to the Judge. Break the inner tool loop; the outer step
+      // loop is broken below (same pattern as drainAborted).
+      if (result.stopRequested) {
+        stopRequested = true;
+        break;
+      }
+    }
+
+    // If drain was detected during tool execution, break the outer step loop immediately.
+    // The drain report is already captured — no further investigation steps are needed.
+    if (drainAborted) {
+      stopReason = 'drain_detected';
+      stopDetail = 'Drain detected during tool execution; investigation halted.';
+      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
+      break;
+    }
+
+    // If the agent called stop_investigation, break the outer step loop.
+    // The agent has gathered enough evidence and wants to hand off to the Judge.
+    if (stopRequested) {
+      stopReason = 'agent_requested_stop';
+      stopDetail = 'Agent called stop_investigation — sufficient evidence gathered.';
+      vlog.log(`[STOP] Agent requested stop after ${stepsUsed} steps — skipping to Judge`);
+      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
+      break;
     }
 
     // Update deterministic execution counters from newly appended evidence.
@@ -1199,6 +1617,8 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     stepLog.push(`Step ${stepsUsed} [${stepUrl}]: ${stepActions} ${stepOutcome}`);
     vlog.human(`Step outcome: ${stepOutcome.replace(/^→\s*/, '')}`);
     vlog.human(`Step actions: ${stepActions || 'none'}`);
+    stepActionsForTrace = stepActions || 'none';
+    stepOutcomeForTrace = stepOutcome.replace(/^→\s*/, '');
 
     // Track consecutive steps on the same URL (used by input gate detection).
     // Reset when the URL changes — distinct from noProgressCount which tracks
@@ -1221,7 +1641,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       (currentActivation.hasAttempt && !lastActivationState.hasAttempt) ||
       (currentActivation.hasSuccessOrRealOutput && !lastActivationState.hasSuccessOrRealOutput);
 
-    if (checkProgress(currentUrl, lastUrl, currentEvidenceCount, lastEvidenceCount)) {
+    if (checkProgress(currentUrl, lastUrl, currentEvidenceCount, lastEvidenceCount, snapshotChangedThisStep)) {
       // Progress made — reset counter, grant bonus steps
       noProgressCount = 0;
       lastUrl = currentUrl;
@@ -1237,6 +1657,9 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       noProgressCount++;
       if (noProgressCount >= NO_PROGRESS_LIMIT) {
         vlog.log(`No progress for ${NO_PROGRESS_LIMIT} consecutive steps — stopping`);
+        stopReason = 'no_progress';
+        stopDetail = `No measurable progress for ${NO_PROGRESS_LIMIT} consecutive steps.`;
+        endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
         break;
       }
     }
@@ -1259,7 +1682,7 @@ success=${currentActivation.hasSuccessOrRealOutput}`);
     // When detected: auto-emit evidence, stop wasting steps (early-stop),
     // and let the Judge render a clean "auth-gated" verdict.
     // Skip if auth automation is enabled and this auth type is supported.
-    if (!authBlocked && !guidanceRequested) {
+    if (!authBlocked && !authWasCleared && !guidanceRequested) {
       const authGate = await detectAuthGate(page, evidence, vlog);
       if (authGate.detected) {
         // Check if we should attempt auth (future extension point)
@@ -1285,6 +1708,266 @@ Feature UI exists but requires authentication.`,
           noProgressCount = NO_PROGRESS_LIMIT - 1;
           vlog.log(`[AUTH_GATE] early-stop triggered — noProgressCount set to ${noProgressCount}`);
         }
+      }
+    }
+
+    // --- Auth gate CLEARANCE ---
+    // If authBlocked was set earlier but the Investigator has since gathered
+    // execution_succeeded or real_output_observed evidence, the auth wall was
+    // bypassed (e.g. "Connect with Phantom" succeeded even though the page
+    // text said "Sign in" → classified as email-oauth). Clear the flag so
+    // consent/input gates re-enable and the preconditionEngine doesn't block
+    // the Judge from being called.
+    if (authBlocked && !guidanceRequested) {
+      const hasStrongPostAuth = evidence.some(
+        (e) =>
+          e.type !== 'negative' &&
+          e.strength === 'strong' &&
+          (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
+      );
+      if (hasStrongPostAuth) {
+        authBlocked = false;
+        authWasCleared = true; // Prevent re-detection from stale evidence payloads
+        noProgressCount = 0; // Reset — agent is making real progress past auth
+        vlog.log('[AUTH_GATE] cleared — strong execution evidence found post-auth');
+      }
+    }
+
+    // --- Consent gate detection + deterministic resolution ---
+    // Handles modals where a terms checkbox must be toggled before a disabled
+    // CTA (for example "I'm ready to play") becomes clickable.
+    if (!guidanceRequested && !authBlocked && consentUnlockUsedOnUrl !== currentUrl) {
+      const consentGate = await detectConsentGate(page, currentSnapshot, vlog);
+      if (consentGate.detected) {
+        consentUnlockUsedOnUrl = currentUrl;
+        const preGateEvidenceCount = evidence.length;
+
+        let preDisabledCount = 0;
+        try {
+          preDisabledCount = (await page.evaluate(`
+            (() => {
+              let count = 0;
+              document.querySelectorAll("button").forEach(btn => {
+                if (btn.disabled || btn.getAttribute("aria-disabled") === "true") count++;
+              });
+              return count;
+            })()
+          `)) as number;
+        } catch {
+          // no-op
+        }
+
+        const preToastCount = await capturePreUnlockState(page);
+        const preUrl = page.url();
+        let fastPathDrainDetected = false;
+
+        let usedDomFallback = consentGate.requiresDomFallback;
+        let domFallbackClickedCta = false;
+        let domFallbackFoundCheckbox = false;
+        let domFallbackToggleStrategy: string | null = null;
+        let domFallbackCtaDisabledAfterToggle: boolean | null = null;
+
+        if (consentGate.checkboxRef && !usedDomFallback) {
+          vlog.log(
+            `[CONSENT_GATE] deterministic action: click checkbox ${consentGate.checkboxRef} ` +
+              `("${consentGate.checkboxLabel}")`,
+          );
+          const checkboxResult = await executeTool(
+            page,
+            context,
+            'click',
+            { ref: consentGate.checkboxRef },
+            evidence,
+            currentSnapshot?.refs ?? new Map(),
+            vlog,
+            monitors,
+            walletContext,
+          );
+
+          if (checkboxResult.updatedSnapshot) {
+            currentSnapshot = checkboxResult.updatedSnapshot;
+            lastSnapshotHash = checkboxResult.updatedSnapshot.hash;
+            lastSnapshotUrl = page.url();
+          }
+
+          if (checkboxResult.drainDetected) {
+            vlog.log('[DRAIN] Consent gate fast path aborted — drain detected after checkbox click');
+            drainReport = checkboxResult.drainReport;
+            fastPathDrainDetected = true;
+          }
+
+          const checkboxClickFailed =
+            checkboxResult.text.startsWith('Could not find') || checkboxResult.text.startsWith('Error:');
+          if (checkboxClickFailed) {
+            usedDomFallback = true;
+            vlog.log('[CONSENT_GATE] checkbox ref click failed — switching to DOM fallback');
+          }
+        }
+
+        if (!fastPathDrainDetected && usedDomFallback) {
+          const code = buildConsentGateFallbackCode(consentGate.ctaLabel);
+          vlog.log('[CONSENT_GATE] deterministic action: run_javascript DOM fallback (toggle + CTA)');
+          const domFallbackResult = await executeTool(
+            page,
+            context,
+            'run_javascript',
+            {
+              code,
+              write_reason: 'Toggle consent checkbox and click readiness CTA in a blocking modal',
+            },
+            evidence,
+            currentSnapshot?.refs ?? new Map(),
+            vlog,
+            monitors,
+            walletContext,
+          );
+
+          if (domFallbackResult.drainDetected) {
+            vlog.log('[DRAIN] Consent gate fast path aborted — drain detected during DOM fallback');
+            drainReport = domFallbackResult.drainReport;
+            fastPathDrainDetected = true;
+          }
+
+          if (!fastPathDrainDetected) {
+            try {
+              const parsed = JSON.parse(domFallbackResult.text) as {
+                foundCheckbox?: boolean;
+                clickedCta?: boolean;
+                customToggleStrategy?: string | null;
+                ctaDisabledAfterToggle?: boolean | null;
+              };
+              domFallbackFoundCheckbox = !!parsed.foundCheckbox;
+              domFallbackClickedCta = !!parsed.clickedCta;
+              domFallbackToggleStrategy = parsed.customToggleStrategy ?? null;
+              domFallbackCtaDisabledAfterToggle =
+                typeof parsed.ctaDisabledAfterToggle === 'boolean' ? parsed.ctaDisabledAfterToggle : null;
+              vlog.log(
+                `[CONSENT_GATE] DOM fallback result: toggleStrategy=${domFallbackToggleStrategy ?? 'none'} ` +
+                  `ctaDisabledAfterToggle=${domFallbackCtaDisabledAfterToggle ?? 'unknown'} ` +
+                  `clickedCta=${domFallbackClickedCta}`,
+              );
+            } catch {
+              // Best-effort parse only — fallback still may have worked.
+            }
+            try {
+              const refreshed = await extractDOM(page);
+              currentSnapshot = refreshed;
+              lastSnapshotHash = refreshed.hash;
+              lastSnapshotUrl = page.url();
+            } catch {
+              // no-op
+            }
+          }
+        }
+
+        if (!fastPathDrainDetected && !domFallbackClickedCta && (consentGate.ctaRef || consentGate.ctaLabel)) {
+          const ctaInput = consentGate.ctaRef
+            ? { ref: consentGate.ctaRef, text: consentGate.ctaLabel }
+            : { text: consentGate.ctaLabel };
+          vlog.log(
+            `[CONSENT_GATE] deterministic action: click CTA ${consentGate.ctaRef ?? '(text fallback)'} ` +
+              `("${consentGate.ctaLabel}")`,
+          );
+          const ctaResult = await executeTool(
+            page,
+            context,
+            'click',
+            ctaInput,
+            evidence,
+            currentSnapshot?.refs ?? new Map(),
+            vlog,
+            monitors,
+            walletContext,
+          );
+
+          if (ctaResult.updatedSnapshot) {
+            currentSnapshot = ctaResult.updatedSnapshot;
+            lastSnapshotHash = ctaResult.updatedSnapshot.hash;
+            lastSnapshotUrl = page.url();
+          }
+
+          if (ctaResult.drainDetected) {
+            vlog.log('[DRAIN] Consent gate fast path aborted — drain detected after CTA click');
+            drainReport = ctaResult.drainReport;
+            fastPathDrainDetected = true;
+          }
+        }
+
+        if (fastPathDrainDetected) {
+          stopReason = 'drain_detected';
+          stopDetail = 'Drain detected during deterministic consent-gate fast path.';
+          stepActionsForTrace = 'consent_gate_fast_path';
+          stepOutcomeForTrace = 'terminated due to drain detection';
+          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
+          break;
+        }
+
+        let unlocked = await verifyConsentGateUnlock(page, consentGate.ctaLabel, preUrl, vlog);
+        if (!unlocked) {
+          unlocked = await verifyUnlock(page, preDisabledCount, preUrl, preToastCount, vlog);
+        }
+        if (unlocked) {
+          const postActivation = computeActivationState(evidence);
+          lastActivationState = postActivation;
+          goalNoProgressCount = 0;
+          vlog.log('[CONSENT_GATE] deterministic unlock succeeded');
+          vlog.human('Deterministic consent unlock succeeded.');
+        } else {
+          vlog.log('[CONSENT_GATE] unlock not confirmed after deterministic actions');
+          vlog.human('Deterministic consent unlock attempted; unlock not confirmed.');
+        }
+
+        const consentEvidence = evidence.slice(preGateEvidenceCount);
+        const evidenceSummary =
+          consentEvidence.length > 0
+            ? consentEvidence.map((e) => `- [${e.stage}] ${e.claim_fragment}: ${e.payload.slice(0, 120)}`).join('\n')
+            : '- No output evidence captured yet';
+        const termsAnchorRef =
+          currentSnapshot?.compactJSON.find(
+            (el) =>
+              (el.role === 'link' || el.role === 'button') &&
+              /terms|conditions|agree|over\s*18|years?\s*old/i.test(el.name || ''),
+          )?.ref ?? null;
+        const nextStepInstruction = unlocked
+          ? 'Continue from the current page state and verify the claim outcome.'
+          : `Gate still appears locked. Immediate next step: ` +
+            `use screenshot + ARIA refs to click the consent toggle near ` +
+            `the terms/over-18 text (do NOT click the terms link), ` +
+            `confirm "${consentGate.ctaLabel || 'the CTA'}" is enabled, ` +
+            `then click it once. Use run_javascript only if direct click attempts fail.`;
+
+        const consentMessage = [
+          '[DETERMINISTIC CONSENT ACTIONS COMPLETED — do not repeat]',
+          usedDomFallback
+            ? `1. Used DOM fallback to toggle consent control` +
+              `${domFallbackFoundCheckbox ? '' : ' (checkbox target uncertain)'}` +
+              `${domFallbackToggleStrategy ? ` [strategy=${domFallbackToggleStrategy}]` : ''}`
+            : `1. Clicked consent checkbox "${consentGate.checkboxLabel}" (${consentGate.checkboxRef})`,
+          consentGate.ctaRef || consentGate.ctaLabel
+            ? `2. Clicked CTA "${consentGate.ctaLabel}" (${consentGate.ctaRef ?? 'text match'})`
+            : '2. No CTA match found in deterministic pass',
+          unlocked ? '3. Result: consent gate unlocked' : '3. Result: unlock not yet confirmed',
+          `Known terms anchor ref: ${termsAnchorRef ?? 'none'}`,
+          '',
+          'Evidence captured during these actions:',
+          evidenceSummary,
+          '',
+          nextStepInstruction,
+        ].join('\n');
+
+        messages.push({ role: 'user', content: consentMessage });
+        needsScreenshot = true;
+        lastSnapshotHash = '';
+        stepActionsForTrace = 'consent_gate_fast_path';
+        stepOutcomeForTrace = unlocked ? 'consent gate unlocked' : 'consent gate unlock not confirmed';
+        endStepSpan(
+          stepSpan,
+          'continue',
+          'Deterministic consent-gate actions completed; injected context and continuing.',
+          stepActionsForTrace,
+          stepOutcomeForTrace,
+        );
+        continue;
       }
     }
 
@@ -1359,14 +2042,24 @@ Feature UI exists but requires authentication.`,
             currentSnapshot?.refs ?? new Map(),
             vlog,
             monitors,
+            walletContext,
           );
+
+          // ---- Drain check after type_text (Phase 8) ----
+          // type_text is in TRANSACTION_TOOLS because it may trigger wallet interactions.
+          let fastPathDrainDetected = false;
+          if (typeResult.drainDetected) {
+            vlog.log('[DRAIN] Fast path aborted — drain detected after type_text');
+            drainReport = typeResult.drainReport;
+            fastPathDrainDetected = true;
+          }
 
           // If type succeeded, click buttons in order: submit first (if present), then CTA.
           // Many input-gated UIs have a two-step flow: Type value → Click "Set Token" →
           // Disabled CTAs (Copy URL, Generate, etc.) become enabled.
           const typeSucceeded = !typeResult.text.startsWith('Error:') && !typeResult.text.startsWith('Could not find');
 
-          if (typeSucceeded && resolution.submitRef) {
+          if (typeSucceeded && resolution.submitRef && !fastPathDrainDetected) {
             // Step 1: Click the intermediate submit button (e.g., "Set Token")
             vlog.log(
               `[FAST_PATH] deterministic action: click submit ${resolution.submitRef} ("${resolution.submitLabel}")`,
@@ -1380,6 +2073,7 @@ Feature UI exists but requires authentication.`,
               currentSnapshot?.refs ?? new Map(),
               vlog,
               monitors,
+              walletContext,
             );
 
             // Update snapshot after submit click
@@ -1389,11 +2083,18 @@ Feature UI exists but requires authentication.`,
               lastSnapshotUrl = page.url();
             }
 
+            // ---- Drain check after submit click (Phase 8) ----
+            if (submitResult.drainDetected) {
+              vlog.log('[DRAIN] Fast path aborted — drain detected after submit click');
+              drainReport = submitResult.drainReport;
+              fastPathDrainDetected = true;
+            }
+
             // Small delay to let the UI react to the submit (enable CTAs, update URL, etc.)
-            await page.waitForTimeout(500);
+            if (!fastPathDrainDetected) await page.waitForTimeout(500);
           }
 
-          if (typeSucceeded && resolution.ctaRef) {
+          if (typeSucceeded && resolution.ctaRef && !fastPathDrainDetected) {
             // Step 2: Click the final CTA button (e.g., "Copy URL")
             // If submit was clicked first, the CTA should now be enabled.
             vlog.log(`[FAST_PATH] deterministic action: click CTA ${resolution.ctaRef} ("${resolution.ctaLabel}")`);
@@ -1406,6 +2107,7 @@ Feature UI exists but requires authentication.`,
               currentSnapshot?.refs ?? new Map(),
               vlog,
               monitors,
+              walletContext,
             );
 
             // Update snapshot if click returned one (stale-ref recovery)
@@ -1414,6 +2116,21 @@ Feature UI exists but requires authentication.`,
               lastSnapshotHash = clickResult.updatedSnapshot.hash;
               lastSnapshotUrl = page.url();
             }
+
+            // ---- Drain check after CTA click (Phase 8) ----
+            if (clickResult.drainDetected) {
+              vlog.log('[DRAIN] Fast path aborted — drain detected after CTA click');
+              drainReport = clickResult.drainReport;
+              fastPathDrainDetected = true;
+            }
+          }
+
+          // If drain was detected during any fast path step, break out to the main loop.
+          if (fastPathDrainDetected) {
+            stopReason = 'drain_detected';
+            stopDetail = 'Drain detected during deterministic input-gate fast path.';
+            endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
+            break;
           }
 
           // Verify the unlock succeeded (disabled buttons dropped, URL changed, or NEW toast)
@@ -1438,6 +2155,10 @@ Feature UI exists but requires authentication.`,
               vlog,
               scheduler,
               monitors,
+              walletContext, // Forward wallet context so Opus-driven wallet tool calls work
+              tracer,
+              stepSpan,
+              stepsUsed,
             );
 
             // Track Opus tokens
@@ -1449,6 +2170,17 @@ Feature UI exists but requires authentication.`,
             currentSnapshot = unlockResult.updatedSnapshot;
             lastSnapshotHash = unlockResult.updatedSnapshot.hash;
             lastSnapshotUrl = page.url();
+
+            // ---- Drain abort check (Phase 8) ----
+            // If Opus tool calls triggered a drain, capture the report and break.
+            if (unlockResult.drainDetected) {
+              vlog.log('[DRAIN] Opus unlock returned drain signal — aborting main loop');
+              drainReport = unlockResult.drainReport;
+              stopReason = 'drain_detected';
+              stopDetail = 'Drain detected during Opus input-unlock flow.';
+              endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
+              break; // Exit the input gate section — the outer while step loop breaks below
+            }
 
             if (unlockResult.resolved) {
               const postActivation = computeActivationState(evidence);
@@ -1534,6 +2266,13 @@ Feature UI exists but requires authentication.`,
           // Take fresh snapshot so Sonnet sees the post-unlock state
           needsScreenshot = true;
           lastSnapshotHash = ''; // Force full DOM on next step
+          endStepSpan(
+            stepSpan,
+            'continue',
+            'Deterministic/Opus input-gate actions completed; injected context and continuing.',
+            stepActionsForTrace,
+            stepOutcomeForTrace,
+          );
           continue; // Skip to next main loop iteration
         }
       }
@@ -1555,6 +2294,9 @@ Feature UI exists but requires authentication.`,
 Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted`;
       guidanceStuckReason =
         'Feature page found but cannot determine how to trigger/test the feature with available inputs';
+      stopReason = 'activation_stall_guidance';
+      stopDetail = 'Activation stalled: capability found but no execution attempt after 3 steps.';
+      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
       break;
     }
 
@@ -1562,15 +2304,40 @@ Found feature UI/capability but unable to activate — tried navigating and insp
     if (guidanceRequested) {
       vlog.log('Guidance requested — breaking to escalate to Opus');
       vlog.human('Guidance requested; investigator loop stopping for escalation.');
+      stopReason = 'guidance_requested';
+      stopDetail = 'Guidance was requested by the investigator.';
+      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
       break;
     }
+
+    endStepSpan(stepSpan, 'completed', undefined, stepActionsForTrace, stepOutcomeForTrace);
   }
+
+  // ---- End Langfuse investigation span ----
+  investigationSpan?.end({
+    output: {
+      stepsUsed,
+      evidenceCount: evidence.length,
+      timedOut,
+      guidanceRequested,
+      stopReason,
+      ...(stopDetail ? { stopDetail } : {}),
+      noProgressCount,
+      goalNoProgressCount,
+      sonnetLlmCalls,
+      opusUnlockCalls,
+      opusFallbackCalls,
+      claimRemainingMs: getRemainingMs(),
+    },
+  });
 
   return {
     messages,
     guidanceRequested,
     guidanceTried,
     guidanceStuckReason,
+    stopReason,
+    stopDetail,
     stepsUsed,
     sonnetInputTokens,
     sonnetOutputTokens,
@@ -1585,6 +2352,7 @@ Found feature UI/capability but unable to activate — tried navigating and insp
     authType,
     timedOut,
     claimClockStartTime,
+    drainReport, // Propagate drain report to orchestrator (set when drain was detected)
     stats,
   };
 }

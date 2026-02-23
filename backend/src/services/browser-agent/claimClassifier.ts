@@ -5,10 +5,27 @@
 //   - api: endpoint/HTTP/token/header/JSON behaviors
 //   - realtime: live/feed/stream/ws/sse behaviors
 //   - ui: interactive workflow claims
+//   - wallet-connect: wallet connection, message signing, portfolio views (read-only)
+//   - wallet-transact: swaps, staking, SOL transfers, holder-gated content (on-chain writes)
 //
-// Multi-lane is allowed. Unknown claims default to ui.
+// Multi-lane is allowed — a claim can have multiple lanes (e.g., both 'wallet-transact' + 'ui').
+// wallet-transact implies wallet-connect (transact always adds both sub-lanes).
+// Unknown claims default to ui.
+//
+// WHY HEURISTIC KEYWORD DETECTION:
+//   Claims are classified BEFORE investigation begins, not during. This enables
+//   pre-investigation decisions like "skip wallet-lane claims when funding fails"
+//   (Plan 02's degraded mode). Keyword detection is imperfect but good enough for
+//   pre-classification — the investigation itself determines the actual behavior.
 
 import { ClaimType, VerifyClaim } from './types';
+
+// ============================================
+// Lane keyword arrays — words that suggest a specific execution lane
+// ============================================
+// Each array contains regex-safe strings. Multi-word patterns use \\s* for
+// flexible whitespace matching (e.g., "status\\s*code" matches "status code"
+// and "statuscode").
 
 const API_HINT_WORDS = [
   'api',
@@ -70,24 +87,132 @@ const UI_HINT_WORDS = [
   'copy',
 ];
 
+// Keywords that indicate a claim requires on-chain TRANSACTIONS (writes).
+// The "wallet-transact" lane means the claim involves swapping tokens, staking,
+// transferring SOL, or other DeFi operations that write to the blockchain.
+// wallet-transact implies wallet-connect — you need a connected wallet to transact.
+//
+// HOW IT'S USED: Degraded mode checks for 'wallet-transact' to determine which
+// claims to skip when wallet funding fails. wallet-connect claims can still run
+// without funding (read-only wallet interaction).
+//
+// WHY THESE KEYWORDS: They cover the common DeFi transaction vocabulary — swap,
+// stake, bridge, airdrop, deposit, withdraw, etc. "holder" keywords are included
+// because holder-gated content typically requires token ownership (a transact operation).
+const WALLET_TRANSACT_HINT_WORDS = [
+  'swap',
+  'buy',
+  'buying',
+  'purchase',
+  'purchasing',
+  'sell',
+  'trade',
+  'stake',
+  'staking',
+  'unstake',
+  'transaction',
+  'transfer',
+  'send\\s*sol',
+  'dex',
+  'liquidity',
+  'pool',
+  'yield',
+  'farm',
+  'mint',
+  'bridge',
+  'airdrop',
+  'claim\\s*tokens',
+  'ticket\\s*purchase',
+  'buy\\s*(a\\s*)?ticket',
+  'buying\\s*(a\\s*)?ticket',
+  'buy\\s*tickets',
+  'buying\\s*tickets',
+  'deposit',
+  'withdraw',
+  'lending',
+  'borrow',
+  'holder',
+  'holders\\s*only',
+  'hold\\s*token',
+  'for\\s*holders',
+];
+
+// Keywords that indicate a claim requires wallet CONNECTION (read-only).
+// The "wallet-connect" lane means the claim involves connecting a wallet,
+// signing messages, viewing portfolio data, or checking token balances.
+// These are read-only operations that do NOT require a funded wallet.
+//
+// WHY SEPARATE: Splitting connect vs transact lets the orchestrator make
+// smarter degraded-mode decisions — connect-only claims can proceed without
+// funding, while transact claims must be skipped.
+const WALLET_CONNECT_HINT_WORDS = ['connect\\s*wallet', 'wallet', 'sign\\s*message', 'portfolio', 'token\\s*balance'];
+
+// Build regex from each keyword array — \\b word boundaries prevent partial matches
+// (e.g., "api" won't match "capital"). Case-insensitive for flexible claim text matching.
 const API_HINTS = new RegExp(`\\b(${API_HINT_WORDS.join('|')})\\b`, 'i');
 const REALTIME_HINTS = new RegExp(`\\b(${REALTIME_HINT_WORDS.join('|')})\\b`, 'i');
 const UI_HINTS = new RegExp(`\\b(${UI_HINT_WORDS.join('|')})\\b`, 'i');
 
+// Two separate wallet regexes for the sub-lane split.
+// WALLET_TRANSACT_HINTS is checked first — if it matches, both wallet-transact
+// AND wallet-connect are added (transact implies connect).
+// WALLET_CONNECT_HINTS is checked second — if it matches (but transact didn't),
+// only wallet-connect is added.
+const WALLET_TRANSACT_HINTS = new RegExp(`\\b(${WALLET_TRANSACT_HINT_WORDS.join('|')})\\b`, 'i');
+const WALLET_CONNECT_HINTS = new RegExp(`\\b(${WALLET_CONNECT_HINT_WORDS.join('|')})\\b`, 'i');
+
+// Matches URL-like paths in claim text (e.g., "/api/v1/tokens" or "/swap").
+// Used as a secondary signal for the API lane — if the claim mentions a path,
+// it likely involves an HTTP endpoint.
 const TEXTUAL_ENDPOINT = /\/[a-z0-9][a-z0-9/_-]*/i;
 
+/**
+ * classifyClaimTypes — Assigns one or more execution lanes to a claim.
+ *
+ * Examines the claim text and pass condition for lane-specific keywords.
+ * Returns an array of ClaimType values (multi-lane is normal).
+ *
+ * Lane priority:
+ *   1. API — claim mentions endpoints, HTTP, tokens, headers
+ *   2. Realtime — claim mentions live feeds, WebSocket, streaming
+ *   3. UI — claim mentions pages, buttons, forms, workflows
+ *   4. Wallet — claim mentions swap, stake, wallet, DeFi operations
+ *   5. Default: 'ui' if no other lanes matched
+ *
+ * @param claim - The claim to classify (uses claim text + pass condition)
+ * @returns Array of ClaimType lanes assigned to this claim
+ */
 export function classifyClaimTypes(claim: VerifyClaim): ClaimType[] {
+  // Combine claim text and pass condition for comprehensive keyword matching.
+  // Lowercase for case-insensitive comparison (regex is already case-insensitive,
+  // but this ensures the input is normalized too).
   const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   const lanes = new Set<ClaimType>();
 
+  // Check each lane's keyword regex against the combined claim text
   if (API_HINTS.test(text) || TEXTUAL_ENDPOINT.test(text)) lanes.add('api');
   if (REALTIME_HINTS.test(text)) lanes.add('realtime');
   if (UI_HINTS.test(text)) lanes.add('ui');
 
+  // Wallet sub-lane classification — additive, not exclusive. A claim can be
+  // both 'wallet-transact' + 'ui' (e.g., "click the swap button to exchange tokens").
+  //
+  // Check transact first — if a claim involves on-chain writes, it also needs
+  // wallet connection (transact implies connect). If only connect keywords match,
+  // the claim is read-only wallet interaction (no funding needed).
+  if (WALLET_TRANSACT_HINTS.test(text)) {
+    // On-chain transaction detected — add both sub-lanes (transact implies connect)
+    lanes.add('wallet-transact');
+    lanes.add('wallet-connect');
+  } else if (WALLET_CONNECT_HINTS.test(text)) {
+    // Read-only wallet interaction — connection only, no on-chain writes
+    lanes.add('wallet-connect');
+  }
+
   // Realtime claims usually involve UI observations too.
   if (lanes.has('realtime')) lanes.add('ui');
 
-  // Safe default for generic claims.
+  // Safe default for generic claims — if no keywords matched, assume UI.
   if (lanes.size === 0) lanes.add('ui');
 
   return [...lanes];

@@ -55,6 +55,139 @@ function simpleHash(input: string): string {
 }
 
 // ============================================
+// collapseRepetitiveGroups — Collapse runs of identical interactive elements
+// ============================================
+// Detects when the same interactive element (same role:name) appears many times
+// in a row — e.g., 50 chat message upvote buttons "+" — and collapses the middle
+// to a single summary line. This serves two purposes:
+//   1. Saves tokens (~2,000 per snapshot on chat-heavy pages)
+//   2. Prevents the repetitive section from pushing important UI elements past
+//      the character truncation boundary (the game board after the chat feed)
+//
+// A "block" is one interactive line plus any non-interactive context lines
+// preceding it (avatar, username, message text, etc.). Consecutive blocks with
+// the same role:name form a "run." Runs with 8+ blocks get collapsed — we keep
+// the first 3 and last 2 blocks intact so the LLM can see the pattern, and
+// replace the middle with: [... N more: button "+" ...]
+//
+// Refs in collapsed blocks are still in the refs Map and compactJSON — tools can
+// still resolve them. The LLM just won't see them in the YAML.
+function collapseRepetitiveGroups(inputLines: string[]): string[] {
+  const REF_REGEX = /\[ref=@e\d+\]/;
+  const ROLE_NAME_REGEX = /- (\w+) "([^"]*)"/;
+  const COLLAPSE_THRESHOLD = 8; // Minimum run size to trigger collapsing
+  const KEEP_HEAD = 3; // Blocks to keep at the start of a collapsed run
+  const KEEP_TAIL = 2; // Blocks to keep at the end of a collapsed run
+
+  // --- Phase 1: Split lines into "blocks" ---
+  // Each block = one interactive line + any non-interactive lines before it.
+  // Non-interactive lines (img, text, paragraph) are context for the interactive
+  // element that follows them (e.g., avatar + username + message → upvote button).
+  interface Block {
+    startIdx: number; // First line of the block (could be a context line)
+    endIdx: number; // Last line — the interactive line itself
+    roleName: string; // "button:+" for grouping
+  }
+
+  const blocks: Block[] = [];
+  let blockStart = 0; // Where the next block's context begins
+
+  for (let i = 0; i < inputLines.length; i++) {
+    if (REF_REGEX.test(inputLines[i])) {
+      // This is an interactive line — close the current block
+      const match = inputLines[i].match(ROLE_NAME_REGEX);
+      const roleName = match ? `${match[1]}:${match[2]}` : '';
+      blocks.push({ startIdx: blockStart, endIdx: i, roleName });
+      blockStart = i + 1; // Next block starts after this line
+    }
+  }
+  // Any lines after the last interactive element are trailing context (not a block)
+
+  if (blocks.length === 0) return inputLines;
+
+  // --- Phase 2: Find consecutive runs of the same roleName ---
+  // A "run" is a sequence of blocks where every block has the same role:name.
+  // When the role:name changes, the run ends and a new one starts.
+  interface Run {
+    roleName: string;
+    blockIndices: number[]; // Indices into the blocks[] array
+  }
+
+  const runs: Run[] = [];
+  let currentRun: Run | null = null;
+
+  for (let bi = 0; bi < blocks.length; bi++) {
+    if (currentRun && currentRun.roleName === blocks[bi].roleName) {
+      currentRun.blockIndices.push(bi);
+    } else {
+      if (currentRun) runs.push(currentRun);
+      currentRun = { roleName: blocks[bi].roleName, blockIndices: [bi] };
+    }
+  }
+  if (currentRun) runs.push(currentRun);
+
+  // --- Phase 3: Build collapse ranges for runs that exceed the threshold ---
+  // For each long run, mark the line range to collapse (middle blocks) and
+  // generate a human-readable summary line.
+  interface CollapseRange {
+    startLine: number; // First line to collapse (inclusive)
+    endLine: number; // Last line to collapse (inclusive)
+    summary: string; // Replacement summary line
+  }
+
+  const collapseRanges: CollapseRange[] = [];
+
+  for (const run of runs) {
+    if (run.blockIndices.length < COLLAPSE_THRESHOLD) continue;
+
+    // Middle blocks = everything except the first KEEP_HEAD and last KEEP_TAIL
+    const collapsedCount = run.blockIndices.length - KEEP_HEAD - KEEP_TAIL;
+    if (collapsedCount <= 0) continue;
+
+    const firstCollapseBlock = blocks[run.blockIndices[KEEP_HEAD]];
+    const lastCollapseBlock = blocks[run.blockIndices[run.blockIndices.length - KEEP_TAIL - 1]];
+
+    // Extract role and name for the summary line
+    const colonIdx = run.roleName.indexOf(':');
+    const role = colonIdx >= 0 ? run.roleName.slice(0, colonIdx) : run.roleName;
+    const name = colonIdx >= 0 ? run.roleName.slice(colonIdx + 1) : '';
+
+    // Match the indentation of the first collapsed line for clean YAML formatting
+    const indent = inputLines[firstCollapseBlock.startIdx].match(/^(\s*)/)?.[1] || '  ';
+    const summary = `${indent}[... ${collapsedCount} more: ${role} "${name}" ...]`;
+
+    collapseRanges.push({
+      startLine: firstCollapseBlock.startIdx,
+      endLine: lastCollapseBlock.endIdx,
+      summary,
+    });
+  }
+
+  // No collapsible runs found — return lines unchanged
+  if (collapseRanges.length === 0) return inputLines;
+
+  // --- Phase 4: Build output with collapsed ranges replaced ---
+  const result: string[] = [];
+  let skipUntil = -1;
+
+  for (let i = 0; i < inputLines.length; i++) {
+    // Skip lines inside a collapsed range
+    if (i <= skipUntil) continue;
+
+    // Check if this line starts a collapsed range
+    const range = collapseRanges.find((r) => i === r.startLine);
+    if (range) {
+      result.push(range.summary);
+      skipUntil = range.endLine; // Skip all lines up to (and including) the range end
+    } else {
+      result.push(inputLines[i]);
+    }
+  }
+
+  return result;
+}
+
+// ============================================
 // extractDOM — Main export, called by investigator.ts, orchestrator.ts
 // ============================================
 // Returns a SnapshotResult with:
@@ -170,8 +303,14 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
     annotatedLines.push(line);
   }
 
+  // --- 3b. Collapse repetitive groups (e.g., 50 chat upvote buttons) ---
+  // Must run BEFORE truncation so the important UI elements after the chat
+  // aren't pushed past the 4500-char limit. Uses original annotatedLines for
+  // the full snapshot; interactiveOnlyLines gets its own collapsing below.
+  const collapsedAnnotatedLines = collapseRepetitiveGroups(annotatedLines);
+
   // --- 4. Build the full annotated snapshot ---
-  let fullSnapshot = annotatedLines.join('\n');
+  let fullSnapshot = collapsedAnnotatedLines.join('\n');
 
   // Truncate if too long (same logic as before, preserving line boundaries)
   if (fullSnapshot.length > MAX_ARIA_SNAPSHOT_CHARS) {
@@ -240,7 +379,12 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
     }
   }
 
-  let interactiveOnlySnapshot = interactiveOnlyLines.join('\n');
+  // Collapse repetitive groups in the interactive-only output too.
+  // In this output, context lines are already stripped, so each "block" is just
+  // a single interactive line — the algorithm still groups consecutive same-name
+  // elements and collapses the middle (e.g., 50 button "+" → 3 + summary + 2).
+  const collapsedInteractiveOnlyLines = collapseRepetitiveGroups(interactiveOnlyLines);
+  let interactiveOnlySnapshot = collapsedInteractiveOnlyLines.join('\n');
 
   // Apply same truncation as the full snapshot (same MAX_ARIA_SNAPSHOT_CHARS limit)
   if (interactiveOnlySnapshot.length > MAX_ARIA_SNAPSHOT_CHARS) {

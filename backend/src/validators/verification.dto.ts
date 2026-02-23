@@ -37,4 +37,13 @@ export class CreateVerificationBodyDto {
   @ValidateNested({ each: true })
   @Type(() => VerificationClaimDto)
   claims!: VerificationClaimDto[];
+
+  // Optional Solana mint address of the token being scanned.
+  // Passed to the browser agent so swap_tokens can default to this token
+  // and get_wallet_balance can highlight it in balance queries.
+  // Omit for standalone verifications not tied to a specific token scan.
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  tokenAddress?: string;
 }

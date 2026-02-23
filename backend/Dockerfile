@@ -22,18 +22,13 @@ RUN npm prune --omit=dev
 
 # ---- Stage 3: runtime ----
 FROM node:22-slim AS runtime
-
-# Patch OS-level vulnerabilities in the base image
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
-
-# Re-install Chromium in fresh base (browser cache wasn't copied)
-# Placed before COPY steps so code changes don't invalidate this expensive layer
-RUN npx playwright install --with-deps chromium
-
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./
+
+# Re-install Chromium in fresh base (browser cache wasn't copied)
+RUN npx playwright install --with-deps chromium
 
 LABEL org.opencontainers.image.source=https://github.com/qualtyAgent/larpscan
 

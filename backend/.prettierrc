@@ -3,8 +3,5 @@
   "singleQuote": true,
   "trailingComma": "all",
   "printWidth": 120,
-  "tabWidth": 2,
-  "plugins": [
-    "prettier-plugin-sh"
-  ]
+  "tabWidth": 2
 }
