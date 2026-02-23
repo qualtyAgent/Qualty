@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class Migration1771755993789 implements MigrationInterface {
-  name = 'Migration1771755993789';
+export class Migration1771886389302 implements MigrationInterface {
+  name = 'Migration1771886389302';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
@@ -14,7 +14,7 @@ export class Migration1771755993789 implements MigrationInterface {
       `CREATE TYPE "public"."claims_status_enum" AS ENUM('verified', 'larp', 'untestable', 'site_not_functioning', 'inconclusive')`,
     );
     await queryRunner.query(
-      `CREATE TYPE "public"."claims_reason_code_enum" AS ENUM('REAL_OUTPUT_OBSERVED', 'NEGATIVE_PROOF', 'MISSING_PRECONDITION', 'AUTH_REQUIRED', 'ACCESS_BLOCKED', 'RATE_LIMITED', 'TIME_BUDGET_EXHAUSTED', 'INSUFFICIENT_EVIDENCE', 'SYSTEM_ERROR')`,
+      `CREATE TYPE "public"."claims_reason_code_enum" AS ENUM('REAL_OUTPUT_OBSERVED', 'NEGATIVE_PROOF', 'MISSING_PRECONDITION', 'AUTH_REQUIRED', 'ACCESS_BLOCKED', 'RATE_LIMITED', 'TIME_BUDGET_EXHAUSTED', 'INSUFFICIENT_EVIDENCE', 'WALLET_UNAVAILABLE', 'SYSTEM_ERROR')`,
     );
     await queryRunner.query(
       `CREATE TABLE "claims" ("id" SERIAL NOT NULL, "position" integer NOT NULL, "claim" text NOT NULL, "pass_condition" text NOT NULL, "status" "public"."claims_status_enum", "evidence" text, "reason_code" "public"."claims_reason_code_enum", "confidence" real, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "verification_id" integer NOT NULL, CONSTRAINT "PK_96c91970c0dcb2f69fdccd0a698" PRIMARY KEY ("id"))`,
