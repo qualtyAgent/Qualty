@@ -6,6 +6,7 @@ import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
 
 import { ClaimEntity } from './entities/claim.entity';
 import { TokenEntity } from './entities/token.entity';
+import { VerificationEntity } from './entities/verification.entity';
 
 const DEFAULT_DB_PORT = 5432;
 const DEFAULT_DB_POOL_MAX = 20;
@@ -30,7 +31,7 @@ export const buildTypeOrmOptions = (overrides: TypeOrmOptionOverrides = {}): Dat
   database: process.env.DB_NAME ?? 'qualty-dev',
   namingStrategy: new SnakeNamingStrategy(),
   logging: process.env.DB_LOGGING === 'true',
-  entities: [TokenEntity, ClaimEntity],
+  entities: [TokenEntity, VerificationEntity, ClaimEntity],
   migrations: [getMigrationsPath()],
   migrationsTableName: process.env.DB_MIGRATIONS_TABLE ?? 'migrations',
   migrationsRun: overrides.migrationsRun ?? process.env.RUN_DB_MIGRATIONS === 'true',

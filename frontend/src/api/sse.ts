@@ -1,12 +1,29 @@
+/** Options for the SSE request stream. */
 interface SseRequestOptions {
+  /** Called with each `log` event message as it arrives from the backend. */
   onLog?: (message: string) => void;
 }
 
+/**
+ * Shape of a single SSE event from the backend.
+ *
+ * - `{ type: "log", message: string }` — progress messages during processing
+ * - `{ type: "result", data: T }` — final payload, sent once at the end
+ */
 type SseEvent<T> =
   | { type: "log"; message: string }
   | { type: "result"; data: T }
   | { type: string; [key: string]: unknown };
 
+/**
+ * Streams Server-Sent Events from a URL, forwarding `log` events via the
+ * `onLog` callback and resolving with the final `result` event data.
+ *
+ * @param url          - SSE endpoint URL.
+ * @param fetchOptions - Extra options passed to `fetch()`.
+ * @param options      - SSE-specific options (log callback).
+ * @returns The parsed `result` event payload.
+ */
 export const sseRequest = async <T>(
   url: string,
   fetchOptions: RequestInit = {},

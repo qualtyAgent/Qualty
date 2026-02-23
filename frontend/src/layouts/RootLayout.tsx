@@ -1,5 +1,3 @@
-import React from "react";
-
 import { Outlet } from "@tanstack/react-router";
 
 import { isComingSoonMode } from "../constants/site";

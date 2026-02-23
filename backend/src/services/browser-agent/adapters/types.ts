@@ -1,4 +1,4 @@
-import { PreflightReport, VerifyClaim } from '../types';
+import { ExtractedClaim, PreflightReport } from '../types';
 
 export interface DeterministicProbe {
   kind: 'http';
@@ -11,6 +11,6 @@ export interface ClaimAdapter {
   id: string;
   confidence: number;
   matches(url: URL, preflight: PreflightReport): boolean;
-  claimHints(claim: VerifyClaim): string[];
-  deterministicProbes(baseUrl: string, claim: VerifyClaim): DeterministicProbe[];
+  claimHints(claim: ExtractedClaim): string[];
+  deterministicProbes(baseUrl: string, claim: ExtractedClaim): DeterministicProbe[];
 }

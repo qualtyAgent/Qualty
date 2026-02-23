@@ -8,6 +8,11 @@ const config: Config = {
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }],
   },
+  // Mock langfuse — the real package uses dynamic import() in langfuse-core,
+  // which crashes Jest's VM on Node.js 24 (ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG).
+  moduleNameMapper: {
+    '^langfuse$': '<rootDir>/tests/mocks/langfuse.ts',
+  },
 };
 
 export default config;

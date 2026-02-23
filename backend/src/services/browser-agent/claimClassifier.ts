@@ -18,7 +18,7 @@
 //   (Plan 02's degraded mode). Keyword detection is imperfect but good enough for
 //   pre-classification — the investigation itself determines the actual behavior.
 
-import { ClaimType, VerifyClaim } from './types';
+import { ClaimType, ExtractedClaim } from './types';
 
 // ============================================
 // Lane keyword arrays — words that suggest a specific execution lane
@@ -182,7 +182,7 @@ const TEXTUAL_ENDPOINT = /\/[a-z0-9][a-z0-9/_-]*/i;
  * @param claim - The claim to classify (uses claim text + pass condition)
  * @returns Array of ClaimType lanes assigned to this claim
  */
-export function classifyClaimTypes(claim: VerifyClaim): ClaimType[] {
+export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // Combine claim text and pass condition for comprehensive keyword matching.
   // Lowercase for case-insensitive comparison (regex is already case-insensitive,
   // but this ensures the input is normalized too).

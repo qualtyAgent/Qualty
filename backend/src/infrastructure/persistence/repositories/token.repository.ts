@@ -3,14 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { Token } from '../../../types/token';
-import { TwitterAnalysis } from '../../../types/twitter';
+import { TwitterProfile } from '../../../types/twitter';
 import { TokenEntity } from '../entities/token.entity';
-
-export interface SaveTokenExtractionInput {
-  twitterUrl?: string | null;
-  analysis: Pick<TwitterAnalysis, 'tweetsUsed' | 'cost'>;
-  token: Pick<Token, 'address' | 'name' | 'symbol' | 'website'>;
-}
 
 @Injectable()
 export class TokenRepository {
@@ -19,17 +13,54 @@ export class TokenRepository {
     private readonly repository: Repository<TokenEntity>,
   ) {}
 
-  async saveTokenExtraction({ twitterUrl, analysis, token }: SaveTokenExtractionInput): Promise<TokenEntity> {
+  /**
+   * Upserts a token row with all metadata fields.
+   * Uses `save()` which does INSERT ... ON CONFLICT UPDATE for existing PKs.
+   * The twitter URL from DexScreener is saved as `twitterUrl` — the profile
+   * fields (handle, bio, followers) are updated separately via `updateTwitterProfile`.
+   */
+  async saveToken(token: Token): Promise<TokenEntity> {
     return this.repository.save(
       this.repository.create({
+        // Core identity
         address: token.address,
         symbol: token.symbol,
         name: token.name,
-        twitterUrl: twitterUrl ?? null,
+
+        // Token metadata (cached from DexScreener / pump.fun)
+        image: token.image || null,
+        marketCap: token.marketCap,
+        liquidity: token.liquidity,
+        dexUrl: token.dexUrl || null,
+        telegram: token.telegram || null,
+        websites: token.websites?.length ? token.websites : null,
         website: token.website || null,
-        tweetsUsed: analysis.tweetsUsed?.length ? analysis.tweetsUsed : null,
-        cost: analysis.cost ?? null,
+
+        // Twitter URL (from DexScreener socials)
+        twitterUrl: token.twitter ?? null,
       }),
     );
+  }
+
+  /**
+   * Finds a token by contract address and returns the raw entity.
+   * Returns null if no token with this address exists in the DB.
+   */
+  async findByAddress(address: string): Promise<TokenEntity | null> {
+    return this.repository.findOne({ where: { address } });
+  }
+
+  /**
+   * Updates the twitter profile fields on an existing token row.
+   * Called after claim extraction to cache the SocialData profile data
+   * (handle, bio, followers). The twitter URL is already stored by
+   * `saveToken()` from the DexScreener metadata.
+   */
+  async updateTwitterProfile(address: string, profile: TwitterProfile): Promise<void> {
+    await this.repository.update(address, {
+      twitterHandle: profile.handle,
+      twitterBio: profile.bio ?? null,
+      twitterFollowers: profile.followers ?? null,
+    });
   }
 }

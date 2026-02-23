@@ -1,12 +1,13 @@
-// ============================================
-// socialData.ts — SocialData API fetching layer
-// ============================================
-// All communication with the SocialData.tools API lives here:
-// profile fetching, tweet search (parallel date-range chunks),
-// and sequential timeline fallback for shadow-banned accounts.
-//
-// SocialData is a paid API that provides X/Twitter data —
-// user profiles, tweets, and search results. It charges per item returned.
+/**
+ * SocialData API fetching layer.
+ *
+ * All communication with the SocialData.tools API lives here:
+ * profile fetching, tweet search (parallel date-range chunks),
+ * and sequential timeline fallback for shadow-banned accounts.
+ *
+ * SocialData is a paid API that provides X/Twitter data —
+ * user profiles, tweets, and search results. It charges per item returned.
+ */
 
 import { LogFn } from '../../types/common';
 import {
@@ -14,22 +15,28 @@ import {
   FETCH_TIMEOUT,
   PAGES_PER_CHUNK,
   PARALLEL_CHUNKS,
-  SOCIALDATA_API,
+  SOCIALDATA_API_URL,
   SOCIALDATA_KEY,
 } from './config';
-import { FetchResult, SocialDataPage, SocialDataTweet, SocialDataUser } from './types';
+import {
+  SocialDataPage,
+  SocialDataRawTwitterProfile,
+  SocialDataRawTwitterProfileSchema,
+  SocialDataTweet,
+  SocialDataTwitterProfile,
+} from './types';
 import { withRetry } from './utils';
 
-// ============================================
-// fetchSocialData — Generic authenticated fetch with retry
-// ============================================
-// Makes an authenticated GET request to the SocialData API.
-// Includes a timeout to prevent hanging on slow responses,
-// and wraps the call in withRetry for transient failures.
-//
-// Usage:
-//   const user = await fetchSocialData<SocialDataUser>("/twitter/user/uniswap");
-async function fetchSocialData<T>(path: string): Promise<T> {
+/**
+ * Makes an authenticated GET request to the SocialData API.
+ *
+ * Includes a timeout to prevent hanging on slow responses,
+ * and wraps the call in {@link withRetry} for transient failures.
+ *
+ * @param path - API path (e.g. `"/twitter/user/uniswap"`).
+ * @returns Parsed JSON response body.
+ */
+const fetchSocialData = async <T>(path: string): Promise<T> => {
   return withRetry(async () => {
     // AbortController lets us cancel the fetch after FETCH_TIMEOUT milliseconds.
     // Without this, a hanging API call could block the entire pipeline.
@@ -37,7 +44,7 @@ async function fetchSocialData<T>(path: string): Promise<T> {
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
 
     try {
-      const res = await fetch(`${SOCIALDATA_API}${path}`, {
+      const res = await fetch(`${SOCIALDATA_API_URL}${path}`, {
         headers: {
           Authorization: `Bearer ${SOCIALDATA_KEY}`,
           Accept: 'application/json',
@@ -60,38 +67,59 @@ async function fetchSocialData<T>(path: string): Promise<T> {
       clearTimeout(timeout);
     }
   }, `SocialData ${path}`);
-}
+};
 
-// ============================================
-// fetchProfile — Get user profile by Twitter handle
-// ============================================
-// Returns a simplified profile object with just the fields we need,
-// or null if the profile can't be fetched (account doesn't exist, suspended, etc.)
-export async function fetchProfile(
-  handle: string,
-): Promise<{ id: string; bio: string; followers: number; totalTweets: number; createdAt: string } | null> {
+/**
+ * Fetches a user profile by Twitter handle.
+ *
+ * Returns a simplified profile object with just the fields we need,
+ * or `null` if the profile can't be fetched (account doesn't exist, suspended, etc.).
+ * Validates the raw API response with Zod to catch unexpected shape changes early.
+ *
+ * @param handle - Twitter handle (without `@`).
+ * @returns Simplified profile, or `null` on failure.
+ */
+export const fetchTwitterProfile = async (handle: string): Promise<SocialDataTwitterProfile | null> => {
   try {
-    const user = await fetchSocialData<SocialDataUser>(`/twitter/user/${encodeURIComponent(handle)}`);
+    // Fetch the raw response and validate against our Zod schema.
+    // If the API returns an unexpected shape, safeParse fails and we return null.
+    const raw = await fetchSocialData<unknown>(`/twitter/user/${encodeURIComponent(handle)}`);
+    const parsed = SocialDataRawTwitterProfileSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      console.error(`[X] Profile validation failed for @${handle}:`, parsed.error.message);
+      return null;
+    }
+
+    const user: SocialDataRawTwitterProfile = parsed.data;
+
     return {
       id: user.id_str || String(user.id),
-      bio: user.description || '',
-      followers: user.followers_count || 0,
-      totalTweets: user.statuses_count || 0,
-      createdAt: user.created_at || '',
+      // Empty bio string → undefined (account has no bio set)
+      bio: user.description || undefined,
+      followers: user.followers_count,
+      totalTweets: user.statuses_count,
+      createdAt: user.created_at,
     };
   } catch (err: any) {
     console.error(`[X] Profile fetch failed for @${handle}:`, err.message);
     return null;
   }
-}
+};
 
-// ============================================
-// fetchSearchChunk — Fetch tweets for one date range
-// ============================================
-// Fetches tweets matching "from:{handle}" within a specific date range.
-// Paginates up to PAGES_PER_CHUNK pages using cursor pagination.
-// Each page typically returns ~20 tweets.
-async function fetchSearchChunk(handle: string, sinceDate: string, untilDate: string): Promise<SocialDataTweet[]> {
+/**
+ * Fetches tweets for one date range via the search endpoint.
+ *
+ * Searches for tweets matching `from:{handle}` within a specific date range.
+ * Paginates up to {@link PAGES_PER_CHUNK} pages using cursor pagination.
+ * Each page typically returns ~20 tweets.
+ *
+ * @param handle    - Twitter handle to search for.
+ * @param sinceDate - Start date (inclusive, `YYYY-MM-DD`).
+ * @param untilDate - End date (exclusive, `YYYY-MM-DD`).
+ * @returns Array of tweets found in this date range.
+ */
+const fetchSearchChunk = async (handle: string, sinceDate: string, untilDate: string): Promise<SocialDataTweet[]> => {
   const tweets: SocialDataTweet[] = [];
   let cursor: string | null = null;
 
@@ -120,19 +148,25 @@ async function fetchSearchChunk(handle: string, sinceDate: string, untilDate: st
   }
 
   return tweets;
-}
+};
 
-// ============================================
-// fetchTweetsParallel — Parallel date-range tweet fetching
-// ============================================
-// Splits the account's tweet history into PARALLEL_CHUNKS equal date ranges
-// and fetches them simultaneously. This is much faster than sequential pagination
-// because we're making 4 API calls at once instead of waiting for each page.
-//
-// Uses the account's creation date to size the search window — young accounts
-// get tighter chunks so all parallel fetches return useful data.
-// Deduplicates tweets that appear in overlapping date ranges.
-async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn): Promise<SocialDataTweet[]> {
+/**
+ * Fetches tweets using parallel date-range chunks.
+ *
+ * Splits the account's tweet history into {@link PARALLEL_CHUNKS} equal date ranges
+ * and fetches them simultaneously. Much faster than sequential pagination
+ * because we're making 4 API calls at once instead of waiting for each page.
+ *
+ * Uses the account's creation date to size the search window — young accounts
+ * get tighter chunks so all parallel fetches return useful data.
+ * Deduplicates tweets that appear in overlapping date ranges.
+ *
+ * @param handle    - Twitter handle to search for.
+ * @param createdAt - Account creation date string (from profile).
+ * @param log       - SSE log callback for progress messages.
+ * @returns Deduplicated array of tweets from all chunks.
+ */
+const fetchTweetsParallel = async (handle: string, createdAt: string, log: LogFn): Promise<SocialDataTweet[]> => {
   const now = new Date();
 
   // Cap the lookback at 2 years — older tweets are rarely relevant
@@ -198,15 +232,20 @@ async function fetchTweetsParallel(handle: string, createdAt: string, log: LogFn
 
   console.log(`[X] Parallel search fetched ${merged.length} tweets (${dupes} duplicates removed)`);
   return allTweets;
-}
+};
 
-// ============================================
-// fetchTweetsFallback — Sequential timeline pagination
-// ============================================
-// Fallback for accounts where the search API returns 0 results.
-// This happens with shadow-banned accounts where "from:handle" search is empty,
-// but the timeline API still works. Paginates sequentially up to FALLBACK_MAX_PAGES.
-async function fetchTweetsFallback(userId: string): Promise<SocialDataTweet[]> {
+/**
+ * Sequential timeline pagination fallback.
+ *
+ * Fallback for accounts where the search API returns 0 results.
+ * This happens with shadow-banned accounts where `from:handle` search is empty,
+ * but the timeline API still works. Paginates sequentially up to
+ * {@link FALLBACK_MAX_PAGES} pages.
+ *
+ * @param userId - Numeric user ID string (from profile).
+ * @returns Array of tweets from the timeline.
+ */
+const fetchTweetsFallback = async (userId: string): Promise<SocialDataTweet[]> => {
   const allTweets: SocialDataTweet[] = [];
   let cursor: string | null = null;
 
@@ -235,32 +274,36 @@ async function fetchTweetsFallback(userId: string): Promise<SocialDataTweet[]> {
 
   console.log(`[X] Fallback fetched ${allTweets.length} tweets across ${FALLBACK_MAX_PAGES} max pages`);
   return allTweets;
-}
+};
 
-// ============================================
-// fetchAllTweets — Orchestrate parallel fetch + timeline merge
-// ============================================
-// First tries the fast parallel date-range search. Then also fetches the
-// timeline endpoint and merges both results together (deduped by tweet ID).
-// This ensures we capture tweets that the search API misses — the search
-// endpoint often returns fewer results than the timeline for newer accounts.
-export async function fetchAllTweets(
+/**
+ * Orchestrates parallel search + timeline fetch and merges results.
+ *
+ * First runs the fast parallel date-range search, then also fetches the
+ * timeline endpoint — both concurrently. Merges and deduplicates by tweet ID.
+ * This ensures we capture tweets that the search API misses — the search
+ * endpoint often returns fewer results than the timeline for newer accounts.
+ *
+ * @param handle  - Twitter handle to search for.
+ * @param profile - Profile object returned by {@link fetchTwitterProfile}.
+ * @param log     - SSE log callback for progress messages.
+ * @returns Deduplicated merged array of tweets from both sources.
+ */
+export const fetchAllTweets = async (
   handle: string,
-  userId: string,
-  totalTweets: number,
-  createdAt: string,
+  profile: SocialDataTwitterProfile,
   log: LogFn,
-): Promise<FetchResult> {
+): Promise<SocialDataTweet[]> => {
   // If the profile says the account has no tweets, skip fetching entirely
-  if (totalTweets === 0) return { tweets: [] };
+  if (profile.totalTweets === 0) return [];
 
   // Run parallel search and timeline fetch at the same time.
   // The search endpoint uses date-range chunking for speed.
   // The timeline endpoint paginates sequentially but catches tweets
   // that search misses (common with newer or partially-indexed accounts).
   const [searchTweets, timelineTweets] = await Promise.all([
-    fetchTweetsParallel(handle, createdAt, log),
-    fetchTweetsFallback(userId),
+    fetchTweetsParallel(handle, profile.createdAt, log),
+    fetchTweetsFallback(profile.id),
   ]);
 
   log(`Search found ${searchTweets.length} tweets, timeline found ${timelineTweets.length} tweets`);
@@ -285,5 +328,5 @@ export async function fetchAllTweets(
     `[X] Merged: ${merged.length} unique tweets (search: ${searchTweets.length}, timeline: ${timelineTweets.length})`,
   );
 
-  return { tweets: merged };
-}
+  return merged;
+};

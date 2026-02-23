@@ -1,5 +1,3 @@
-import React from "react";
-
 // ============================================
 // main.tsx — React app entry point
 // ============================================
@@ -11,8 +9,10 @@ import React from "react";
 // problems (like deprecated APIs or side effects). It doesn't affect
 // the production build at all.
 
-import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
 
 import { router } from "./router";
 
@@ -20,11 +20,16 @@ import { router } from "./router";
 // Tailwind's utility classes plus our custom styles from index.css
 import "./index.css";
 
+// Create a single QueryClient instance for TanStack Query.
+const queryClient = new QueryClient();
+
 // Find the #root div in index.html and render our React app into it.
 // The "!" after getElementById tells TypeScript "I promise this element exists"
 // (called a non-null assertion). We know it exists because we put it in index.html.
 createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <RouterProvider router={router} />
-  </React.StrictMode>,
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  </StrictMode>,
 );

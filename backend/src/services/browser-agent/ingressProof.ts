@@ -6,7 +6,7 @@
 // - blocked/unavailable => untestable
 
 import { ClaimDataDependency } from './dataDependency';
-import { ClaimType, EvidenceArtifact, InvestigationStats, PreflightReport, VerifyClaim } from './types';
+import { ClaimType, EvidenceArtifact, ExtractedClaim, InvestigationStats, PreflightReport } from './types';
 
 export interface IngressProofState {
   producerPathFound: boolean;
@@ -19,7 +19,7 @@ export interface IngressProofState {
 }
 
 interface EvaluateIngressProofInput {
-  claim: VerifyClaim;
+  claim: ExtractedClaim;
   claimTypes: ClaimType[];
   dataDependency: ClaimDataDependency;
   evidence: EvidenceArtifact[];
@@ -57,7 +57,7 @@ function hasStrongPositiveEvidence(evidence: EvidenceArtifact[]): boolean {
   );
 }
 
-function claimRequiresDocEntrypoint(claim: VerifyClaim): boolean {
+function claimRequiresDocEntrypoint(claim: ExtractedClaim): boolean {
   const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   return DOC_ENTRY_HINT.test(text);
 }

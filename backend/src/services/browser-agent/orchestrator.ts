@@ -14,8 +14,10 @@ import { getBase58Decoder } from '@solana/kit';
 import { performance } from 'perf_hooks';
 import { BrowserContext, Page } from 'playwright';
 
+import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';
 import { LogFn } from '../../types/common';
 import { getLangfuse } from '../../utils/langfuse';
+import { randomId } from '../../utils/random';
 // withTiming — centralized async timing wrapper (Phase 10 instrumentation).
 // Wraps each pipeline stage to log duration to console and optionally SSE.
 // Used for: browser_context, preflight, wallet_funding, investigation, token_sellback, reclaim.
@@ -52,7 +54,7 @@ import { runDeterministicFallbacks } from './fallbackPlans';
 import { evaluateIngressProof, IngressProofState, summarizeIngressProof } from './ingressProof';
 import { runInvestigatorLoop } from './investigator';
 import { applyRuntimeLaneCorrection } from './laneCorrection';
-import { findRelevantLearnings, loadLearnings, randomId, saveLearning, updateLearningScore } from './learnings';
+import { findRelevantLearnings } from './learnings';
 // LLM scheduler — all API calls go through this for rate limiting
 import { createScheduler, LLMScheduler } from './llmScheduler';
 import { ClaimLogger, VerifyLogger, VLog } from './logger';
@@ -69,17 +71,17 @@ import {
   ClaimReasonCode,
   ClaimStatus,
   ClaimType,
-  ClaimVerification,
+  ClaimVerdict,
   computeActivationState,
   EMPTY_INVESTIGATION_STATS,
   EvidenceArtifact,
+  ExtractedClaim,
   InvestigationStats,
   Learning,
   OpusResponse,
   PreflightReport,
   SingleClaimResult,
   VerificationResult,
-  VerifyClaim,
 } from './types';
 import { detectConsentGate, resolveConsentGatePreflight } from './utils/consentGate';
 import { extractDOM } from './utils/domSummary';
@@ -135,10 +137,10 @@ function mapStatusForFlags(status: ClaimStatus): ClaimStatus {
   return status;
 }
 
-function mapClaimForFlags(result: ClaimVerification): ClaimVerification {
+function mapClaimForFlags(result: ClaimVerdict): ClaimVerdict {
   const mappedStatus = mapStatusForFlags(result.status);
   if (!shouldExposeExtendedFields()) {
-    return { claim: result.claim, status: mappedStatus, evidence: result.evidence } as ClaimVerification;
+    return { claim: result.claim, status: mappedStatus, evidence: result.evidence } as ClaimVerdict;
   }
   return { ...result, status: mappedStatus };
 }
@@ -326,7 +328,7 @@ function hasFallbackBudgetForAnyUnmetLane(unmetLanes: ClaimType[], remainingMs: 
 async function verifySingleClaim(
   page: Page,
   context: BrowserContext,
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   baseUrl: string,
   learnings: Learning[],
   vlog: VLog, // Accepts both VerifyLogger (unprefixed) and ClaimLogger (auto-prefixed with [CN])
@@ -496,7 +498,7 @@ async function verifySingleClaim(
     confidenceScore: number,
     missing: string[] = [],
   ): SingleClaimResult => {
-    const result: ClaimVerification = {
+    const result: ClaimVerdict = {
       claim: claim.claim,
       status,
       evidence: evidenceText,
@@ -1654,7 +1656,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
       }
     }
 
-    // ---- 10. Map verdict to ClaimVerification ----
+    // ---- 10. Map verdict to ClaimVerdict ----
     // The verdict detail gets appended to evidence for richer output
     const evidenceSummary = finalVerdict.detail
       ? `${finalVerdict.evidence} (${finalVerdict.detail})`
@@ -2074,8 +2076,9 @@ async function runCleanup(
 //   both the server-side vlog file AND the client's SSE stream (via the combined sseLog
 //   helper created below). This bridges Phase 10 instrumentation to the frontend log panel.
 export async function verifyClaims(
-  claims: VerifyClaim[],
+  claims: ExtractedClaim[],
   websiteUrl: string,
+  learningsRepo: LearningRepository,
   tokenAddress?: string,
   onLog?: LogFn,
 ): Promise<VerificationResult> {
@@ -2110,7 +2113,7 @@ export async function verifyClaims(
   logStructured(vlog, { runId, stage: 'run_start', websiteUrl, claimCount: claims.length });
 
   // Aggregate results — pre-allocate to maintain original claim order
-  const results: ClaimVerification[] = new Array(claims.length);
+  const results: ClaimVerdict[] = new Array(claims.length);
   const reasonCodesByIndex: ClaimReasonCode[] = new Array(claims.length).fill('SYSTEM_ERROR');
   const evidenceByIndex: EvidenceArtifact[][] = claims.map(() => []);
   const durationMsByIndex: number[] = new Array(claims.length).fill(0);
@@ -2153,8 +2156,8 @@ export async function verifyClaims(
   // Included in the pipeline_summary log line for observability.
   let fundingMode: 'upfront' | 'skipped' | 'on-demand' = 'skipped';
 
-  // Load learnings (read-only during parallel execution — saves happen after)
-  const learnings = loadLearnings();
+  // Load learnings from DynamoDB (read-only during parallel execution — saves happen after)
+  const learnings = await learningsRepo.findAll();
   vlog.log(`Loaded ${learnings.length} learnings from past runs`);
 
   // Browser management — context-level (pages created per-claim)
@@ -2182,7 +2185,7 @@ export async function verifyClaims(
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       metrics.recordRun('failed');
       return {
-        verified: claims.map((c) =>
+        verdicts: claims.map((c) =>
           mapClaimForFlags({
             claim: c.claim,
             status: 'inconclusive' as ClaimStatus,
@@ -2191,9 +2194,7 @@ export async function verifyClaims(
             confidence: 0.1,
           }),
         ),
-        stepsUsed: 0,
-        totalTimeMs: Date.now() - startTime,
-        runId,
+        metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
         error: 'Invalid URL scheme — only http/https allowed',
         walletAvailable: false, // No wallet created for invalid URL
       };
@@ -2646,7 +2647,7 @@ export async function verifyClaims(
         vlog.human('All claims require on-chain verification. Wallet funding failed — scan cannot proceed.');
         metrics.recordRun('failed');
         return {
-          verified: claims.map((c) =>
+          verdicts: claims.map((c) =>
             mapClaimForFlags({
               claim: c.claim,
               status: 'inconclusive' as ClaimStatus,
@@ -2655,9 +2656,7 @@ export async function verifyClaims(
               confidence: 0.15,
             }),
           ),
-          stepsUsed: 0,
-          totalTimeMs: Date.now() - startTime,
-          runId,
+          metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
           walletAvailable: false,
         };
       }
@@ -2700,7 +2699,7 @@ export async function verifyClaims(
       vlog.log('Cloudflare detected — all claims inconclusive');
       metrics.recordRun('failed');
       return {
-        verified: claims.map((c) =>
+        verdicts: claims.map((c) =>
           mapClaimForFlags({
             claim: c.claim,
             status: 'untestable',
@@ -2710,9 +2709,7 @@ export async function verifyClaims(
             preconditionsMissing: ['Access blocked by challenge layer (Cloudflare/CAPTCHA)'],
           }),
         ),
-        stepsUsed: 0,
-        totalTimeMs: Date.now() - startTime,
-        runId,
+        metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
         walletAvailable: false, // No wallet verification when Cloudflare blocks access
       };
     }
@@ -2831,7 +2828,9 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
             { sendLog: (msg) => cvlog.human(msg), sseLabel: `Claim ${i + 1} investigated` },
           );
 
-          cvlog.log(`Result: ${claimResult.result.status} — ${claimResult.result.evidence.slice(0, 150)}`);
+          cvlog.log(
+            `Result: ${claimResult.result.status} — ${claimResult.result.evidence?.slice(0, 150) ?? '(no evidence)'}`,
+          );
           return claimResult;
         } finally {
           // Clean up the claim's page (tab) regardless of success or failure.
@@ -2908,7 +2907,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
       // Update learning scores for used learnings
       const success = claimResult.result.status === 'verified';
       for (const learningId of claimResult.usedLearningIds) {
-        updateLearningScore(learningId, success);
+        await learningsRepo.updateScore(learningId, success);
       }
 
       // Save new learning if Opus helped — deferred to here (post-pool)
@@ -2942,7 +2941,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
           times_succeeded: 0,
         };
 
-        saveLearning(newLearning);
+        await learningsRepo.save(newLearning);
         vlog.log(`Saved new learning: "${newLearning.site_pattern}"`);
       }
     }
@@ -3156,8 +3155,8 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
   // ---- Final log ----
   vlog.section('FINAL RESULTS');
   vlog.humanSection('RUN RESULT');
-  results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence.slice(0, 200)}`));
-  results.forEach((r) => vlog.human(`${r.status}: "${r.claim}" — ${r.evidence}`));
+  results.forEach((r) => vlog.log(`  ${r.status}: "${r.claim}" — ${r.evidence?.slice(0, 200) ?? '(no evidence)'}`));
+  results.forEach((r) => vlog.human(`${r.status}: "${r.claim}" — ${r.evidence ?? '(no evidence)'}`));
   vlog.log('');
   vlog.log(`Total: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel)`);
   vlog.log(`\
@@ -3261,12 +3260,14 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   }
 
   return {
-    verified: results.map((result) => mapClaimForFlags(result)),
-    stepsUsed: totalSteps,
-    totalTimeMs: totalMs,
-    apiCost: totalCost,
-    llmCalls: totalSonnetCalls + totalOpusCalls,
-    runId,
+    verdicts: results.map((result) => mapClaimForFlags(result)),
+    metadata: {
+      stepsUsed: totalSteps,
+      totalTimeMs: totalMs,
+      apiCost: totalCost,
+      llmCalls: totalSonnetCalls + totalOpusCalls,
+      runId,
+    },
     // Report whether a funded wallet was available for this verification run.
     // true = wallet was generated, funded, and available during the scan.
     // false = wallet infrastructure not configured, or funding failed.

@@ -7,7 +7,7 @@
 import { ClaimReasonCode } from '../../types/verification';
 import { ClaimDataDependency } from './dataDependency';
 import { IngressProofState } from './ingressProof';
-import { ClaimType, EvidenceArtifact, PreflightReport, VerifyClaim } from './types';
+import { ClaimType, EvidenceArtifact, ExtractedClaim, PreflightReport } from './types';
 
 export interface PreconditionState {
   missing: string[];
@@ -15,7 +15,7 @@ export interface PreconditionState {
 }
 
 export interface PreconditionInput {
-  claim: VerifyClaim;
+  claim: ExtractedClaim;
   claimTypes: ClaimType[];
   preflight: PreflightReport;
   authBlocked: boolean;

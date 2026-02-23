@@ -9,14 +9,14 @@ import { VERIFY_ENABLE_ACCOUNT_WORKFLOWS, VERIFY_ENABLE_SYNTHETIC_DATA_SEEDING }
 import { ClaimDataDependency } from './dataDependency';
 import { VLog } from './logger';
 import { executeHttpRequest } from './tools/httpRequest';
-import { ClaimType, EvidenceArtifact, InvestigationStats, PreflightReport, VerifyClaim } from './types';
+import { ClaimType, EvidenceArtifact, ExtractedClaim, InvestigationStats, PreflightReport } from './types';
 import { extractDOM } from './utils/domSummary';
 import { PageMonitors } from './utils/pageMonitors';
 
 interface FallbackContext {
   page: Page;
   context: BrowserContext;
-  claim: VerifyClaim;
+  claim: ExtractedClaim;
   claimTypes: ClaimType[];
   baseUrl: string;
   preflight: PreflightReport;
@@ -51,14 +51,14 @@ function hasEmptyStateEvidence(evidence: EvidenceArtifact[]): boolean {
   return evidence.some((e) => EMPTY_UI_STATE_HINT.test(`${e.location} ${e.payload}`));
 }
 
-function extractEndpointHints(claim: VerifyClaim): string[] {
+function extractEndpointHints(claim: ExtractedClaim): string[] {
   const joined = `${claim.claim} ${claim.passCondition}`;
   const raw = joined.match(/\/[a-z0-9][a-z0-9/_-]*/gi) ?? [];
   return [...new Set(raw.map((p) => p.trim()))].slice(0, 5);
 }
 
 function buildApiCandidates(
-  claim: VerifyClaim,
+  claim: ExtractedClaim,
   baseUrl: string,
   preflight: PreflightReport,
   adapterProbeUrls: string[] = [],

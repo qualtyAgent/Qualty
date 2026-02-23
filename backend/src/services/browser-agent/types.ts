@@ -2,22 +2,17 @@
 // types.ts — v3 internal type definitions
 // ============================================
 // All interfaces used by the v3 multi-agent verification system.
-// These are internal to browserAgent3/ — shared types like ClaimVerification
-// are imported from the top-level types.ts.
+// These are internal to browserAgent3/ — shared types like ClaimVerdict
+// are imported from the top-level types.
 
 // Types shared across the verification system
-import {
-  ClaimReasonCode,
-  ClaimStatus,
-  ClaimVerification,
-  VerificationResult,
-  VerifyClaim,
-} from '../../types/verification';
+import { ExtractedClaim } from '../../types/claim';
+import { ClaimReasonCode, ClaimStatus, ClaimVerdict, VerificationResult } from '../../types/verification';
 // DrainReport from the wallet module — attached to per-claim results when drain is detected.
 import type { DrainReport } from './wallet';
 
 // Re-export shared types so other v3 modules can import from one place
-export type { ClaimReasonCode, ClaimVerification, ClaimStatus, VerifyClaim, VerificationResult };
+export type { ClaimReasonCode, ClaimStatus, ClaimVerdict, DrainReport, ExtractedClaim, VerificationResult };
 
 // Claim lanes used by the classifier and evidence gate.
 // - api: claim involves HTTP endpoints, APIs, tokens, headers
@@ -284,7 +279,7 @@ export interface JudgeVerdict {
 
 // Result of verifying a single claim (internal — includes learning metadata).
 export interface SingleClaimResult {
-  result: ClaimVerification; // The final verdict for this claim
+  result: ClaimVerdict; // The final verdict for this claim
   claimTypes: ClaimType[]; // Lanes assigned by claim classifier
   reasonCode: ClaimReasonCode; // Terminal reason code used for metrics/analysis
   confidence: number; // 0..1 confidence attached to terminal verdict

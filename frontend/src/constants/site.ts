@@ -1,9 +1,7 @@
-export type SiteMode = "app" | "coming-soon";
-
-const SITE_MODES: SiteMode[] = ["app", "coming-soon"];
-
-const rawSiteMode = import.meta.env.VITE_SITE_MODE;
-
-export const siteMode: SiteMode = SITE_MODES.includes(rawSiteMode as SiteMode) ? (rawSiteMode as SiteMode) : "app";
-
-export const isComingSoonMode = siteMode === "coming-soon";
+/**
+ * Whether the site is in "coming soon" mode (landing page only).
+ *
+ * Set via `VITE_COMING_SOON=true` build arg in deploy scripts.
+ * Defaults to `false` (full app) in local development.
+ */
+export const isComingSoonMode = import.meta.env.VITE_COMING_SOON === "true";
