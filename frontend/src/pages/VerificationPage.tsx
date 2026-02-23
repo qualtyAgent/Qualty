@@ -1,14 +1,3 @@
-// ============================================
-// VerificationPage.tsx — Landing page + live verification output
-// ============================================
-// Minimal black/white layout with purple accents.
-// Uses the unified verification pipeline (single SSE endpoint).
-//
-// Layout:
-//   1. SiteTopNav + hero header + VerificationForm (in a Card)
-//   2. Feature cards grid
-//   3. Analysis output section (error, logs, token, claims, verification)
-
 import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
 import { SiteSection } from "../components/navigation/siteSection";
@@ -23,6 +12,13 @@ import { TokenCard } from "../features/verification/components/TokenCard";
 import { TwitterClaims } from "../features/verification/components/TwitterClaims";
 import { useVerify } from "../features/verification/hooks/useVerify";
 
+/**
+ * Landing page with live verification output.
+ *
+ * Layout: SiteTopNav + hero header with {@link VerificationForm},
+ * feature cards grid, and analysis output section (error, logs,
+ * token, claims, verification).
+ */
 export const VerificationPage: React.FC = () => {
   const { verify, phase, loading, result, error, logs } = useVerify();
 

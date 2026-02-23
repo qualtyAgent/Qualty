@@ -1,43 +1,18 @@
-import React from "react";
-
-// ============================================
-// DrainerWarning.tsx — Prominent drainer alert card
-// ============================================
-// Displayed above claim results when the investigation wallet was
-// drained during browser verification. This is the most important
-// safety signal in the app — it must be impossible to miss.
-//
-// Design: Full-width card with bold red border and dark red-tinted
-// background. Uses danger colors (red) instead of the brand purple
-// to clearly communicate threat severity.
-
-
 import type { DrainReport } from "../../../api/types";
-
-// ====================================================================
-// Props
-// ====================================================================
+import { lamportsToSol } from "../../../utils/string";
 
 interface DrainerWarningProps {
   /** The drain report containing balance data and metadata */
   drainReport: DrainReport;
 }
 
-// ====================================================================
-// Helpers — lamport-to-SOL conversion
-// ====================================================================
-// Solana balances are stored in lamports (1 SOL = 1,000,000,000 lamports).
-// We divide by 1e9 and show 6 decimal places for precision.
-
-/** Convert a lamport integer to a human-readable SOL string (6 decimals) */
-const lamportsToSol = (lamports: number): string => {
-  return (lamports / 1_000_000_000).toFixed(6);
-};
-
-// ====================================================================
-// DrainerWarning Component
-// ====================================================================
-
+/**
+ * Prominent drainer alert card.
+ *
+ * Displayed above claim results when the investigation wallet was drained
+ * during browser verification. Uses danger colors (red) instead of brand
+ * purple to clearly communicate threat severity.
+ */
 export const DrainerWarning: React.FC<DrainerWarningProps> = ({ drainReport }) => {
   // Pre-compute SOL values from lamports for display
   const startingSol = lamportsToSol(drainReport.startingBalanceLamports);
@@ -45,11 +20,7 @@ export const DrainerWarning: React.FC<DrainerWarningProps> = ({ drainReport }) =
   const drainedSol = lamportsToSol(drainReport.amountDrainedLamports);
 
   return (
-    <div
-      role="alert"
-      aria-live="assertive"
-      className="mb-5 rounded-xl border-2 border-red-500/50 bg-red-950/20 p-5"
-    >
+    <div role="alert" aria-live="assertive" className="mb-5 rounded-xl border-2 border-red-500/50 bg-red-950/20 p-5">
       {/* ====== Warning header ====== */}
       {/* Large, bold header that immediately communicates danger */}
       <div className="mb-4 flex items-center gap-3">

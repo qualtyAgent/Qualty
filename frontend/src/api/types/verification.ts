@@ -29,13 +29,12 @@ export interface ClaimVerdict {
   preconditionsMissing?: string[];
 }
 
-// ====================================================================
-// DrainReport — user-facing drain summary (mirrors backend type)
-// ====================================================================
-// Shown when the investigation wallet was drained during verification.
-// Lamport values are raw integers; the UI converts to SOL (/ 1e9).
-
-/** Drain report — shown when the investigation wallet was drained */
+/**
+ * User-facing drain summary (mirrors backend type).
+ *
+ * Shown when the investigation wallet was drained during verification.
+ * Lamport values are raw integers; the UI converts to SOL via `lamportsToSol`.
+ */
 export interface DrainReport {
   /** SOL balance in lamports right after wallet funding */
   startingBalanceLamports: number;
@@ -74,17 +73,15 @@ export interface VerificationResult {
   /** Top-level error message if the entire run failed. */
   error?: string;
 
-  // Whether a funded ephemeral wallet was available for this verification run.
-  // When false or undefined, wallet-gated claims could not be verified.
+  /**
+   * Whether a funded ephemeral wallet was available for this run.
+   * When false, wallet-gated claims could not be verified.
+   */
   walletAvailable?: boolean;
 
-  // Whether the site was confirmed as a drainer.
-  // true = the site drained SOL or tokens from the investigation wallet
-  // beyond approved transaction costs. This triggers an automatic LARP
-  // verdict for all claims — draining is definitive evidence.
+  /** Whether the site was confirmed as a drainer — triggers automatic LARP for all claims. */
   isDrainer?: boolean;
 
-  // Detailed drain report — only present when isDrainer is true.
-  // Contains starting balance, ending balance, and amount drained.
+  /** Detailed drain report — only present when `isDrainer` is true. */
   drainReport?: DrainReport;
 }

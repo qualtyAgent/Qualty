@@ -1,60 +1,44 @@
-// ============================================
-// useVerify.ts — Verification pipeline hook
-// ============================================
-// Wraps the single verification pipeline SSE endpoint in a TanStack Query
-// mutation. The backend handles all stages (metadata → claims → verification)
-// in one request, streaming SSE logs along the way.
-//
-// This hook only manages pipeline lifecycle — form input state (address,
-// forceRescan) lives inside VerificationForm, keeping concerns separated.
-//
-// Phases reflect the pipeline state:
-//   idle      → nothing running
-//   verifying → SSE stream in progress (backend is running the pipeline)
-//   done      → stream finished (or errored)
-
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { verifyToken } from "../../../api";
 import type { VerificationPipelineResult } from "../../../api/types";
+import type { VerificationPhase } from "../types";
 
-// ============================================
-// Phase type — tracks where we are in the pipeline
-// ============================================
-// idle      → nothing running
-// verifying → SSE stream in progress
-// done      → stream finished (success or error)
-export type VerificationPhase = "idle" | "verifying" | "done";
-
-// ============================================
-// Hook return type — ordered by lifecycle: action → status → output
-// ============================================
+/** Hook return type — ordered by lifecycle: action → status → output. */
 interface UseVerifyReturn {
-  // Action — triggers the verification pipeline
+  /** Triggers the verification pipeline for the given address. */
   verify: (address: string, force: boolean) => void;
 
-  // Status — where the pipeline is right now
+  /** Current pipeline phase (idle, verifying, done). */
   phase: VerificationPhase;
+  /** Convenience boolean — `true` while the pipeline is running. */
   loading: boolean;
 
-  // Output — what the pipeline produced
+  /** Unified result from all pipeline stages (null until done). */
   result: VerificationPipelineResult | null;
+  /** User-facing error message (null when no error). */
   error: string | null;
+  /** Streaming log lines from the backend SSE endpoint. */
   logs: string[];
 }
 
-// ============================================
-// Helper — extract a user-friendly error message from unknown errors
-// ============================================
+/** Extract a user-friendly error message from an unknown thrown value. */
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error && error.message) return error.message;
   return "Verification failed. Please try again.";
 };
 
-// ============================================
-// useVerify — Main export
-// ============================================
+/**
+ * Verification pipeline hook.
+ *
+ * Wraps the unified verification SSE endpoint in a TanStack Query mutation.
+ * The backend handles all stages (metadata → claims → verification) in one
+ * request, streaming SSE logs along the way.
+ *
+ * Only manages pipeline lifecycle — form input state lives inside
+ * {@link VerificationForm}, keeping concerns separated.
+ */
 export const useVerify = (): UseVerifyReturn => {
   const [phase, setPhase] = useState<VerificationPhase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -84,9 +68,7 @@ export const useVerify = (): UseVerifyReturn => {
     },
   });
 
-  // ============================================
-  // verify — Kick off the pipeline with the given address and force flag
-  // ============================================
+  /** Kick off the pipeline with the given address and force flag. */
   const verify = (address: string, force: boolean): void => {
     const trimmedAddress = address.trim();
     if (!trimmedAddress) return;

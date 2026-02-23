@@ -1,20 +1,10 @@
-// ============================================
-// utils/string.ts — Shared helper/utility functions
-// ============================================
-// These are small, reusable functions used across multiple components.
-// They handle formatting data for display — converting raw values
-// (URLs, addresses, numbers) into human-friendly strings.
-//
-// Ported from the old check.js, now as typed TypeScript functions.
-
-// ============================================
-// cleanUrl — Extract hostname from a URL
-// ============================================
-// Takes a full URL and returns just the hostname for display.
-// Example: "https://www.mytoken.com/about" → "mytoken.com"
-//
-// Why: Full URLs are too long and ugly to show in the UI.
-// Users just need to see the domain name at a glance.
+/**
+ * Extract the hostname from a URL for display.
+ *
+ * Strips the protocol and `www.` prefix so only the domain remains.
+ *
+ * @example cleanUrl("https://www.mytoken.com/about") // → "mytoken.com"
+ */
 export const cleanUrl = (url: string): string => {
   try {
     // The URL constructor needs a protocol (https://) to parse correctly.
@@ -31,16 +21,11 @@ export const cleanUrl = (url: string): string => {
   }
 };
 
-// ============================================
-// shortenAddress — Truncate long crypto addresses
-// ============================================
-// Takes a full contract address and shows only the first 6 and last 4 characters.
-// Example: "2EYvskXTncMS11vejJcWHh8fPaCFy6bzDcVnmofEpump" → "2EYvsk...pump"
-//
-// Why: Crypto addresses are 32-44+ characters long — way too long to display
-// in full. This "first...last" pattern is standard across all crypto UIs
-// (MetaMask, Etherscan, Solscan, etc.) because it lets users verify the
-// address at a glance without taking up excessive space.
+/**
+ * Truncate a crypto address to `first6...last4` for display.
+ *
+ * @example shortenAddress("7nX2bKLRzE9pBHqdFjna1C3pvSoifrRACLRxtiRYpump") // → "7nX2bK...pump"
+ */
 export const shortenAddress = (addr: string): string => {
   if (!addr) return "";
   // .slice(0, 6) = first 6 characters
@@ -48,19 +33,28 @@ export const shortenAddress = (addr: string): string => {
   return addr.slice(0, 6) + "..." + addr.slice(-4);
 };
 
-// ============================================
-// formatUsd — Format a number as USD currency
-// ============================================
-// Converts raw numbers into human-readable USD strings with
-// appropriate suffixes for large values.
-// Examples:
-//   1500000  → "$1.50M"  (millions)
-//   45000    → "$45.0K"  (thousands)
-//   0.50     → "$0.50"   (small values)
-//   0 / null → "—"       (missing data)
-//
-// Why: Raw numbers like "1500000" are hard to read. Financial UIs
-// always abbreviate large numbers with M/K suffixes.
+/**
+ * Convert a lamport integer to a human-readable SOL string (6 decimals).
+ *
+ * Solana balances are stored in lamports (1 SOL = 1,000,000,000 lamports).
+ *
+ * @example lamportsToSol(1_500_000_000) // → "1.500000"
+ */
+export const lamportsToSol = (lamports: number): string => {
+  return (lamports / 1_000_000_000).toFixed(6);
+};
+
+/**
+ * Format a number as a human-readable USD string with M/K suffixes.
+ *
+ * Returns an em-dash for null/undefined values.
+ *
+ * @example
+ * formatUsd(1500000) // → "$1.50M"
+ * formatUsd(45000)   // → "$45.0K"
+ * formatUsd(0.50)    // → "$0.50"
+ * formatUsd(null)    // → "—"
+ */
 export const formatUsd = (value: number | undefined | null): string => {
   // If the value is null or undefined, show an em-dash (—).
   // This is a common UI pattern for "no data available".

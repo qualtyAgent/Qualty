@@ -2,10 +2,6 @@ import type { Token } from "./token";
 import type { TwitterAnalysis } from "./twitter";
 import type { VerificationResult } from "./verification";
 
-// ====================================================================
-// Domain check types — classification of a token's linked website
-// ====================================================================
-
 /** Classification of a token's website domain. */
 export type DomainType = "custom" | "developer" | "social" | "aggregator" | "free-builder" | "unknown";
 
@@ -19,30 +15,23 @@ export interface DomainCheckResult {
   domainType: DomainType;
 }
 
-// ====================================================================
-// Cache status — describes how much of the pipeline was served from DB
-// vs. freshly computed. Included in the response so the frontend can
-// show cache badges and the user knows whether results are cached.
-// ====================================================================
-
-/** How much of the pipeline was served from the DB cache. */
+/**
+ * How much of the pipeline was served from the DB cache.
+ *
+ * Included in the response so the frontend can show cache badges
+ * and the user knows whether results are cached.
+ */
 export type CacheStatus =
   // Token + claims + all claims verified — fully cached, no API calls needed.
   | "full_cache"
-  // Token + claims exist but claims are not yet verified — only browser agent runs.
+  // Token + claims exist but not yet verified — only browser agent runs.
   | "claims_cached"
   // Token exists but no claims extracted yet — skips metadata fetch.
   | "token_cached"
-  // Nothing cached (or force re-scan) — full pipeline from scratch.
+  // Nothing cached (or force re-verify) — full pipeline from scratch.
   | "fresh";
 
-// ====================================================================
-// VerificationPipelineResult — the single unified response returned by
-// the verification pipeline endpoint. Includes all stage outputs so
-// the frontend doesn't need to call multiple endpoints.
-// ====================================================================
-
-/** Unified response from the verification pipeline. */
+/** Unified response from the verification pipeline — includes all stage outputs. */
 export interface VerificationPipelineResult {
   /** Token metadata (absent when token not found). */
   tokenResult?: Token;

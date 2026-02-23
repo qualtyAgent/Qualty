@@ -1,10 +1,3 @@
-// ============================================
-// VerificationForm.tsx — Landing-style token CA input form
-// ============================================
-// Main CTA for the product landing page. Uses shadcn Input/Button
-// for consistent styling. Owns its own form state (address, forceRescan)
-// and calls onVerify() when the user submits.
-
 import { useState, type SubmitEvent } from "react";
 
 import { Button } from "../../../components/ui/button";
@@ -12,7 +5,7 @@ import { Checkbox } from "../../../components/ui/checkbox";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 
-import type { VerificationPhase } from "../hooks/useVerify";
+import type { VerificationPhase } from "../types";
 
 interface VerificationFormProps {
   phase: VerificationPhase;
@@ -22,13 +15,19 @@ interface VerificationFormProps {
 
 const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
 
-// Map each phase to the button label shown during that phase
+/** Maps each pipeline phase to the button label shown during that phase. */
 const BUTTON_LABELS: Record<VerificationPhase, string> = {
   idle: "Analyse",
   verifying: "Analysing...",
   done: "Analyse",
 };
 
+/**
+ * Landing-style token CA input form.
+ *
+ * Main CTA for the product landing page. Owns its own form state
+ * (address, forceRescan) and calls {@link onVerify} when the user submits.
+ */
 export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loading, onVerify }) => {
   // Form owns its own input state — the parent hook only cares about pipeline lifecycle
   const [address, setAddress] = useState("");

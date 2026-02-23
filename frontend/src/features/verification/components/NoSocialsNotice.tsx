@@ -1,30 +1,11 @@
-import React from "react";
-
-// ============================================
-// NoSocialsNotice.tsx — "No socials found" display card
-// ============================================
-// Shown in place of the TwitterClaims component when the token has no
-// linked X/Twitter account. Provides a clear, styled notice that matches
-// the rest of the scan result cards (surface-2 background, rounded-2xl, etc.).
-//
-// Also shown when the token has no socials at all (no Twitter, no Telegram).
-
-
-// ============================================
-// Props — accepts the token so we can check which socials are missing
-// ============================================
 interface NoSocialsNoticeProps {
-  // Whether the token has a linked Twitter/X account
+  /** Whether the token has a linked Twitter/X account. */
   hasTwitter: boolean;
-  // Whether the token has a linked Telegram group
+  /** Whether the token has a linked Telegram group. */
   hasTelegram: boolean;
 }
 
-// ============================================
-// LinkOffIcon — inline SVG for a "broken link" / "disconnected" icon
-// ============================================
-// Simple chain-link icon with a break in the middle to convey "no connection".
-// Kept as a local component so we don't need an icon library dependency.
+/** Inline "broken link" SVG icon — conveys "no connection" without an icon library. */
 const LinkOffIcon: React.FC = () => (
   <svg
     width="24"
@@ -46,9 +27,13 @@ const LinkOffIcon: React.FC = () => (
   </svg>
 );
 
-// ============================================
-// NoSocialsNotice — Main export
-// ============================================
+/**
+ * "No socials found" display card.
+ *
+ * Shown in place of TwitterClaims when the token has no linked X/Twitter
+ * account, or when it has no socials at all. Displays which platforms
+ * are missing as pill badges.
+ */
 export const NoSocialsNotice: React.FC<NoSocialsNoticeProps> = ({ hasTwitter, hasTelegram }) => {
   // Determine which socials are missing so we can tailor the message.
   // If BOTH are missing, say "no socials". If only Twitter is missing, be specific.
