@@ -13,7 +13,6 @@ import { buildTypeOrmModuleOptions } from './typeorm.config';
 
 @Module({
   imports: [
-    // Main DB connection — tokens, claims, and other app data.
     TypeOrmModule.forRootAsync({
       useFactory: () => buildTypeOrmModuleOptions(),
     }),

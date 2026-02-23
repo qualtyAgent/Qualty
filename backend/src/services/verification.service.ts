@@ -8,7 +8,7 @@ import {
 } from '../infrastructure/persistence/repositories/verification.repository';
 import { ExtractedClaim } from '../types/claim';
 import { VerificationResult } from '../types/verification';
-import { verifyClaims } from './browser-agent';
+import { verifyClaims } from './browser-agent/orchestrator';
 import { verifyRunQueue } from './browser-agent/queue/verifyRunQueue';
 import { ClaimService } from './claim.service';
 

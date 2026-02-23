@@ -1,3 +1,16 @@
+# ============================================
+# docker-compose.prod.yml — Production stack
+# ============================================
+# Core services: Traefik (reverse proxy + TLS), PostgreSQL, backend, frontend, Watchtower.
+# Observability and Langfuse are pulled in via `include` — each lives in its own file
+# but shares the same Docker network and .env, so cross-service references just work.
+
+# Pull in observability (Prometheus + Grafana) and Langfuse (LLM tracing) stacks.
+# Docker Compose v2.20+ merges these into the same project/network automatically.
+include:
+  - path: ./docker-compose.observability.yml
+  - path: ./docker-compose.langfuse.yml
+
 name: qualty
 
 services:
@@ -59,6 +72,11 @@ services:
       - DB_HOST=db
       - DB_NAME=${DB_NAME_PREFIX:-qualty}-prod
       - BROWSER_VISIBLE=false
+      # Langfuse tracing — backend pushes traces to langfuse-web on the shared Docker network.
+      # Both local dev (via SSH tunnel) and prod push to this same Langfuse instance.
+      - LANGFUSE_BASE_URL=http://langfuse-web:3000
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
     depends_on:
       db:
         condition: service_healthy

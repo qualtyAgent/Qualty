@@ -102,11 +102,7 @@ This saves credentials to `~/.docker/config.json`, which Watchtower uses to auth
 
 ### 3. Upload Config Files
 
-Copy `docker-compose.prod.yml` and `.env` to the project directory on the VPS:
-
-```bash
-scp docker-compose.prod.yml .env your-user@your-vps:/home/qualty/larpscan/
-```
+The repo is cloned on the VPS — run `git pull` to get the latest compose files and config. Copy `.env` from your local machine (see `docs/vps-setup.md` for the `scp` command). Make sure it includes all the env vars from `.env.example` (wallet auth, Langfuse, Grafana).
 
 ### 4. Start Everything
 
@@ -120,14 +116,30 @@ This starts: PostgreSQL, Traefik (reverse proxy + TLS), the backend, the fronten
 ## Architecture on the VPS
 
 ```
-docker-compose.prod.yml defines:
+docker-compose.prod.yml (includes observability + langfuse compose files):
 
-  traefik        — Reverse proxy, handles HTTPS via Let's Encrypt
-  db             — PostgreSQL 17 (data persisted in pgdata volume)
-  backend        — NestJS API at /api/v1/* (image from GHCR, port 3000 internal)
-  frontend       — Nginx SPA at /* (image from GHCR, port 80 internal)
-  watchtower     — Auto-updates backend + frontend when new images are pushed
+  traefik            — Reverse proxy, handles HTTPS via Let's Encrypt
+  db                 — PostgreSQL 17 (data persisted in pgdata volume)
+  backend            — NestJS API at /api/v1/* (image from GHCR, port 3000 internal)
+  frontend           — Nginx SPA at /* (image from GHCR, port 80 internal)
+  watchtower         — Auto-updates backend + frontend when new images are pushed
+  prometheus         — Metrics collection (127.0.0.1:9090, SSH tunnel only)
+  grafana            — Dashboards (127.0.0.1:3001, SSH tunnel only)
+  postgres-exporter  — Exports DB metrics to Prometheus
+  langfuse-web       — LLM trace UI (127.0.0.1:3002, SSH tunnel only)
+  langfuse-worker    — Background trace ingestion
+  langfuse-postgres  — Langfuse transactional DB (separate from app DB)
+  langfuse-clickhouse — OLAP DB for traces
+  langfuse-redis     — Cache and job queue
+  langfuse-minio     — S3-compatible object storage
 ```
+
+Docker Compose files are modular using the `include` directive (v2.20+):
+- `docker-compose.prod.yml` — core services + includes the other two files
+- `docker-compose.observability.yml` — Prometheus + Grafana + postgres-exporter
+- `docker-compose.langfuse.yml` — Langfuse v3 stack (6 services)
+
+All included services share the same Docker network and `.env` file automatically.
 
 - Everything is served from `qualty.io` (single domain)
 - Traefik routes `qualty.io/api/v1/*` → backend:3000 (PathPrefix match, higher priority)
@@ -135,6 +147,29 @@ docker-compose.prod.yml defines:
 - HTTP automatically redirects to HTTPS
 - TLS certificates are auto-provisioned via Let's Encrypt
 - Watchtower watches containers with the `com.centurylinklabs.watchtower.enable=true` label (backend + frontend)
+- Observability ports (Grafana, Prometheus, Langfuse) are bound to `127.0.0.1` — not publicly routable
+
+## Accessing Observability Tools
+
+Grafana, Prometheus, and Langfuse are bound to `127.0.0.1` on the VPS (not publicly routable). Access them via SSH tunnel:
+
+```bash
+ssh -L 3001:localhost:3001 -L 3002:localhost:3002 -L 9090:localhost:9090 user@your-vps
+```
+
+Then open locally:
+- **Grafana:** http://localhost:3001 (login with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`)
+- **Langfuse:** http://localhost:3002 (create account on first login, then generate API keys in Settings → API Keys)
+- **Prometheus:** http://localhost:9090
+
+### Local Dev → VPS Langfuse
+
+Both local dev and production backends push traces to the **same Langfuse instance** on the VPS. This gives you a single global trace store:
+
+- **Production backend:** Uses `LANGFUSE_BASE_URL=http://langfuse-web:3000` (Docker internal network)
+- **Local dev backend:** Set `LANGFUSE_BASE_URL=http://localhost:3002` in `backend/.env.local`, then open the SSH tunnel above
+
+Prometheus only scrapes the production backend (pull-based, Docker network only). Local dev metrics don't go to Prometheus — that's fine since dashboards show production data.
 
 ## Troubleshooting
 

@@ -68,12 +68,7 @@ describe('VerificationPipelineService.run()', () => {
     verificationService = createMockVerificationService();
 
     // Construct the service manually with mocked dependencies (no NestJS DI)
-    pipeline = new VerificationPipelineService(
-      tokenService,
-      tokenMetadataService,
-      claimService,
-      verificationService,
-    );
+    pipeline = new VerificationPipelineService(tokenService, tokenMetadataService, claimService, verificationService);
 
     sendLog = jest.fn();
   });

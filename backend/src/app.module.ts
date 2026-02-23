@@ -7,6 +7,7 @@ import { VerificationController } from './controllers/verification.controller';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
 import { ClaimService } from './services/claim.service';
+import { LangfuseLifecycleService } from './services/langfuse-lifecycle.service';
 import { TokenService } from './services/token.service';
 import { TokenMetadataService } from './services/token-metadata.service';
 import { TwitterAgentService } from './services/twitter-agent/twitter-agent.service';
@@ -30,6 +31,7 @@ import { VerificationPipelineService } from './services/verification-pipeline.se
     VerificationService,
     VerificationPipelineService,
     BrowserLifecycleService,
+    LangfuseLifecycleService,
   ],
 })
 export class AppModule {}

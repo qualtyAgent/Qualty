@@ -1,9 +1,6 @@
 import { DomainCheckResult } from '../types/verification-pipeline';
 
-// ============================
-// Domain blocklists
-// ============================
-
+/** Domains that are social media platforms (X, Telegram, Discord, etc.). */
 const SOCIAL_DOMAINS = [
   'x.com',
   'twitter.com',
@@ -23,6 +20,7 @@ const SOCIAL_DOMAINS = [
   'linkedin.com',
 ];
 
+/** Link-in-bio / link aggregator services (Linktree, beacons.ai, etc.). */
 const AGGREGATOR_DOMAINS = [
   'linktr.ee',
   'bio.link',
@@ -35,6 +33,7 @@ const AGGREGATOR_DOMAINS = [
   'tap.bio',
 ];
 
+/** Suffixes of free website builders (Wix, Carrd, Squarespace, etc.). */
 const FREE_BUILDER_SUFFIXES = [
   '.wixsite.com',
   '.wix.com',
@@ -50,6 +49,7 @@ const FREE_BUILDER_SUFFIXES = [
   '.framer.website',
 ];
 
+/** Suffixes of developer hosting platforms (Vercel, Netlify, GitHub Pages, etc.). */
 const DEVELOPER_SUFFIXES = [
   '.vercel.app',
   '.netlify.app',
@@ -61,10 +61,7 @@ const DEVELOPER_SUFFIXES = [
   '.railway.app',
 ];
 
-// ============================
-// Helpers
-// ============================
-
+/** Strip protocol, `www.`, and path from a URL, returning just the lowercase hostname. */
 const extractHostname = (raw: string): string | null => {
   try {
     const urlStr = raw.startsWith('http') ? raw : 'https://' + raw;
@@ -74,10 +71,6 @@ const extractHostname = (raw: string): string | null => {
     return null;
   }
 };
-
-// ============================
-// Domain check
-// ============================
 
 /**
  * Classifies a website URL against known domain blocklists.

@@ -9,6 +9,7 @@
 export const NON_VISUAL_TOOLS = new Set([
   'report_evidence',
   'request_guidance',
+  'stop_investigation',
   'http_request',
   'run_javascript',
   'fetch_token_address',
@@ -27,7 +28,11 @@ export function isSuccessfulToolResult(resultText: string): boolean {
 }
 
 // Check if progress was made this step by comparing current vs previous state.
-// Progress = new URL visited OR new evidence reported.
+// Progress = new URL visited OR new evidence reported OR DOM snapshot changed.
+// The snapshotChanged flag catches SPA interactions (tab switches, button clicks
+// that change page content) where the URL stays the same and no evidence was
+// reported yet. Without this, the agent gets killed for "no progress" while
+// actively interacting with SPAs (e.g., adding agents to a chat UI).
 // Non-visual tool success alone is intentionally excluded: repeated JS/API probes
 // can otherwise create infinite "progress" loops with no new evidence.
 export function checkProgress(
@@ -35,6 +40,7 @@ export function checkProgress(
   lastUrl: string,
   currentEvidenceCount: number,
   lastEvidenceCount: number,
+  snapshotChanged?: boolean,
 ): boolean {
-  return currentUrl !== lastUrl || currentEvidenceCount > lastEvidenceCount;
+  return currentUrl !== lastUrl || currentEvidenceCount > lastEvidenceCount || !!snapshotChanged;
 }

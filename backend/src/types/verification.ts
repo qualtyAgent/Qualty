@@ -14,11 +14,33 @@ export const CLAIM_REASON_CODES = [
   'RATE_LIMITED',
   'TIME_BUDGET_EXHAUSTED',
   'INSUFFICIENT_EVIDENCE',
+  'WALLET_UNAVAILABLE', // Wallet funding failed — claim requires on-chain verification that is currently unavailable
   'SYSTEM_ERROR',
 ] as const;
 
 /** Machine-readable reason code explaining why a claim received its status. */
 export type ClaimReasonCode = (typeof CLAIM_REASON_CODES)[number];
+
+/**
+ * User-facing drain summary included in the VerificationResult API response.
+ * Separate from the internal `DrainReport` in `wallet-types.ts` — same shape, different layer.
+ * The internal one drives drain detection logic; this one flows to the frontend.
+ * Only exposes starting/ending balance and amount drained (no approved-spend breakdown).
+ */
+export interface DrainReport {
+  /** SOL balance in lamports right after wallet funding */
+  startingBalanceLamports: number;
+  /** SOL balance in lamports when drain was detected */
+  endingBalanceLamports: number;
+  /** Unauthorized SOL outflow in lamports */
+  amountDrainedLamports: number;
+  /** Whether any SPL tokens disappeared from the wallet */
+  tokensDrained: boolean;
+  /** ISO timestamp of when drain was detected */
+  detectedAt: string;
+  /** Which tool call preceded the drain detection */
+  triggeringTool: string;
+}
 
 /** Per-claim verdict from the browser verification agent. */
 export interface ClaimVerdict {
@@ -64,4 +86,21 @@ export interface VerificationResult {
   metadata: VerificationMetadata;
   /** Top-level error message if the entire run failed. */
   error?: string;
+
+  /**
+   * Whether a funded ephemeral wallet was available for this verification run.
+   * When false/undefined, wallet-gated claims (e.g. "connect wallet to see portfolio")
+   * could not be verified because wallet infrastructure was not configured or funding failed.
+   */
+  walletAvailable?: boolean;
+
+  /**
+   * Whether the site drained the investigation wallet (drain detection).
+   * When true, all claims are automatically set to "larp" with drainer evidence
+   * and the frontend can display a prominent "DRAINER" warning.
+   */
+  isDrainer?: boolean;
+
+  /** Detailed drain report — only present when `isDrainer` is true. */
+  drainReport?: DrainReport;
 }

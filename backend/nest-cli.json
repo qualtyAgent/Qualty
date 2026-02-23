@@ -3,6 +3,12 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "tsConfigPath": "tsconfig.build.json",
-    "deleteOutDir": true
+    "deleteOutDir": true,
+    "assets": [
+      {
+        "include": "services/browser-agent/wallet/nacl-fast.min.js",
+        "watchAssets": true
+      }
+    ]
   }
 }

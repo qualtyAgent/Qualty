@@ -6,10 +6,22 @@
 // Preflight → Strategist → Investigator → Judge pipeline.
 
 import Anthropic from '@anthropic-ai/sdk';
+// Base58 decoder: converts raw key bytes to a base58 string for the recovery file.
+// getBase58Decoder().decode(bytes) -> base58 string (opposite of getBase58Encoder().encode).
+import { getBase58Decoder } from '@solana/kit';
+// performance.now() from perf_hooks — used to capture stage durations into
+// the stageTimes accumulator for the pipeline_summary log line.
+import { performance } from 'perf_hooks';
 import { BrowserContext, Page } from 'playwright';
 
 import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';
+import { LogFn } from '../../types/common';
+import { getLangfuse } from '../../utils/langfuse';
 import { randomId } from '../../utils/random';
+// withTiming — centralized async timing wrapper (Phase 10 instrumentation).
+// Wraps each pipeline stage to log duration to console and optionally SSE.
+// Used for: browser_context, preflight, wallet_funding, investigation, token_sellback, reclaim.
+import { withTiming } from '../../utils/timing';
 import { closePage, getContext } from '../browser/browser.runtime';
 import { pickAdapter } from './adapters';
 import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
@@ -32,6 +44,7 @@ import {
   SONNET_OUTPUT_COST,
   VERIFY_ENABLE_UNTESTABLE,
   VERIFY_EXPOSE_EXTENDED_FIELDS,
+  WALLET_ENABLED,
 } from './config';
 import { CostGovernor } from './costGovernor';
 import { ClaimDataDependency, classifyClaimDataDependency } from './dataDependency';
@@ -51,6 +64,8 @@ import { PoolResult, runClaimPool } from './pool';
 import { evaluatePreconditions } from './preconditionEngine';
 import { runPreflight } from './preflight';
 import { hasExpectedEvidenceDelta, isExecutableJudgeFeedback } from './retryPolicy';
+import { WalletToolContext } from './tools/executeTool';
+import { VerifyTracer } from './tracer';
 import {
   analyzeInteractivity,
   ClaimReasonCode,
@@ -68,10 +83,27 @@ import {
   SingleClaimResult,
   VerificationResult,
 } from './types';
+import { detectConsentGate, resolveConsentGatePreflight } from './utils/consentGate';
 import { extractDOM } from './utils/domSummary';
 import { ConsoleMonitor, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
 import { ensureHttps } from './utils/safeUrl';
 import { takeScreenshot } from './utils/screenshot';
+// Wallet lifecycle functions — ephemeral wallet generation, funding, reclaim, and cleanup.
+// These are used to give each scan an isolated funded wallet for wallet-gated claims.
+import {
+  type BalanceSnapshot, // Balance snapshot type for drain detection baseline
+  collectSiwsPhishingEvidence, // Collect SIWS phishing signals from browser (Phase 8)
+  discardKeypair,
+  type DrainReport, // Drain report type for verified result
+  fundSessionWallet,
+  generateSessionWallet,
+  getFunderSigner,
+  injectWalletProvider, // Inject Phantom mock into browser context after funding
+  persistSession,
+  removeSession,
+  takeBalanceSnapshot, // Take initial balance snapshot after funding (Phase 8 drain detection)
+  type WalletSession,
+} from './wallet';
 
 interface VerifySingleClaimOptions {
   claimTypes: ClaimType[];
@@ -79,6 +111,8 @@ interface VerifySingleClaimOptions {
   costGovernor: CostGovernor;
   adapterHints: string[];
   adapterProbeUrls: string[];
+  tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
+  claimIndex?: number; // 0-based claim index for Langfuse span naming
 }
 
 function clampConfidence(value: number): number {
@@ -146,6 +180,17 @@ function hasConclusiveNegativePattern(evidence: EvidenceArtifact[]): boolean {
 function hasConclusiveNegativeWithoutPositive(evidence: EvidenceArtifact[]): boolean {
   return (
     (hasStrongNegativeProof(evidence) || hasConclusiveNegativePattern(evidence)) && !hasStrongPositiveProof(evidence)
+  );
+}
+
+// Check whether ANY medium-or-stronger negative evidence exists.
+// Used by SUCCESS_LOCK to decide if the Judge should weigh competing evidence
+// instead of immediately finalizing as verified. Even a single medium negative
+// (e.g., "PURGED status", "buy button disabled") means the positive signals
+// might be misleading and the Judge should arbitrate.
+function hasMediumOrStrongNegativeEvidence(evidence: EvidenceArtifact[]): boolean {
+  return evidence.some(
+    (e) => (e.type === 'negative' || e.stage === 'negative') && (e.strength === 'medium' || e.strength === 'strong'),
   );
 }
 
@@ -292,6 +337,7 @@ async function verifySingleClaim(
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget for this claim (defaults to global CLAIM_TIMEOUT)
   monitors?: PageMonitors, // Ambient console + network monitors (attached in verifyClaims)
   options?: VerifySingleClaimOptions,
+  walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
 ): Promise<SingleClaimResult> {
   const startedAt = Date.now();
   let claimTypes = options?.claimTypes ?? ['ui'];
@@ -301,6 +347,12 @@ async function verifySingleClaim(
   const costGovernor = options?.costGovernor;
   const adapterHints = options?.adapterHints ?? [];
   const adapterProbeUrls = options?.adapterProbeUrls ?? [];
+
+  // ---- Langfuse claim span ----
+  // Creates a span for this claim under the root trace. Ended in the finally block.
+  const tracer = options?.tracer;
+  const claimIndex = options?.claimIndex ?? 0;
+  const claimSpan = tracer?.spanClaim(claimIndex, claim.claim);
 
   // Timeout clock starts lazily on first LLM dispatch inside the Investigator.
   // 0 means "not started yet".
@@ -338,6 +390,10 @@ async function verifySingleClaim(
   let opusResponse: OpusResponse | null = null;
   let usedLearningIds: string[] = [];
 
+  // Drain detection — set when the investigator detects a wallet drain (Phase 8).
+  // Propagated to SingleClaimResult so the orchestrator can read it from pool results.
+  let claimDrainReport: DrainReport | undefined;
+
   // Determine if this claim expects an observable output artifact (Copy URL, generate, export, etc.).
   // Used by the Judge override logic — "verified" requires real_output_observed when true.
   const outputExpected = isOutputExpected(claim.passCondition);
@@ -349,6 +405,14 @@ async function verifySingleClaim(
   // Set when any investigator loop exits due to wall-clock timeout.
   // Used to skip expensive retry/escalation work near the end of the claim budget.
   let claimTimedOut = false;
+  const investigationStops: Array<{
+    phase: string;
+    reason: string;
+    detail?: string;
+    stepsUsed: number;
+    timedOut: boolean;
+    guidanceRequested: boolean;
+  }> = [];
 
   // Remaining wall-clock time for this claim (ms), clamped to zero.
   const getClaimElapsedMs = (): number => (claimClockStartTime > 0 ? Date.now() - claimClockStartTime : 0);
@@ -412,6 +476,21 @@ async function verifySingleClaim(
     return true;
   };
 
+  const recordInvestigatorStop = (phase: string, result: Awaited<ReturnType<typeof runInvestigatorLoop>>): void => {
+    investigationStops.push({
+      phase,
+      reason: result.stopReason,
+      ...(result.stopDetail ? { detail: result.stopDetail } : {}),
+      stepsUsed: result.stepsUsed,
+      timedOut: result.timedOut,
+      guidanceRequested: result.guidanceRequested,
+    });
+    vlog.log(
+      `[INVESTIGATOR_STOP] phase=${phase} reason=${result.stopReason}` +
+        (result.stopDetail ? ` detail=${result.stopDetail}` : ''),
+    );
+  };
+
   const buildClaimResult = (
     status: ClaimStatus,
     evidenceText: string,
@@ -454,6 +533,7 @@ async function verifySingleClaim(
       usedLearningIds,
       authBlocked: authBlocked || undefined,
       authType: authType || undefined,
+      drainReport: claimDrainReport, // Phase 8: propagate drain report if detected
     };
   };
 
@@ -477,6 +557,8 @@ async function verifySingleClaim(
         evidenceCount: evidence.length,
         stats,
         preconditionsMissing: missing,
+        investigationStopCount: investigationStops.length,
+        lastInvestigatorStop: investigationStops[investigationStops.length - 1],
       });
     }
     vlog.humanSection('CLAIM RESULT');
@@ -489,6 +571,15 @@ async function verifySingleClaim(
       vlog.human(`Missing preconditions: ${missing.join(' | ')}`);
     }
     vlog.human(`Evidence artifacts captured: ${evidence.length}`);
+    // End Langfuse claim span with the final verdict + investigation stop reasons.
+    claimSpan?.end({
+      output: {
+        status,
+        reasonCode: code,
+        confidence: clampConfidence(confidenceScore),
+        investigationStops,
+      },
+    });
     vlog.human(
       `Deterministic stats: httpRequests=${stats.httpRequestAttempts}, uiExecAttempts=${stats.uiExecutionAttempts}, ` +
         `realtimeObserveMs=${stats.realtimeObservationMs}, realtimeProbes=${stats.realtimeConnectionProbes}`,
@@ -497,7 +588,32 @@ async function verifySingleClaim(
   };
 
   const tryFinalizeStrongPositiveLock = (phase: string): SingleClaimResult | null => {
+    // Must have at least one strong positive (execution_succeeded or real_output_observed).
     if (!hasStrongPositiveProof(evidence)) return null;
+
+    // Guard 1: if competing negative evidence exists (medium+), do NOT lock.
+    // Let the Judge weigh positive vs negative signals instead of auto-verifying.
+    // Example: WebSocket detected (strong positive) BUT "PURGED" status + disabled
+    // buy button (medium negatives) — the Judge should see both sides.
+    if (hasMediumOrStrongNegativeEvidence(evidence)) {
+      vlog.log(
+        `[SUCCESS_LOCK] strong positive at ${phase} BUT competing negative evidence exists — deferring to Judge`,
+      );
+      return null;
+    }
+
+    // Guard 2: wallet-transact claims require at least one UI execution attempt.
+    // A WebSocket or ambient API call is NOT proof that buy/swap/stake works.
+    // The investigator must have clicked a CTA, submitted a form, or triggered
+    // a transaction-related UI action before we can lock as verified.
+    if (claimTypes.includes('wallet-transact') && stats.uiExecutionAttempts === 0) {
+      vlog.log(
+        `[SUCCESS_LOCK] strong positive at ${phase} BUT wallet-transact lane with 0 UI execution attempts — ` +
+          `deferring to Judge (WebSocket alone is not proof of transaction capability)`,
+      );
+      return null;
+    }
+
     reasonCode = 'REAL_OUTPUT_OBSERVED';
     confidence = confidenceFromEvidence('verified', evidence);
     vlog.log(
@@ -602,8 +718,10 @@ async function verifySingleClaim(
     // ---- 3. Screenshot + DOM for Strategist ----
     // extractDOM now returns a SnapshotResult with full/compact/refs/hash.
     // The Strategist and Judge receive the full annotated YAML with [ref=@eN] markers.
-    const [initialScreenshot, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
-    const initialDOM = initialSnapshot.full;
+    // `let` instead of `const` — these may be reassigned if a consent gate is
+    // detected and resolved in preflight (section 3b below).
+    let [initialScreenshot, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+    let initialDOM = initialSnapshot.full;
 
     // Log aria snapshot info — helps debug what the LLM sees on the page
     const snapshotLines = initialDOM.split('\n').length;
@@ -620,6 +738,37 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       .slice(0, 5)
       .join('\n');
     if (snapshotPreview) vlog.log(`Snapshot preview:\n${snapshotPreview}`);
+
+    // ---- 3b. Consent gate preflight resolution ----
+    // Detect consent gates (terms checkboxes + disabled CTAs like "I'm ready to play")
+    // BEFORE the investigator starts. Resolving them here means the LLM's first
+    // screenshot is clean — no wasted step reasoning about the consent modal,
+    // and no stale-ref penalty when the modal is dismissed mid-step.
+    //
+    // The in-loop consent gate detection (investigator.ts line ~1697) remains as
+    // a fallback for SPAs that show consent on subsequent navigation.
+    const preflightConsentGate = await detectConsentGate(page, initialSnapshot, vlog);
+    if (preflightConsentGate.detected) {
+      vlog.section('CONSENT GATE PREFLIGHT');
+      const unlocked = await resolveConsentGatePreflight(page, preflightConsentGate, initialSnapshot, vlog);
+
+      if (unlocked) {
+        // Consent gate resolved — re-take screenshot + snapshot so the
+        // strategist and investigator see the clean post-consent page.
+        const [freshScreenshot, freshSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+        initialScreenshot = freshScreenshot;
+        initialSnapshot = freshSnapshot;
+        initialDOM = freshSnapshot.full;
+        vlog.log(
+          `[CONSENT_PREFLIGHT] Resolved — clean snapshot ready ` +
+            `(${freshSnapshot.full.length} chars, ${freshSnapshot.refs.size} refs)`,
+        );
+      } else {
+        // Preflight resolution failed — the investigator's in-loop detection
+        // will pick it up on the first step and retry with its full toolkit.
+        vlog.log('[CONSENT_PREFLIGHT] Resolution failed — investigator will handle it');
+      }
+    }
 
     // ---- 4. Find relevant learnings ----
     const relevantLearnings = findRelevantLearnings(claim.claim, learnings);
@@ -734,6 +883,8 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
           relevantLearnings,
           vlog,
           scheduler,
+          tracer,
+          claimSpan,
         );
         sonnetInputTokens += strategistResult.inputTokens;
         sonnetOutputTokens += strategistResult.outputTokens;
@@ -762,7 +913,11 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
         claimTimeout,
         monitors,
         { allowOpusFallback: !softCapReached() && !hardCapReached() },
+        walletContext, // Thread wallet context to executeTool for connect_wallet / get_wallet_balance
+        tracer, // Langfuse tracer (null when disabled)
+        claimSpan, // Langfuse claim span (undefined when disabled)
       );
+      recordInvestigatorStop('initial', investigatorResult);
       // Split tokens by model AND purpose — Sonnet steps go to Sonnet,
       // Opus input unlock and fallback go to their respective categories.
       sonnetInputTokens += investigatorResult.sonnetInputTokens;
@@ -784,10 +939,16 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
       stats.realtimeObservationMs += investigatorResult.stats.realtimeObservationMs;
       stats.realtimeConnectionProbes += investigatorResult.stats.realtimeConnectionProbes;
 
-      // Capture auth gate state from the Investigator — passed to Judge for override logic
-      if (investigatorResult.authBlocked) {
-        authBlocked = true;
+      // Capture auth gate state from the Investigator — bidirectional update.
+      // The investigator clears authBlocked when strong execution evidence shows
+      // the auth wall was successfully bypassed. Allow both setting AND clearing.
+      authBlocked = investigatorResult.authBlocked;
+      if (investigatorResult.authType) {
         authType = investigatorResult.authType;
+      }
+      // Capture drain report from the Investigator (Phase 8)
+      if (investigatorResult.drainReport) {
+        claimDrainReport = investigatorResult.drainReport;
       }
       claimClockStartTime = investigatorResult.claimClockStartTime;
       claimTimedOut = claimTimedOut || investigatorResult.timedOut;
@@ -804,6 +965,8 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
               page.url(),
               vlog,
               scheduler,
+              tracer,
+              claimSpan,
             );
             opusUsed = true;
             opusAdvisorInputTokens += opusResult.inputTokens;
@@ -842,7 +1005,11 @@ Continue your investigation following this guidance.`,
                 claimTimeout,
                 monitors,
                 { allowOpusFallback: !softCapReached() && !hardCapReached() },
+                walletContext,
+                tracer, // Langfuse tracer
+                claimSpan, // Langfuse claim span
               );
+              recordInvestigatorStop('post_opus_guidance', postOpusResult);
               sonnetInputTokens += postOpusResult.sonnetInputTokens;
               sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
               sonnetCalls += postOpusResult.sonnetLlmCalls;
@@ -863,7 +1030,12 @@ Continue your investigation following this guidance.`,
               stats.realtimeConnectionProbes += postOpusResult.stats.realtimeConnectionProbes;
               claimClockStartTime = postOpusResult.claimClockStartTime;
               claimTimedOut = claimTimedOut || postOpusResult.timedOut;
+              // Capture drain report from post-Opus investigator run (Phase 8)
+              if (postOpusResult.drainReport) claimDrainReport = postOpusResult.drainReport;
               investigatorResult = postOpusResult;
+              // Update auth state from post-Opus run (same bidirectional pattern)
+              authBlocked = postOpusResult.authBlocked;
+              if (postOpusResult.authType) authType = postOpusResult.authType;
             }
           } catch (opusErr: any) {
             const opusErrorMessage = opusErr?.message || String(opusErr);
@@ -874,19 +1046,34 @@ Continue your investigation following this guidance.`,
 
       // ---- 7b. Ambient monitor summary — inject before Judge ----
       // Append high-level signals from the passive console + network monitors.
-      // WebSocket detection is strong positive evidence of live/real-time functionality.
+      // WebSocket detection strength depends on claim lanes:
+      //   - realtime lane: strong/real_output_observed (WebSocket IS the feature)
+      //   - all other lanes: medium/interaction_possible (site is alive, but
+      //     WebSocket doesn't prove the specific feature works — e.g., a live chat
+      //     WebSocket is not proof that buying tickets works)
       // Excessive console errors suggest a broken app.
       if (monitors) {
         if (monitors.network.hasWebSocket()) {
+          // Lane-aware WebSocket evidence — only strong for realtime claims
+          const isRealtimeLane = claimTypes.includes('realtime');
+          const wsStage: EvidenceArtifact['stage'] = isRealtimeLane ? 'real_output_observed' : 'interaction_possible';
+          const wsStrength: EvidenceArtifact['strength'] = isRealtimeLane ? 'strong' : 'medium';
+          const wsPayload = isRealtimeLane
+            ? 'Active WebSocket connection detected — live data streaming confirmed'
+            : 'Active WebSocket connection detected — site has live infrastructure, but not proof of claimed feature';
+
           evidence.push({
             type: 'api',
-            stage: 'real_output_observed',
+            stage: wsStage,
             claim_fragment: claim.claim,
             location: page.url(),
-            payload: 'Active WebSocket connection detected — live data streaming confirmed',
-            strength: 'strong',
+            payload: wsPayload,
+            strength: wsStrength,
           });
-          vlog.log(`[MONITOR] WebSocket connection detected — strong positive signal`);
+          vlog.log(
+            `[MONITOR] WebSocket detected — ` +
+              `${isRealtimeLane ? 'strong (realtime lane)' : 'medium (non-realtime lane)'}`,
+          );
         }
         // Only flag excessive errors (>5) — a few console warnings are normal
         const totalConsoleErrors = monitors.console
@@ -1161,7 +1348,18 @@ Continue your investigation following this guidance.`,
         detailParts.push('No working backend/API path was discovered to populate or drive this UI during this claim.');
       }
       const detail = detailParts.join(' ');
-      return finalizeClaim('untestable', detail, reasonCode, confidence, preconditionsMissing);
+
+      // When strong positive evidence exists (real_output_observed/execution_succeeded),
+      // do NOT auto-finalize as untestable — let the Judge weigh the evidence.
+      // This handles cases where a spurious lane (e.g. api from lane correction)
+      // fails the evidence gate but the primary lane (ui) has conclusive proof.
+      if (hasStrongPositiveProof(evidence)) {
+        vlog.log(
+          `[EVIDENCE_GATE] gate unmet but strong positive evidence exists — proceeding to Judge instead of untestable`,
+        );
+      } else {
+        return finalizeClaim('untestable', detail, reasonCode, confidence, preconditionsMissing);
+      }
     }
 
     // ---- 8. Judge (first evaluation) ----
@@ -1193,6 +1391,8 @@ Continue your investigation following this guidance.`,
       authType,
       interactivity,
       apiCallCount,
+      tracer,
+      claimSpan,
     );
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
@@ -1288,7 +1488,11 @@ Gather additional evidence addressing this feedback.`,
               claimTimeout,
               monitors,
               { allowOpusFallback: !softCapReached() && !hardCapReached() },
+              walletContext,
+              tracer, // Langfuse tracer
+              claimSpan, // Langfuse claim span
             );
+            recordInvestigatorStop('judge_retry', retryResult);
             sonnetInputTokens += retryResult.sonnetInputTokens;
             sonnetOutputTokens += retryResult.sonnetOutputTokens;
             sonnetCalls += retryResult.sonnetLlmCalls;
@@ -1309,6 +1513,8 @@ Gather additional evidence addressing this feedback.`,
             stats.realtimeConnectionProbes += retryResult.stats.realtimeConnectionProbes;
             claimClockStartTime = retryResult.claimClockStartTime;
             claimTimedOut = claimTimedOut || retryResult.timedOut;
+            // Capture drain report from retry run (Phase 8)
+            if (retryResult.drainReport) claimDrainReport = retryResult.drainReport;
 
             const hasMeaningfulDelta = hasMediumOrStrongEvidenceDelta(evidenceBeforeRetry, evidence);
             if (!hasMeaningfulDelta) {
@@ -1346,6 +1552,8 @@ Gather additional evidence addressing this feedback.`,
                     page.url(),
                     vlog,
                     scheduler,
+                    tracer,
+                    claimSpan,
                   );
                   opusUsed = true;
                   opusAdvisorInputTokens += opusResult.inputTokens;
@@ -1379,7 +1587,11 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                       claimTimeout,
                       monitors,
                       { allowOpusFallback: !softCapReached() && !hardCapReached() },
+                      walletContext,
+                      tracer, // Langfuse tracer
+                      claimSpan, // Langfuse claim span
                     );
+                    recordInvestigatorStop('post_opus_auto_escalation', postEscalationResult);
                     sonnetInputTokens += postEscalationResult.sonnetInputTokens;
                     sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
                     sonnetCalls += postEscalationResult.sonnetLlmCalls;
@@ -1400,6 +1612,8 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                     stats.realtimeConnectionProbes += postEscalationResult.stats.realtimeConnectionProbes;
                     claimClockStartTime = postEscalationResult.claimClockStartTime;
                     claimTimedOut = claimTimedOut || postEscalationResult.timedOut;
+                    // Capture drain report from post-escalation run (Phase 8)
+                    if (postEscalationResult.drainReport) claimDrainReport = postEscalationResult.drainReport;
                   }
                 } catch (opusErr: any) {
                   const opusErrorMessage = opusErr?.message || String(opusErr);
@@ -1427,6 +1641,8 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                 authType,
                 retryInteractivity,
                 retryApiCallCount,
+                tracer,
+                claimSpan,
               );
               sonnetInputTokens += retryJudgeResult.inputTokens;
               sonnetOutputTokens += retryJudgeResult.outputTokens;
@@ -1459,10 +1675,18 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
     let terminalStatus = forcedStatus ?? (finalVerdict.status as ClaimStatus);
     let terminalEvidence = forcedEvidenceSummary || evidenceSummary;
 
+    // Data-dependency downgrade: if the Judge says "larp" but the site's data
+    // pipeline isn't deterministically broken (e.g., empty marketplace with no listings),
+    // downgrade to "untestable" — the feature MIGHT work with real data.
+    //
+    // Exception: if the investigator reported medium+ negative evidence (e.g., terminal
+    // PURGED state, all buttons disabled), the Judge's "larp" verdict is well-supported
+    // and should NOT be overridden. The issue isn't "no data" — it's "feature is broken."
     if (
       terminalStatus === 'larp' &&
       dataDependency.datasetDependency === 'required' &&
-      !ingressProofState.producerPathBroken
+      !ingressProofState.producerPathBroken &&
+      !hasMediumOrStrongNegativeEvidence(evidence)
     ) {
       terminalStatus = 'untestable';
       terminalEvidence =
@@ -1494,6 +1718,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
 
     return finalizeClaim(terminalStatus, terminalEvidence, reasonCode, confidence, preconditionsMissing);
   } catch (err: any) {
+    // finalizeClaim handles claim span closure for all mapped error outcomes.
     // Error during verification.
     vlog.log(`ERROR during claim verification: ${err.message}`);
     const hardUnreachable = isHardUnreachableSiteError(err);
@@ -1537,12 +1762,157 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
 }
 
 // ============================================
+// Shared resource blocking — context-level route handler
+// ============================================
+// Blocks fonts, video/audio media, and analytics/tracking scripts on ALL pages
+// in the browser context (both preflight and claim pages).
+//
+// WHY CONTEXT-LEVEL (not page-level):
+//   BrowserContext.route('**/*') applies to every page created from that context.
+//   This is DRY — one registration covers preflight, claim pages, and any future
+//   pages. No need to duplicate route handlers on each page.
+//
+// WHY ANALYTICS ARE BLOCKED:
+//   Tracking scripts (Google Analytics, Facebook Pixel, Segment, etc.) slow page
+//   loads and provide no benefit for claim verification. Blocking them makes pages
+//   load faster and reduces network noise in the NetworkMonitor.
+//
+// WHY SOCIAL WIDGETS ARE ALLOWED:
+//   Claims may reference embedded tweets, Discord widgets, or other social embeds.
+//   Blocking twitter.com or discord.com domains would break those verifications.
+//
+// WHY IMAGES ARE ALLOWED:
+//   Some claims reference visual content (charts, screenshots, logos). Blocking
+//   images would prevent the agent from verifying those claims.
+
+// Conservative list of pure analytics/tracking domains.
+// Only domains that serve tracking scripts — NO social widget or content domains.
+// O(1) Set lookup for fast hostname matching in the route handler.
+const TRACKING_DOMAINS = new Set([
+  // Google Analytics / Tag Manager
+  'www.google-analytics.com',
+  'google-analytics.com',
+  'www.googletagmanager.com',
+  'googletagmanager.com',
+  'analytics.google.com',
+  // Facebook Pixel (connect.facebook.net serves the tracking pixel script;
+  // www.facebook.com is NOT included — it hosts social embeds too)
+  'connect.facebook.net',
+  // Segment (CDP — customer data platform)
+  'cdn.segment.com',
+  'api.segment.io',
+  // Mixpanel
+  'cdn.mxpnl.com',
+  'api-js.mixpanel.com',
+  // Hotjar (heatmaps + session recordings)
+  'static.hotjar.com',
+  'script.hotjar.com',
+  // HubSpot analytics
+  'js.hs-analytics.net',
+  'js.hsforms.net',
+  // LinkedIn tracking pixel
+  'snap.licdn.com',
+  'px.ads.linkedin.com',
+  // Bing / Microsoft tracking
+  'bat.bing.com',
+  // Pinterest tracking pixel
+  'ct.pinterest.com',
+  // TikTok analytics
+  'analytics.tiktok.com',
+  // Snapchat tracking
+  'sc-static.net',
+  'tr.snapchat.com',
+  // Google Ads / DoubleClick
+  'pagead2.googlesyndication.com',
+  'adservice.google.com',
+  'securepubads.g.doubleclick.net',
+  'stats.g.doubleclick.net',
+  // Error tracking (not needed for verification — agent has its own error capture)
+  'browser.sentry-cdn.com',
+  'js.sentry-cdn.com',
+  'o0.ingest.sentry.io',
+  // Session replay / heatmaps
+  'cdn.mouseflow.com',
+  'cdn.logrocket.io',
+  'cdn.lr-in-prod.com',
+  'app.posthog.com',
+  'us.i.posthog.com',
+]);
+
+/**
+ * shouldBlockRequest — pure function that decides whether a network request should be blocked.
+ *
+ * Rules (per locked decisions in CONTEXT.md):
+ *   1. Fonts → BLOCK (system fonts suffice for text-based verification)
+ *   2. Video/audio media → BLOCK (agent can't process video/audio, saves bandwidth)
+ *   3. Scripts from TRACKING_DOMAINS → BLOCK (faster loads, no tracking benefit)
+ *   4. Everything else (images, stylesheets, documents, XHR, fetch) → ALLOW
+ *
+ * @param resourceType - Playwright resource type string ('font', 'media', 'script', 'image', etc.)
+ * @param url - Full URL of the request being intercepted
+ * @returns true if the request should be blocked (aborted), false to allow it
+ */
+function shouldBlockRequest(resourceType: string, url: string): boolean {
+  // Block fonts on all pages — system fonts are sufficient for text-based verification.
+  // This saves bandwidth and avoids CORS / font-loading delays.
+  if (resourceType === 'font') return true;
+
+  // Block video/audio media — the agent cannot process media content,
+  // and these are often large files that slow down page loads significantly.
+  if (resourceType === 'media') return true;
+
+  // Block analytics/tracking scripts by checking the hostname against our
+  // conservative blocklist. Only scripts (not other resource types) are checked
+  // because analytics load via <script> tags, not images or stylesheets.
+  if (resourceType === 'script') {
+    try {
+      // Parse the URL to extract the hostname for O(1) Set lookup
+      const hostname = new URL(url).hostname;
+      return TRACKING_DOMAINS.has(hostname);
+    } catch {
+      // If URL parsing fails (malformed URL), keep the request rather than
+      // accidentally blocking legitimate scripts
+      return false;
+    }
+  }
+
+  // Allow everything else: images, stylesheets, documents, XHR, fetch, websockets, etc.
+  return false;
+}
+
+/**
+ * setupRouteBlocking — registers a context-level route handler that applies to ALL pages.
+ *
+ * Must be called ONCE after getContext() resolves and BEFORE any pages are created.
+ * Every page opened from this context (via context.newPage()) will automatically
+ * inherit this route handler — no per-page registration needed.
+ *
+ * @param context - The shared BrowserContext from getContext()
+ */
+async function setupRouteBlocking(context: BrowserContext): Promise<void> {
+  // context.route('**/*') intercepts EVERY network request on ALL pages in this context.
+  // This is the key difference from page.route() — it's a single registration point
+  // that covers preflight pages, claim pages, and any future pages automatically.
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    if (shouldBlockRequest(request.resourceType(), request.url())) {
+      // Abort blocked requests — Playwright silently drops them (no network error to the page)
+      return route.abort();
+    }
+    // Allow all non-blocked requests to proceed normally
+    return route.continue();
+  });
+}
+
+// ============================================
 // setupClaimPage — Per-claim page setup helper
 // ============================================
 // Creates a new page from the shared context and configures it with:
-// - Route interception (block fonts, media, off-domain images)
 // - Dialog dismiss handler
 // - Fresh ambient monitors (console + network)
+//
+// NOTE: Resource blocking (fonts, media, analytics) is handled at the CONTEXT
+// level by setupRouteBlocking() — no per-page route handler needed here.
 //
 // NOTE: Animation freeze CSS is NOT injected here because page.goto()
 // in verifySingleClaim replaces the DOM, destroying any injected <style>.
@@ -1556,25 +1926,10 @@ async function setupClaimPage(
   targetHost: string,
   vlog: VLog, // Accepts ClaimLogger (auto-prefixed) during parallel execution
 ): Promise<{ page: Page; monitors: PageMonitors }> {
-  // Open a new tab in the shared context
+  // Open a new tab in the shared context.
+  // Resource blocking is already active via context-level route handler
+  // registered by setupRouteBlocking() — no page.route() needed.
   const page = await context.newPage();
-
-  // Block fonts, media, and off-domain images (same rules as before).
-  // page.route() persists across navigations — unlike addStyleTag(), route
-  // handlers are registered at the page level and survive page.goto().
-  await page.route('**/*', (route) => {
-    const type = route.request().resourceType();
-    if (type === 'font' || type === 'media') return route.abort();
-    if (type === 'image') {
-      try {
-        const imgHost = new URL(route.request().url()).hostname;
-        if (!imgHost.includes(targetHost) && !targetHost.includes(imgHost)) return route.abort();
-      } catch {
-        /* keep on parse failure */
-      }
-    }
-    return route.continue();
-  });
 
   // Dismiss JS dialogs (alert/confirm/prompt) automatically.
   // Event handlers persist across navigations (like routes).
@@ -1594,6 +1949,109 @@ async function setupClaimPage(
 }
 
 // ============================================
+// runCleanup — Fire-and-forget wallet cleanup (PARA-02)
+// ============================================
+// Extracted from the old `finally` block. Handles:
+//   1. Close browser context (all remaining pages)
+//   2. Token sellback (best-effort, swaps acquired tokens back to SOL via Jupiter)
+//   3. SOL reclaim with SINGLE retry (per locked decision: "retries once on failure")
+//   4. Keypair zeroing (always, even if reclaim failed)
+//
+// Called as fire-and-forget (`void runCleanup(...).catch(...)`) AFTER the result
+// is assembled and BEFORE the function returns. This means the SSE result reaches
+// the user immediately — cleanup continues in the background after res.end().
+//
+// Per locked decision: cleanup is fully silent to users. All logs go to console.error
+// or vlog.log() (server-side only). Failures never surface to the frontend.
+//
+// Safety net: the recovery file entry (written during wallet funding) persists until
+// reclaim succeeds and removeSession() is called. If cleanup fails entirely, the
+// orphaned wallet will be reclaimed on the next server startup via recoverOrphanedWallets().
+async function runCleanup(
+  walletSession: WalletSession,
+  browserContext: BrowserContext | null,
+  vlog: VLog,
+  stageTimes: Record<string, number>,
+): Promise<void> {
+  // Step 1: Close browser context (all remaining pages).
+  // This must happen first to release Playwright resources before the async
+  // blockchain calls which may take several seconds.
+  if (browserContext) {
+    try {
+      await closePage(browserContext);
+    } catch {
+      /* ignore — context may already be closed */
+    }
+  }
+
+  // Step 2: Token sellback (best-effort).
+  // Swap acquired SPL tokens back to SOL via Jupiter before session ends.
+  // If sellback fails, the tokens are lost (bounded by swap amounts, ~0.005 SOL each).
+  // Wrapped in withTiming with 15s timeout so sellback doesn't block reclaim.
+  // Logs go to vlog.log() only (server-side) — per locked decision, cleanup is silent.
+  const sellbackStart = performance.now();
+  try {
+    const { sellBackTokens } = await import('./wallet/wallet-swap');
+    await withTiming('token_sellback', async () => sellBackTokens(walletSession), {
+      sendLog: (msg) => vlog.log(msg),
+      sseLabel: 'Tokens sold back',
+      timeoutMs: 15_000,
+    });
+    vlog.log(`[Cleanup] Token sellback completed`);
+  } catch (err: any) {
+    // Non-fatal: if sellback fails entirely (or times out), proceed with reclaim.
+    console.error(`[Cleanup] Token sellback failed: ${err.message}`);
+  }
+  stageTimes['token_sellback'] = Math.round(performance.now() - sellbackStart);
+
+  // Step 3: SOL reclaim with SINGLE retry (locked decision: "retries once on failure").
+  // Transfer remaining SOL from the ephemeral session wallet back to the funder.
+  // First attempt: standard reclaim with 15s timeout.
+  // On failure: ONE retry with same 15s timeout.
+  // On second failure: log the error — the recovery file entry persists as a safety net.
+  // recoverOrphanedWallets() runs on startup and handles orphaned wallets automatically.
+  const reclaimStart = performance.now();
+  let reclaimSucceeded = false;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const { reclaimSessionWallet } = await import('./wallet');
+      await withTiming('reclaim', async () => reclaimSessionWallet(walletSession), {
+        sendLog: (msg) => vlog.log(msg),
+        sseLabel: 'SOL reclaimed',
+        timeoutMs: 15_000,
+      });
+      vlog.log(`[Cleanup] SOL reclaimed from ${walletSession.sessionAddress} (attempt ${attempt})`);
+
+      // Remove from recovery file — successful reclaim means this wallet
+      // is no longer orphaned and doesn't need crash recovery.
+      removeSession(walletSession.sessionAddress);
+      reclaimSucceeded = true;
+      break; // Success — no retry needed
+    } catch (err: any) {
+      if (attempt === 1) {
+        // First failure — retry once per locked decision
+        console.error(`[Cleanup] Reclaim attempt 1 failed: ${err.message} — retrying once`);
+      } else {
+        // Second failure — give up. Recovery file entry stays for startup recovery.
+        console.error(`[Cleanup] Reclaim failed — wallet orphaned: ${walletSession.sessionAddress}: ${err.message}`);
+      }
+    }
+  }
+  if (!reclaimSucceeded) {
+    console.error(
+      `[Cleanup] ORPHANED WALLET: ${walletSession.sessionAddress} — ` +
+        `will be recovered on next startup via recoverOrphanedWallets()`,
+    );
+  }
+  stageTimes['reclaim'] = Math.round(performance.now() - reclaimStart);
+
+  // Step 4: Keypair zeroing — ALWAYS attempt, even if reclaim failed.
+  // This zeros the raw private key bytes in memory to limit exposure time.
+  // discardKeypair never throws (handles errors internally).
+  await discardKeypair(walletSession);
+}
+
+// ============================================
 // Main export: verifyClaims
 // ============================================
 // Orchestrates the full verification pipeline for all claims.
@@ -1610,18 +2068,43 @@ async function setupClaimPage(
 //      - Each claim runs verifySingleClaim() independently
 //      - All LLM calls go through the shared scheduler
 //   5. Aggregate results, save learnings (sequentially — no race conditions)
+// @param tokenAddress — Optional Solana mint address of the token being scanned.
+//   Passed to walletContext.scannedTokenAddress so swap_tokens can default to
+//   the scanned token and get_wallet_balance can highlight it. When omitted (e.g.,
+//   standalone browser verification without a token scan), scannedTokenAddress is null.
+// @param onLog — Optional SSE log callback. When provided, timing events are sent to
+//   both the server-side vlog file AND the client's SSE stream (via the combined sseLog
+//   helper created below). This bridges Phase 10 instrumentation to the frontend log panel.
 export async function verifyClaims(
   claims: ExtractedClaim[],
   websiteUrl: string,
-  learningsRepo: LearningRepository,
+  learningRepo: LearningRepository,
+  tokenAddress?: string,
+  onLog?: LogFn,
 ): Promise<VerificationResult> {
   const startTime = Date.now();
-  const vlog = new VerifyLogger(websiteUrl);
   const runId = randomId();
+  const vlog = new VerifyLogger(websiteUrl, runId);
+
+  // ---- Combined SSE + vlog logger (Phase 13: VALD-02) ----
+  // Sends timing events to BOTH destinations:
+  //   1. vlog.human(msg) — writes to the server-side log file for debugging
+  //   2. onLog(msg) — sends to the SSE stream so the frontend log panel shows timing
+  // Used by preflight and wallet_funding withTiming calls. NOT used by cleanup stages
+  // (those remain vlog-only per locked decision: cleanup is silent to users).
+  const sseLog = (msg: string) => {
+    vlog.human(msg);
+    onLog?.(msg);
+  };
   const metrics = getBrowserAgentMetrics();
   const costGovernor = new CostGovernor();
 
   vlog.log(`Run ID: ${runId}`);
+  const transcriptPath = vlog.getTranscriptPath();
+  if (transcriptPath) {
+    vlog.log(`Full session transcript path: ${transcriptPath}`);
+    onLog?.(`Session transcript: ${transcriptPath}`);
+  }
   vlog.log(`Claims to verify (${claims.length}):`);
   claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.passCondition}"`));
   const initialClaimTypesByIndex = claims.map((claim) => classifyClaimTypes(claim));
@@ -1636,6 +2119,11 @@ export async function verifyClaims(
   const durationMsByIndex: number[] = new Array(claims.length).fill(0);
   // Pool results for post-pool processing (learning saves, cost aggregation)
   let poolResults: PoolResult<SingleClaimResult>[] = [];
+
+  // Drain detection state (Phase 8) — set after pool results if any claim detected a drain.
+  // Declared at this scope so the finally block and return statement can access them.
+  let isDrainer = false;
+  let verificationDrainReport: DrainReport | undefined;
   let totalSteps = 0;
   // Sonnet totals
   let totalSonnetInputTokens = 0;
@@ -1654,13 +2142,42 @@ export async function verifyClaims(
   let totalOpusAdvisorOutputTokens = 0;
   let totalOpusAdvisorCalls = 0;
 
-  // Load learnings from DB (read-only during parallel execution — saves happen after)
-  const learnings = await learningsRepo.findAll();
+  // ---- Pipeline stage timing accumulator (Phase 10 instrumentation) ----
+  // Each withTiming() call logs its own duration to console, but this record collects
+  // all stage durations so we can print a single-line pipeline summary at the end.
+  // Format: "[Timing] pipeline_summary: preflight: 3.1s | wallet_funding: 1.2s | ..."
+  const stageTimes: Record<string, number> = {};
+
+  // ---- Funding mode tracker (Phase 12 conditional funding) ----
+  // Tracks how the wallet was funded for this scan run:
+  //   'upfront'  — at least one claim had wallet-transact lanes, so we funded before investigation
+  //   'skipped'  — all claims are connect-only, no funding needed (saves 2-5s)
+  //   'on-demand' — funding was skipped initially but a tool handler discovered it was needed mid-scan
+  // Included in the pipeline_summary log line for observability.
+  let fundingMode: 'upfront' | 'skipped' | 'on-demand' = 'skipped';
+
+  // Load learnings from DynamoDB (read-only during parallel execution — saves happen after)
+  const learnings = await learningRepo.findAll();
   vlog.log(`Loaded ${learnings.length} learnings from past runs`);
 
   // Browser management — context-level (pages created per-claim)
   let browserContext: BrowserContext | null = null;
   let scheduler: LLMScheduler | null = null;
+
+  // ---- Langfuse tracing (opt-in debugging) ----
+  // Creates a root trace for this verification run. Each claim, investigator step,
+  // LLM call, and tool execution will appear as nested spans in the Langfuse UI.
+  // Returns null when LANGFUSE_SECRET_KEY is not set — all tracing becomes no-ops.
+  const tracer = VerifyTracer.create(websiteUrl, runId, claims.length);
+  if (tracer) vlog.log(`[Langfuse] Trace started: ${tracer.getTraceUrl()}`);
+
+  // Wallet management — one ephemeral wallet per verifyClaims() call.
+  // Generated and funded at the start, reclaimed in fire-and-forget runCleanup().
+  // null = wallet not created (either not configured or funding failed).
+  let walletSession: WalletSession | null = null;
+  // Balance snapshot taken right after wallet funding — the clean starting point
+  // for drain detection. null when wallet is not funded or snapshot failed.
+  let initialSnapshot: BalanceSnapshot | null = null;
 
   try {
     // Validate URL
@@ -1679,6 +2196,7 @@ export async function verifyClaims(
         ),
         metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
         error: 'Invalid URL scheme — only http/https allowed',
+        walletAvailable: false, // No wallet created for invalid URL
       };
     }
 
@@ -1686,57 +2204,495 @@ export async function verifyClaims(
     // Pages are created per-claim via context.newPage(). The shared context
     // means cookies/localStorage are shared — important for future wallet login.
     console.log(`[Verify-v3] Starting verification for ${websiteUrl} with ${claims.length} claims`);
-    const tBrowser = Date.now();
-    browserContext = await getContext();
-    vlog.log(`Browser context ready (${Date.now() - tBrowser}ms)`);
+    // Replace ad-hoc Date.now() timing with withTiming for consistent instrumentation.
+    // Console logs: "[Timing] browser_context: 320ms" | No SSE label (internal-only stage).
+    browserContext = await withTiming('browser_context', async () => getContext());
+    // Register context-level resource blocking BEFORE any pages are created.
+    // This ensures both the preflight page and all claim pages automatically
+    // inherit the blocking rules (fonts, media, analytics scripts).
+    await setupRouteBlocking(browserContext);
+    vlog.log(`Browser context ready (resource blocking active)`);
+
+    // ============================================
+    // PARALLEL SETUP: Wallet funding + Preflight (PARA-01)
+    // ============================================
+    // Wallet funding and browser preflight are INDEPENDENT operations — neither
+    // depends on the other's result. Running them concurrently via Promise.allSettled
+    // means total setup time = max(wallet, preflight), NOT wallet + preflight.
+    //
+    // WHY Promise.allSettled (not Promise.all)?
+    // - Wallet failure is GRACEFUL — scan continues without wallet (degraded mode)
+    // - Preflight failure is FATAL — scan cannot proceed without site analysis
+    // - Promise.all would abort BOTH if either rejects. allSettled lets us inspect
+    //   each result independently: wallet rejection → degrade, preflight rejection → throw.
+    //
+    // Timing: the parallel setup block bookends capture the TOTAL wall-clock time
+    // for both branches running concurrently. Individual branch durations are
+    // captured inside each branch via withTiming.
+
+    // ---- Conditional funding decision (Phase 12) ----
+    // Analyze claim sub-lanes to decide whether upfront funding is needed.
+    // If ALL claims are connect-only (wallet-connect but NOT wallet-transact),
+    // we skip the funding round-trip entirely and save 2-5 seconds. The wallet
+    // mock is still injected with an unfunded session (connect() works, signAndSend fails).
+    // If at least one claim has wallet-transact, we fund upfront (existing behavior).
+    const needsUpfrontFunding =
+      WALLET_ENABLED && initialClaimTypesByIndex.some((lanes) => lanes.includes('wallet-transact'));
+
+    // Track which branch finishes first so we can show "waiting for..." log messages.
+    // When one branch completes before the other, the user sees a log indicating
+    // which operation is still in progress — improves perceived responsiveness.
+    let walletDone = false;
+    let preflightDone = false;
+
+    // Bookend for the total parallel setup duration
+    const parallelSetupStart = performance.now();
+
+    // ---- Wallet branch (full funding): fund ephemeral wallet (runs concurrently with preflight) ----
+    // Only runs when at least one claim has wallet-transact lanes (needsUpfrontFunding=true).
+    // Returns { fundedSession, snapshot } on success, null if wallet not enabled.
+    // Rejected promise = funding failed (allSettled captures the rejection reason).
+    const walletBranch = async (): Promise<{ fundedSession: WalletSession; snapshot: BalanceSnapshot } | null> => {
+      // If wallet infrastructure is not configured, skip immediately.
+      // This branch resolves to null — the other branch runs unimpeded.
+      if (!WALLET_ENABLED) {
+        vlog.log('[Wallet] Wallet infrastructure not configured — skipping');
+        walletDone = true;
+        return null;
+      }
+
+      // Wrap the entire wallet setup pipeline in withTiming('wallet_funding') with a 15s timeout.
+      // This covers: generateSessionWallet + persistSession + fundSessionWallet +
+      // injectWalletProvider + takeBalanceSnapshot. If the timeout fires, the AbortController
+      // triggers and the error propagates as a rejection (allSettled captures it).
+      // Console logs: "[Timing] wallet_funding: 1.2s" | SSE: "Wallet funded (1.2s)"
+      try {
+        const walletResult = await withTiming(
+          'wallet_funding',
+          async () => {
+            // Step 1: Generate a fresh Ed25519 keypair for this scan
+            const session = await generateSessionWallet(runId);
+            vlog.log(`[Wallet] Session wallet generated: ${session.sessionAddress}`);
+
+            // Step 2: Persist to recovery file BEFORE funding.
+            // This way, if the process crashes during or after funding, the next startup
+            // will find this entry and reclaim the SOL. We need to export the raw keypair
+            // bytes and encode them as base58 for safe JSON storage.
+            const funderSigner = await getFunderSigner();
+
+            // Get the 32-byte private key seed from the WalletSession.
+            // seedBytes was stored during generateSessionWallet() because @solana/kit's
+            // createKeyPairSignerFromBytes() creates CryptoKeys with extractable=false,
+            // so we can't re-export the private key later via crypto.subtle.exportKey().
+            // The public key bytes are derived from the signer's address via getBase58Encoder().
+            const rawPrivateKey = session.seedBytes;
+            const rawPublicKeyBuffer = await crypto.subtle.exportKey('raw', session.signer.keyPair.publicKey);
+            const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
+
+            // Combine into the 64-byte format (32 private + 32 public) that Phantom exports.
+            // This is the same format expected by createKeyPairFromBytes() during recovery.
+            const fullKeypairBytes = new Uint8Array(64);
+            fullKeypairBytes.set(rawPrivateKey, 0); // First 32 bytes: private key
+            fullKeypairBytes.set(rawPublicKey, 32); // Last 32 bytes: public key
+
+            // Encode the 64-byte keypair as a base58 string for JSON storage.
+            // getBase58Decoder().decode(bytes) converts raw bytes to a base58 text string.
+            const secretKeyBase58 = getBase58Decoder().decode(fullKeypairBytes);
+
+            // Write the recovery entry to disk (atomic write — crash-safe)
+            persistSession({
+              sessionAddress: session.sessionAddress,
+              funderAddress: funderSigner.address,
+              secretKeyBase58,
+              createdAt: session.createdAt,
+              scanId: runId,
+            });
+
+            // Step 3: Fund the session wallet with 0.1 SOL from the funder
+            const fundedSession = await fundSessionWallet(session);
+            vlog.log(`[Wallet] Session wallet funded: ${fundedSession.sessionAddress}`);
+
+            // Step 4: Inject the Phantom mock provider into the browser context.
+            // This calls context.addInitScript() with the assembled script containing:
+            //   - The session keypair config (seed + publicKey)
+            //   - Vendored tweetnacl for Ed25519 signing
+            //   - The PhantomProvider IIFE that installs window.solana
+            // The script runs before any page scripts and re-runs on every navigation,
+            // so the mock wallet is always available when the Investigator visits sites.
+            await injectWalletProvider(browserContext!, fundedSession);
+            vlog.log(`[Wallet] Phantom mock injected into browser context`);
+
+            // Take initial balance snapshot immediately after funding — the clean starting point.
+            // This is the baseline for drain detection: any unexpected decrease beyond
+            // approved transactions + tolerance buffer will trigger a drain alert.
+            const snapshot = await takeBalanceSnapshot(fundedSession.sessionAddress);
+            vlog.log(
+              `[Wallet] Initial balance snapshot: ${Number(snapshot.solLamports)} lamports SOL, ` +
+                `${snapshot.tokenBalances.size} token accounts`,
+            );
+
+            // Return both the funded session and the snapshot so the caller can assign them
+            return { fundedSession, snapshot };
+          },
+          { sendLog: sseLog, sseLabel: 'Wallet funded', timeoutMs: 15_000 },
+        );
+
+        // Mark wallet branch as done and log "waiting" if preflight is still running.
+        // Per-operation timing is visible via the withTiming wrapper above (SSE label).
+        walletDone = true;
+        if (!preflightDone) {
+          vlog.human(`Wallet funded, waiting for preflight...`);
+        }
+        return walletResult;
+      } catch (err: any) {
+        // Mark wallet branch as done even on failure — prevents stale "waiting" messages.
+        walletDone = true;
+        // Rethrow so allSettled captures the rejection reason.
+        // The main code inspects the 'rejected' status to log a warning and degrade.
+        throw err;
+      }
+    };
+
+    // ---- Wallet connect-only branch (Phase 12): generate keypair + inject mock without funding ----
+    // Runs when WALLET_ENABLED is true but all claims are connect-only (no wallet-transact).
+    // Generates a session keypair and injects the Phantom mock with an UNFUNDED session.
+    // The mock responds to connect() calls (returns the public key) but signAndSendTransaction
+    // will fail — that's expected since no on-chain claims were detected.
+    // This is fast (~100ms) so it runs in the same parallel slot as the full wallet branch.
+    const walletConnectOnlyBranch = async (): Promise<{ unfundedSession: WalletSession } | null> => {
+      if (!WALLET_ENABLED) {
+        vlog.log('[Wallet] Wallet infrastructure not configured — skipping');
+        walletDone = true;
+        return null;
+      }
+
+      try {
+        // Step 1: Generate a fresh Ed25519 keypair for this scan
+        const session = await generateSessionWallet(runId);
+        vlog.log(`[Wallet] Session wallet generated (connect-only): ${session.sessionAddress}`);
+
+        // Step 2: Inject the Phantom mock provider into the browser context.
+        // The mock only needs the keypair to respond to connect() calls.
+        // No funding, no persistence, no balance snapshot needed.
+        await injectWalletProvider(browserContext!, session);
+        vlog.log(`[Wallet] Phantom mock injected into browser context (unfunded — connect-only)`);
+
+        // Log the funding skip to the user — this is the key optimization message
+        vlog.human('No on-chain claims detected -- skipping wallet funding');
+
+        walletDone = true;
+        return { unfundedSession: session };
+      } catch (err: any) {
+        walletDone = true;
+        // Connect-only branch failure is non-fatal — wallet just won't be available.
+        vlog.log(`[Wallet] Connect-only setup failed: ${err.message}`);
+        throw err;
+      }
+    };
+
+    // ---- Preflight branch: run site reconnaissance (runs concurrently with wallet) ----
+    // Returns the PreflightReport. Rejection = fatal (will be rethrown after allSettled).
+    const preflightBranch = async (): Promise<PreflightReport> => {
+      // Log section headers for the preflight branch
+      vlog.section('PREFLIGHT (hoisted)');
+      vlog.humanSection('RUN START');
+      vlog.human(`Website: ${parsed.href}`);
+      vlog.human(`Claims: ${claims.length}`);
+      vlog.human('Preflight started.');
+
+      // Resource blocking is already active at the context level via setupRouteBlocking()
+      // registered after getContext() — no per-page route handler needed here.
+      const preflightPage = await browserContext!.newPage();
+
+      // Dismiss JS dialogs on the preflight page (alert/confirm/prompt)
+      preflightPage.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
+
+      vlog.log(`Navigating to base URL: ${parsed.href}`);
+      await preflightPage.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+
+      // Inject animation freeze CSS for stable preflight screenshots
+      await preflightPage.addStyleTag({
+        content: `\
+*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }`,
+      });
+      await preflightPage.waitForTimeout(300);
+
+      // Wrap the preflight analysis in withTiming('preflight') to measure how long
+      // page reconnaissance takes (aria snapshot, tech detection, link extraction).
+      // Console logs: "[Timing] preflight: 3.1s" | SSE: "Preflight complete (3.1s)"
+      const preflightResult = await withTiming(
+        'preflight',
+        async () => runPreflight(preflightPage, parsed.href, vlog),
+        { sendLog: sseLog, sseLabel: 'Preflight complete' },
+      );
+
+      vlog.human(
+        `Preflight summary: cloudflare=${preflightResult.cloudflare}, ` +
+          `links=${preflightResult.navLinks.length}, endpoints=${preflightResult.knownEndpoints.length}`,
+      );
+
+      // Close the preflight page — no longer needed. Claim pages navigate independently.
+      await preflightPage.close();
+      vlog.log('Preflight page closed — claim pages will navigate independently');
+
+      // Mark preflight branch as done and log "waiting" if wallet is still running.
+      preflightDone = true;
+      if (!walletDone) {
+        vlog.human(`Preflight complete, waiting for wallet funding...`);
+      }
+      return preflightResult;
+    };
+
+    // ---- Execute wallet + preflight branches concurrently ----
+    // Promise.allSettled waits for BOTH to finish, regardless of rejections.
+    // This is the core of PARA-01 — setup time = max(wallet, preflight).
+    //
+    // Phase 12 conditional funding: choose which wallet branch to run based on
+    // needsUpfrontFunding. If true, run the full walletBranch (generate + fund + inject).
+    // If false but WALLET_ENABLED, run walletConnectOnlyBranch (generate + inject, no funding).
+    // If WALLET_ENABLED is false, walletBranch() returns null immediately.
+    const walletBranchToRun = needsUpfrontFunding ? walletBranch() : walletConnectOnlyBranch();
+    const [walletSettled, preflightSettled] = await Promise.allSettled([walletBranchToRun, preflightBranch()]);
+
+    // Capture total parallel setup duration (both branches combined wall-clock time)
+    stageTimes['parallel_setup'] = Math.round(performance.now() - parallelSetupStart);
+
+    // ---- Process wallet result ----
+    // The wallet branch result type depends on which branch was run:
+    // - walletBranch: fulfilled + non-null = { fundedSession, snapshot } → upfront funding
+    // - walletConnectOnlyBranch: fulfilled + non-null = { unfundedSession } → connect-only
+    // - Either branch: fulfilled + null = wallet not enabled → no action needed
+    // - Either branch: rejected = setup failed → log warning, degrade
+    if (walletSettled.status === 'fulfilled') {
+      if (walletSettled.value !== null) {
+        if (needsUpfrontFunding) {
+          // Full wallet branch succeeded — assign funded session + snapshot
+          const fullResult = walletSettled.value as { fundedSession: WalletSession; snapshot: BalanceSnapshot };
+          walletSession = fullResult.fundedSession;
+          initialSnapshot = fullResult.snapshot;
+          fundingMode = 'upfront';
+        } else {
+          // Connect-only branch succeeded — assign unfunded session (no snapshot, no funding)
+          const connectResult = walletSettled.value as { unfundedSession: WalletSession };
+          walletSession = connectResult.unfundedSession;
+          // fundingMode stays 'skipped' (initialized default)
+        }
+      }
+      // else: wallet not enabled (null return) — walletSession stays null, no warning needed
+    } else {
+      // Wallet setup failed — proceed without wallet (graceful degradation).
+      // Log the failure reason for debugging. The scan continues without
+      // wallet-gated verification capabilities.
+      const failReason = walletSettled.reason?.message || String(walletSettled.reason);
+      if (failReason?.includes('timed out')) {
+        vlog.human('Wallet funding timed out \u2014 continuing without on-chain verification');
+      }
+      vlog.log(
+        `[Wallet] ${needsUpfrontFunding ? 'Funding' : 'Connect-only setup'} ` +
+          `failed — proceeding without wallet: ${failReason}`,
+      );
+      vlog.human('Wallet verification unavailable for this scan.');
+      walletSession = null;
+    }
+    // Capture wallet_funding duration from the parallel setup (best-effort —
+    // individual withTiming inside the branch already logged its own duration)
+    stageTimes['wallet_funding'] = stageTimes['parallel_setup'];
+
+    // ---- Process preflight result ----
+    // Preflight failure is FATAL — the scan cannot proceed without site reconnaissance.
+    // Rethrow the rejection reason so the top-level catch block handles it.
+    if (preflightSettled.status === 'rejected') {
+      throw preflightSettled.reason;
+    }
+    // Preflight succeeded — extract the cached report for all claims to share.
+    const cachedPreflight = preflightSettled.value;
+    // Capture preflight duration in stageTimes (same as parallel_setup since they ran concurrently)
+    stageTimes['preflight'] = stageTimes['parallel_setup'];
+
+    // Build wallet context for tools. null session = tools return "no wallet available".
+    // This context is threaded from verifyClaims → verifySingleClaim → runInvestigatorLoop → executeTool.
+    // Pass the scanned token's mint address so swap_tokens can default to it when the
+    // LLM omits the mint param, and get_wallet_balance can highlight the scanned token.
+    // Initialize backendSpentLamports to 0 — tracks cumulative server-side Jupiter swap spending.
+    const walletContext: WalletToolContext = {
+      session: walletSession,
+      scannedTokenAddress: tokenAddress ?? null,
+      backendSpentLamports: 0, // Tracks cumulative backend-side Jupiter swap spending
+      initialSnapshot, // Balance snapshot taken after funding — used by drain check
+    };
+
+    // ---- On-demand funding callback (Phase 12) ----
+    // When funding was skipped (connect-only claims), tool handlers may discover
+    // mid-scan that on-chain transactions are actually needed (e.g., a dApp requires
+    // a swap or signAndSendTransaction after connecting). This callback lets them
+    // trigger wallet funding on the fly.
+    //
+    // Single-execution guard via cached Promise: if two claims both discover they
+    // need funding simultaneously, only the first call executes the funding pipeline.
+    // The second awaits the same Promise. This prevents double-funding.
+    let onDemandFundingPromise: Promise<boolean> | null = null;
+
+    const fundOnDemand = async (callVlog: VLog): Promise<boolean> => {
+      // Already funded (upfront or previous on-demand call) — return immediately
+      if (walletContext.session?.funded) return true;
+
+      // Single-execution guard: all concurrent callers share one promise
+      if (!onDemandFundingPromise) {
+        onDemandFundingPromise = (async () => {
+          try {
+            fundingMode = 'on-demand';
+            callVlog.human('On-chain transaction needed -- funding wallet now');
+
+            // The session must exist (generated in connect-only branch) but not be funded.
+            // If session is somehow null, on-demand funding cannot proceed.
+            if (!walletContext.session) {
+              callVlog.human('On-demand funding failed -- no wallet session available');
+              console.error('[On-demand funding] No wallet session — cannot fund');
+              return false;
+            }
+
+            // Persist the session before funding (needed for crash recovery).
+            // Export the keypair bytes and encode as base58 for the recovery file.
+            const funderSigner = await getFunderSigner();
+            const rawPrivateKey = walletContext.session.seedBytes;
+            const rawPublicKeyBuffer = await crypto.subtle.exportKey(
+              'raw',
+              walletContext.session.signer.keyPair.publicKey,
+            );
+            const rawPublicKey = new Uint8Array(rawPublicKeyBuffer);
+            const fullKeypairBytes = new Uint8Array(64);
+            fullKeypairBytes.set(rawPrivateKey, 0);
+            fullKeypairBytes.set(rawPublicKey, 32);
+            const secretKeyBase58 = getBase58Decoder().decode(fullKeypairBytes);
+
+            persistSession({
+              sessionAddress: walletContext.session.sessionAddress,
+              funderAddress: funderSigner.address,
+              secretKeyBase58,
+              createdAt: walletContext.session.createdAt,
+              scanId: runId,
+            });
+
+            // Fund the session wallet (same as upfront funding)
+            const fundedSession = await fundSessionWallet(walletContext.session);
+
+            // Update the shared session reference — all claims see this update
+            walletContext.session = fundedSession;
+            walletSession = fundedSession; // Also update the outer scope for cleanup
+
+            // Take initial balance snapshot (needed for drain detection)
+            initialSnapshot = await takeBalanceSnapshot(fundedSession.sessionAddress);
+            walletContext.initialSnapshot = initialSnapshot;
+
+            callVlog.human('Wallet funded -- resuming verification');
+            return true;
+          } catch (err: any) {
+            callVlog.human('On-demand wallet funding failed -- continuing without on-chain verification');
+            console.error('[On-demand funding] Failed:', err);
+            return false;
+          }
+        })();
+      }
+
+      return onDemandFundingPromise;
+    };
+
+    // Attach fundOnDemand to wallet context so tool handlers can trigger it.
+    // Only available when WALLET_ENABLED is true — otherwise tools correctly
+    // report "no wallet available" via the null session check.
+    if (WALLET_ENABLED) {
+      walletContext.fundOnDemand = fundOnDemand;
+    }
 
     const targetHost = parsed.hostname;
 
-    // ---- Hoisted preflight: run once on a temporary page ----
-    // Open a dedicated page for preflight, run it, then close the page.
-    // The preflight result (read-only) is shared across all parallel claims.
-    vlog.section('PREFLIGHT (hoisted)');
-    vlog.humanSection('RUN START');
-    vlog.human(`Website: ${parsed.href}`);
-    vlog.human(`Claims: ${claims.length}`);
-    vlog.human('Preflight started.');
-    const preflightPage = await browserContext.newPage();
+    // ============================================
+    // DEGRADED MODE: Skip wallet-dependent claims when funding failed (PARA-01)
+    // ============================================
+    // When wallet funding was ATTEMPTED but FAILED (WALLET_ENABLED=true, walletSession=null),
+    // claims that require ONLY wallet interaction cannot be verified. We mark them as
+    // skipped immediately with a clear reason, so they don't enter the claim pool.
+    //
+    // Three cases:
+    // 1. ALL claims are wallet-only → abort scan entirely (no useful work possible)
+    // 2. SOME claims are wallet-only → skip those, run the rest in the pool
+    // 3. Mixed claims (wallet-connect/wallet-transact + ui) → run in pool without wallet tools
+    //
+    // "Wallet-only" = claim where ALL lanes are wallet sub-lanes (wallet-connect and/or
+    // wallet-transact), with no other lanes like 'ui' or 'api'.
+    // "Mixed" = claim with wallet sub-lanes AND other lanes (e.g., ['wallet-transact', 'ui']).
+    // Mixed claims still run — the investigator just won't have wallet tools available.
+    const walletFundingAttempted = WALLET_ENABLED;
+    const walletFundingFailed = walletFundingAttempted && walletSession === null;
 
-    // Set up route blocking on the preflight page
-    await preflightPage.route('**/*', (route) => {
-      const type = route.request().resourceType();
-      if (type === 'font' || type === 'media') return route.abort();
-      if (type === 'image') {
-        try {
-          const imgHost = new URL(route.request().url()).hostname;
-          if (!imgHost.includes(targetHost) && !targetHost.includes(imgHost)) return route.abort();
-        } catch {
-          /* keep on parse failure */
+    if (walletFundingFailed) {
+      // Count how many claims are wallet-only (only wallet sub-lanes, no other lanes)
+      const walletOnlyIndices: number[] = [];
+      for (let i = 0; i < claims.length; i++) {
+        const lanes = initialClaimTypesByIndex[i];
+        // A claim is "wallet-only" if every lane is a wallet sub-lane (wallet-connect
+        // or wallet-transact) and there are no other lanes like 'ui' or 'api'.
+        // This means the claim CANNOT be verified without wallet infrastructure.
+        const isWalletOnly =
+          lanes.length > 0 && lanes.every((lane) => lane === 'wallet-connect' || lane === 'wallet-transact');
+        if (isWalletOnly) {
+          walletOnlyIndices.push(i);
         }
       }
-      return route.continue();
-    });
-    preflightPage.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
 
-    vlog.log(`Navigating to base URL: ${parsed.href}`);
-    await preflightPage.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+      if (walletOnlyIndices.length === claims.length) {
+        // ALL claims are wallet-only — abort the scan entirely.
+        // There is no useful verification work we can do without a wallet.
+        vlog.log('[DEGRADED] All claims require wallet (wallet-connect/wallet-transact only) — aborting scan');
+        vlog.human('All claims require on-chain verification. Wallet funding failed — scan cannot proceed.');
+        metrics.recordRun('failed');
+        return {
+          verdicts: claims.map((c) =>
+            mapClaimForFlags({
+              claim: c.claim,
+              status: 'inconclusive' as ClaimStatus,
+              evidence: 'This token requires on-chain verification which is currently unavailable. Try again later.',
+              reasonCode: 'WALLET_UNAVAILABLE' as ClaimReasonCode,
+              confidence: 0.15,
+            }),
+          ),
+          metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
+          walletAvailable: false,
+        };
+      }
 
-    // Inject animation freeze CSS for stable preflight screenshots
-    await preflightPage.addStyleTag({
-      content: `\
-*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }`,
-    });
-    await preflightPage.waitForTimeout(300);
+      if (walletOnlyIndices.length > 0) {
+        // SOME claims are wallet-only — mark them as skipped immediately.
+        // These claims will NOT be sent to the claim pool.
+        vlog.log(`[DEGRADED] Skipping ${walletOnlyIndices.length} wallet-only claims due to funding failure`);
+        for (const idx of walletOnlyIndices) {
+          results[idx] = {
+            claim: claims[idx].claim,
+            status: 'inconclusive' as ClaimStatus,
+            evidence: 'Swap verification skipped \u2014 wallet funding unavailable',
+            reasonCode: 'WALLET_UNAVAILABLE' as ClaimReasonCode,
+            confidence: 0.15,
+          };
+          reasonCodesByIndex[idx] = 'WALLET_UNAVAILABLE' as ClaimReasonCode;
+          evidenceByIndex[idx] = [];
+          vlog.human(`Claim ${idx + 1} skipped: wallet verification unavailable`);
+        }
+      }
 
-    const cachedPreflight = await runPreflight(preflightPage, parsed.href, vlog);
-    vlog.human(
-      `Preflight summary: cloudflare=${cachedPreflight.cloudflare}, ` +
-        `links=${cachedPreflight.navLinks.length}, endpoints=${cachedPreflight.knownEndpoints.length}`,
-    );
-
-    // Close the preflight page — no longer needed. Claim pages navigate independently.
-    await preflightPage.close();
-    vlog.log('Preflight page closed — claim pages will navigate independently');
+      // Log how many mixed claims (wallet sub-lanes + other lanes) will run without wallet tools.
+      // A "mixed" claim has at least one wallet sub-lane AND at least one non-wallet lane.
+      const mixedWalletCount = initialClaimTypesByIndex.filter(
+        (lanes) =>
+          lanes.some((l) => l === 'wallet-connect' || l === 'wallet-transact') &&
+          lanes.some((l) => l !== 'wallet-connect' && l !== 'wallet-transact'),
+      ).length;
+      if (mixedWalletCount > 0) {
+        vlog.log(
+          `[DEGRADED] ${mixedWalletCount} mixed claims will run without wallet tools ` +
+            '(partial verification via non-wallet lanes)',
+        );
+      }
+    }
 
     // If Cloudflare blocks access, mark all claims as inconclusive immediately
     if (cachedPreflight.cloudflare) {
@@ -1754,6 +2710,7 @@ export async function verifyClaims(
           }),
         ),
         metadata: { stepsUsed: 0, totalTimeMs: Date.now() - startTime, runId },
+        walletAvailable: false, // No wallet verification when Cloudflare blocks access
       };
     }
 
@@ -1774,21 +2731,47 @@ export async function verifyClaims(
     // Each claim gets its own browser page, monitors, and isolated state.
     // Launch all claims immediately and let the shared LLM scheduler enforce
     // API throughput (max_inflight + spacing). This avoids late-start claims.
-    const claimConcurrency = Math.max(1, Math.min(claims.length, MAX_CLAIM_CONCURRENCY));
+    //
+    // In degraded mode (wallet funding failed), some claims may have been pre-resolved
+    // as "skipped" above. We filter those out so only actionable claims enter the pool.
+    // The pool results are mapped back to the original claim indices after execution.
+
+    // Build the list of claim indices that need pool execution.
+    // Claims already resolved (e.g., wallet-only skipped in degraded mode) are excluded.
+    const poolClaimIndices: number[] = [];
+    for (let i = 0; i < claims.length; i++) {
+      // If results[i] is already set, this claim was pre-resolved (degraded mode skip)
+      if (!results[i]) {
+        poolClaimIndices.push(i);
+      }
+    }
+
+    const poolClaimCount = poolClaimIndices.length;
+    const claimConcurrency = Math.max(1, Math.min(poolClaimCount, MAX_CLAIM_CONCURRENCY));
     // The pool controls concurrency with
     // staggered launches to avoid simultaneous page loads.
     vlog.section('PARALLEL CLAIM EXECUTION');
     vlog.humanSection('PARALLEL CLAIM EXECUTION');
+    if (poolClaimCount < claims.length) {
+      vlog.human(
+        `Claims entering pool: ${poolClaimCount}/${claims.length} (${claims.length - poolClaimCount} pre-resolved)`,
+      );
+    }
     vlog.human(`Claim concurrency: ${claimConcurrency}`);
     vlog.human(`Claim stagger: ${CLAIM_STAGGER_MS}ms`);
-    if (claimConcurrency < claims.length) {
-      vlog.log(`[PARALLEL_CLAIM_CAP] capping claim concurrency to ${claimConcurrency} for ${claims.length} claims`);
+    if (claimConcurrency < poolClaimCount) {
+      vlog.log(`[PARALLEL_CLAIM_CAP] capping claim concurrency to ${claimConcurrency} for ${poolClaimCount} claims`);
     }
     vlog.log(`\
-Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, stagger=${CLAIM_STAGGER_MS}ms)`);
+Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency}, stagger=${CLAIM_STAGGER_MS}ms)`);
 
+    // Track investigation pool duration for pipeline summary
+    const investigationStart = performance.now();
     poolResults = await runClaimPool(
-      claims.map((claim, i) => async () => {
+      poolClaimIndices.map((originalIndex) => async () => {
+        // Map back to the original claim and its index for logging and type lookup
+        const claim = claims[originalIndex];
+        const i = originalIndex;
         // Create a per-claim logger that auto-prefixes all log/section calls
         // with [C1], [C2], etc. This makes interleaved parallel logs readable.
         const cvlog = new ClaimLogger(vlog, i);
@@ -1813,24 +2796,36 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
           // tradeoff since parallelism saves 100s+ vs the ~3s navigation cost.
           // The ClaimLogger flows through to all downstream functions (investigator,
           // judge, agents) so every log line gets the [CN] prefix automatically.
-          const claimResult = await verifySingleClaim(
-            claimPage,
-            browserContext!,
-            claim,
-            parsed.href,
-            learnings,
-            cvlog,
-            scheduler!,
-            cachedPreflight,
-            CLAIM_TIMEOUT, // Each claim gets the full timeout since they run in parallel
-            claimMonitors,
-            {
-              claimTypes,
-              runId,
-              costGovernor,
-              adapterHints,
-              adapterProbeUrls,
-            },
+          //
+          // Wrap each claim's investigation in withTiming('investigation') to measure
+          // per-claim investigation duration. Console: "[Timing] investigation: 45.3s"
+          // SSE: "Claim N investigated (45.3s)" via the per-claim logger.
+          const claimResult = await withTiming(
+            'investigation',
+            async () =>
+              verifySingleClaim(
+                claimPage,
+                browserContext!,
+                claim,
+                parsed.href,
+                learnings,
+                cvlog,
+                scheduler!,
+                cachedPreflight,
+                CLAIM_TIMEOUT, // Each claim gets the full timeout since they run in parallel
+                claimMonitors,
+                {
+                  claimTypes,
+                  runId,
+                  costGovernor,
+                  adapterHints,
+                  adapterProbeUrls,
+                  tracer, // Langfuse tracer — null when tracing is disabled
+                  claimIndex: i, // 0-based claim index for Langfuse span naming
+                },
+                walletContext, // Thread wallet context so executeTool can access wallet tools
+              ),
+            { sendLog: (msg) => cvlog.human(msg), sseLabel: `Claim ${i + 1} investigated` },
           );
 
           cvlog.log(
@@ -1849,13 +2844,18 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
       }),
       { concurrency: claimConcurrency, staggerMs: CLAIM_STAGGER_MS },
     );
+    // Capture total investigation pool duration (all parallel claims combined wall-clock time)
+    stageTimes['investigation'] = Math.round(performance.now() - investigationStart);
 
     // ---- Process pool results ----
-    // Results are in original claim order (pool preserves indexing).
-    // Failed claims get marked as inconclusive. Learning saves happen
-    // sequentially here to avoid file write race conditions.
-    for (let i = 0; i < poolResults.length; i++) {
-      const poolResult = poolResults[i];
+    // Pool results are in pool order (matching poolClaimIndices), NOT original claim order.
+    // We use poolClaimIndices[j] to map each pool result back to its original claim index.
+    // Claims pre-resolved in degraded mode (wallet-only skips) already have results[i] set.
+    // Learning saves happen sequentially here to avoid file write race conditions.
+    for (let j = 0; j < poolResults.length; j++) {
+      const poolResult = poolResults[j];
+      // Map pool result index back to the original claim index
+      const i = poolClaimIndices[j];
 
       if (!poolResult.ok) {
         // Claim pipeline threw an error.
@@ -1904,10 +2904,10 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
         claimResult.opusAdvisorCalls;
       totalSteps += claimLlmCallsForSteps;
 
-      // Update learning scores for used learnings (async DB writes)
+      // Update learning scores for used learnings
       const success = claimResult.result.status === 'verified';
       for (const learningId of claimResult.usedLearningIds) {
-        await learningsRepo.updateScore(learningId, success);
+        await learningRepo.updateScore(learningId, success);
       }
 
       // Save new learning if Opus helped — deferred to here (post-pool)
@@ -1928,9 +2928,8 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
           .split(/\s+/)
           .filter((w) => w.length > 3 && !['the', 'and', 'for', 'with', 'that', 'this', 'from'].includes(w));
 
-        // Build the learning object — id and created are auto-generated by PostgreSQL.
         const newLearning: Learning = {
-          id: '', // Auto-generated UUID by DB
+          id: randomId(),
           created: new Date().toISOString(),
           score: 1.0,
           site_pattern: claimResult.opusResponse.learning_summary || 'General verification pattern',
@@ -1942,8 +2941,64 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
           times_succeeded: 0,
         };
 
-        await learningsRepo.save(newLearning);
+        await learningRepo.save(newLearning);
         vlog.log(`Saved new learning: "${newLearning.site_pattern}"`);
+      }
+    }
+
+    // ---- Check for drain report from per-claim results (Phase 8) ----
+    // Each claim's investigator loop returns its own drainReport if a drain was detected.
+    // Check all pool results — first drain report wins (they should all be the same wallet).
+    for (let i = 0; i < poolResults.length; i++) {
+      const pr = poolResults[i];
+      if (pr.ok && pr.value.drainReport) {
+        isDrainer = true;
+        verificationDrainReport = pr.value.drainReport;
+        break; // First drain report is sufficient — all come from the same wallet
+      }
+    }
+
+    if (isDrainer && verificationDrainReport) {
+      vlog.log(`[DRAIN] Drain detected! Report: ${JSON.stringify(verificationDrainReport)}`);
+      vlog.human('WARNING: This site drained the investigation wallet!');
+
+      // Per locked decision: confirmed drain = automatic LARP verdict for ALL claims.
+      // Draining is definitive evidence — no Judge deliberation needed.
+      for (let i = 0; i < claims.length; i++) {
+        results[i] = {
+          claim: claims[i].claim,
+          status: 'larp' as ClaimStatus,
+          evidence:
+            `Wallet drained: ${(verificationDrainReport.amountDrainedLamports / 1_000_000_000).toFixed(6)} ` +
+            `SOL unauthorized outflow detected. This site is a confirmed drainer.`,
+          reasonCode: 'NEGATIVE_PROOF',
+          confidence: 0.99,
+        };
+      }
+    }
+
+    // ---- Collect SIWS phishing evidence (Phase 8) ----
+    // Read wallet evidence from the browser and check for SIWS domain mismatches.
+    // This runs regardless of drain detection — phishing signals are useful evidence.
+    if (walletSession?.funded && browserContext) {
+      try {
+        // Get any open page from the context to read evidence
+        const pages = browserContext.pages();
+        if (pages.length > 0) {
+          const siwsSignals = await collectSiwsPhishingEvidence(pages[0]);
+          if (siwsSignals.length > 0) {
+            vlog.log(`[SIWS] Phishing signals detected: ${siwsSignals.length}`);
+            for (const signal of siwsSignals) {
+              vlog.log(`[SIWS] Domain mismatch: SIWS claims "${signal.siwsDomain}" but page is "${signal.pageDomain}"`);
+              vlog.human(
+                `SIWS phishing signal: site "${signal.pageDomain}" requested sign-in as "${signal.siwsDomain}"`,
+              );
+            }
+          }
+        }
+      } catch (err: any) {
+        // SIWS collection failure is non-fatal
+        vlog.log(`[SIWS] Evidence collection failed: ${err.message}`);
       }
     }
   } catch (err: any) {
@@ -1971,8 +3026,15 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
       }
     }
   } finally {
-    // Clean up the entire browser context (closes all remaining pages)
-    if (browserContext) {
+    // ---- Minimal finally block: non-wallet browser context cleanup only ----
+    // Funded wallet cleanup (sellback + reclaim + discard) is handled by the
+    // fire-and-forget runCleanup() call below the try/catch, AFTER the result
+    // is assembled. This ensures the SSE result reaches the user immediately.
+    //
+    // The finally block ONLY handles the error path where no funded wallet exists
+    // (or the wallet branch hasn't been reached yet). In those cases, we just
+    // close the browser context to release Playwright resources.
+    if (!walletSession?.funded && browserContext) {
       await closePage(browserContext);
     }
   }
@@ -2039,6 +3101,57 @@ Launching ${claims.length} claims in parallel (concurrency=${claimConcurrency}, 
   const totalCost = sonnetCost + totalOpusCost;
   const totalMs = Date.now() - startTime;
 
+  // ---- Pipeline timing summary (Phase 10 instrumentation) ----
+  // Print a single-line summary of all tracked stage durations for quick grep-ability.
+  // Only includes stages that actually ran (e.g., wallet_funding only if WALLET_ENABLED).
+  // Format: "[Timing] pipeline_summary: preflight: 3.1s | wallet_funding: 1.2s | ..."
+  if (Object.keys(stageTimes).length > 0) {
+    const summaryParts = Object.entries(stageTimes).map(([name, ms]) => {
+      const formatted = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+      return `${name}: ${formatted}`;
+    });
+    console.log(`[Timing] pipeline_summary: fundingMode=${fundingMode} | ${summaryParts.join(' | ')}`);
+  }
+
+  // ---- SSE timing end summary (Phase 13: VALD-02) ----
+  // Emit per-stage durations as regular log entries to the SSE stream.
+  // These blend into the existing log panel — no distinct visual header.
+  // Only emits if onLog is available (i.e., the SSE stream is still open).
+  // Uses onLog directly (NOT sseLog) because the vlog already has its own
+  // detailed summary in the vlog.section('FINAL RESULTS') block below.
+  if (onLog) {
+    // Ordered list of top-level pipeline stages with human-readable labels.
+    // Stage names match the keys used in the stageTimes accumulator populated
+    // by withTiming() calls throughout the pipeline. Only includes user-visible
+    // stages — cleanup stages (token_sellback, reclaim) run after SSE closes.
+    const STAGE_ORDER: Array<{ key: string; label: string; parallel?: boolean }> = [
+      { key: 'preflight', label: 'Preflight', parallel: true },
+      { key: 'wallet_funding', label: 'Wallet funding', parallel: true },
+      { key: 'investigation', label: 'Investigation' },
+    ];
+
+    // Emit each stage's duration (or "skipped" if it didn't run)
+    for (const { key, label, parallel } of STAGE_ORDER) {
+      // Look up the recorded duration from the stageTimes accumulator
+      const ms = stageTimes[key];
+      if (ms !== undefined) {
+        // Format: "3.1s" for durations >= 1 second, "450ms" for sub-second
+        const formatted = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+        // Parallel stages (preflight + wallet_funding) share wall-clock time
+        // from the Promise.allSettled block, so annotate them accordingly
+        const suffix = parallel ? ' (parallel)' : '';
+        onLog(`${label}: ${formatted}${suffix}`);
+      } else {
+        // Stage was skipped — show "skipped" so users see the full pipeline shape.
+        // Common case: wallet_funding when WALLET_ENABLED=false.
+        onLog(`${label}: skipped`);
+      }
+    }
+
+    // Total scan time — uses the already-computed totalMs from Date.now() - startTime
+    onLog(`Total: ${(totalMs / 1000).toFixed(1)}s`);
+  }
+
   // ---- Final log ----
   vlog.section('FINAL RESULTS');
   vlog.humanSection('RUN RESULT');
@@ -2076,6 +3189,7 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
     vlog.log(`LLM timing: ${timing.calls} calls, avg queue=${timing.avgQueueMs}ms, avg api=${timing.avgApiMs}ms`);
     vlog.human(`LLM timing: calls=${timing.calls}, avgQueue=${timing.avgQueueMs}ms, avgApi=${timing.avgApiMs}ms`);
   }
+  metrics.observeLlmCalls(totalSonnetCalls + totalOpusCalls, results.length);
   metrics.observeCost(totalCost);
   const runStatus = results.some((r) => r.status === 'inconclusive') ? 'partial_error' : 'completed';
   metrics.recordRun(runStatus);
@@ -2090,6 +3204,26 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   });
   vlog.flush();
 
+  // ---- End Langfuse trace with final results ----
+  if (tracer) {
+    tracer.endTrace({
+      totalSteps,
+      totalTimeMs: totalMs,
+      claimCount: results.length,
+      results: results.map((r) => ({
+        claim: r.claim,
+        status: r.status,
+        reasonCode: r.reasonCode,
+        confidence: r.confidence,
+      })),
+      totalCostUsd: totalCost,
+    });
+    // Flush buffered trace events to Langfuse (non-blocking — fire and forget)
+    getLangfuse()
+      ?.flushAsync()
+      .catch(() => {});
+  }
+
   console.log(
     `[Verify-v3] Done: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel), ` +
       `Sonnet: ${totalSonnetCalls} calls $${sonnetCost.toFixed(4)}, ` +
@@ -2097,6 +3231,33 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
       `(unlock=${totalOpusUnlockCalls} fallback=${totalOpusFallbackCalls} advisor=${totalOpusAdvisorCalls}), ` +
       `Total: $${totalCost.toFixed(4)}`,
   );
+
+  // ---- Fire-and-forget cleanup (PARA-02) ----
+  // Send the result to the user IMMEDIATELY. Cleanup (sellback + reclaim + discard)
+  // runs in the background after the return. The SSE connection closes when
+  // sendResult() calls res.end() in the controller — cleanup continues after
+  // the user sees their verification results.
+  //
+  // The `void` prefix signals intentional fire-and-forget to TypeScript and linters.
+  // The `.catch()` ensures no unhandled rejection warnings appear in the console.
+  //
+  // Per locked decision: cleanup is fully silent to users — failures logged
+  // server-side only via console.error. Never surfaced to the frontend.
+  if (walletSession?.funded) {
+    // Capture browserContext reference before nullifying — runCleanup needs it
+    // to close remaining pages. We null the outer variable so the finally block
+    // doesn't also attempt to close it (preventing double-close).
+    const ctxForCleanup = browserContext;
+    browserContext = null; // Prevent finally block from closing (it checks `!walletSession?.funded`)
+    void runCleanup(walletSession, ctxForCleanup, vlog, stageTimes).catch((err) => {
+      console.error('[Cleanup] Unhandled cleanup error:', err);
+    });
+  } else if (browserContext) {
+    // No wallet to clean up — just close browser context in background.
+    // This handles the happy path where wallet was not enabled.
+    void closePage(browserContext).catch(() => {});
+    browserContext = null; // Prevent finally block from double-closing
+  }
 
   return {
     verdicts: results.map((result) => mapClaimForFlags(result)),
@@ -2107,5 +3268,13 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
       llmCalls: totalSonnetCalls + totalOpusCalls,
       runId,
     },
+    // Report whether a funded wallet was available for this verification run.
+    // true = wallet was generated, funded, and available during the scan.
+    // false = wallet infrastructure not configured, or funding failed.
+    walletAvailable: walletSession?.funded ?? false,
+    // Phase 8 drain detection: whether the site drained the investigation wallet.
+    // When true, all claims were overridden to LARP with drainer evidence.
+    isDrainer,
+    drainReport: verificationDrainReport,
   };
 }

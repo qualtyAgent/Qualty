@@ -122,11 +122,19 @@ export async function executeTypeText(
 
     // Fill the field with the provided text (clears existing value first).
     await locator.fill(text, { timeout: 3000 });
-    // Short wait for any onChange handlers or debounced search to fire
+
+    // If submit=true, press Enter to submit the input (chat messages, search, forms).
+    // Uses page.keyboard.press to dispatch a real keyboard event on the focused element.
+    if (toolInput.submit) {
+      await page.keyboard.press('Enter');
+    }
+
+    // Short wait for any onChange/submit handlers or debounced search to fire
     await page.waitForTimeout(500);
 
     const target = ref ? `ref ${ref}` : `field "${field}"`;
-    return { text: `Typed "${text}" into ${target}.`, guidanceRequested: false, updatedSnapshot };
+    const submitSuffix = toolInput.submit ? ' and pressed Enter' : '';
+    return { text: `Typed "${text}" into ${target}${submitSuffix}.`, guidanceRequested: false, updatedSnapshot };
   } catch {
     const tried = [ref && `ref ${ref}`, role && `role: ${role}`, `field: "${field}"`].filter(Boolean).join(', ');
     return {

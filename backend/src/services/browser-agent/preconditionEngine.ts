@@ -98,8 +98,20 @@ export function evaluatePreconditions(input: PreconditionInput): PreconditionSta
   }
 
   if (input.authBlocked) {
-    missing.push(`Authentication required${input.authType ? ` (${input.authType})` : ''}`);
-    return { missing, reasonCode: 'AUTH_REQUIRED' };
+    // If strong execution evidence exists, the auth wall was bypassed despite
+    // the flag. Don't block the Judge — let it evaluate the evidence on merit.
+    // This mirrors the pattern in hasApiAuthRequiredSignal() below.
+    const evidence = input.evidence ?? [];
+    const hasStrongSuccess = evidence.some(
+      (e) =>
+        e.type !== 'negative' &&
+        e.strength === 'strong' &&
+        (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
+    );
+    if (!hasStrongSuccess) {
+      missing.push(`Authentication required${input.authType ? ` (${input.authType})` : ''}`);
+      return { missing, reasonCode: 'AUTH_REQUIRED' };
+    }
   }
 
   if (input.ingressProof?.producerPathBlockedByAuth) {
