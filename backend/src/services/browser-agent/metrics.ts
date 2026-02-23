@@ -336,7 +336,6 @@ export async function renderBrowserAgentPrometheusMetrics(): Promise<string> {
   return metrics.renderPrometheus();
 }
 
-
 export function logStructured(vlog: VLog, event: Record<string, unknown>): void {
   vlog.log(`[JSON] ${JSON.stringify(event)}`);
 }
