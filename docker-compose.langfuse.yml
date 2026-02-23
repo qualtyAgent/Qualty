@@ -1,0 +1,185 @@
+# ============================================
+# docker-compose.langfuse.yml — Langfuse v3 self-hosted stack
+# ============================================
+# Provides LLM agent trace visualization for debugging the browser agent.
+# Start with: docker compose -f docker-compose.langfuse.yml up -d
+# Access UI at: http://localhost:3002
+#
+# After first login, create an API key in Settings → API Keys,
+# then add LANGFUSE_SECRET_KEY, LANGFUSE_PUBLIC_KEY, and LANGFUSE_BASE_URL
+# to backend/.env to enable tracing.
+#
+# Services:
+#   - langfuse-web: Main web UI + API (port 3002)
+#   - langfuse-worker: Background job processor for async event ingestion
+#   - langfuse-postgres: Transactional database (separate from app DB)
+#   - langfuse-clickhouse: OLAP database for traces and observations
+#   - langfuse-redis: In-memory cache and job queue
+#   - langfuse-minio: S3-compatible object storage for event batches
+
+services:
+  langfuse-web:
+    image: docker.io/langfuse/langfuse:3
+    container_name: qualty-langfuse-web
+    restart: unless-stopped
+    ports:
+      - '3002:3000'
+    depends_on:
+      langfuse-postgres:
+        condition: service_healthy
+      langfuse-redis:
+        condition: service_healthy
+      langfuse-clickhouse:
+        condition: service_healthy
+      langfuse-minio:
+        condition: service_started
+    environment:
+      # --- Database ---
+      DATABASE_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
+      DIRECT_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
+      # --- ClickHouse ---
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: langfuse
+      # --- Redis ---
+      REDIS_CONNECTION_STRING: redis://langfuse-redis:6379
+      # --- S3 (MinIO) ---
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse-events
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse-media
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: 'true'
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: 'true'
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      # --- Security (change these in production) ---
+      NEXTAUTH_URL: http://localhost:3002
+      NEXTAUTH_SECRET: qualty-langfuse-dev-secret-change-in-prod
+      SALT: qualty-langfuse-dev-salt-change-in-prod
+      ENCRYPTION_KEY: 30a03defa79a94371bce9bd112de0e433b380f39bc045367849f1dae5135b11e
+      # --- Server ---
+      PORT: '3000'
+      HOSTNAME: 0.0.0.0
+      # --- Telemetry (disable for self-hosted) ---
+      TELEMETRY_ENABLED: 'false'
+      LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: 'true'
+
+  langfuse-worker:
+    image: docker.io/langfuse/langfuse-worker:3
+    container_name: qualty-langfuse-worker
+    restart: unless-stopped
+    depends_on:
+      langfuse-postgres:
+        condition: service_healthy
+      langfuse-redis:
+        condition: service_healthy
+      langfuse-clickhouse:
+        condition: service_healthy
+      langfuse-minio:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
+      DIRECT_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: langfuse
+      REDIS_CONNECTION_STRING: redis://langfuse-redis:6379
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse-events
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse-media
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: 'true'
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: langfuse-secret
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: 'true'
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      SALT: qualty-langfuse-dev-salt-change-in-prod
+      ENCRYPTION_KEY: 30a03defa79a94371bce9bd112de0e433b380f39bc045367849f1dae5135b11e
+      PORT: '3030'
+      HOSTNAME: 0.0.0.0
+      TELEMETRY_ENABLED: 'false'
+      LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: 'true'
+
+  langfuse-postgres:
+    image: docker.io/postgres:17
+    container_name: qualty-langfuse-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: langfuse
+      POSTGRES_DB: langfuse
+    volumes:
+      - langfuse_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U langfuse']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  langfuse-clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:24
+    container_name: qualty-langfuse-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: langfuse
+    volumes:
+      - langfuse_clickhouse_data:/var/lib/clickhouse
+      # Enable built-in Keeper for single-node ReplicatedMergeTree support
+      - ./observability/langfuse/clickhouse-config.xml:/etc/clickhouse-server/config.d/keeper.xml:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'clickhouse-client --password langfuse --query "SELECT 1"']
+      interval: 5s
+      timeout: 10s
+      retries: 10
+
+  langfuse-redis:
+    image: docker.io/redis:7
+    container_name: qualty-langfuse-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  langfuse-minio:
+    image: docker.io/minio/minio
+    container_name: qualty-langfuse-minio
+    restart: unless-stopped
+    entrypoint: >
+      /bin/sh -c "
+      minio server /data --console-address ':9001' &
+      sleep 2;
+      mc alias set local http://localhost:9000 langfuse langfuse-secret;
+      mc mb --ignore-existing local/langfuse-events;
+      mc mb --ignore-existing local/langfuse-media;
+      wait
+      "
+    environment:
+      MINIO_ROOT_USER: langfuse
+      MINIO_ROOT_PASSWORD: langfuse-secret
+    volumes:
+      - langfuse_minio_data:/data
+
+volumes:
+  langfuse_postgres_data:
+  langfuse_clickhouse_data:
+  langfuse_minio_data:
