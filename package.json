@@ -20,6 +20,9 @@
     "lint:fix": "cd frontend && npm run lint:fix && cd ../backend && npm run lint:fix",
     "format": "cd frontend && npm run format && cd ../backend && npm run format",
     "format:check": "cd frontend && npm run format:check && cd ../backend && npm run format:check",
+    "tunnel": "bash scripts/tunnel.sh all",
+    "tunnel:langfuse": "bash scripts/tunnel.sh langfuse",
+    "tunnel:grafana": "bash scripts/tunnel.sh grafana",
     "deploy": "bash scripts/deploy.sh",
     "deploy:backend": "bash scripts/deploy-backend.sh",
     "deploy:frontend": "bash scripts/deploy-frontend.sh"
