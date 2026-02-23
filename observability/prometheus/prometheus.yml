@@ -6,18 +6,18 @@ scrape_configs:
   - job_name: qualty-backend
     metrics_path: /api/v1/metrics
     static_configs:
-      - targets: ['host.docker.internal:3000']
+      - targets: ['backend:3000']
         labels:
-          environment: local
+          environment: production
 
   - job_name: qualty-postgres
     static_configs:
       - targets: ['postgres-exporter:9187']
         labels:
-          environment: local
+          environment: production
 
   - job_name: prometheus
     static_configs:
       - targets: ['prometheus:9090']
         labels:
-          environment: local
+          environment: production
