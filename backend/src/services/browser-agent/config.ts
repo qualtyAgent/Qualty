@@ -110,10 +110,6 @@ export const VERIFY_COST_SOFT_CAP_USD = 0.5;
 // Hard cap: stop remaining non-conclusive claims as untestable.
 export const VERIFY_COST_HARD_CAP_USD = 0.7;
 
-// --- Learning system ---
-// Maximum number of learnings stored in DynamoDB. When full, lowest-scored is replaced.
-export const MAX_LEARNINGS = 50;
-
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();
 
