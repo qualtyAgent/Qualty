@@ -554,6 +554,17 @@ const QualtyBetaContent: React.FC = () => {
 const QualtyTokenContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
+      <div
+        className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/8 px-4 py-3 text-[14px]
+          text-white/86 md:text-[15px]"
+      >
+        <CircleAlert size={16} className="shrink-0 text-white/55" />
+        <p>
+          The <span className="font-semibold text-white">$QUALTY</span> token has not yet launched. Please be aware of
+          scams.
+        </p>
+      </div>
+
       <p>
         Funds collected through <span className="font-semibold text-white">$QUALTY</span> token-based flows supports
         platform usage as Qualty scales.
