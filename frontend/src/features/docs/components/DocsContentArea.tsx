@@ -68,24 +68,28 @@ interface WhatIsQualtyContentProps {
 const WhatIsQualtyContent: React.FC<WhatIsQualtyContentProps> = ({ onNavigate }) => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
-      <p>Qualty is the browser-native verification and QA agent for crypto utility products.</p>
-
       <p>
-        Qualty converts public claims into testable objectives, runs live functional checks across real product
-        surfaces, and returns evidence-backed reports showing what works and what fails.
+        Qualty is a browser-native verification and Quality Assurance (QA) agent for utility products on the
+        blockchain.
       </p>
 
       <p>
-        For users and traders, this means fast verification instead of taking a gamble, with risky wallet and flow
-        interactions tested for you.
+        Qualty extracts public claims and converts them into testable objectives, runs live functional checks across
+        real product surfaces, and returns evidence-backed reports showing what works and what fails.
       </p>
 
       <p>
-        For developer teams, it means production-grade QA: continuously validating critical flows, catching regressions
-        earlier, and getting clear, reproducible evidence when something breaks.
+        For users and traders, Qualty offers fast and safe verification of product utility, where an
+        empirically-generated QA score can assist your trading strategy and remove risks associated with manual
+        research.
       </p>
 
-      <p>Explore our full Documentation to learn more about how Qualty works</p>
+      <p>
+        For developers, Qualty provides production-grade QA: continuously validating critical flows, getting clear,
+        reproducible evidence in the case of system outages and minimizing time-to-detection.
+      </p>
+
+      <p>Explore our full Documentation to find out more about how Qualty works</p>
 
       <div className="grid gap-3 pt-1 md:grid-cols-3">
         {WHAT_IS_QUALTY_JUMPS.map((jump) => (
@@ -104,7 +108,7 @@ const VerificationContent: React.FC = () => {
         <br />
         <br />
         Paste the token&apos;s <span className="font-semibold text-white">contract address (CA)</span> into the input
-        field, and the scan starts automatically.
+        field, and the scan begins automatically.
       </p>
 
       <div
@@ -113,17 +117,19 @@ const VerificationContent: React.FC = () => {
       >
         <CircleAlert size={16} className="shrink-0 text-white/55" />
         <p>
-          During beta, Qualty currently supports <span className="font-semibold text-white">Solana tokens only.</span>
+          While in beta, Qualty only supports <span className="font-semibold text-white">Solana tokens.</span>
         </p>
       </div>
 
-      <p>Qualty then runs two simple steps in the background:</p>
+      <p>Qualty then carries out two main tasks in the background:</p>
 
       <ol className="list-decimal space-y-2 pl-6 marker:text-white/65">
-        <li>It reads public Social Media profiles and turns utility statements into testable claims.</li>
         <li>
-          It runs the Qualty browser agent against the project&apos;s website to check if those claims actually hold in
-          production.
+          It scans public Social Media profiles and turns marketing claims about product utility into testable claims.
+        </li>
+        <li>
+          It deploys the Qualty browser agent to interact with the project&apos;s website and empirically test whether
+          expectations set by marketing claims are met in production.
         </li>
       </ol>
 
@@ -136,11 +142,14 @@ const ResultsContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
-        Every verification run returns a structured <span className="font-semibold text-white">report</span>, built to
-        be fast to scan and easy to audit.
-        <br />
-        Instead of a single score, Qualty gives you claim-by-claim outcomes with evidence, so you can see exactly what
-        was checked and why each conclusion was reached.
+        Every verification run returns a structured <span className="font-semibold text-white">report</span>, optimized
+        for legibility and ease of auditing.
+      </p>
+
+      <p>
+        Together with an overall <span className="font-semibold text-white">QA score</span>, Qualty produces a list of
+        claim-by-claim outcomes with gathered evidence, so you can see exactly what was checked and why each conclusion
+        was reached.
       </p>
 
       <div className="h-px w-full bg-white/14" />
@@ -155,12 +164,12 @@ const ResultsContent: React.FC = () => {
           direct observable behavior.
         </p>
         <p>
-          <span className="font-semibold text-white">Larp (Disproved)</span> - The claim did not hold up during live
-          testing, or observed behavior clearly contradicted the promise.
+          <span className="font-semibold text-white">Larp (Disproven)</span> - The claim was found to be false during
+          live testing, or observed behavior clearly contradicted what was marketed for the public.
         </p>
         <p>
           <span className="font-semibold text-white">Untestable</span> - The claim could not be fairly tested due to
-          missing prerequisites (for example gated access or restricted flows).
+          missing prerequisites (gated access or restricted flows, for example).
         </p>
         <p>
           <span className="font-semibold text-white">Site Not Functioning</span> - The target website was broken or
@@ -183,8 +192,7 @@ const ResultsContent: React.FC = () => {
         <li>The site is flagged as a confirmed drainer.</li>
         <li>
           Related claims are automatically marked as failed{" "}
-          <span className="font-semibold text-white">(Larp/Disproved)</span> because wallet-draining behavior is
-          definitive negative proof.
+          <span className="font-semibold text-white">(Larp/Disproven)</span>.
         </li>
       </ul>
 
@@ -194,7 +202,10 @@ const ResultsContent: React.FC = () => {
         What the Evidence Means
       </h2>
 
-      <p>For each claim, evidence explains the verdict context. Depending on the claim type, this can include:</p>
+      <p>
+        For each claim, evidence explains the context of the final verdict. Depending on the claim type, this can
+        include:
+      </p>
 
       <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
         <li>Visible feature behavior on the live UI</li>
@@ -204,8 +215,8 @@ const ResultsContent: React.FC = () => {
       </ul>
 
       <p>
-        This makes the report actionable for both traders and builders: you do not just see a label, you see the
-        reasoning behind it.
+        The final report is therefore an actionable list for both traders and developers, which can be manually verified
+        and improved upon.
       </p>
     </div>
   );
@@ -217,20 +228,20 @@ const AccuracyContent: React.FC = () => {
       <p>Qualty stores completed verification reports in our database.</p>
 
       <p>
-        If a token has already been verified, we fetch the latest stored report and show it instantly, so you don&apos;t
-        have to wait for a full new run every time.
+        If a token has already been verified, Qualty fetches the latest stored report and presents it instantly so that a
+        new run is not required for the same CA every time.
       </p>
 
       <p>
-        If you believe the report is outdated, you can use{" "}
-        <span className="font-semibold text-white">Force Reverify</span> to trigger a fresh verification pass against
-        the project and get an updated report.
+        If you believe the report is outdated, using the{" "}
+        <span className="font-semibold text-white">Force Reverify</span> feature will trigger a fresh verification pass
+        for the project and produce an updated report.
       </p>
 
       <div className="h-px w-full bg-white/14" />
 
       <p>
-        If you disagree with extracted claims or final outcomes, you&apos;ll be able to use a{" "}
+        If you disagree with extracted claims or final outcomes, you&apos;ll be able to use the{" "}
         <span className="font-semibold text-white">Report</span> button.
       </p>
 
@@ -239,11 +250,10 @@ const AccuracyContent: React.FC = () => {
       <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
         <li>project developers who see incorrect interpretation,</li>
         <li>active users who believe a result is wrong,</li>
-        <li>teams that want a second-pass review.</li>
       </ul>
 
       <p>
-        Reported items are reviewed by the Qualty team and fed back into our learnings loop to strengthen claim
+        Reported items are reviewed by the Qualty team and fed back into our Learnings loop to strengthen claim
         interpretation, verdict quality, and overall agent performance over time.
       </p>
     </div>
@@ -253,10 +263,8 @@ const AccuracyContent: React.FC = () => {
 const ClaimsExtractionContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
-      <p>Claims extraction is a structured LLM pipeline, not keyword scraping.</p>
-
       <p>
-        Qualty first identifies the project’s public X account, collects profile and tweet data, and builds a clean
+        Qualty first identifies the project&apos;s public X account, collects profile and tweet data, and builds a clean
         dataset for analysis. Tweets are fetched in parallel with fallback paths to improve reliability. The data then
         goes through consistent preprocessing, including stable ordering, removal of empty posts, and deduplication of
         repeated text to reduce noise and ensure consistent results between runs.
@@ -265,8 +273,8 @@ const ClaimsExtractionContent: React.FC = () => {
       <div className="h-px w-full bg-white/14" />
 
       <p>
-        This dataset is sent to a dedicated claim-extraction agent with strict output rules. The agent extracts only
-        live utility claims and defines clear pass conditions for verification. The process enforces several
+        This dataset is sent to a dedicated claim extraction agent with strict output rules. The agent extracts only
+        actionable utility claims and defines clear pass conditions for verification. The process enforces several
         constraints:
       </p>
 
@@ -298,8 +306,8 @@ const BrowserAgentContent: React.FC = () => {
       <p>The Browser Agent is Qualty&apos;s core execution engine.</p>
 
       <p>
-        It uses a real browser session to test whether a project&apos;s claimed utility actually works in live
-        conditions.
+        It uses a live browser session to test whether a project&apos;s claimed utility matches the available
+        functionality.
       </p>
 
       <div
@@ -308,16 +316,14 @@ const BrowserAgentContent: React.FC = () => {
       >
         <CircleAlert size={16} className="mt-0.5 shrink-0 text-white/55" />
         <p>
-          Every other &quot;token analyzer&quot; reads metadata and runs sentiment. Qualty visits the website, clicks
-          the buttons, hits the APIs, and tells you if the thing actually works.
+          Unlike other &quot;token analyzers&quot; reading metadata and running sentiment, Qualty visits the website,
+          clicks the buttons, hits the APIs, and tells you if the platform actually works.
         </p>
       </div>
 
       <div className="h-px w-full bg-white/14" />
 
-      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">
-        What it does in practice:
-      </h2>
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">How it functions:</h2>
 
       <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
         <li>
@@ -328,8 +334,8 @@ const BrowserAgentContent: React.FC = () => {
         <li>
           <span className="font-semibold text-white">Runs a fast preflight check</span>
           <br />
-          It maps the main surface area first, detects common blockers (gates, broken routes, popups), and identifies
-          where each claim should be tested.
+          It maps the main project surface area first, detects common blockers (gates, broken routes, popups), and
+          identifies where each claim should be tested.
         </li>
         <li>
           <span className="font-semibold text-white">Executes claim-by-claim investigation</span>
@@ -366,11 +372,13 @@ const BrowserAgentContent: React.FC = () => {
       <div className="h-px w-full bg-white/14" />
 
       <p>
-        The key point is that this is <span className="font-semibold text-white">execution-based verification</span>,
-        not content scoring.
-        <br />
-        Qualty validates utility through live interaction and observable system response, which is why the final output
-        is an evidence-backed receipt rather than a narrative rating.
+        Importantly, Qualty empirically tests the project and delivers{" "}
+        <span className="font-semibold text-white">execution-based verification</span>.
+      </p>
+
+      <p>
+        Utility is validated through live interaction and an observable system response, which is why the final output is
+        an evidence-backed report, not a narrative rating.
       </p>
     </div>
   );
@@ -380,8 +388,8 @@ const LearningsContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
-        Qualty uses a <span className="font-semibold text-white">multi-modal verification loop</span> where different
-        signals cross-check each other instead of relying on one source.
+        Qualty uses a <span className="font-semibold text-white">multi-modal verification loop</span> where multiple
+        signals are used in concert to cross-check utility, enhancing the confidence and reliability of the output.
       </p>
 
       <p>During analysis, the system combines:</p>
@@ -394,21 +402,23 @@ const LearningsContent: React.FC = () => {
       </ul>
 
       <p>
-        These modalities &ldquo;help each other&rdquo; by resolving ambiguity.
+        These modalities are taken together when performing the final evaluation, resolving ambiguity and assuring the
+        claims are verified at multiple layers.
         <br />
         For example, UI-only success is not treated as proof unless behavior and outcome signals support it.
       </p>
 
       <p>
         After each run, Qualty stores <span className="font-semibold text-white">structured learnings</span> from
-        decisive outcomes (especially clear verified or disproved cases): what obstacle appeared, what strategy worked,
-        and what evidence pattern was reliable. On future runs, the agent retrieves relevant patterns to prioritize
-        better actions earlier, reduce wasted steps, and lower inconclusive outcomes.
+        decisive outcomes (especially clear &apos;verified&apos; or &apos;disproven&apos; cases): obstacles, strategies
+        used to overcome them, and evidence patterns deemed to be reliable. On subsequent runs, the agent retrieves
+        relevant patterns to prioritize more appropriate actions earlier, reduce wasted steps, and lower inconclusive
+        outcomes.
       </p>
 
       <p>
-        This is not blind memorization. Learnings act as guidance, but every new project is still validated live with
-        fresh evidence before a verdict is assigned.
+        Learnings act as guidance - every new project is still validated live with fresh evidence before a verdict is
+        assigned, while the model gathers &apos;experience&apos; and expands its capabilities every time.
       </p>
     </div>
   );
@@ -418,11 +428,11 @@ const FeaturesContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
-        Qualty&apos;s runtime is more than a web crawler. It combines browser automation with wallet-aware and on-chain
-        verification workflows to test whether features actually work.
+        Qualty&apos;s MO is more than that of a simple web crawler. It combines browser automation with wallet-aware and
+        on-chain verification workflows to test whether features are actually functional.
       </p>
 
-      <p>Below are the capabilities currently available in the MVP.</p>
+      <p>Below are the capabilities available for Beta users.</p>
 
       <div className="h-px w-full bg-white/14" />
 
@@ -442,13 +452,13 @@ const FeaturesContent: React.FC = () => {
       </ul>
 
       <p>
-        Qualty records balance snapshots before and after interactions. If unauthorized outflows are detected, the run
-        is flagged as a critical safety event.
+        Qualty records balance snapshots before and after interactions. If unauthorized outflows are detected, the run is
+        flagged as a critical safety event.
       </p>
 
       <p>
-        When verification requires it, Qualty can also execute real transactions - including swaps or token acquisition
-        - to access token-gated functionality.
+        When verification requires it, Qualty can also execute real transactions - including swaps or token acquisition -
+        to access token-gated functionality.
       </p>
 
       <div className="h-px w-full bg-white/14" />
@@ -468,22 +478,103 @@ const FeaturesContent: React.FC = () => {
       </ul>
 
       <p>
-        This confirms that actions produced real on-chain effects, preventing false positives where a UI shows success
-        but nothing actually happens on-chain.
+        By accessing on-chain information, Qualty ensures that utility claims promising interactions with the blockchain
+        are truly interacting with it. This detects false-positives - projects where the UI confirms an interaction with
+        the blockchain as complete while no real interaction has occurred.
       </p>
 
       <div className="h-px w-full bg-white/14" />
 
       <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Terminal Access</h2>
 
-      <p>Qualty will include controlled terminal execution for deeper diagnostics and reproducible checks.</p>
-
       <p>
-        Terminal access is used to verify utilities that require running commands - for example CLI tools, install
-        scripts, or developer workflows that cannot be validated through the browser alone.
+        Qualty includes controlled terminal execution as part of its verification runtime, allowing it to test utility
+        that depends on command-line interaction — such as CLI tools, install/setup scripts, developer workflows, bots,
+        and infrastructure integrations. Instead of only confirming that a page describes a tool, Qualty can verify that
+        the tool runs, produces expected outputs, and behaves consistently with the project&apos;s public claims and
+        documentation. This expands verification from &ldquo;the interface exists&rdquo; to &ldquo;the utility works in
+        the way users are expected to use it.&rdquo;
       </p>
 
-      <p>Execution remains restricted, monitored, and auditable to ensure safe verification.</p>
+      <p>
+        To keep this safe and trustworthy, terminal execution is performed in a restricted, monitored, and auditable
+        environment. Runs are bounded, logged, and treated as evidence-generating checks rather than open-ended
+        automation, so results remain reproducible and traceable within the final receipt. For users, this means deeper
+        proof on technically complex projects; for builders, it means developer-facing functionality can be validated in
+        the same evidence-backed framework as browser features, rather than being left untested or judged only by
+        screenshots and marketing copy.
+      </p>
+    </div>
+  );
+};
+
+const QualtyBetaContent: React.FC = () => {
+  return (
+    <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
+      <p>
+        During beta, our focus is maximizing scans, storing receipts, and improving the platform&apos;s learned
+        verification pathways. Each verification run produces structured execution data that is used to fine-tune
+        Qualty&apos;s agents, improve verification accuracy, and strengthen automated decision-making.
+      </p>
+
+      <p>Beta is focused on:</p>
+
+      <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
+        <li>maximizing verification volume to improve reliability</li>
+        <li>collecting and indexing verification receipts</li>
+        <li>fine-tuning verification pathways using real execution data</li>
+      </ul>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <p>
+        As Qualty moves out of beta, access will become authenticated and scan usage will be limited by account type.
+        Users will receive a baseline scan allowance, while{" "}
+        <span className="font-semibold text-white">$QUALTY</span> holders unlock higher scan limits through tiered
+        access, along with early access to new products and platform features.
+      </p>
+
+      <p>Token holders benefit from a more premium platform experience, including:</p>
+
+      <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
+        <li>higher scan limits</li>
+        <li>shorter queue times</li>
+        <li>priority access to new capabilities</li>
+      </ul>
+
+      <p>
+        As the verification model matures, Qualty will expand toward paid, authenticated access for teams, enabling
+        scalable growth. Projects will be able to run continuous verification on their own applications to detect broken
+        features and regressions early, positioning Qualty as automated QA infrastructure for fast-shipping web3 teams.
+      </p>
+    </div>
+  );
+};
+
+const QualtyTokenContent: React.FC = () => {
+  return (
+    <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
+      <p>
+        Funds collected through <span className="font-semibold text-white">$QUALTY</span> token-based flows supports
+        platform usage as Qualty scales.
+      </p>
+
+      <p>
+        On average, Qualty funds approximately <span className="font-semibold text-white">$0.50</span> in costs per
+        verification, covering AI processing, data providers, and supporting services required to analyze projects and
+        generate verification receipts.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <p>
+        Another portion of the funds is allocated to the system wallet. When verification requires transactions, swaps,
+        or other funded wallet interactions to validate a feature, a temporary wallet is created and funded from it for
+        that specific run. After the run completes, unused funds are returned to the master wallet and the temporary
+        wallet is closed. This keeps verification funding isolated per run while maintaining a clean, auditable
+        operational flow.
+      </p>
+
     </div>
   );
 };
@@ -495,7 +586,7 @@ const QualtyMonitorContent: React.FC = () => {
 
       <div className="space-y-3">
         <p>
-          Monitor shifts Qualty from purely on-demand scans to a{" "}
+          Monitor shifts Qualty from on-demand scans to a{" "}
           <span className="font-semibold text-white">scan-ahead</span> model:
         </p>
         <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
@@ -505,7 +596,7 @@ const QualtyMonitorContent: React.FC = () => {
         </ul>
       </div>
 
-      <p>This is what gives users a real edge.</p>
+      <p>This is what gives users the real edge.</p>
 
       <div className="h-px w-full bg-white/14" />
 
@@ -519,9 +610,9 @@ const QualtyMonitorContent: React.FC = () => {
       </div>
 
       <p>
-        Monitor also focuses on keeping data up to date over time. Project claims are re-checked regularly, and records
-        are updated as product behavior changes. This ensures reports stay current and prevents a &ldquo;verified&rdquo;
-        status from becoming outdated.
+        Monitor also focuses on keeping verifications up to date over time. Project claims are re-checked regularly, and
+        records are updated as product behavior changes. This ensures reports stay current and prevents a
+        &ldquo;verified&rdquo; status from becoming outdated.
       </p>
     </div>
   );
@@ -608,6 +699,8 @@ const DOC_CONTENT_COMPONENTS: Record<string, React.FC> = {
   "browser-agent": BrowserAgentContent,
   learnings: LearningsContent,
   features: FeaturesContent,
+  "qualty-beta": QualtyBetaContent,
+  "qualty-token": QualtyTokenContent,
   "qualty-monitor": QualtyMonitorContent,
   "qualty-suite": QualtySuiteContent,
   "quality-assurance": QualityAssuranceContent,

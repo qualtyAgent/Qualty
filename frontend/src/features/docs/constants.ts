@@ -3,6 +3,8 @@ import { DocsNavItem, DocsPageContent } from "./types";
 /** Ordered sidebar navigation items — section headers + page links. */
 export const DOC_NAV: DocsNavItem[] = [
   { id: "what-is-qualty", title: "What is Qualty", slug: "what-is-qualty" },
+  { id: "qualty-beta", title: "Qualty Beta", slug: "qualty-beta" },
+  { id: "qualty-token", title: "$QUALTY", slug: "qualty-token" },
 
   { id: "using-qualty", title: "USING QUALTY", slug: "using-qualty", isHeader: true },
   { id: "verification", title: "Verification", slug: "verification" },
@@ -76,6 +78,20 @@ export const DOC_PAGES: Record<string, DocsPageContent> = {
     id: "features",
     title: "Features",
     description: "",
+    body: "",
+    sections: [],
+  },
+  "qualty-beta": {
+    id: "qualty-beta",
+    title: "Qualty Beta",
+    description: "",
+    body: "",
+    sections: [],
+  },
+  "qualty-token": {
+    id: "qualty-token",
+    title: "$QUALTY",
+    description: "Tokenomics and the $QUALTY token",
     body: "",
     sections: [],
   },

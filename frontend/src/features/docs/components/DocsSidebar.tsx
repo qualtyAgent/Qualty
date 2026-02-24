@@ -79,7 +79,7 @@ export const DocsSidebar: React.FC<DocsSidebarProps> = ({ currentSlug, onNavigat
                         "data-[active=true]:hover:bg-purple-500/16",
                         "active:bg-purple-500/14 active:text-purple-100 data-[active=true]:hover:text-purple-100",
                       ].join(" "),
-                      item.id === "what-is-qualty" && "mb-8",
+                      item.id === "qualty-token" && "mb-8",
                       !isActive && isAvailable && "text-white/56 hover:bg-white/6 hover:text-white/82",
                       !isAvailable && "cursor-not-allowed text-white/28 hover:bg-transparent hover:text-white/28",
                     )}
