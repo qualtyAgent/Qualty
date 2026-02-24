@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Krub:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Sora:wght@400;500;600;700;800&display=swap");
 
 /* ============================================
    index.css — Global styles + Tailwind CSS v4 setup
@@ -22,12 +22,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@font-face {
-  font-family: "Charlie Dotted";
-  src: url("/fonts/charlie_dotted-1.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
+:root {
+  --font-heading: "Sora", "Manrope", "Inter", "Avenir Next", "Segoe UI", sans-serif;
+  --font-body: "Manrope", "Inter", "Avenir Next", "Segoe UI", sans-serif;
+  --font-mono-tech: "JetBrains Mono", "SFMono-Regular", "Menlo", "Consolas", monospace;
 }
 
 .coming-soon-no-scroll {
@@ -44,23 +42,23 @@
 }
 
 .coming-soon-display-font {
-  font-family: "Charlie Dotted", sans-serif;
+  font-family: var(--font-heading);
 }
 
 .landing-space-font {
-  font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: var(--font-heading);
 }
 
 .site-header-font {
-  font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: var(--font-heading);
 }
 
 .site-subheader-font {
-  font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: var(--font-heading);
 }
 
 .site-body-font {
-  font-family: "Krub", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: var(--font-body);
 }
 
 /* ============================================
@@ -69,18 +67,26 @@
    @theme defines CSS custom properties that Tailwind v4 uses to generate
    utility classes. Each --color-* variable creates a full set of utilities.
 
-   For example, defining --color-brand: #7c5cfc creates:
+   For example, defining --color-brand: #9c48e2 creates:
      bg-brand, text-brand, border-brand, ring-brand, etc.
 */
 @theme {
   /* Brand purple — our primary accent color for buttons, links, highlights */
-  --color-brand: #7c5cfc;
+  --color-brand: #9c48e2;
   /* Darker purple — used for button hover states */
-  --color-brand-dark: #6a4ce0;
+  --color-brand-dark: #8836cc;
+
+  /* Override the default purple scale used in existing purple-* utilities
+     so legacy classes still map to the same brand family web-wide. */
+  --color-purple-100: #e9d6f8;
+  --color-purple-200: #d7b4f2;
+  --color-purple-300: #bf88eb;
+  --color-purple-400: #ad66e7;
+  --color-purple-500: #9c48e2;
 
   /* Surface colors — dark theme background layers (darkest → lightest).
      These create a visual hierarchy: page bg → headers → cards → borders */
-  --color-surface-0: #000000; /* Darkest — page background */
+  --color-surface-0: #070707; /* Near-black page background */
   --color-surface-1: #0a0a0a; /* Headers, footers */
   --color-surface-2: #101010; /* Card backgrounds */
   --color-surface-3: #1a1a1a; /* Borders, dividers, input backgrounds */
@@ -228,13 +234,20 @@
   * {
     @apply border-border outline-ring/50;
   }
+
+  html,
   body {
-    @apply bg-background text-foreground;
-    font-family: "Krub", "Avenir Next", "Segoe UI", sans-serif;
+    background-color: #000;
+    color-scheme: dark;
+  }
+
+  body {
+    @apply text-foreground;
+    font-family: var(--font-body);
   }
 
   h1 {
-    font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+    font-family: var(--font-heading);
   }
 
   h2,
@@ -242,6 +255,13 @@
   h4,
   h5,
   h6 {
-    font-family: "Inter", "Krub", "Avenir Next", "Segoe UI", sans-serif;
+    font-family: var(--font-heading);
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono-tech);
   }
 }

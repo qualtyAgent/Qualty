@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { ScrollArea } from "../../../components/ui/scroll-area";
 import type { VerificationPhase } from "../types";
 
 interface VerificationLogPanelProps {
@@ -52,8 +53,8 @@ export const VerificationLogPanel: React.FC<VerificationLogPanelProps> = ({ logs
         )}
       </div>
 
-      {/* Scrollable log area — each line is numbered and monospaced */}
-      <div className="custom-scrollbar max-h-72 overflow-y-auto">
+      {/* Scrollable log area — shadcn ScrollArea for consistent cross-platform scrollbars */}
+      <ScrollArea className="max-h-72">
         {logs.map((line, index) => (
           <div key={index} className="font-mono text-[11px] leading-5 text-gray-500">
             <span className="mr-2 text-gray-600/60 select-none">{String(index + 1).padStart(2, "0")}</span>
@@ -61,7 +62,7 @@ export const VerificationLogPanel: React.FC<VerificationLogPanelProps> = ({ logs
           </div>
         ))}
         <div ref={logEndRef} />
-      </div>
+      </ScrollArea>
     </div>
   );
 };

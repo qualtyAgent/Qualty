@@ -10,7 +10,7 @@ interface DocsContentAreaProps {
   onNavigate: (slug: string) => void;
 }
 
-/** Walks {@link DOC_NAV} to find the section header that owns the given page slug. */
+/** Returns the parent section name (e.g. "USING QUALTY") displayed above the page title as breadcrumb context. */
 const getSectionLabel = (slug: string): string => {
   let activeHeader = "";
 

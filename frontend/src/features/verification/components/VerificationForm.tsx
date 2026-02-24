@@ -14,6 +14,8 @@ interface VerificationFormProps {
   loading: boolean;
   /** Called on submit with the entered address and force-rescan flag. */
   onVerify: (address: string, force: boolean) => void;
+  /** Pre-filled address from URL search params (e.g. when redirected from the landing page). */
+  initialAddress?: string;
 }
 
 /** HTML `id` for the token address input — used by both `<label>` and `<Input>`. */
@@ -21,20 +23,21 @@ const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
 
 /** Maps each pipeline phase to the button label shown during that phase. */
 const BUTTON_LABELS: Record<VerificationPhase, string> = {
-  idle: "Analyse",
-  verifying: "Analysing...",
-  done: "Analyse",
+  idle: "Verify",
+  verifying: "Verifying...",
+  done: "Verify",
 };
 
 /**
- * Landing-style token CA input form.
+ * Token CA input form with force-rescan toggle.
  *
- * Main CTA for the product landing page. Owns its own form state
- * (address, forceRescan) and calls {@link onVerify} when the user submits.
+ * Owns its own form state (address, forceRescan) and calls
+ * {@link onVerify} when the user submits. Accepts an optional
+ * `initialAddress` to pre-fill the input from URL search params.
  */
-export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loading, onVerify }) => {
+export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loading, onVerify, initialAddress }) => {
   // Form owns its own input state — the parent hook only cares about pipeline lifecycle
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(initialAddress ?? "");
   const [forceRescan, setForceRescan] = useState(false);
 
   // On submit, pass the current form values up to the pipeline hook
@@ -45,7 +48,6 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
 
   return (
     <div>
-      {/* Main row: address input + submit button */}
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 md:flex-row">
         <div className="relative flex-1">
           <label htmlFor={TOKEN_ADDRESS_FIELD_ID} className="sr-only">

@@ -25,6 +25,7 @@ const FALLBACK_PAGE_SLUG = "what-is-qualty";
 export const DocsPage: React.FC = () => {
   const [currentSlug, setCurrentSlug] = useState(FALLBACK_PAGE_SLUG);
 
+  // Prevent rubber-band overscroll so the sticky sidebar doesn't bounce on macOS/iOS
   useEffect(() => {
     document.documentElement.classList.add("docs-no-overscroll");
     document.body.classList.add("docs-no-overscroll");

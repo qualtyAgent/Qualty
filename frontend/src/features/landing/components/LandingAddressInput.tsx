@@ -1,0 +1,77 @@
+import { useState, type SubmitEvent } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+
+const MAC_DOT_CLASS = "h-3.5 w-3.5 rounded-full";
+
+/**
+ * Landing page CA input that redirects to `/dashboard` instead of running the pipeline.
+ */
+export const LandingAddressInput: React.FC = () => {
+  const [address, setAddress] = useState("");
+  const navigate = useNavigate();
+
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const trimmed = address.trim();
+    if (!trimmed) return;
+
+    // Auto-start happens on the dashboard page via search params
+    navigate({ to: "/dashboard", search: { address: trimmed } });
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="w-full rounded-2xl border border-white/10 bg-black/90 px-5 pt-3 pb-5 md:px-7 md:pt-3.5 md:pb-7
+        lg:px-8 lg:pt-4 lg:pb-8"
+    >
+      <div className="mb-6 flex items-start justify-between border-b border-white/10 pb-3.5 md:mb-7">
+        <div className="flex items-center gap-2 pt-0.5">
+          <span className={`${MAC_DOT_CLASS} bg-brand`} />
+          <span className={`${MAC_DOT_CLASS} bg-brand/75`} />
+          <span className={`${MAC_DOT_CLASS} bg-brand/50`} />
+        </div>
+        <span className="site-body-font pt-[1px] text-[11px] tracking-[0.2em] text-white/45">qualty_agent</span>
+      </div>
+
+      <div className="space-y-3.5 md:space-y-4">
+        <label
+          htmlFor="intent-input"
+          className="site-body-font block text-xs tracking-[0.2em] text-white/60 uppercase md:text-sm"
+        >
+          Enter token CA
+        </label>
+
+        <Input
+          id="intent-input"
+          type="text"
+          value={address}
+          onChange={(event) => setAddress(event.target.value)}
+          placeholder="e.g., EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+          autoComplete="off"
+          spellCheck={false}
+          inputMode="text"
+          enterKeyHint="search"
+          required
+          className="h-14 rounded-lg border-white/15 bg-black px-4 font-mono text-[15px] text-white shadow-none
+            placeholder:text-white/35 focus:border-white/40 focus-visible:ring-white/25 md:px-5 md:text-base"
+        />
+
+        <Button
+          type="submit"
+          disabled={address.trim().length === 0}
+          className="site-subheader-font h-14 w-full cursor-pointer rounded-lg border border-white bg-white text-base
+            font-semibold tracking-[0.02em] text-black transition duration-200 hover:bg-white/90
+            focus-visible:ring-white/50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Run Verification
+          <ArrowRight className="h-5 w-5" />
+        </Button>
+      </div>
+    </form>
+  );
+};

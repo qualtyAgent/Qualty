@@ -6,12 +6,14 @@ import { SocialIconLink } from "../social/SocialIconLink";
 import { SOCIAL_LINKS } from "../social/socialLinks";
 
 /** Shared Tailwind classes for nav link items. */
-const navItemClass = "site-body-font text-sm tracking-[0.2em] uppercase transition-colors hover:text-purple-300";
+const navItemClass =
+  "site-header-font text-[12px] font-medium tracking-[0.14em] uppercase transition-colors duration-200 " +
+  "hover:text-purple-300";
 
 /** Fixed top navigation bar with logo, section links, social icons, and CTA button. */
 export const SiteTopNav: React.FC = () => {
   return (
-    <nav className="fixed top-0 left-0 z-40 w-full border-b border-white/15 bg-black/95 backdrop-blur">
+    <nav className="fixed top-0 left-0 z-40 w-full border-b border-white/15 bg-black/50 backdrop-blur">
       <div className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-6">
         <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-8 w-auto object-contain" />
 
@@ -42,10 +44,11 @@ export const SiteTopNav: React.FC = () => {
 
           <Button
             asChild
-            className="site-subheader-font h-9 cursor-pointer rounded border border-purple-500 bg-black px-5 text-sm
-              font-bold tracking-[0.2em] text-purple-300 uppercase hover:bg-purple-500 hover:text-white"
+            className="site-header-font h-9 cursor-pointer rounded border border-purple-500 bg-black px-5 text-[12px]
+              font-semibold tracking-[0.12em] text-purple-300 uppercase transition-colors duration-200
+              hover:bg-purple-500 hover:text-white"
           >
-            <Link to="/">Analyse</Link>
+            <Link to="/dashboard">Dashboard</Link>
           </Button>
         </div>
       </div>
