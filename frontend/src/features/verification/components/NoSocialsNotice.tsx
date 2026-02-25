@@ -1,8 +1,9 @@
+import { cn } from "../../../lib/utils";
+
 interface NoSocialsNoticeProps {
   /** Whether the token has a linked Twitter/X account. */
   hasTwitter: boolean;
-  /** Whether the token has a linked Telegram group. */
-  hasTelegram: boolean;
+  className?: string;
 }
 
 /** Inline "broken link" SVG icon — conveys "no connection" without an icon library. */
@@ -28,55 +29,45 @@ const LinkOffIcon: React.FC = () => (
 );
 
 /**
- * "No socials found" display card.
+ * "No X/Twitter account" display card.
  *
  * Shown in place of TwitterClaims when the token has no linked X/Twitter
- * account, or when it has no socials at all. Displays which platforms
- * are missing as pill badges.
+ * account (or no social data could be resolved).
  */
-export const NoSocialsNotice: React.FC<NoSocialsNoticeProps> = ({ hasTwitter, hasTelegram }) => {
-  // Determine which socials are missing so we can tailor the message.
-  // If BOTH are missing, say "no socials". If only Twitter is missing, be specific.
-  const noSocialsAtAll = !hasTwitter && !hasTelegram;
+export const NoSocialsNotice: React.FC<NoSocialsNoticeProps> = ({ hasTwitter, className }) => {
+  const noTwitter = !hasTwitter;
 
   return (
-    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/12 p-6">
+    <div className={cn("mt-3 rounded-lg border border-white/12 bg-[#111111] p-4 font-mono", className)}>
       <div className="flex flex-col items-center text-center">
         {/* Icon container — subtle circular background */}
         <div
-          className="mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-purple-500/35 bg-black"
+          className="mb-2.5 flex h-9 w-9 items-center justify-center rounded-full border border-purple-500/35
+            bg-[#111111]"
         >
           <LinkOffIcon />
         </div>
 
         {/* Heading — what happened */}
-        <h3 className="mb-1 text-sm font-semibold text-white">
-          {noSocialsAtAll ? "No Socials Found" : "No X/Twitter Account"}
+        <h3 className="mb-1 text-xs font-semibold text-white">
+          {noTwitter ? "No X/Twitter Account" : "Social Data Not Available"}
         </h3>
 
         {/* Description — why it matters and what was skipped */}
-        <p className="max-w-sm text-[13px] leading-relaxed text-white/55">
-          {noSocialsAtAll
-            ? "This token has no linked social accounts. Claim extraction and browser verification were skipped."
-            : "This token has no linked X/Twitter account. Claim extraction and browser verification were skipped."}
+        <p className="max-w-sm text-[11px] leading-relaxed text-white/55">
+          {noTwitter
+            ? "This token has no linked X/Twitter account. Claim extraction and browser verification were skipped."
+            : "Social data was unavailable for this token. Claim extraction and browser verification were skipped."}
         </p>
 
-        {/* Missing socials pills — show which specific platforms are absent */}
-        <div className="mt-3 flex gap-2">
-          {!hasTwitter && (
+        {/* Missing socials pill — show X/Twitter absence only */}
+        <div className="mt-2.5 flex gap-2" aria-hidden={!noTwitter}>
+          {noTwitter && (
             <span
-              className="rounded-full border border-purple-500/35 bg-black px-3 py-1 text-[11px] font-medium
+              className="rounded-md border border-purple-500/35 bg-[#111111] px-2.5 py-0.5 text-[10px] font-medium
                 text-purple-300"
             >
               X / Twitter
-            </span>
-          )}
-          {!hasTelegram && (
-            <span
-              className="rounded-full border border-purple-500/35 bg-black px-3 py-1 text-[11px] font-medium
-                text-purple-300"
-            >
-              Telegram
             </span>
           )}
         </div>

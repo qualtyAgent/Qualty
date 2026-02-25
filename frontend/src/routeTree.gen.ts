@@ -9,17 +9,11 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as QueueRouteImport } from './routes/queue'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as VerificationsIndexRouteImport } from './routes/verifications/index'
-import { Route as VerificationsAddressRouteImport } from './routes/verifications/$address'
+import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
+import { Route as DashboardAddressRouteImport } from './routes/dashboard/$address'
 
-const QueueRoute = QueueRouteImport.update({
-  id: '/queue',
-  path: '/queue',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
@@ -30,75 +24,53 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const VerificationsIndexRoute = VerificationsIndexRouteImport.update({
-  id: '/verifications/',
-  path: '/verifications/',
+const DashboardIndexRoute = DashboardIndexRouteImport.update({
+  id: '/dashboard/',
+  path: '/dashboard/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const VerificationsAddressRoute = VerificationsAddressRouteImport.update({
-  id: '/verifications/$address',
-  path: '/verifications/$address',
+const DashboardAddressRoute = DashboardAddressRouteImport.update({
+  id: '/dashboard/$address',
+  path: '/dashboard/$address',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/queue': typeof QueueRoute
-  '/verifications/$address': typeof VerificationsAddressRoute
-  '/verifications/': typeof VerificationsIndexRoute
+  '/dashboard/$address': typeof DashboardAddressRoute
+  '/dashboard/': typeof DashboardIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/queue': typeof QueueRoute
-  '/verifications/$address': typeof VerificationsAddressRoute
-  '/verifications': typeof VerificationsIndexRoute
+  '/dashboard/$address': typeof DashboardAddressRoute
+  '/dashboard': typeof DashboardIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/queue': typeof QueueRoute
-  '/verifications/$address': typeof VerificationsAddressRoute
-  '/verifications/': typeof VerificationsIndexRoute
+  '/dashboard/$address': typeof DashboardAddressRoute
+  '/dashboard/': typeof DashboardIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    | '/'
-    | '/docs'
-    | '/queue'
-    | '/verifications/$address'
-    | '/verifications/'
+  fullPaths: '/' | '/docs' | '/dashboard/$address' | '/dashboard/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/docs' | '/queue' | '/verifications/$address' | '/verifications'
-  id:
-    | '__root__'
-    | '/'
-    | '/docs'
-    | '/queue'
-    | '/verifications/$address'
-    | '/verifications/'
+  to: '/' | '/docs' | '/dashboard/$address' | '/dashboard'
+  id: '__root__' | '/' | '/docs' | '/dashboard/$address' | '/dashboard/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DocsRoute: typeof DocsRoute
-  QueueRoute: typeof QueueRoute
-  VerificationsAddressRoute: typeof VerificationsAddressRoute
-  VerificationsIndexRoute: typeof VerificationsIndexRoute
+  DashboardAddressRoute: typeof DashboardAddressRoute
+  DashboardIndexRoute: typeof DashboardIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/queue': {
-      id: '/queue'
-      path: '/queue'
-      fullPath: '/queue'
-      preLoaderRoute: typeof QueueRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/docs': {
       id: '/docs'
       path: '/docs'
@@ -113,18 +85,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/verifications/': {
-      id: '/verifications/'
-      path: '/verifications'
-      fullPath: '/verifications/'
-      preLoaderRoute: typeof VerificationsIndexRouteImport
+    '/dashboard/': {
+      id: '/dashboard/'
+      path: '/dashboard'
+      fullPath: '/dashboard/'
+      preLoaderRoute: typeof DashboardIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/verifications/$address': {
-      id: '/verifications/$address'
-      path: '/verifications/$address'
-      fullPath: '/verifications/$address'
-      preLoaderRoute: typeof VerificationsAddressRouteImport
+    '/dashboard/$address': {
+      id: '/dashboard/$address'
+      path: '/dashboard/$address'
+      fullPath: '/dashboard/$address'
+      preLoaderRoute: typeof DashboardAddressRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -133,9 +105,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DocsRoute: DocsRoute,
-  QueueRoute: QueueRoute,
-  VerificationsAddressRoute: VerificationsAddressRoute,
-  VerificationsIndexRoute: VerificationsIndexRoute,
+  DashboardAddressRoute: DashboardAddressRoute,
+  DashboardIndexRoute: DashboardIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

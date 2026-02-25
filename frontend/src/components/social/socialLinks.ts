@@ -18,4 +18,10 @@ export const SOCIAL_LINKS: SocialLinkConfig[] = [
     iconSrc: "/icons/x.svg",
     iconClassName: "h-3 w-3",
   },
+  {
+    href: "https://discord.gg/qualty",
+    label: "Discord",
+    iconSrc: "/icons/discord.svg",
+    iconClassName: "h-3.5 w-3.5",
+  },
 ];

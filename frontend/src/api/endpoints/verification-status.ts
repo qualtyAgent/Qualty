@@ -4,7 +4,7 @@ import type { VerificationStatusResponse } from "../types";
 /**
  * Fetches the current verification lifecycle state for a token.
  *
- * The `/verify/:address` page polls this endpoint to decide what to render:
+ * The `/dashboard/:address` page polls this endpoint to decide what to render:
  * - `not_found` → start SSE pipeline
  * - `processing` → show "extraction in progress" notice
  * - `queued` → show token card + claims + job progress

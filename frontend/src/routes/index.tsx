@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { isComingSoonMode } from "../constants/site";
 import { ComingSoonPage } from "../pages/ComingSoonPage";
-import { HomePage } from "../pages/HomePage";
+import { LandingPage } from "../pages/LandingPage";
 
 export const Route = createFileRoute("/")({
-  component: isComingSoonMode ? ComingSoonPage : HomePage,
+  component: isComingSoonMode ? ComingSoonPage : LandingPage,
 });

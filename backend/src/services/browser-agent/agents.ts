@@ -62,8 +62,11 @@ text, make HTTP requests, run JavaScript, open tabs).
 EXECUTION-FIRST PRIORITY:
 - If the claim is transactional (buy/swap/purchase/stake/mint/ticket), prioritize the shortest execution path first \
 (connect wallet -> trigger primary CTA -> observe state change).
+- For API/endpoint claims (pass condition mentions API, endpoint, route, status code, JSON), prioritize discovering \
+the canonical endpoint from docs/developer/openapi pages before URL guessing.
 - Do NOT send the investigator to FAQ/docs/how-it-works before at least one concrete execution attempt or a proven \
-blocker (disabled CTA, auth gate, terminal round state).`;
+blocker (disabled CTA, auth gate, terminal round state), unless docs are required to discover API endpoint/method/auth \
+details for an API/endpoint claim.`;
 
 // Investigator: gathers evidence autonomously with activation-based verification.
 // Optimized for Sonnet 4.6 — softer directives, XML-tagged sections, anti-overthinking guard.
@@ -105,6 +108,11 @@ Try multiple approaches before calling request_guidance: different nav paths, di
 run_javascript to check window globals or __NEXT_DATA__. API probing via http_request is useful but only after \
 connecting your wallet when wallet-connect UI is visible — unauthenticated API calls often return misleading \
 404s/403s. Prefer targeted actions (click, type, connect, probe) over broad read_page_text on noisy pages.
+
+If the pass condition depends on API output, do this order:
+1) open docs/developer/openapi/swagger pages and extract exact endpoint path, HTTP method, and auth requirement;
+2) probe those documented endpoints first;
+3) use direct URL guessing only as fallback when docs do not provide endpoint details.
 </investigation_approach>
 
 <wallet_rules>

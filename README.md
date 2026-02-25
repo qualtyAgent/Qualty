@@ -4,6 +4,11 @@ On-demand larp detector for Solana tokens. Paste a contract address, get a domai
 
 > For architecture details, project structure, code conventions, and technical reference, see [CLAUDE.md](CLAUDE.md).
 
+## Brand Color
+
+- Core purple accent (web-wide): `#9c48e2`
+- Implemented via `frontend/src/index.css` as `--color-brand`
+
 ## How It Works
 
 1. **Paste a contract address** (Solana)

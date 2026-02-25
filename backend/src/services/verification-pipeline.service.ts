@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { ValkeyService } from '../infrastructure/queue/valkey.service';
 import { LogFn } from '../types/common';
+import { VerificationResult } from '../types/verification';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
 import { ClaimService } from './claim.service';
@@ -109,7 +110,9 @@ export class VerificationPipelineService {
       return { status: 'not_found', tokenResult: token, domainCheckResult, twitterResult, claims };
     }
 
-    // All verdicts present → fully completed
+    // All verdicts present → fully completed.
+    // Enrich with best historical verdicts so a previously `verified` claim
+    // isn't overwritten by a later flaky `inconclusive` run.
     if (latestVerification.allClaimsVerified) {
       return {
         status: 'completed',
@@ -117,7 +120,7 @@ export class VerificationPipelineService {
         domainCheckResult,
         twitterResult,
         claims,
-        verificationResult: latestVerification.toVerificationResult(),
+        verificationResult: await this.enrichWithBestVerdicts(latestVerification.toVerificationResult(), address),
         cacheStatus: 'full_cache',
       };
     }
@@ -138,6 +141,24 @@ export class VerificationPipelineService {
     // (e.g. verification row created but enqueueing failed)
     this.logger.warn(`Verification ${latestVerification.id} for ${address} has no jobId and is not complete`);
     return { status: 'not_found', tokenResult: token, domainCheckResult, twitterResult, claims };
+  }
+
+  /**
+   * Swaps the verdicts in a {@link VerificationResult} with the best historical
+   * verdicts for the token. If any previous run returned `verified` for a claim,
+   * that verdict is used instead of the latest run's potentially flaky result.
+   */
+  private async enrichWithBestVerdicts(
+    result: VerificationResult | null,
+    address: string,
+  ): Promise<VerificationResult | null> {
+    if (!result) return null;
+
+    const bestVerdicts = await this.claimService.findBestVerdicts(address);
+    if (bestVerdicts.length > 0) {
+      return { ...result, verdicts: bestVerdicts };
+    }
+    return result;
   }
 
   private async runPipeline(address: string, force: boolean, sendLog: LogFn): Promise<VerificationPipelineResult> {
@@ -161,7 +182,7 @@ export class VerificationPipelineService {
           twitterResult: null,
           verificationResult: null,
           cacheStatus: 'fresh',
-          error: 'Token not found on DexScreener or pump.fun',
+          error: 'Token not found, Only solana tokens are currently accepted',
         };
       }
 
@@ -246,7 +267,7 @@ export class VerificationPipelineService {
           domainCheckResult,
           twitterResult,
           claims,
-          verificationResult: existingVerification.toVerificationResult(),
+          verificationResult: await this.enrichWithBestVerdicts(existingVerification.toVerificationResult(), address),
           cacheStatus: 'full_cache',
         };
       }

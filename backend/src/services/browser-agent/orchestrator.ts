@@ -234,10 +234,17 @@ const EMPTY_UI_STATE_HINT = new RegExp(
 const API_FAILURE_HINT = /\/api\b|http\s*(4\d\d|5\d\d)|\b404\b|\b401\b|\b403\b|\b500\b/i;
 const UNREACHABLE_RETRY_BACKOFF_MS = 1500;
 const UNREACHABLE_RETRY_TIMEOUT_MS = 12000;
+const PROVIDER_OVERLOAD_USER_MESSAGE =
+  'Verification is temporarily unavailable because our service provider is experiencing high demand. ' +
+  'Please try again in a few minutes.';
+
+function isProviderOverloadMessage(message: string): boolean {
+  return /(\b529\b|overloaded[_\s-]?error|temporarily\s+overloaded|service\s+overloaded)/i.test(message);
+}
 
 function getFallbackReasonForError(err: unknown): ClaimReasonCode {
   const message = err instanceof Error ? err.message : String(err);
-  if (/rate|429/i.test(message)) return 'RATE_LIMITED';
+  if (/rate|429/i.test(message) || isProviderOverloadMessage(message)) return 'RATE_LIMITED';
   return 'SYSTEM_ERROR';
 }
 
@@ -489,6 +496,19 @@ async function verifySingleClaim(
       `[INVESTIGATOR_STOP] phase=${phase} reason=${result.stopReason}` +
         (result.stopDetail ? ` detail=${result.stopDetail}` : ''),
     );
+  };
+
+  const maybeFinalizeProviderOverload = (
+    phase: string,
+    result: Awaited<ReturnType<typeof runInvestigatorLoop>>,
+  ): SingleClaimResult | null => {
+    if (result.stopReason !== 'llm_error') return null;
+    if (!result.stopDetail || !isProviderOverloadMessage(result.stopDetail)) return null;
+
+    reasonCode = 'RATE_LIMITED';
+    confidence = confidenceFromEvidence('untestable', evidence);
+    vlog.log(`[PROVIDER_OVERLOAD] phase=${phase} detected upstream 529/overload — returning untestable fallback`);
+    return finalizeClaim('untestable', PROVIDER_OVERLOAD_USER_MESSAGE, reasonCode, confidence, preconditionsMissing);
   };
 
   const buildClaimResult = (
@@ -952,6 +972,8 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
       }
       claimClockStartTime = investigatorResult.claimClockStartTime;
       claimTimedOut = claimTimedOut || investigatorResult.timedOut;
+      const providerOverloadFromInitial = maybeFinalizeProviderOverload('initial', investigatorResult);
+      if (providerOverloadFromInitial) return providerOverloadFromInitial;
 
       // ---- 7. Handle Opus escalation if requested ----
       if (investigatorResult.guidanceRequested) {
@@ -1030,6 +1052,8 @@ Continue your investigation following this guidance.`,
               stats.realtimeConnectionProbes += postOpusResult.stats.realtimeConnectionProbes;
               claimClockStartTime = postOpusResult.claimClockStartTime;
               claimTimedOut = claimTimedOut || postOpusResult.timedOut;
+              const providerOverloadFromPostOpus = maybeFinalizeProviderOverload('post_opus_guidance', postOpusResult);
+              if (providerOverloadFromPostOpus) return providerOverloadFromPostOpus;
               // Capture drain report from post-Opus investigator run (Phase 8)
               if (postOpusResult.drainReport) claimDrainReport = postOpusResult.drainReport;
               investigatorResult = postOpusResult;
@@ -1513,6 +1537,8 @@ Gather additional evidence addressing this feedback.`,
             stats.realtimeConnectionProbes += retryResult.stats.realtimeConnectionProbes;
             claimClockStartTime = retryResult.claimClockStartTime;
             claimTimedOut = claimTimedOut || retryResult.timedOut;
+            const providerOverloadFromRetry = maybeFinalizeProviderOverload('judge_retry', retryResult);
+            if (providerOverloadFromRetry) return providerOverloadFromRetry;
             // Capture drain report from retry run (Phase 8)
             if (retryResult.drainReport) claimDrainReport = retryResult.drainReport;
 
@@ -1612,6 +1638,11 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                     stats.realtimeConnectionProbes += postEscalationResult.stats.realtimeConnectionProbes;
                     claimClockStartTime = postEscalationResult.claimClockStartTime;
                     claimTimedOut = claimTimedOut || postEscalationResult.timedOut;
+                    const providerOverloadFromPostEscalation = maybeFinalizeProviderOverload(
+                      'post_opus_auto_escalation',
+                      postEscalationResult,
+                    );
+                    if (providerOverloadFromPostEscalation) return providerOverloadFromPostEscalation;
                     // Capture drain report from post-escalation run (Phase 8)
                     if (postEscalationResult.drainReport) claimDrainReport = postEscalationResult.drainReport;
                   }
@@ -1757,6 +1788,13 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
         confidence,
         preconditionsMissing,
       );
+    }
+
+    const fallbackErrorMessage = err instanceof Error ? err.message : String(err);
+    if (isProviderOverloadMessage(fallbackErrorMessage)) {
+      reasonCode = 'RATE_LIMITED';
+      confidence = confidenceFromEvidence('untestable', evidence);
+      return finalizeClaim('untestable', PROVIDER_OVERLOAD_USER_MESSAGE, reasonCode, confidence, preconditionsMissing);
     }
 
     reasonCode = getFallbackReasonForError(err);

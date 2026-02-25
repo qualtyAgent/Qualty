@@ -16,6 +16,22 @@ export class ClaimVerdictRepository {
   ) {}
 
   /**
+   * Fetches every verdict ever recorded for a token's claims, across all
+   * verification runs. Results are ordered by `id DESC` (most recent first)
+   * so the first verdict per claim group is the latest one.
+   *
+   * Used by {@link ClaimService.findBestVerdicts} to pick the best historical
+   * verdict per claim (e.g. prefer `verified` over later `inconclusive`).
+   */
+  async findAllForToken(address: string): Promise<ClaimVerdictEntity[]> {
+    return this.repository.find({
+      where: { claim: { token: { address } } },
+      relations: { claim: true },
+      order: { id: 'DESC' },
+    });
+  }
+
+  /**
    * Saves browser agent verdicts for a verification run.
    * Matches each verdict to its claim by claim text, then creates
    * ClaimVerdictEntity rows linking the verdict to both the verification

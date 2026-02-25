@@ -13,9 +13,9 @@ interface JobStatusCardProps {
 /**
  * Job status card — shows queue position or verification progress.
  *
- * Displayed on the `/verify/:address` page while stage 3 (browser
+ * Displayed on the `/dashboard/:address` page while stage 3 (browser
  * verification) is queued or actively running. Styled as a single
- * card with a status badge, progress info, and a link to the queue page.
+ * card with a status badge, progress info, and a link to the queue section.
  */
 export const JobStatusCard: React.FC<JobStatusCardProps> = ({ jobId, job }) => {
   // Derive display values from job data
@@ -25,9 +25,9 @@ export const JobStatusCard: React.FC<JobStatusCardProps> = ({ jobId, job }) => {
   const estimate = job?.estimatedTimeMs;
 
   return (
-    <div className="bg-surface-2 rounded-xl border border-white/6 p-5">
+    <div className="rounded-md border border-purple-500/25 bg-purple-500/6 p-3 font-mono">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {/* Status indicator dot */}
           {isActive ? (
             <span className="relative flex h-2.5 w-2.5">
@@ -41,42 +41,46 @@ export const JobStatusCard: React.FC<JobStatusCardProps> = ({ jobId, job }) => {
           {/* Status text */}
           <div>
             {isActive && progress ? (
-              <span className="text-sm font-medium text-white/90">
+              <span className="font-mono text-xs font-medium text-white/90">
                 Verifying claims {progress.completedClaims}/{progress.totalClaims}
               </span>
             ) : isWaiting && job?.queuePosition ? (
-              <span className="text-sm font-medium text-white/90">Queue position #{job.queuePosition}</span>
+              <span className="font-mono text-xs font-medium text-white/90">Queue position #{job.queuePosition}</span>
             ) : isWaiting ? (
-              <span className="text-sm font-medium text-white/90">Waiting in queue...</span>
+              <span className="font-mono text-xs font-medium text-white/90">Waiting in queue...</span>
             ) : (
-              <span className="text-sm font-medium text-white/90">Processing...</span>
+              <span className="font-mono text-xs font-medium text-white/90">Processing...</span>
             )}
 
             {/* Estimated time */}
             {estimate !== undefined && estimate > 0 && (
-              <span className="ml-2 text-xs text-white/40">~{formatDuration(estimate)}</span>
+              <span className="ml-1.5 font-mono text-xs text-white/40">~{formatDuration(estimate)}</span>
             )}
           </div>
         </div>
 
-        {/* Link to queue page */}
-        <Link to="/queue" className="text-xs text-purple-300/70 transition-colors hover:text-purple-300">
-          View Queue &rarr;
+        {/* Link to dashboard queue section */}
+        <Link
+          to="/dashboard"
+          hash="dashboard-queue"
+          className="font-mono text-xs text-purple-200/80 transition-colors hover:text-purple-200"
+        >
+          Moved to Queue &rarr;
         </Link>
       </div>
 
       {/* Progress bar — only shown when actively processing */}
       {isActive && progress && progress.totalClaims > 0 && (
-        <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-white/10">
+        <div className="mt-2.5 h-1 w-full overflow-hidden rounded-sm bg-white/10">
           <div
-            className="h-full rounded-full bg-purple-500 transition-all duration-500"
+            className="h-full rounded-sm bg-purple-500 transition-all duration-500"
             style={{ width: `${(progress.completedClaims / progress.totalClaims) * 100}%` }}
           />
         </div>
       )}
 
       {/* Job ID for debugging */}
-      <p className="mt-2 font-mono text-[10px] text-white/20">Job {jobId}</p>
+      <p className="mt-2 font-mono text-[10px] text-purple-100/35">Job {jobId}</p>
     </div>
   );
 };

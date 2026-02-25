@@ -3,7 +3,7 @@ import type { QueueJobSummary, QueueStatusResponse } from "../types";
 
 /**
  * Fetches the full queue status — all active, waiting, and recently completed jobs.
- * Used by the `/queue` page and polled every few seconds.
+ * Used by the dashboard queue section and polled every few seconds.
  */
 export const fetchQueueStatus = async (): Promise<QueueStatusResponse> => {
   const { data } = await apiClient.get<QueueStatusResponse>("/queue");

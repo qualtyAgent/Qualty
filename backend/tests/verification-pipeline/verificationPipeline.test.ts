@@ -41,6 +41,7 @@ const createMockClaimService = () =>
     saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
     saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
     findByToken: jest.fn().mockResolvedValue([]),
+    findBestVerdicts: jest.fn().mockResolvedValue([]),
   }) as unknown as jest.Mocked<ClaimService>;
 
 const createMockVerificationService = () =>
@@ -110,7 +111,7 @@ describe('VerificationPipelineService.run()', () => {
 
     const result = await pipeline.run('unknown-address', false, sendLog);
 
-    expect(result.error).toBe('Token not found on DexScreener or pump.fun');
+    expect(result.error).toBe('Token not found, Only solana tokens are currently accepted');
     expect(result.cacheStatus).toBe('fresh');
     expect(result.tokenResult).toBeUndefined();
 

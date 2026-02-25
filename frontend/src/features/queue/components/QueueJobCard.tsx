@@ -36,7 +36,7 @@ const StatusBadge: React.FC<{ status: QueueJobSummary["status"] }> = ({ status }
  *
  * Shows token image, name/symbol, shortened address with copy button,
  * X/Twitter handle, status badge, progress info, and estimated time.
- * Clicking anywhere navigates to `/verify/:address` for full details.
+ * Clicking anywhere navigates to `/dashboard/:address` for full details.
  */
 export const QueueJobCard: React.FC<QueueJobCardProps> = ({ job }) => {
   // Track whether the token image failed to load — show symbol fallback instead
@@ -49,8 +49,9 @@ export const QueueJobCard: React.FC<QueueJobCardProps> = ({ job }) => {
 
   return (
     <Link
-      to="/verifications/$address"
+      to="/dashboard/$address"
       params={{ address: job.tokenAddress }}
+      search={{ force: false }}
       className="bg-surface-1 hover:bg-surface-2 flex items-center gap-4 rounded-xl border border-white/6 p-4
         transition-colors"
     >

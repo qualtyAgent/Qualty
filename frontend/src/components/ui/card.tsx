@@ -4,7 +4,7 @@ function Card({ className, ...props }: React.ComponentProps<"div">): React.React
   return (
     <div
       data-slot="card"
-      className={cn("rounded-xl border border-white/15 bg-black text-white", className)}
+      className={cn("rounded-xl border border-white/15 bg-[#111111] text-white", className)}
       {...props}
     />
   );

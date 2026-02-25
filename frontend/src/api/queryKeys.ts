@@ -18,12 +18,12 @@
  * ```
  */
 export const queryKeys = {
-  /** Status polling for `/verify/:address` page. */
+  /** Status polling for `/dashboard/:address` page. */
   verificationStatus: (address: string) => ["verification-status", address] as const,
 
   /** Single job status polling by BullMQ job ID. */
   jobStatus: (jobId: string) => ["job-status", jobId] as const,
 
-  /** Full queue status for `/queue` page. */
+  /** Full queue status for the dashboard queue section. */
   queueStatus: () => ["queue-status"] as const,
 };
