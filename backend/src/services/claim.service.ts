@@ -60,6 +60,46 @@ export class ClaimService {
   }
 
   // ============================
+  // Best-verdict aggregation
+  // ============================
+
+  /**
+   * Returns the best historical verdict for each of a token's claims.
+   *
+   * Looks across *all* verification runs. For each claim, if any run
+   * ever returned `verified`, that verdict wins — otherwise the most
+   * recent verdict is used. This prevents a flaky re-run from hiding
+   * a previously proven claim.
+   */
+  async findBestVerdicts(address: string): Promise<ClaimVerdict[]> {
+    const allVerdicts = await this.claimVerdictRepository.findAllForToken(address);
+
+    // Group verdicts by claim ID — the array is already ordered by id DESC
+    // (most recent first) from the repository query.
+    const byClaim = new Map<number, typeof allVerdicts>();
+    for (const v of allVerdicts) {
+      const claimId = v.claim.id;
+      let group = byClaim.get(claimId);
+      if (!group) {
+        group = [];
+        byClaim.set(claimId, group);
+      }
+      group.push(v);
+    }
+
+    // Pick the best verdict per claim: verified wins, otherwise most recent.
+    const best: ClaimVerdict[] = [];
+    for (const [, verdicts] of byClaim) {
+      const verified = verdicts.find((v) => v.status === 'verified');
+      const pick = verified ?? verdicts[0];
+      const converted = pick.toClaimVerdict();
+      if (converted) best.push(converted);
+    }
+
+    return best;
+  }
+
+  // ============================
   // Verdict persistence (on verification run)
   // ============================
 

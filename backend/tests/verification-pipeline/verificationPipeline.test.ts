@@ -41,6 +41,7 @@ const createMockClaimService = () =>
     saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
     saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
     findByToken: jest.fn().mockResolvedValue([]),
+    findBestVerdicts: jest.fn().mockResolvedValue([]),
   }) as unknown as jest.Mocked<ClaimService>;
 
 const createMockVerificationService = () =>
