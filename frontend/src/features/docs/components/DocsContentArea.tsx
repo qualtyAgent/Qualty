@@ -69,8 +69,7 @@ const WhatIsQualtyContent: React.FC<WhatIsQualtyContentProps> = ({ onNavigate })
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
-        Qualty is a browser-native verification and Quality Assurance (QA) agent for utility products on the
-        blockchain.
+        Qualty is a browser-native verification and Quality Assurance (QA) agent for utility products on the blockchain.
       </p>
 
       <p>
@@ -228,8 +227,8 @@ const AccuracyContent: React.FC = () => {
       <p>Qualty stores completed verification reports in our database.</p>
 
       <p>
-        If a token has already been verified, Qualty fetches the latest stored report and presents it instantly so that a
-        new run is not required for the same CA every time.
+        If a token has already been verified, Qualty fetches the latest stored report and presents it instantly so that
+        a new run is not required for the same CA every time.
       </p>
 
       <p>
@@ -377,8 +376,8 @@ const BrowserAgentContent: React.FC = () => {
       </p>
 
       <p>
-        Utility is validated through live interaction and an observable system response, which is why the final output is
-        an evidence-backed report, not a narrative rating.
+        Utility is validated through live interaction and an observable system response, which is why the final output
+        is an evidence-backed report, not a narrative rating.
       </p>
     </div>
   );
@@ -452,13 +451,13 @@ const FeaturesContent: React.FC = () => {
       </ul>
 
       <p>
-        Qualty records balance snapshots before and after interactions. If unauthorized outflows are detected, the run is
-        flagged as a critical safety event.
+        Qualty records balance snapshots before and after interactions. If unauthorized outflows are detected, the run
+        is flagged as a critical safety event.
       </p>
 
       <p>
-        When verification requires it, Qualty can also execute real transactions - including swaps or token acquisition -
-        to access token-gated functionality.
+        When verification requires it, Qualty can also execute real transactions - including swaps or token acquisition
+        - to access token-gated functionality.
       </p>
 
       <div className="h-px w-full bg-white/14" />
@@ -509,6 +508,8 @@ const FeaturesContent: React.FC = () => {
 };
 
 const QualtyBetaContent: React.FC = () => {
+  const qualtyTag = <span className="font-semibold text-white">$QUALTY</span>;
+
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
@@ -529,9 +530,9 @@ const QualtyBetaContent: React.FC = () => {
 
       <p>
         As Qualty moves out of beta, access will become authenticated and scan usage will be limited by account type.
-        Users will receive a baseline scan allowance, while{" "}
-        <span className="font-semibold text-white">$QUALTY</span> holders unlock higher scan limits through tiered
-        access, along with early access to new products and platform features.
+        Users will receive a baseline scan allowance, while {qualtyTag}
+        holders unlock higher scan limits through tiered access, along with early access to new products and platform
+        features.
       </p>
 
       <p>Token holders benefit from a more premium platform experience, including:</p>
@@ -585,20 +586,21 @@ const QualtyTokenContent: React.FC = () => {
         wallet is closed. This keeps verification funding isolated per run while maintaining a clean, auditable
         operational flow.
       </p>
-
     </div>
   );
 };
 
 const QualtyMonitorContent: React.FC = () => {
+  const scanAheadTag = <span className="font-semibold text-white">scan-ahead</span>;
+
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>The next major step is Qualty Monitor, a continuous verification feed for newly launched utility tokens.</p>
 
       <div className="space-y-3">
         <p>
-          Monitor shifts Qualty from on-demand scans to a{" "}
-          <span className="font-semibold text-white">scan-ahead</span> model:
+          Monitor shifts Qualty from on-demand scans to a {scanAheadTag}
+          model:
         </p>
         <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
           <li>New projects are processed instantly after mint</li>

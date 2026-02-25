@@ -1,5 +1,5 @@
 /**
- * LLM claim extraction via Claude Sonnet.
+ * LLM claim extraction via LLM.
  *
  * Contains the system prompt for extracting structured utility claims,
  * the message builder, and the function that calls Claude and parses
@@ -210,7 +210,7 @@ export const buildUserMessage = (bio: string | undefined, tweets: string[]): str
 };
 
 /**
- * Calls Claude Sonnet to extract structured claims from a user message.
+ * Calls LLM to extract structured claims from a user message.
  *
  * Sends the user message with the claim extraction system prompt, parses
  * the JSON response, validates each claim object, and returns the validated
@@ -219,7 +219,7 @@ export const buildUserMessage = (bio: string | undefined, tweets: string[]): str
  * On failure (timeout, parse error, etc.), returns empty claims with
  * zero usage — the pipeline continues gracefully without claims.
  *
- * @param model       - Claude model ID to use (e.g. `"claude-sonnet-4-5-20250929"`).
+ * @param model       - LLM model ID to use (e.g. `"claude-sonnet-4-6"`).
  * @param userMessage - Formatted bio + tweets string from {@link buildUserMessage}.
  * @returns Validated claims and token usage counts.
  */
@@ -233,7 +233,7 @@ export const extractClaimsWithModel = async (model: string, userMessage: string)
     const anthropicClient = new Anthropic();
 
     const response = await withRetry(async () => {
-      // Set up a timeout — if Claude takes longer than LLM_TIMEOUT,
+      // Set up a timeout — if LLM takes longer than LLM_TIMEOUT,
       // we reject the promise rather than waiting indefinitely.
       let timer: ReturnType<typeof setTimeout>;
       const timeoutPromise = new Promise<never>((_resolve, reject) => {

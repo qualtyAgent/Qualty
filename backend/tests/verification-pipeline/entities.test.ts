@@ -1,5 +1,6 @@
 import { ClaimEntity } from '../../src/infrastructure/persistence/entities/claim.entity';
-import { mockTokenEntity, mockVerificationEntity } from '../mocks/factories';
+import { ClaimVerdictEntity } from '../../src/infrastructure/persistence/entities/claim-verdict.entity';
+import { mockClaimVerdictEntity, mockTokenEntity, mockVerificationEntity } from '../mocks/factories';
 
 // ====================================================================
 // TokenEntity.toToken()
@@ -116,18 +117,20 @@ describe('ClaimEntity constructor', () => {
 });
 
 // ====================================================================
-// ClaimEntity.toClaimVerdict()
+// ClaimVerdictEntity.toClaimVerdict()
 // ====================================================================
 
-describe('ClaimEntity.toClaimVerdict()', () => {
-  test('returns ClaimVerdict when status exists', () => {
-    const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
-    entity.status = 'verified';
-    entity.evidence = 'Swap returned a quote for SOL→USDC';
-    entity.reasonCode = 'REAL_OUTPUT_OBSERVED';
-    entity.confidence = 0.95;
+describe('ClaimVerdictEntity.toClaimVerdict()', () => {
+  test('converts verdict entity to plain ClaimVerdict', () => {
+    const claim = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
+    const verdict = mockClaimVerdictEntity(claim, {
+      status: 'verified',
+      evidence: 'Swap returned a quote for SOL→USDC',
+      reasonCode: 'REAL_OUTPUT_OBSERVED',
+      confidence: 0.95,
+    });
 
-    expect(entity.toClaimVerdict()).toEqual({
+    expect(verdict.toClaimVerdict()).toEqual({
       claim: 'Token swap',
       status: 'verified',
       evidence: 'Swap returned a quote for SOL→USDC',
@@ -136,32 +139,27 @@ describe('ClaimEntity.toClaimVerdict()', () => {
     });
   });
 
-  test('returns null when status is missing', () => {
-    const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
-    // status is undefined by default (not yet verified)
-
-    expect(entity.toClaimVerdict()).toBeNull();
-  });
-
-  test('returns null when status is explicitly null', () => {
-    const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
-    entity.status = null;
-
-    expect(entity.toClaimVerdict()).toBeNull();
-  });
-
   test('maps nullable evidence, reasonCode, confidence to undefined', () => {
-    const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
-    entity.status = 'larp';
-    entity.evidence = null;
-    entity.reasonCode = null;
-    entity.confidence = null;
+    const claim = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
+    const verdict = mockClaimVerdictEntity(claim, { status: 'larp' });
+    // Factory defaults nullable fields to null
+    verdict.evidence = null;
+    verdict.reasonCode = null;
+    verdict.confidence = null;
 
-    const verdict = entity.toClaimVerdict()!;
+    const result = verdict.toClaimVerdict()!;
 
-    expect(verdict.evidence).toBeUndefined();
-    expect(verdict.reasonCode).toBeUndefined();
-    expect(verdict.confidence).toBeUndefined();
+    expect(result.evidence).toBeUndefined();
+    expect(result.reasonCode).toBeUndefined();
+    expect(result.confidence).toBeUndefined();
+  });
+
+  test('pulls claim text from the related ClaimEntity', () => {
+    const claim = new ClaimEntity(3, 'Staking rewards', 'Pass if staking APY is displayed');
+    const verdict = mockClaimVerdictEntity(claim, { status: 'verified' });
+
+    // The verdict's `claim` field in the output comes from the ClaimEntity relation
+    expect(verdict.toClaimVerdict()!.claim).toBe('Staking rewards');
   });
 });
 
@@ -170,30 +168,27 @@ describe('ClaimEntity.toClaimVerdict()', () => {
 // ====================================================================
 
 describe('VerificationEntity.allClaimsVerified', () => {
-  test('returns true when all claims have a status', () => {
-    const claim1 = new ClaimEntity(0, 'Claim A', 'Condition A');
-    claim1.status = 'verified';
-    const claim2 = new ClaimEntity(1, 'Claim B', 'Condition B');
-    claim2.status = 'larp';
-
-    const entity = mockVerificationEntity({ claims: [claim1, claim2] });
+  test('returns true when all claim verdicts have a status', () => {
+    const entity = mockVerificationEntity({ allVerified: true });
 
     expect(entity.allClaimsVerified).toBe(true);
   });
 
-  test('returns false when any claim has no status', () => {
+  test('returns false when any verdict has no status', () => {
     const claim1 = new ClaimEntity(0, 'Claim A', 'Condition A');
-    claim1.status = 'verified';
     const claim2 = new ClaimEntity(1, 'Claim B', 'Condition B');
-    // claim2.status is undefined — not yet verified
 
-    const entity = mockVerificationEntity({ claims: [claim1, claim2] });
+    const verdict1 = mockClaimVerdictEntity(claim1, { status: 'verified' });
+    // Simulate a verdict that hasn't been filled in yet
+    const verdict2 = Object.assign(new ClaimVerdictEntity(), { claim: claim2, status: undefined });
+
+    const entity = mockVerificationEntity({ claimVerdicts: [verdict1, verdict2] });
 
     expect(entity.allClaimsVerified).toBe(false);
   });
 
-  test('returns false when claims array is empty', () => {
-    const entity = mockVerificationEntity({ claims: [] });
+  test('returns false when claimVerdicts array is empty', () => {
+    const entity = mockVerificationEntity({ allVerified: false });
 
     expect(entity.allClaimsVerified).toBe(false);
   });
@@ -212,22 +207,27 @@ describe('VerificationEntity.toVerificationResult()', () => {
 
   test('reconstructs VerificationResult from metadata + claim verdicts', () => {
     const claim1 = new ClaimEntity(0, 'Claim A', 'Condition A');
-    claim1.status = 'verified';
-    claim1.evidence = 'Saw it work';
-    claim1.reasonCode = 'REAL_OUTPUT_OBSERVED';
-    claim1.confidence = 0.9;
-
     const claim2 = new ClaimEntity(1, 'Claim B', 'Condition B');
-    claim2.status = 'larp';
-    claim2.evidence = 'Feature missing';
-    claim2.reasonCode = 'NEGATIVE_PROOF';
-    claim2.confidence = 0.85;
+
+    const verdict1 = mockClaimVerdictEntity(claim1, {
+      status: 'verified',
+      evidence: 'Saw it work',
+      reasonCode: 'REAL_OUTPUT_OBSERVED',
+      confidence: 0.9,
+    });
+
+    const verdict2 = mockClaimVerdictEntity(claim2, {
+      status: 'larp',
+      evidence: 'Feature missing',
+      reasonCode: 'NEGATIVE_PROOF',
+      confidence: 0.85,
+    });
 
     const metadata = { stepsUsed: 10, totalTimeMs: 5000, runId: 'run-abc', apiCost: 0.05, llmCalls: 8 };
 
     const entity = mockVerificationEntity({
       metadata,
-      claims: [claim1, claim2],
+      claimVerdicts: [verdict1, verdict2],
     });
 
     const result = entity.toVerificationResult()!;
@@ -248,27 +248,5 @@ describe('VerificationEntity.toVerificationResult()', () => {
       reasonCode: 'NEGATIVE_PROOF',
       confidence: 0.85,
     });
-  });
-
-  test('filters out claims without a status (not yet verified)', () => {
-    const verified = new ClaimEntity(0, 'Verified claim', 'Condition');
-    verified.status = 'verified';
-    verified.evidence = 'Works';
-
-    const unverified = new ClaimEntity(1, 'Pending claim', 'Condition');
-    // unverified.status is undefined
-
-    const metadata = { stepsUsed: 5, totalTimeMs: 2000, runId: 'run-xyz' };
-
-    const entity = mockVerificationEntity({
-      metadata,
-      claims: [verified, unverified],
-    });
-
-    const result = entity.toVerificationResult()!;
-
-    // Only the verified claim should appear in verdicts
-    expect(result.verdicts).toHaveLength(1);
-    expect(result.verdicts[0].claim).toBe('Verified claim');
   });
 });

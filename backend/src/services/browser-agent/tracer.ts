@@ -176,7 +176,7 @@ export class VerifyTracer {
   //
   // parent: the span this generation belongs to (step span, claim span, etc.)
   // name: descriptive label (e.g., "investigator-step-3", "judge", "opus-advisor")
-  // model: the model ID (e.g., "claude-sonnet-4-5-20250929")
+  // model: the model ID (e.g., "claude-sonnet-4-6")
   generation(
     parent: LangfuseSpanClient,
     name: string,

@@ -6,16 +6,16 @@ import type { VerificationPipelineResult } from "../../../api/types";
 import type { VerificationPhase } from "../types";
 
 /** Hook return type — ordered by lifecycle: action → status → output. */
-interface UseVerifyReturn {
-  /** Triggers the verification pipeline for the given address. */
-  verify: (address: string, force: boolean) => void;
+interface UseExtractAndEnqueueReturn {
+  /** Triggers stages 1+2 (SSE extraction) and enqueues stage 3. */
+  extractAndEnqueue: (address: string, force: boolean) => void;
 
-  /** Current pipeline phase (idle, verifying, done). */
+  /** Current pipeline phase (idle → extracting → queued/completed). */
   phase: VerificationPhase;
-  /** Convenience boolean — `true` while the pipeline is running. */
+  /** Convenience boolean — `true` while SSE extraction is running. */
   loading: boolean;
 
-  /** Unified result from all pipeline stages (null until done). */
+  /** Unified result from the SSE pipeline (null until extraction finishes). */
   result: VerificationPipelineResult | null;
   /** User-facing error message (null when no error). */
   error: string | null;
@@ -30,16 +30,17 @@ const getErrorMessage = (error: unknown): string => {
 };
 
 /**
- * Verification pipeline hook.
+ * Extraction + enqueue hook.
  *
- * Wraps the unified verification SSE endpoint in a TanStack Query mutation.
- * The backend handles all stages (metadata → claims → verification) in one
- * request, streaming SSE logs along the way.
+ * Runs stages 1+2 via the SSE pipeline endpoint (streaming logs),
+ * then the result includes a `jobId` if stage 3 was enqueued.
+ * The calling page uses `jobId` to transition to job polling
+ * via {@link useJobStatus}.
  *
- * Only manages pipeline lifecycle — form input state lives inside
- * {@link VerificationForm}, keeping concerns separated.
+ * Only manages SSE lifecycle — form input state lives inside
+ * {@link VerificationForm}.
  */
-export const useVerify = (): UseVerifyReturn => {
+export const useExtractAndEnqueue = (): UseExtractAndEnqueueReturn => {
   const [phase, setPhase] = useState<VerificationPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VerificationPipelineResult | null>(null);
@@ -60,21 +61,23 @@ export const useVerify = (): UseVerifyReturn => {
       }),
     onSuccess: (data) => {
       setResult(data);
-      setPhase("done");
+      // If the pipeline returned a jobId, stage 3 is queued.
+      // If it returned verificationResult, everything was fully cached.
+      setPhase(data.jobId ? "queued" : "completed");
     },
     onError: (err) => {
       setError(getErrorMessage(err));
-      setPhase("done");
+      setPhase("completed");
     },
   });
 
-  /** Kick off the pipeline with the given address and force flag. */
-  const verify = (address: string, force: boolean): void => {
+  /** Kick off extraction + enqueue with the given address and force flag. */
+  const extractAndEnqueue = (address: string, force: boolean): void => {
     const trimmedAddress = address.trim();
     if (!trimmedAddress) return;
 
-    // Reset all state for a fresh verification
-    setPhase("verifying");
+    // Reset all state for a fresh extraction
+    setPhase("extracting");
     setError(null);
     setResult(null);
     setLogs([]);
@@ -84,9 +87,9 @@ export const useVerify = (): UseVerifyReturn => {
   };
 
   return {
-    verify,
+    extractAndEnqueue,
     phase,
-    loading: phase === "verifying",
+    loading: phase === "extracting",
     result,
     error,
     logs,

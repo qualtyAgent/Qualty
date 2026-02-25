@@ -33,6 +33,14 @@ export const SiteTopNav: React.FC = () => {
           </Link>
 
           <Link
+            to="/queue"
+            activeProps={{ className: cn(navItemClass, "text-purple-300", "hidden sm:block") }}
+            inactiveProps={{ className: cn(navItemClass, "text-white/60", "hidden sm:block") }}
+          >
+            Queue
+          </Link>
+
+          <Link
             to="/docs"
             activeProps={{ className: cn(navItemClass, "hidden text-white sm:block") }}
             inactiveProps={{ className: cn(navItemClass, "hidden sm:block") }}

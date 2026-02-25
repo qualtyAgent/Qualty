@@ -19,8 +19,8 @@ export const LandingAddressInput: React.FC = () => {
     const trimmed = address.trim();
     if (!trimmed) return;
 
-    // Auto-start happens on the dashboard page via search params
-    navigate({ to: "/dashboard", search: { address: trimmed } });
+    // Navigate to the dashboard address page where the full verification lifecycle runs
+    void navigate({ to: "/dashboard/$address", params: { address: trimmed }, search: { force: false } });
   };
 
   return (

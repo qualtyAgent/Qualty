@@ -28,7 +28,7 @@ export interface TwitterProfile {
 export interface TwitterAnalysis {
   /** Cached X/Twitter profile data. */
   profile: TwitterProfile;
-  /** Sonnet-extracted claims with verification instructions. */
+  /** LLM-extracted claims with verification instructions. */
   claims: ExtractedClaim[];
   /** All tweet texts sent to the LLM for claim extraction (audit/debug). */
   tweetsUsed?: string[];

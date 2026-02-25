@@ -1,3 +1,4 @@
+import { ExtractedClaim } from './claim';
 import { Token } from './token';
 import { TwitterAnalysisResult } from './twitter';
 import { VerificationResult } from './verification';
@@ -42,7 +43,7 @@ export type CacheStatus =
 // the frontend doesn't need to call multiple endpoints.
 // ====================================================================
 
-/** Unified response from the verification pipeline. */
+/** Unified response from the verification pipeline (stages 1+2). */
 export interface VerificationPipelineResult {
   /** Token metadata (null when token not found). */
   tokenResult?: Token;
@@ -50,10 +51,42 @@ export interface VerificationPipelineResult {
   domainCheckResult: DomainCheckResult | null;
   /** Twitter claim extraction result (null when no twitter linked). */
   twitterResult: TwitterAnalysisResult | null;
+  /** Extracted claims for this token (present after Stage 2 completes). */
+  claims?: ExtractedClaim[];
   /** Browser agent verification result (null when claims not yet verified). */
   verificationResult: VerificationResult | null;
+  /** BullMQ job ID for the enqueued verification (present when stage 3 is queued). */
+  jobId?: string;
   /** Cache status describing which pipeline stages were skipped. */
   cacheStatus: CacheStatus;
   /** Top-level error message, e.g. `"Token not found"`. */
   error?: string;
+}
+
+// ====================================================================
+// VerificationStatusResponse — returned by the status polling endpoint.
+// The frontend uses this to determine what to render on /verify/:address.
+// ====================================================================
+
+/** Possible states for a token's verification lifecycle. */
+export type VerificationStatus = 'not_found' | 'processing' | 'queued' | 'completed';
+
+/** Response from `GET /api/v1/verifications/:address/status`. */
+export interface VerificationStatusResponse {
+  /** Current lifecycle state of the verification for this token. */
+  status: VerificationStatus;
+  /** Token metadata (present when stages 1+2 have completed). */
+  tokenResult?: Token;
+  /** Domain classification (present when stages 1+2 have completed). */
+  domainCheckResult?: DomainCheckResult | null;
+  /** Twitter analysis (present when stages 1+2 have completed). */
+  twitterResult?: TwitterAnalysisResult | null;
+  /** Extracted claims (present when stages 1+2 have completed). */
+  claims?: ExtractedClaim[];
+  /** BullMQ job ID (present when status is 'queued'). */
+  jobId?: string;
+  /** Browser agent results (present when status is 'completed'). */
+  verificationResult?: VerificationResult | null;
+  /** Cache status (present when status is 'completed'). */
+  cacheStatus?: CacheStatus;
 }

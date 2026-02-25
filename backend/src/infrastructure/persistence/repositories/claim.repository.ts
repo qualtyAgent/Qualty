@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
-import { ClaimVerdict } from '../../../types/verification';
+import { ExtractedClaim } from '../../../types/claim';
 import { ClaimEntity } from '../entities/claim.entity';
+import { TokenEntity } from '../entities/token.entity';
 
 @Injectable()
 export class ClaimRepository {
@@ -13,34 +14,28 @@ export class ClaimRepository {
   ) {}
 
   /**
-   * Updates claim rows with browser agent verdicts.
-   * Matches each verdict to its claim row by claim text, then writes
-   * the status, evidence, reasonCode, and confidence fields.
+   * Finds all claims belonging to a token, ordered by position.
+   * Returns an empty array if no claims have been extracted yet.
    */
-  async updateClaimVerdicts(verificationId: number, verdicts: ClaimVerdict[]): Promise<void> {
-    // Load all claims for this verification so we can match by claim text
-    const claims = await this.repository.find({
-      where: { verification: { id: verificationId } },
+  async findByTokenAddress(address: string): Promise<ClaimEntity[]> {
+    return this.repository.find({
+      where: { token: { address } },
+      order: { position: 'ASC' },
+    });
+  }
+
+  /**
+   * Persists extracted claims for a token. Builds ClaimEntity rows from
+   * the raw extraction output and cascade-inserts them in a single round-trip.
+   */
+  async saveClaimsForToken(address: string, claims: ExtractedClaim[]): Promise<ClaimEntity[]> {
+    const entities = claims.map((c, position) => {
+      const entity = new ClaimEntity(position, c.claim, c.passCondition);
+      // Set the token relation so TypeORM links the FK correctly
+      entity.token = { address } as TokenEntity;
+      return entity;
     });
 
-    // Build a lookup map: claim text → ClaimEntity row
-    const claimMap = new Map(claims.map((c) => [c.claim, c]));
-
-    // Match each verdict to its DB row and update in place
-    const updates: ClaimEntity[] = [];
-    for (const verdict of verdicts) {
-      const entity = claimMap.get(verdict.claim);
-      if (!entity) continue;
-
-      entity.status = verdict.status;
-      entity.evidence = verdict.evidence ?? null;
-      entity.reasonCode = verdict.reasonCode ?? null;
-      entity.confidence = verdict.confidence ?? null;
-      updates.push(entity);
-    }
-
-    if (updates.length > 0) {
-      await this.repository.save(updates);
-    }
+    return this.repository.save(entities);
   }
 }

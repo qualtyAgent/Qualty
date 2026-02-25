@@ -109,7 +109,7 @@ The scan pipeline has three stages. Each stage's results are persisted to Postgr
 
 ```
 Stage 1: Token metadata  → DexScreener / pump.fun → tokens table
-Stage 2: Claim extraction → SocialData + Claude Sonnet → verifications + claims tables
+Stage 2: Claim extraction → SocialData + LLM (e.g. Claude Sonnet) → verifications + claims tables
 Stage 3: Verification     → Browser agent (Playwright + Claude) → claims table (verdict columns)
 ```
 

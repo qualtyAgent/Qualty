@@ -5,6 +5,7 @@ import { DataSourceOptions } from 'typeorm';
 import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
 
 import { ClaimEntity } from './entities/claim.entity';
+import { ClaimVerdictEntity } from './entities/claim-verdict.entity';
 import { TokenEntity } from './entities/token.entity';
 import { VerificationEntity } from './entities/verification.entity';
 
@@ -33,7 +34,7 @@ export const buildTypeOrmOptions = (overrides: TypeOrmOptionOverrides = {}): Dat
   database: process.env.DB_NAME ?? `${process.env.DB_NAME_PREFIX ?? 'qualty'}-dev`,
   namingStrategy: new SnakeNamingStrategy(),
   logging: process.env.DB_LOGGING === 'true',
-  entities: [TokenEntity, VerificationEntity, ClaimEntity],
+  entities: [TokenEntity, VerificationEntity, ClaimEntity, ClaimVerdictEntity],
   migrations: [getMigrationsPath()],
   migrationsTableName: process.env.DB_MIGRATIONS_TABLE ?? 'migrations',
   migrationsRun: overrides.migrationsRun ?? process.env.RUN_DB_MIGRATIONS === 'true',

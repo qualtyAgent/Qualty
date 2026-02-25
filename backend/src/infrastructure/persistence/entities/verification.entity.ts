@@ -11,17 +11,16 @@ import {
 
 import { CostBreakdown } from '../../../types/cost';
 import { ClaimVerdict, VerificationMetadata, VerificationResult } from '../../../types/verification';
-import { ClaimEntity } from './claim.entity';
+import { ClaimVerdictEntity } from './claim-verdict.entity';
 import { TokenEntity } from './token.entity';
 
 /**
- * A single verification run for a token — captures the extraction + verification context.
- * Each time a user scans a token (or force re-scans), a new row is created here.
- * The latest verification's claims determine the cached state for that token.
+ * A single verification run for a token — captures the browser agent context.
+ * Each time claims are verified (or force re-verified), a new row is created here.
+ * Verdicts are stored in the related {@link ClaimVerdictEntity} rows.
  */
 @Entity({ name: 'verifications' })
 export class VerificationEntity {
-  /** Auto-generated row id. */
   @PrimaryGeneratedColumn()
   id!: number;
 
@@ -45,11 +44,14 @@ export class VerificationEntity {
   @Column({ type: 'jsonb', nullable: true })
   verificationMetadata?: VerificationMetadata | null;
 
+  /** BullMQ job ID linking this verification run to a queue job. Null for legacy rows. */
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  jobId?: string | null;
+
   // ============================
   // Relations
   // ============================
 
-  /** Parent token this verification belongs to. */
   @ManyToOne(() => TokenEntity, (token) => token.verifications, {
     onDelete: 'CASCADE',
     nullable: false,
@@ -57,20 +59,23 @@ export class VerificationEntity {
   @JoinColumn({ name: 'token_address', referencedColumnName: 'address' })
   token!: TokenEntity;
 
-  /** Claims extracted during this verification run. */
-  @OneToMany(() => ClaimEntity, (claim) => claim.verification, {
+  /** Per-claim verdicts from the browser agent. Loaded explicitly via `relations` in repo queries. */
+  @OneToMany(() => ClaimVerdictEntity, (verdict) => verdict.verification, {
     cascade: ['insert'],
-    eager: true,
   })
-  claims!: ClaimEntity[];
+  claimVerdicts!: ClaimVerdictEntity[];
 
   // ============================
   // Computed properties
   // ============================
 
-  /** True if every claim has a non-null status (browser agent finished all claims). */
+  /**
+   * True if this run has produced a verdict for every claim on the token.
+   * Uses the verdict count — if verdicts are eagerly loaded and non-empty,
+   * the browser agent finished all claims.
+   */
   get allClaimsVerified(): boolean {
-    return this.claims.length > 0 && this.claims.every((c) => !!c.status);
+    return this.claimVerdicts.length > 0 && this.claimVerdicts.every((v) => !!v.status);
   }
 
   /**
@@ -82,7 +87,8 @@ export class VerificationEntity {
 
     return {
       metadata: this.verificationMetadata,
-      verdicts: this.claims.map((c) => c.toClaimVerdict()).filter((v): v is ClaimVerdict => v !== null),
+      // Filter out nulls — a verdict returns null if its claim relation wasn't loaded
+      verdicts: this.claimVerdicts.map((v) => v.toClaimVerdict()).filter((v): v is ClaimVerdict => v !== null),
     };
   }
 
