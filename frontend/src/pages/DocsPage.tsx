@@ -1,7 +1,6 @@
 import { Menu } from "lucide-react";
 import { useState, useEffect, useMemo, useCallback } from "react";
 
-import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { Button } from "../components/ui/button";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "../components/ui/sheet";
@@ -69,8 +68,6 @@ export const DocsPage: React.FC = () => {
       >
         Skip to documentation content
       </a>
-
-      <SiteTopNav />
 
       <div className="w-full pt-24 pb-0">
         <div className="border-b border-white/10 px-4 py-3 md:px-6 lg:hidden">

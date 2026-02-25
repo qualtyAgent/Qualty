@@ -14,8 +14,9 @@ interface VerificationLogPanelProps {
 /** Maps each pipeline phase to the spinner label shown while loading. */
 const PHASE_LABELS: Record<VerificationPhase, string> = {
   idle: "",
-  verifying: "Verifying token...",
-  done: "",
+  extracting: "Extracting claims...",
+  queued: "Verification queued",
+  completed: "",
 };
 
 /**
@@ -39,7 +40,7 @@ export const VerificationLogPanel: React.FC<VerificationLogPanelProps> = ({ logs
   }
 
   return (
-    <div className="bg-surface-2 mb-4 rounded-xl border border-white/6 p-4">
+    <div className="bg-surface-2 rounded-xl border border-white/6 p-4">
       {/* Header — shows spinner + phase label while loading, line count when done */}
       <div className="mb-3 flex items-center gap-2">
         {loading ? (

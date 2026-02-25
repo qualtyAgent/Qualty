@@ -21,9 +21,10 @@ const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
 
 /** Maps each pipeline phase to the button label shown during that phase. */
 const BUTTON_LABELS: Record<VerificationPhase, string> = {
-  idle: "Analyse",
-  verifying: "Analysing...",
-  done: "Analyse",
+  idle: "Verify",
+  extracting: "Verifying...",
+  queued: "Verifying...",
+  completed: "Verify",
 };
 
 /**

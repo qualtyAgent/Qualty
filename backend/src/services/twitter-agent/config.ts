@@ -55,7 +55,7 @@ export const FALLBACK_MAX_PAGES = 15;
 /** Timeout (ms) for SocialData API calls (profile fetch, tweet search, etc.) */
 export const FETCH_TIMEOUT = 10_000;
 
-/** Timeout (ms) for Claude Sonnet claim extraction. */
+/** Timeout (ms) for LLM claim extraction. */
 export const LLM_TIMEOUT = 30_000;
 
 /**

@@ -4,22 +4,23 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 
-import {
-  CLAIM_REASON_CODES,
-  CLAIM_STATUSES,
-  ClaimReasonCode,
-  ClaimStatus,
-  ClaimVerdict,
-} from '../../../types/verification';
-import { VerificationEntity } from './verification.entity';
+import { ClaimVerdictEntity } from './claim-verdict.entity';
+import { TokenEntity } from './token.entity';
 
+/**
+ * A single utility claim extracted from a token's X/Twitter account.
+ *
+ * Claims belong to a Token (not a Verification). They're extracted once
+ * during Stage 2 and reused across multiple verification runs. Each run
+ * produces {@link ClaimVerdictEntity} rows that reference back to these claims.
+ */
 @Entity({ name: 'claims' })
 export class ClaimEntity {
-  /** Auto-generated row id. */
   @PrimaryGeneratedColumn()
   id!: number;
 
@@ -40,36 +41,18 @@ export class ClaimEntity {
   passCondition!: string;
 
   // ============================
-  // Verification results (from browser agent)
-  // ============================
-
-  /** Verification verdict — null means not yet verified. */
-  @Column({ type: 'enum', enum: [...CLAIM_STATUSES], nullable: true })
-  status?: ClaimStatus | null;
-
-  /** Evidence text from the browser agent explaining the verdict. */
-  @Column({ type: 'text', nullable: true })
-  evidence?: string | null;
-
-  /** Machine-readable reason code, e.g. `"REAL_OUTPUT_OBSERVED"` or `"NEGATIVE_PROOF"`. */
-  @Column({ type: 'enum', enum: [...CLAIM_REASON_CODES], nullable: true })
-  reasonCode?: ClaimReasonCode | null;
-
-  /** Confidence score from 0.0 to 1.0 assigned by the browser agent's judge. */
-  @Column({ type: 'real', nullable: true })
-  confidence?: number | null;
-
-  // ============================
   // Relations
   // ============================
 
-  /** Parent verification run this claim belongs to. */
-  @ManyToOne(() => VerificationEntity, (verification) => verification.claims, {
+  @ManyToOne(() => TokenEntity, (token) => token.claims, {
     onDelete: 'CASCADE',
     nullable: false,
   })
-  @JoinColumn({ name: 'verification_id' })
-  verification!: VerificationEntity;
+  @JoinColumn({ name: 'token_address', referencedColumnName: 'address' })
+  token!: TokenEntity;
+
+  @OneToMany(() => ClaimVerdictEntity, (verdict) => verdict.claim)
+  verdicts!: ClaimVerdictEntity[];
 
   // ============================
   // Timestamps
@@ -80,22 +63,6 @@ export class ClaimEntity {
 
   @UpdateDateColumn({ type: 'timestamptz' })
   readonly updatedAt!: Date;
-
-  /**
-   * Converts this entity to a ClaimVerdict for API responses.
-   * Returns null if the claim hasn't been verified yet (no status).
-   */
-  toClaimVerdict(): ClaimVerdict | null {
-    if (!this.status) return null;
-
-    return {
-      claim: this.claim,
-      status: this.status,
-      evidence: this.evidence ?? undefined,
-      reasonCode: this.reasonCode ?? undefined,
-      confidence: this.confidence ?? undefined,
-    };
-  }
 
   /**
    * Creates a ClaimEntity with the required extraction fields.

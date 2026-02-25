@@ -1,3 +1,4 @@
+import type { ExtractedClaim } from "./claim";
 import type { Token } from "./token";
 import type { TwitterAnalysis } from "./twitter";
 import type { VerificationResult } from "./verification";
@@ -39,10 +40,42 @@ export interface VerificationPipelineResult {
   domainCheckResult: DomainCheckResult | null;
   /** Twitter claim extraction result (null when no twitter linked). */
   twitterResult: TwitterAnalysis | null;
+  /** Extracted claims for this token (present after stage 2 completes). */
+  claims?: ExtractedClaim[];
+  /** BullMQ job ID for the enqueued verification (present when stage 3 is queued). */
+  jobId?: string;
   /** Browser agent verification result (null when claims not yet verified). */
   verificationResult: VerificationResult | null;
   /** Cache status describing which pipeline stages were skipped. */
   cacheStatus: CacheStatus;
   /** Top-level error message, e.g. `"Token not found"`. */
   error?: string;
+}
+
+// ====================================================================
+// Verification status — returned by the polling endpoint used by
+// the /verify/:address page to determine what to render.
+// ====================================================================
+
+/** Possible lifecycle states for a token's verification. */
+export type VerificationStatus = "not_found" | "processing" | "queued" | "completed";
+
+/** Response from `GET /api/v1/verifications/:address/status`. */
+export interface VerificationStatusResponse {
+  /** Current lifecycle state. */
+  status: VerificationStatus;
+  /** Token metadata (present when stages 1+2 have completed). */
+  tokenResult?: Token;
+  /** Domain classification (present when stages 1+2 have completed). */
+  domainCheckResult?: DomainCheckResult | null;
+  /** Twitter analysis (present when stages 1+2 have completed). */
+  twitterResult?: TwitterAnalysis | null;
+  /** Extracted claims (present when stages 1+2 have completed). */
+  claims?: ExtractedClaim[];
+  /** BullMQ job ID (present when status is 'queued'). */
+  jobId?: string;
+  /** Browser agent results (present when status is 'completed'). */
+  verificationResult?: VerificationResult | null;
+  /** Cache status (present when status is 'completed'). */
+  cacheStatus?: CacheStatus;
 }

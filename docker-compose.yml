@@ -21,5 +21,15 @@ services:
       timeout: 3s
       retries: 5
 
+  valkey:
+    image: valkey/valkey:9.0
+    container_name: qualty-valkey
+    ports:
+      - '${VALKEY_PORT:-6379}:6379'
+    volumes:
+      - valkey-data:/data
+    command: valkey-server --appendonly yes
+
 volumes:
   pgdata:
+  valkey-data:

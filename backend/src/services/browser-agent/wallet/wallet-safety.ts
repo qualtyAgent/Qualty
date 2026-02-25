@@ -36,7 +36,7 @@
 
 // anthropic: The Anthropic API client singleton, configured with ANTHROPIC_API_KEY
 // from the environment. Created once in config.ts and shared across all modules.
-// SONNET_MODEL: The Claude Sonnet model ID string (e.g., 'claude-sonnet-4-5-20250929').
+// SONNET_MODEL: The Claude Sonnet model ID string (e.g., 'claude-sonnet-4-6').
 // Using Sonnet for speed/cost balance during real-time transaction review.
 import { anthropic, SONNET_MODEL } from '../config';
 

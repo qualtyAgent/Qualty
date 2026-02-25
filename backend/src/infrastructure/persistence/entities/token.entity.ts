@@ -2,6 +2,7 @@ import { Column, CreateDateColumn, Entity, OneToMany, PrimaryColumn, UpdateDateC
 
 import { Token } from '../../../types/token';
 import { TwitterProfile } from '../../../types/twitter';
+import { ClaimEntity } from './claim.entity';
 import { VerificationEntity } from './verification.entity';
 
 @Entity({ name: 'tokens' })
@@ -77,6 +78,10 @@ export class TokenEntity {
   // ============================
   // Relations
   // ============================
+
+  /** Claims extracted from this token's X/Twitter account. */
+  @OneToMany(() => ClaimEntity, (claim) => claim.token)
+  claims!: ClaimEntity[];
 
   /** All verification runs for this token (ordered by `createdAt` in queries). */
   @OneToMany(() => VerificationEntity, (verification) => verification.token)
