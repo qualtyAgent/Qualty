@@ -47,7 +47,7 @@ export const VerificationLogPanel: React.FC<VerificationLogPanelProps> = ({ logs
             <span className="font-mono text-[11px] font-medium text-white/65">{PHASE_LABELS[phase]}</span>
           </>
         ) : (
-          <span className="text-[11px] text-white/45">Log ({logs.length} lines)</span>
+          <span className="font-mono text-[11px] text-white/45">Log ({logs.length} lines)</span>
         )}
       </div>
 

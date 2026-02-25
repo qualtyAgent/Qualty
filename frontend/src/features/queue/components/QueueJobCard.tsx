@@ -51,6 +51,7 @@ export const QueueJobCard: React.FC<QueueJobCardProps> = ({ job }) => {
     <Link
       to="/dashboard/$address"
       params={{ address: job.tokenAddress }}
+      search={{ force: false }}
       className="bg-surface-1 hover:bg-surface-2 flex items-center gap-4 rounded-xl border border-white/6 p-4
         transition-colors"
     >

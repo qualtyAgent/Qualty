@@ -76,7 +76,7 @@ export const VerificationDetailsPage: React.FC = () => {
   // Runs once on mount — by the time the user could refresh, the URL is already clean.
   useEffect(() => {
     if (forceConsumed.current) {
-      void navigate({ search: { force: false }, replace: true });
+      void navigate({ to: "/dashboard/$address", params: { address }, search: { force: false }, replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally run once on mount
   }, []);
