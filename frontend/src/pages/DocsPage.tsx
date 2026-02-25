@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 
-import { SiteFooter } from "../components/navigation/SiteFooter";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { DocsContentArea } from "../features/docs/components/DocsContentArea";
 import { DocsSidebar } from "../features/docs/components/DocsSidebar";
@@ -81,7 +80,6 @@ export const DocsPage: React.FC = () => {
         </SidebarProvider>
       </div>
 
-      <SiteFooter />
     </section>
   );
 };

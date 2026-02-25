@@ -14,6 +14,12 @@ const navItemClass =
   "transition-colors duration-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 " +
   "focus-visible:ring-white/35 focus-visible:ring-offset-2 focus-visible:ring-offset-black";
 
+/** Shared Tailwind classes for the Dashboard CTA button (active/inactive variants applied via Link props). */
+const dashboardBtnBase =
+  "site-header-font ml-2 inline-flex h-9 items-center justify-center cursor-pointer rounded-md border px-4 " +
+  "text-[10px] font-semibold tracking-[0.12em] uppercase transition-colors duration-200 focus-visible:ring-2 " +
+  "focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-black sm:px-5 sm:text-[11px]";
+
 const mobileMenuItemClass =
   "site-header-font rounded-md border border-white/12 px-3 py-2 text-left text-[11px] tracking-[0.14em] " +
   "text-white/78 uppercase transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none " +
@@ -35,7 +41,7 @@ export const SiteTopNav: React.FC = () => {
           <Link
             to="/"
             activeOptions={{ exact: true }}
-            activeProps={{ className: cn(navItemClass, "hidden text-white sm:block") }}
+            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand sm:block") }}
             inactiveProps={{ className: cn(navItemClass, "hidden sm:block") }}
           >
             Home
@@ -43,27 +49,33 @@ export const SiteTopNav: React.FC = () => {
 
           <Link
             to="/docs"
-            activeProps={{ className: cn(navItemClass, "hidden text-white sm:block") }}
+            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand sm:block") }}
             inactiveProps={{ className: cn(navItemClass, "hidden sm:block") }}
           >
             Docs
           </Link>
 
-          <div className="hidden items-center sm:flex">
-            {SOCIAL_LINKS.map((link) => (
-              <SocialIconLink key={link.href} {...link} />
-            ))}
-          </div>
+          {SOCIAL_LINKS.map((link) => (
+            <SocialIconLink key={link.href} {...link} className="hidden sm:inline-flex" />
+          ))}
 
-          <Button
-            asChild
-            className="site-header-font h-9 cursor-pointer rounded-md border border-white/22 bg-white/[0.03] px-4
-              text-[10px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
-              hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white/40
-              focus-visible:ring-offset-2 focus-visible:ring-offset-black sm:px-5 sm:text-[11px]"
+          <Link
+            to="/dashboard"
+            activeProps={{
+              className: cn(
+                dashboardBtnBase,
+                "border-brand/40 bg-brand/10 text-brand hover:bg-brand/20",
+              ),
+            }}
+            inactiveProps={{
+              className: cn(
+                dashboardBtnBase,
+                "border-white/22 bg-white/[0.03] text-white/86 hover:bg-white hover:text-black",
+              ),
+            }}
           >
-            <Link to="/dashboard">Dashboard</Link>
-          </Button>
+            Dashboard
+          </Link>
         </div>
 
         <Sheet>

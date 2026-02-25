@@ -1,11 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { Clock3, Loader2 } from "lucide-react";
 
 import { queryKeys } from "../api/queryKeys";
 import type { VerificationStatusResponse } from "../api/types";
-import { SiteFooter } from "../components/navigation/SiteFooter";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
 import { ClaimVerification } from "../features/verification/components/ClaimVerification";
@@ -36,14 +35,14 @@ export const VerificationDetailsPage: React.FC = () => {
   const { address } = useParams({ from: "/dashboard/$address" });
   const navigate = useNavigate();
 
-  // Read force flag from TanStack Router navigation state — set by the dashboard/landing
-  // page when the "Force Reverify" checkbox is checked. Stored in history.state (not the URL),
-  // so we consume it once into a ref and immediately clear it via replaceState to
-  // prevent accidental re-triggers on page refresh.
-  const routerState = useRouterState({ select: (s) => s.location.state as { force?: boolean } });
-  const forceFromNav = useRef<boolean | null>(null);
-  if (forceFromNav.current === null) {
-    forceFromNav.current = routerState?.force === true;
+  // Read force flag from the query string (?force=true), set by the dashboard index page
+  // when the "Force Reverify" checkbox is checked. Consumed once into a ref so React
+  // re-renders from the URL clearing don't re-trigger extraction. The URL is immediately
+  // cleaned up via a replace navigation to prevent re-triggers on page refresh.
+  const { force: forceFromUrl } = useSearch({ from: "/dashboard/$address" });
+  const forceConsumed = useRef<boolean | null>(null);
+  if (forceConsumed.current === null) {
+    forceConsumed.current = forceFromUrl === true;
   }
 
   const queryClient = useQueryClient();
@@ -73,11 +72,11 @@ export const VerificationDetailsPage: React.FC = () => {
 
   // --- Effects ---
 
-  // Clear the force flag from history.state so a page refresh won't re-trigger.
-  // Runs once on mount — by the time the user could refresh, the state is already clean.
+  // Clear ?force=true from the URL so a page refresh won't re-trigger extraction.
+  // Runs once on mount — by the time the user could refresh, the URL is already clean.
   useEffect(() => {
-    if (forceFromNav.current) {
-      void navigate({ replace: true });
+    if (forceConsumed.current) {
+      void navigate({ search: { force: false }, replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally run once on mount
   }, []);
@@ -90,13 +89,13 @@ export const VerificationDetailsPage: React.FC = () => {
   }, [address, resetExtractionState]);
 
   // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
-  // `not_found` = no data exists yet; `forceFromNav` = user navigated here with "Force Reverify" checked.
+  // `not_found` = no data exists yet; `forceConsumed` = user navigated here with "Force Reverify" checked.
   useEffect(() => {
     const shouldTrigger =
-      statusData?.status === "not_found" || (forceFromNav.current && statusData?.status !== undefined);
+      statusData?.status === "not_found" || (forceConsumed.current && statusData?.status !== undefined);
     if (shouldTrigger && !hasTriggeredSse.current) {
       hasTriggeredSse.current = true;
-      extractAndEnqueue(address, forceFromNav.current ?? false);
+      extractAndEnqueue(address, forceConsumed.current ?? false);
     }
   }, [statusData?.status, address, extractAndEnqueue]);
 
@@ -141,15 +140,29 @@ export const VerificationDetailsPage: React.FC = () => {
         ? "queued"
         : "idle";
 
-  /** Navigate to a (possibly different) token's dashboard page with an ephemeral force flag. */
+  /** Navigate to a (possibly different) token's dashboard page, or force-reverify the current one in-place. */
   const handleVerify = (nextAddress: string, nextForce: boolean): void => {
     const trimmed = nextAddress.trim();
     if (!trimmed) return;
 
+    // Same token → handle in-place to avoid navigation edge cases where the
+    // component doesn't re-mount so the ref-based force consumption won't re-fire.
+    if (trimmed === address) {
+      // Without force there's nothing to do — the page already shows results for this address.
+      if (!nextForce) return;
+
+      // Force re-verify: reset SSE state and kick off a fresh extraction directly.
+      hasTriggeredSse.current = true;
+      resetExtractionState();
+      extractAndEnqueue(trimmed, true);
+      return;
+    }
+
+    // Different token → navigate, passing force in the query string.
     void navigate({
       to: "/dashboard/$address",
       params: { address: trimmed },
-      state: (prev) => ({ ...prev, force: nextForce }),
+      search: { force: nextForce },
     });
   };
 
@@ -324,7 +337,6 @@ export const VerificationDetailsPage: React.FC = () => {
         }
         queuePanel={<DashboardQueueSection />}
       />
-      <SiteFooter />
     </section>
   );
 };

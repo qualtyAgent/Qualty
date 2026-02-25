@@ -109,20 +109,14 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
 /** Queue table rendered in the dashboard footer area. */
 export const DashboardQueueSection: React.FC = () => {
   const navigate = useNavigate();
-  const { data, isLoading } = useQueueStatus();
+  const { data } = useQueueStatus();
   const openReport = (address: string): void => {
     void navigate({ to: "/dashboard/$address", params: { address }, search: { force: false } });
   };
 
-  if (isLoading && !data) {
-    return (
-      <div className="rounded-md border border-white/10 bg-[#111111] px-3 py-6">
-        <p className="text-xs text-white/55">Loading queue data...</p>
-        <p className="mt-1 text-[10px] text-white/40">Active, waiting, and recent jobs will appear here.</p>
-      </div>
-    );
-  }
-
+  /* Skip the loading state entirely — treat no-data-yet as empty.
+     Jobs will pop in once the first fetch resolves. This avoids a
+     "Loading..." → "No jobs" flicker when the queue is empty. */
   const jobs = data ? getJobsInDisplayOrder(data) : [];
   if (jobs.length === 0) {
     return (

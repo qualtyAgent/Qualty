@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
-import { SiteFooter } from "../components/navigation/SiteFooter";
 import { CtaBanner } from "../features/landing/components/CtaBanner";
 import { HowItWorks } from "../features/landing/components/HowItWorks";
 import { LandingAddressInput } from "../features/landing/components/LandingAddressInput";
@@ -44,9 +43,9 @@ export const LandingPage: React.FC = () => {
   };
 
   return (
-    <section className="relative min-h-screen [overflow-x:clip] bg-[#050505] text-white">
+    <section className="bg-surface-0 relative min-h-screen overflow-x-clip text-white">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-        <div className="absolute inset-0 bg-[#050505]" />
+        <div className="bg-surface-0 absolute inset-0" />
         <div className="absolute inset-0 bg-no-repeat" style={LANDING_BACKGROUND_STYLE} />
       </div>
 
@@ -61,8 +60,8 @@ export const LandingPage: React.FC = () => {
       <div className="relative z-10 flex min-h-screen flex-col">
         <main id="main-content" className="flex-1">
           <header
-            className="relative mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-7xl items-center px-6 pt-28
-              pb-16 md:px-10 md:pt-32 md:pb-20 lg:px-16 lg:pt-36 lg:pb-24"
+            className="relative mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-7xl items-center px-6 pt-28 pb-16
+              md:px-10 md:pt-32 md:pb-20 lg:px-16 lg:pt-36 lg:pb-24"
           >
             <div className="grid w-full items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:gap-12">
               <div>
@@ -71,19 +70,16 @@ export const LandingPage: React.FC = () => {
                     px-3.5 py-1.5"
                 >
                   <span className="bg-brand h-1.5 w-1.5 rounded-full" />
-                  <span className="site-body-font text-[10px] tracking-[0.2em] text-white/58 uppercase">
-                    LIVE BETA
-                  </span>
+                  <span className="site-body-font text-[10px] tracking-[0.2em] text-white/58 uppercase">LIVE BETA</span>
                 </div>
 
                 <h1
-                  className="site-display-font max-w-2xl text-balance
-                    text-[clamp(1.75rem,4.6vw,3.6rem)] leading-[0.95] font-medium tracking-[0.09em]
-                    text-white uppercase"
+                  className="site-display-font max-w-2xl text-[clamp(1.75rem,4.6vw,3.6rem)] leading-[0.95] font-medium
+                    tracking-[0.09em] text-balance text-white uppercase"
                 >
                   The Web3 Native
                   <span
-                    className="text-brand mt-2 block whitespace-normal text-[0.9em] tracking-[0.04em]
+                    className="text-brand mt-2 block text-[0.9em] tracking-[0.04em] whitespace-normal
                       sm:whitespace-nowrap"
                   >
                     Browser Agent.
@@ -104,8 +100,8 @@ export const LandingPage: React.FC = () => {
               type="button"
               onClick={handleScrollCueClick}
               className={`site-body-font absolute bottom-8 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center
-                gap-1 text-[11px] tracking-[0.22em] text-white/60 uppercase transition-all duration-200
-                ${isScrollCueVisible ? "opacity-100" : "pointer-events-none translate-y-2 opacity-0"}`}
+                gap-1 text-[11px] tracking-[0.22em] text-white/60 uppercase transition-all duration-200 ${
+                isScrollCueVisible ? "opacity-100" : "pointer-events-none translate-y-2 opacity-0" }`}
               aria-label="Scroll down"
             >
               <span>Scroll</span>
@@ -121,8 +117,6 @@ export const LandingPage: React.FC = () => {
 
           <CtaBanner />
         </main>
-
-        <SiteFooter />
       </div>
     </section>
   );

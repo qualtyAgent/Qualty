@@ -13,13 +13,18 @@ export const SiteFooter: React.FC = () => {
       >
         <span>Qualty</span>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <Link to="/" className="hover:text-purple-300">
             Home
           </Link>
-          {SOCIAL_LINKS.map((link) => (
-            <SocialIconLink key={link.href} {...link} />
-          ))}
+          <Link to="/docs" className="hover:text-purple-300">
+            Docs
+          </Link>
+          <div className="flex items-center gap-2">
+            {SOCIAL_LINKS.map((link) => (
+              <SocialIconLink key={link.href} {...link} />
+            ))}
+          </div>
         </div>
       </div>
     </footer>

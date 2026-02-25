@@ -1,8 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 
-import { Button } from "../../../components/ui/button";
-
 /** Bottom CTA banner that drives users from the landing page to the dashboard. */
 export const CtaBanner: React.FC = () => {
   return (
@@ -25,18 +23,16 @@ export const CtaBanner: React.FC = () => {
             </p>
           </div>
 
-          <Button
-            asChild
-            className="site-display-font h-12 cursor-pointer rounded-md border border-white/20 bg-[#111111] px-8
-              text-[11px] font-semibold tracking-[0.12em] text-white uppercase transition-colors duration-200
-              hover:bg-white/12 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40
+          <Link
+            to="/dashboard"
+            className="site-display-font inline-flex h-12 cursor-pointer items-center rounded-md border border-white/20
+              bg-[#111111] px-8 text-[11px] font-semibold tracking-[0.12em] text-white uppercase transition-colors
+              duration-200 hover:bg-white/12 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40
               focus-visible:ring-offset-2 focus-visible:ring-offset-black"
           >
-            <Link to="/dashboard">
-              Start Verification
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
+            Start Verification
+            <ArrowRight className="ml-2 h-4 w-4" />
+          </Link>
         </div>
       </div>
     </section>
