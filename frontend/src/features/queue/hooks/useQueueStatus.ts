@@ -8,7 +8,7 @@ import type { QueueStatusResponse } from "../../../api/types";
 const POLL_INTERVAL_MS = 5_000;
 
 /**
- * Polls `GET /api/v1/queue` to keep the queue page up to date.
+ * Polls `GET /api/v1/queue` to keep the dashboard queue section up to date.
  *
  * Refetches every {@link POLL_INTERVAL_MS} while there are active or
  * waiting jobs. Stops polling when all jobs are completed (nothing to update).

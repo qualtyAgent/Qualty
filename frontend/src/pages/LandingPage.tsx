@@ -53,7 +53,7 @@ export const LandingPage: React.FC = () => {
 
       <a
         href="#main-content"
-        className="sr-only rounded-md border border-white/20 bg-black px-3 py-2 text-xs text-white focus:not-sr-only
+        className="sr-only rounded-md border border-white/20 bg-[#111111] px-3 py-2 text-xs text-white focus:not-sr-only
           focus:absolute focus:top-3 focus:left-3 focus:z-50"
       >
         Skip to main content
@@ -70,7 +70,7 @@ export const LandingPage: React.FC = () => {
             <div className="grid w-full items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:gap-12">
               <div>
                 <div
-                  className="mb-10 inline-flex items-center gap-2 rounded-md border border-white/12 bg-black/55
+                  className="mb-10 inline-flex items-center gap-2 rounded-md border border-white/12 bg-[#111111]/55
                     px-3.5 py-1.5"
                 >
                   <span className="bg-brand h-1.5 w-1.5 rounded-full" />

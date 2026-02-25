@@ -4,7 +4,7 @@
    index.css — Global styles + Tailwind CSS v4 setup
    ============================================
    Tailwind v4 uses a single @import instead of the old @tailwind directives.
-   This one line brings in ALL of Tailwind's utility classes (bg-black,
+   This one line brings in ALL of Tailwind's utility classes (bg-[#111111],
    text-white, p-4, etc.) plus the CSS reset and base styles.
 
    The @theme block below customizes Tailwind with our brand colors and
@@ -31,13 +31,13 @@
 .coming-soon-no-scroll {
   overscroll-behavior: none;
   overflow: hidden;
-  background: #000;
+  background: #050505;
   color-scheme: dark;
 }
 
 .docs-no-overscroll {
   overscroll-behavior: auto;
-  background: #000;
+  background: #050505;
   color-scheme: dark;
 }
 
@@ -82,10 +82,10 @@
 
   /* Surface colors — dark theme background layers (darkest → lightest).
      These create a visual hierarchy: page bg → headers → cards → borders */
-  --color-surface-0: #070707; /* Near-black page background */
-  --color-surface-1: #0a0a0a; /* Headers, footers */
-  --color-surface-2: #101010; /* Card backgrounds */
-  --color-surface-3: #1a1a1a; /* Borders, dividers, input backgrounds */
+  --color-surface-0: #050505; /* Global page background */
+  --color-surface-1: #111111; /* Panels */
+  --color-surface-2: #111111; /* Cards */
+  --color-surface-3: #111111; /* Inputs */
 }
 
 /* Scrollbar styling for log panels and tweet lists — keeps the dark theme
@@ -153,30 +153,30 @@
 
 :root {
   --radius: 0.5rem;
-  --background: oklch(1 0 0);
+  --background: #050505;
   --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
+  --card: #111111;
   --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
+  --popover: #111111;
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
+  --secondary: #111111;
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
+  --muted: #111111;
   --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
+  --accent: #111111;
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --input: #111111;
   --ring: oklch(0.708 0 0);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
+  --sidebar: #111111;
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
@@ -190,30 +190,30 @@
 */
 
 .dark {
-  --background: oklch(0.145 0 0);
+  --background: #050505;
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.17 0 0);
+  --card: #111111;
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.17 0 0);
+  --popover: #111111;
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.58 0.21 300);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.269 0 0);
+  --secondary: #111111;
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
+  --muted: #111111;
   --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --accent: #111111;
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 14%);
-  --input: oklch(1 0 0 / 15%);
+  --input: #111111;
   --ring: oklch(0.58 0.21 300);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
+  --sidebar: #111111;
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
   --sidebar-primary-foreground: oklch(0.985 0 0);
@@ -233,7 +233,7 @@
 
   html,
   body {
-    background-color: #000;
+    background-color: #050505;
     color-scheme: dark;
   }
 

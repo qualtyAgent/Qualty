@@ -9,7 +9,7 @@ export const CtaBanner: React.FC = () => {
     <section className="mx-auto mt-12 w-full max-w-7xl px-8 pb-20 md:mt-16 md:px-12 md:pb-24 lg:px-16 lg:mt-20">
       <div
         className="rounded-2xl border border-white/15
-          bg-black/35
+          bg-[#111111]/35
           px-7 py-10 shadow-[0_24px_64px_rgba(0,0,0,0.54)] backdrop-blur-sm md:px-12 md:py-12 lg:px-14"
       >
         <div
@@ -27,7 +27,7 @@ export const CtaBanner: React.FC = () => {
 
           <Button
             asChild
-            className="site-display-font h-12 cursor-pointer rounded-md border border-white/20 bg-black px-8
+            className="site-display-font h-12 cursor-pointer rounded-md border border-white/20 bg-[#111111] px-8
               text-[11px] font-semibold tracking-[0.12em] text-white uppercase transition-colors duration-200
               hover:bg-white/12 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40
               focus-visible:ring-offset-2 focus-visible:ring-offset-black"

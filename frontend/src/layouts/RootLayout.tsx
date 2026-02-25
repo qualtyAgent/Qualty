@@ -15,7 +15,7 @@ export const RootLayout: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-[#050505] text-white">
       <SiteTopNav />
       <main className="relative min-h-screen">
         <Outlet />

@@ -1,111 +1,212 @@
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
+import { cn } from "../../../lib/utils";
 
 interface ClaimVerificationProps {
   /** Full verification result containing verdicts and run metadata. */
   verification: VerificationResult;
-  /** Optional tag rendered before the "Claim Verification" heading. */
-  label?: string;
+  className?: string;
 }
 
-/** Display label and Tailwind color classes for each claim status badge. */
-const STATUS_CONFIG: Record<ClaimStatus, { label: string; classes: string }> = {
+const STATUS_UI: Record<ClaimStatus, { label: string; classes: string }> = {
   verified: {
     label: "Verified",
-    classes: "border-purple-500/35 bg-purple-500/10 text-purple-300",
+    classes: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
   },
   larp: {
     label: "LARP",
-    classes: "border-white/25 bg-black text-white/80",
+    classes: "border-red-500/35 bg-red-500/10 text-red-300",
   },
   untestable: {
     label: "Untestable",
-    classes: "border-white/20 bg-black text-white/70",
+    classes: "border-white/20 bg-white/5 text-white/72",
   },
   site_not_functioning: {
-    label: "Website Not Functioning",
-    classes: "border-white/20 bg-black text-white/70",
+    label: "Site Not Functioning",
+    classes: "border-white/20 bg-white/5 text-white/72",
   },
   inconclusive: {
     label: "Inconclusive",
-    classes: "border-purple-500/25 bg-purple-500/5 text-purple-200",
+    classes: "border-purple-400/30 bg-purple-500/8 text-purple-200",
   },
 };
 
-/** Renders browser agent verdicts — claim-by-claim status badges, evidence, and run metadata. */
-export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, label }) => {
-  // Access run-level stats from the nested metadata object
-  const { metadata } = verification;
-  const timeStr = (metadata.totalTimeMs / 1000).toFixed(1) + "s";
-  const costStr = metadata.apiCost != null ? `$${metadata.apiCost.toFixed(4)}` : null;
+const LONG_ATOM_THRESHOLD = 96;
+const LONG_ATOM_HEAD = 14;
+const LONG_ATOM_TAIL = 10;
+const LONG_ATOM_REGEX = /[A-Za-z0-9+/_=-]{96,}/g;
+
+const shortenLongAtoms = (text: string): string =>
+  text.replace(LONG_ATOM_REGEX, (atom) =>
+    atom.length < LONG_ATOM_THRESHOLD
+      ? atom
+      : `${atom.slice(0, LONG_ATOM_HEAD)}...${atom.slice(-LONG_ATOM_TAIL)}`,
+  );
+
+const extractTransactionId = (text: string): string | null => {
+  const patterns = [
+    /"signature"\s*:\s*"([^"]{20,})"/i,
+    /\bsignature\s*[:=]\s*["']?([A-Za-z0-9]{20,})/i,
+    /\btx(?:id|hash)?\s*[:=]\s*["']?([A-Za-z0-9]{20,})/i,
+    /\/tx\/([A-Za-z0-9]{20,})/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match?.[1]) return match[1];
+  }
+
+  return null;
+};
+
+const extractField = (text: string, field: string): string | null => {
+  const quoted = text.match(new RegExp(`"${field}"\\s*:\\s*"([^"]+)"`, "i"));
+  if (quoted?.[1]) return quoted[1];
+
+  return null;
+};
+
+const extractNumericField = (text: string, field: string): string | null => {
+  const quoted = text.match(new RegExp(`"${field}"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)"?`, "i"));
+  if (quoted?.[1]) return quoted[1];
+  return null;
+};
+
+const extractHttpStatus = (text: string): string | null => {
+  const match = text.match(/\bHTTP\s+(\d{3})\b/i) ?? text.match(/\bstatus(?:\s*code)?\s*[:=]?\s*(\d{3})\b/i);
+  return match?.[1] ?? null;
+};
+
+const extractEndpoint = (text: string): string | null => {
+  const match = text.match(/https?:\/\/[^\s"'|]+/i);
+  if (!match?.[0]) return null;
+
+  try {
+    const parsed = new URL(match[0]);
+    return `${parsed.host}${parsed.pathname}`;
+  } catch {
+    return match[0];
+  }
+};
+
+const abbreviate = (value: string, start = 4, end = 4): string => {
+  if (value.length <= start + end + 3) return value;
+  return `${value.slice(0, start)}...${value.slice(-end)}`;
+};
+
+const formatRawAmount = (amount: string): string => {
+  if (!/^\d+(\.\d+)?$/.test(amount)) return amount;
+  const [whole, fraction] = amount.split(".");
+  const formattedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return fraction ? `${formattedWhole}.${fraction}` : formattedWhole;
+};
+
+const isRawTransactionPayload = (text: string): boolean =>
+  /(swaptransaction|inputmint|outputmint|inamount|outamount|platformfeebps|slippagebps|sign with your wallet)/i.test(
+    text,
+  );
+
+const isFailurePayload = (text: string): boolean =>
+  new RegExp(
+    [
+      "error",
+      "failed",
+      "failure",
+      "unavailable",
+      "rejected",
+      "timeout",
+      "denied",
+      "insufficient",
+      "server error",
+      "execution_attempted",
+      "http\\s*[45]\\d{2}",
+    ].join("|"),
+    "i",
+  ).test(text);
+
+const simplifyClaim2SuccessPayload = (text: string): string => {
+  const prefix = text.split("{")[0]?.trim().replace(/\|\s*$/, "");
+  const httpStatus = extractHttpStatus(text);
+  const endpoint = extractEndpoint(text);
+  const txId = extractTransactionId(text);
+  const inputMint = extractField(text, "inputMint");
+  const outputMint = extractField(text, "outputMint");
+  const inAmount = extractNumericField(text, "inAmount");
+  const outAmount = extractNumericField(text, "outAmount");
+
+  const details: string[] = [];
+  if (httpStatus) details.push(`HTTP ${httpStatus}`);
+  if (endpoint) details.push(`Endpoint ${endpoint}`);
+  details.push(`Tx ID ${txId ?? "not provided"}`);
+  if (inputMint || outputMint) {
+    const fromMint = (inputMint && abbreviate(inputMint)) || "?";
+    const toMint = (outputMint && abbreviate(outputMint)) || "?";
+    details.push(`Route ${fromMint} -> ${toMint}`);
+  }
+  if (inAmount) details.push(`Input ${formatRawAmount(inAmount)} raw units`);
+  if (outAmount) details.push(`Quoted output ${formatRawAmount(outAmount)} raw units`);
+
+  const head = prefix && prefix.length > 0 ? `${prefix}. ` : "";
+  return `${head}${details.join(" | ")}. Raw transaction payload hidden.`;
+};
+
+const simplifyEvidence = (evidence: string | null | undefined, claimIndex: number): string => {
+  const text = evidence?.trim();
+  if (!text) return "No evidence text available for this verdict.";
+
+  // Claim 2 only: simplify successful raw transaction payloads.
+  // Keep failures raw for debugging, and keep all other claims raw.
+  if (claimIndex === 1 && isRawTransactionPayload(text) && !isFailurePayload(text)) {
+    return shortenLongAtoms(simplifyClaim2SuccessPayload(text));
+  }
+
+  return shortenLongAtoms(text);
+};
+
+const VerdictItem: React.FC<{
+  claim: VerificationResult["verdicts"][number];
+  index: number;
+}> = ({ claim, index }) => {
+  const ui = STATUS_UI[claim.status];
+  const evidenceText = simplifyEvidence(claim.evidence, index);
 
   return (
-    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/8 p-5">
-      {verification.error && (
-        <div className="mb-3 rounded-lg border border-purple-500/35 bg-purple-500/10 p-2.5 text-[12px] text-purple-200">
-          {verification.error}
+    <article className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-mono text-[12px] leading-snug font-semibold text-white uppercase">
+          Claim {String(index + 1).padStart(2, "0")}: {claim.claim}
+        </h4>
+        <span className={`rounded-md border px-2.5 py-1 text-[11px] font-medium uppercase ${ui.classes}`}>
+          {ui.label}
+        </span>
+      </div>
+
+      <div className="rounded-md border border-white/12 bg-[#111111] p-3 text-[10px] leading-relaxed text-white/66">
+        <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceText}</p>
+      </div>
+
+    </article>
+  );
+};
+
+/** Verification results panel styled as final report blocks. */
+export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, className }) => {
+  return (
+    <section className={cn("rounded-lg border border-white/12 bg-[#111111] p-4 font-mono", className)}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="h-2 w-2 rounded-full bg-white/35" />
+          <h3 className="text-[11px] tracking-[0.14em] text-white/64 uppercase">
+            2. Verification Results
+          </h3>
         </div>
-      )}
-
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        {label && (
-          <span className="rounded-md bg-white/6 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-gray-400">
-            {label}
-          </span>
-        )}
-        <span className="text-sm font-semibold text-white">Claim Verification</span>
-        <span className="text-[11px] text-gray-500">{metadata.stepsUsed} steps</span>
-        <span className="text-[11px] text-gray-600">&middot;</span>
-        <span className="text-[11px] text-gray-500">{timeStr}</span>
-        {metadata.llmCalls != null && (
-          <>
-            <span className="text-[11px] text-gray-600">&middot;</span>
-            <span className="text-[11px] text-gray-500">{metadata.llmCalls} LLM calls</span>
-          </>
-        )}
-        {costStr && (
-          <>
-            <span className="text-[11px] text-gray-600">&middot;</span>
-            <span className="text-[11px] text-gray-500">{costStr}</span>
-          </>
-        )}
       </div>
+      <div className="mb-3 border-t border-white/10" />
 
-      <div className="flex flex-col gap-2.5">
-        {verification.verdicts.map((item, i) => {
-          const config = STATUS_CONFIG[item.status];
-
-          return (
-            <div key={i} className="flex flex-col gap-1">
-              <div className="flex items-start gap-2">
-                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${config.classes}`}>
-                  {config.label}
-                </span>
-                <span className="text-[13px] leading-relaxed text-gray-300">{item.claim}</span>
-              </div>
-              {item.evidence && (
-                <p className="pl-15 text-[11px] leading-relaxed text-gray-500 italic">{item.evidence}</p>
-              )}
-              {(item.reasonCode || item.confidence != null || item.preconditionsMissing?.length) && (
-                <div className="flex flex-wrap items-center gap-2 pl-15 text-[11px] text-gray-500">
-                  {item.reasonCode && <span>Reason: {item.reasonCode}</span>}
-                  {item.confidence != null && (
-                    <>
-                      {item.reasonCode && <span className="text-gray-600">&middot;</span>}
-                      <span>Confidence: {(item.confidence * 100).toFixed(0)}%</span>
-                    </>
-                  )}
-                  {item.preconditionsMissing?.length ? (
-                    <>
-                      {(item.reasonCode || item.confidence != null) && <span className="text-gray-600">&middot;</span>}
-                      <span>Missing: {item.preconditionsMissing.join("; ")}</span>
-                    </>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          );
-        })}
+      <div className="space-y-4">
+        {verification.verdicts.map((claim, index) => (
+          <VerdictItem key={`${claim.claim}-${index}`} claim={claim} index={index} />
+        ))}
       </div>
-    </div>
+    </section>
   );
 };

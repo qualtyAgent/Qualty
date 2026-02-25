@@ -94,7 +94,7 @@ export const HowItWorks: React.FC = () => {
 
         <div>
           <div
-            className="overflow-hidden rounded-[16px] border border-white/12 bg-black/75
+            className="overflow-hidden rounded-[16px] border border-white/12 bg-[#111111]/75
               shadow-[0_24px_64px_rgba(0,0,0,0.56)] backdrop-blur-[1px]"
           >
             <div className="flex items-center justify-between border-b border-white/12 px-4 py-3 md:px-5 md:py-3.5">

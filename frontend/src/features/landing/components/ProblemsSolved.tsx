@@ -59,7 +59,7 @@ export const ProblemsSolved: React.FC = () => {
         {USE_CASES.map((useCase, index) => (
           <article
             key={useCase.title}
-            className={`flex h-full min-h-[330px] flex-col rounded-2xl border bg-black/55 p-5
+            className={`flex h-full min-h-[330px] flex-col rounded-2xl border bg-[#111111]/55 p-5
               shadow-[0_20px_56px_rgba(0,0,0,0.5)] md:p-6 xl:min-h-[340px] ${
               useCase.comingSoon ? "border-white/10 opacity-80" : "border-white/18"
             }`}

@@ -61,10 +61,11 @@ export const DocsPage: React.FC = () => {
   const currentPage = useMemo(() => DOC_PAGES[currentSlug] ?? DOC_PAGES[FALLBACK_PAGE_SLUG], [currentSlug]);
 
   return (
-    <section className="min-h-screen bg-black text-white selection:bg-purple-500 selection:text-white">
+    <section className="min-h-screen bg-[#050505] text-white selection:bg-purple-500 selection:text-white">
       <a
         href="#docs-main"
-        className="sr-only rounded bg-black px-3 py-2 text-sm text-white focus:not-sr-only focus:absolute focus:top-3
+        className="sr-only rounded bg-[#111111] px-3 py-2 text-sm text-white focus:not-sr-only focus:absolute
+          focus:top-3
           focus:left-3 focus:z-50"
       >
         Skip to documentation content
@@ -84,7 +85,8 @@ export const DocsPage: React.FC = () => {
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  className="h-9 w-9 cursor-pointer border border-white/12 bg-black/20 text-white/80 hover:bg-white/10
+                  className="h-9 w-9 cursor-pointer border border-white/12 bg-[#111111]/20 text-white/80
+                    hover:bg-white/10
                     hover:text-white focus-visible:ring-2 focus-visible:ring-purple-300/60"
                   aria-label="Open documentation navigation"
                 >
@@ -94,7 +96,7 @@ export const DocsPage: React.FC = () => {
 
               <SheetContent
                 side="left"
-                className="gap-0 border-white/12 bg-black p-0 text-white sm:max-w-[320px]"
+                className="gap-0 border-white/12 bg-[#111111] p-0 text-white sm:max-w-[320px]"
                 showCloseButton
               >
                 <SheetHeader className="border-b border-white/10 px-4 py-4">

@@ -26,7 +26,7 @@ export const LandingAddressInput: React.FC = () => {
   return (
     <form
       onSubmit={handleSubmit}
-      className="w-full rounded-2xl border border-white/12 bg-black/86 px-5 pt-3 pb-5
+      className="w-full rounded-2xl border border-white/12 bg-[#111111]/86 px-5 pt-3 pb-5
         shadow-[0_24px_72px_rgba(0,0,0,0.58)]
         backdrop-blur-sm md:px-7 md:pt-3.5 md:pb-7 lg:px-8 lg:pt-4 lg:pb-8"
     >
@@ -59,7 +59,7 @@ export const LandingAddressInput: React.FC = () => {
           enterKeyHint="search"
           aria-describedby="intent-input-hint"
           required
-          className="h-14 rounded-lg border-white/15 bg-black px-4 font-mono text-[15px] text-white shadow-none
+          className="h-14 rounded-lg border-white/15 bg-[#111111] px-4 font-mono text-[15px] text-white shadow-none
             placeholder:text-white/40 focus:border-white/40 focus-visible:ring-white/30 md:px-5 md:text-base"
         />
         <p id="intent-input-hint" className="site-body-font px-0.5 text-[11px] leading-relaxed text-white/48">

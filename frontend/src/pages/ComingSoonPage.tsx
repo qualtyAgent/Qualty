@@ -18,7 +18,9 @@ export const ComingSoonPage: React.FC = () => {
   }, []);
 
   return (
-    <section className="relative flex h-screen w-full flex-col items-center justify-center overflow-hidden bg-black">
+    <section
+      className="relative flex h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#050505]"
+    >
       <main className="relative z-10 flex flex-col items-center gap-8 px-6 text-center md:gap-10">
         <div>
           <img
@@ -46,7 +48,7 @@ export const ComingSoonPage: React.FC = () => {
             <Button
               asChild
               variant="outline"
-              className="h-11 cursor-pointer touch-manipulation border-purple-500 bg-black px-6 text-white
+              className="h-11 cursor-pointer touch-manipulation border-purple-500 bg-[#111111] px-6 text-white
                 hover:bg-purple-500 hover:text-white"
             >
               <a href="/docs">Docs</a>
@@ -54,7 +56,7 @@ export const ComingSoonPage: React.FC = () => {
             <Button
               asChild
               variant="outline"
-              className="h-11 cursor-pointer touch-manipulation border-purple-500 bg-black px-6 text-white
+              className="h-11 cursor-pointer touch-manipulation border-purple-500 bg-[#111111] px-6 text-white
                 hover:bg-purple-500 hover:text-white"
             >
               <a

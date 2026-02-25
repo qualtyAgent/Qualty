@@ -5,13 +5,13 @@ interface DomainBadgeProps {
   domainCheck: DomainCheckResult | null;
 }
 
-/** Inline badge showing domain classification: "No Website", "Custom Domain", "Dev Platform", or rejection reason. */
+/** Inline badge showing domain classification: "No Website", "Dev Platform", or rejection reason. */
 export const DomainBadge: React.FC<DomainBadgeProps> = ({ domainCheck }) => {
   if (!domainCheck) {
     return (
       <span
-        className="inline-block rounded border border-purple-500/35 bg-black px-1.5 py-0.5 text-[10px] font-medium
-          text-purple-300"
+        className="inline-block rounded border border-purple-500/35 bg-[#111111] px-1.5 py-0.5 font-mono text-[10px]
+          font-medium text-purple-300"
       >
         No Website
       </span>
@@ -19,25 +19,23 @@ export const DomainBadge: React.FC<DomainBadgeProps> = ({ domainCheck }) => {
   }
 
   if (domainCheck.passed) {
-    const isCustom = domainCheck.domainType === "custom";
-
-    const colorClasses = isCustom
-      ? "border-purple-500/40 bg-purple-500/10 text-purple-300"
-      : "border-white/25 bg-black text-white/80";
-
-    const label = isCustom ? "Custom Domain" : "Dev Platform";
+    // Custom domain is considered normal in dashboard UX, so hide the badge.
+    if (domainCheck.domainType === "custom") return null;
 
     return (
-      <span className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${colorClasses}`}>
-        {label}
+      <span
+        className="inline-block rounded border border-white/25 bg-[#111111] px-1.5 py-0.5 font-mono text-[10px]
+          font-medium text-white/80"
+      >
+        Dev Platform
       </span>
     );
   }
 
   return (
     <span
-      className="inline-block rounded border border-white/25 bg-black px-1.5 py-0.5 text-[10px] font-medium
-        text-white/75"
+      className="inline-block rounded border border-white/25 bg-[#111111] px-1.5 py-0.5 font-mono text-[10px]
+        font-medium text-white/75"
     >
       {domainCheck.reason || "Rejected"}
     </span>

@@ -9,17 +9,11 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as QueueRouteImport } from './routes/queue'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
 import { Route as DashboardAddressRouteImport } from './routes/dashboard/$address'
 
-const QueueRoute = QueueRouteImport.update({
-  id: '/queue',
-  path: '/queue',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
@@ -44,14 +38,12 @@ const DashboardAddressRoute = DashboardAddressRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/queue': typeof QueueRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard/': typeof DashboardIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/queue': typeof QueueRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard': typeof DashboardIndexRoute
 }
@@ -59,41 +51,26 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/queue': typeof QueueRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard/': typeof DashboardIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/docs' | '/queue' | '/dashboard/$address' | '/dashboard/'
+  fullPaths: '/' | '/docs' | '/dashboard/$address' | '/dashboard/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/docs' | '/queue' | '/dashboard/$address' | '/dashboard'
-  id:
-    | '__root__'
-    | '/'
-    | '/docs'
-    | '/queue'
-    | '/dashboard/$address'
-    | '/dashboard/'
+  to: '/' | '/docs' | '/dashboard/$address' | '/dashboard'
+  id: '__root__' | '/' | '/docs' | '/dashboard/$address' | '/dashboard/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DocsRoute: typeof DocsRoute
-  QueueRoute: typeof QueueRoute
   DashboardAddressRoute: typeof DashboardAddressRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/queue': {
-      id: '/queue'
-      path: '/queue'
-      fullPath: '/queue'
-      preLoaderRoute: typeof QueueRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/docs': {
       id: '/docs'
       path: '/docs'
@@ -128,7 +105,6 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DocsRoute: DocsRoute,
-  QueueRoute: QueueRoute,
   DashboardAddressRoute: DashboardAddressRoute,
   DashboardIndexRoute: DashboardIndexRoute,
 }

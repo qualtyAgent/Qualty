@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { verifyToken } from "../../../api";
 import type { VerificationPipelineResult } from "../../../api/types";
@@ -9,6 +9,8 @@ import type { VerificationPhase } from "../types";
 interface UseExtractAndEnqueueReturn {
   /** Triggers stages 1+2 (SSE extraction) and enqueues stage 3. */
   extractAndEnqueue: (address: string, force: boolean) => void;
+  /** Clears local SSE lifecycle state (used on route/input changes). */
+  reset: () => void;
 
   /** Current pipeline phase (idle → extracting → queued/completed). */
   phase: VerificationPhase;
@@ -45,6 +47,7 @@ export const useExtractAndEnqueue = (): UseExtractAndEnqueueReturn => {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VerificationPipelineResult | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
+  const activeRunId = useRef(0);
 
   // Helper to append a single log line to the panel
   const appendLog = (message: string): void => {
@@ -55,26 +58,42 @@ export const useExtractAndEnqueue = (): UseExtractAndEnqueueReturn => {
   // verifyToken() streams logs via the onLog callback and resolves
   // with the final VerificationPipelineResult.
   const mutation = useMutation({
-    mutationFn: ({ address, force }: { address: string; force: boolean }) =>
+    mutationFn: ({ address, force }: { address: string; force: boolean; runId: number }) =>
       verifyToken(address, force, (message) => {
         appendLog(message);
       }),
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
+      // Ignore stale completion from a previous address/run.
+      if (variables.runId !== activeRunId.current) return;
       setResult(data);
       // If the pipeline returned a jobId, stage 3 is queued.
       // If it returned verificationResult, everything was fully cached.
       setPhase(data.jobId ? "queued" : "completed");
     },
-    onError: (err) => {
+    onError: (err, variables) => {
+      // Ignore stale failure from a previous address/run.
+      if (variables.runId !== activeRunId.current) return;
       setError(getErrorMessage(err));
       setPhase("completed");
     },
   });
 
+  const reset = useCallback((): void => {
+    // Bump run id so any in-flight stale completion is ignored.
+    activeRunId.current += 1;
+    setPhase("idle");
+    setError(null);
+    setResult(null);
+    setLogs([]);
+  }, []);
+
   /** Kick off extraction + enqueue with the given address and force flag. */
   const extractAndEnqueue = (address: string, force: boolean): void => {
     const trimmedAddress = address.trim();
     if (!trimmedAddress) return;
+
+    const runId = activeRunId.current + 1;
+    activeRunId.current = runId;
 
     // Reset all state for a fresh extraction
     setPhase("extracting");
@@ -83,11 +102,12 @@ export const useExtractAndEnqueue = (): UseExtractAndEnqueueReturn => {
     setLogs([]);
 
     // Fire the mutation — onSuccess/onError handle the rest
-    mutation.mutate({ address: trimmedAddress, force });
+    mutation.mutate({ address: trimmedAddress, force, runId });
   };
 
   return {
     extractAndEnqueue,
+    reset,
     phase,
     loading: phase === "extracting",
     result,

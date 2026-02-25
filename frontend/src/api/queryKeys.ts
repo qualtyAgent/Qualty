@@ -24,6 +24,6 @@ export const queryKeys = {
   /** Single job status polling by BullMQ job ID. */
   jobStatus: (jobId: string) => ["job-status", jobId] as const,
 
-  /** Full queue status for `/queue` page. */
+  /** Full queue status for the dashboard queue section. */
   queueStatus: () => ["queue-status"] as const,
 };

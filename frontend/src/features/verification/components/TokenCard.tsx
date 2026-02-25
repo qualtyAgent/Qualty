@@ -1,7 +1,9 @@
+import { Check, Copy, Globe, Twitter } from "lucide-react";
 import { useState } from "react";
 
 import type { DomainCheckResult, Token } from "../../../api/types";
-import { cleanUrl, formatUsd, shortenAddress } from "../../../utils/string";
+import { cn } from "../../../lib/utils";
+import { cleanUrl, shortenAddress } from "../../../utils/string";
 import { DomainBadge } from "./DomainBadge";
 
 interface TokenCardProps {
@@ -9,89 +11,127 @@ interface TokenCardProps {
   token: Token;
   /** Domain classification result — passed alongside token for the {@link DomainBadge}. */
   domainCheck: DomainCheckResult | null;
+  className?: string;
 }
 
-/** Token metadata card — image, name, symbol, external links, address, market cap, and liquidity. */
-export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck }) => {
-  // Track whether the token image failed to load.
-  // When true, we show a symbol placeholder instead of a broken <img>.
+const DetailRow: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => {
+  return (
+    <div className="grid grid-cols-[16px_minmax(0,1fr)] items-center gap-2.5 text-sm leading-5 text-white/70">
+      <span className="flex h-4 w-4 items-center justify-center text-white/50">{icon}</span>
+      <span className="min-w-0 truncate">{children}</span>
+    </div>
+  );
+};
+
+const toExternalUrl = (url: string): string => {
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(url)) return url;
+  return `https://${url}`;
+};
+
+/** Compact token overview block used on the left side of dashboard analysis. */
+export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck, className }) => {
   const [imgError, setImgError] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  // Build the list of external links to display on the card
-  const links: { href: string; label: string }[] = [];
+  const tokenSymbol = token.symbol || "TKN";
+  const tokenName = token.name || "Token Name";
+  const twitterHandle = token.twitter
+    ? token.twitter.replace(/^https?:\/\/(x|twitter)\.com\//, "").replace(/^@/, "")
+    : null;
+  const websiteLabel = token.website ? cleanUrl(token.website) : null;
+  const twitterUrl = token.twitter
+    ? token.twitter.startsWith("@")
+      ? `https://x.com/${token.twitter.slice(1)}`
+      : toExternalUrl(token.twitter)
+    : null;
+  const websiteUrl = token.website ? toExternalUrl(token.website) : null;
 
-  if (token.websites && token.websites.length > 0) {
-    for (const w of token.websites) {
-      const href = w.url.startsWith("http") ? w.url : "https://" + w.url;
-      links.push({ href, label: w.label || cleanUrl(w.url) });
+  const handleCopyAddress = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(token.address);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    } catch {
+      setCopied(false);
     }
-  }
-
-  if (token.dexUrl) {
-    links.push({ href: token.dexUrl, label: "DexScreener" });
-  }
-
-  if (token.twitter) {
-    const handle = token.twitter.replace(/^https?:\/\/(x|twitter)\.com\//, "").replace(/^@/, "");
-    links.push({ href: token.twitter, label: `@${handle}` });
-  }
-
-  if (token.telegram) {
-    links.push({ href: token.telegram, label: "Telegram" });
-  }
+  };
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-white/8 p-5">
-      <div className="mb-4 flex gap-4">
-        {/* Token image with rounded corners and a surface-3 fallback background.
-            If the image fails to load, show the token symbol as a text fallback. */}
+    <div className={cn("rounded-lg border border-white/12 bg-[#111111] p-4 font-mono", className)}>
+      <div className="mb-3.5 flex items-start gap-3">
         {token.image && !imgError ? (
           <img
             src={token.image}
             alt=""
-            className="bg-surface-3 h-16 w-16 shrink-0 rounded-xl object-cover"
+            className="h-11 w-11 rounded-full object-cover"
             onError={() => setImgError(true)}
           />
         ) : (
           <div
-            className="bg-surface-3 flex h-16 w-16 shrink-0 items-center justify-center rounded-xl text-lg font-semibold
-              text-gray-500"
+            className="bg-surface-3 flex h-11 w-11 items-center justify-center rounded-full text-sm font-semibold
+              text-white/70"
           >
-            {token.symbol.slice(0, 2)}
+            {tokenSymbol.slice(0, 2)}
           </div>
         )}
 
         <div className="min-w-0 flex-1">
-          {/* Token name, symbol, and badges */}
-          <div className="mb-2 flex flex-wrap items-baseline gap-2">
-            <span className="truncate text-base font-semibold text-white">{token.name}</span>
-            <span className="text-brand text-sm font-medium">${token.symbol}</span>
-            <DomainBadge domainCheck={domainCheck} />
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="text-sm font-semibold text-white">{tokenSymbol}</p>
+            <span className="text-white/20">|</span>
+            <p className="truncate text-sm text-white/65">{tokenName}</p>
           </div>
-
-          {/* External link pills — each link is a small clickable tag */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {links.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-surface-3/60 rounded-md px-2 py-0.5 text-[11px] text-gray-400 hover:bg-white/8
-                  hover:text-gray-200"
-              >
-                {link.label}
-              </a>
-            ))}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleCopyAddress()}
+              className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1 font-mono text-[11px] text-white/48
+                transition-colors hover:text-white/72 focus-visible:outline-none focus-visible:ring-2
+                focus-visible:ring-white/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111111]"
+              aria-label="Copy contract address"
+              title="Copy contract address"
+            >
+              <span>{shortenAddress(token.address)}</span>
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+            </button>
+            <DomainBadge domainCheck={domainCheck} />
           </div>
         </div>
       </div>
 
-      {/* Token metadata row — address, market cap, liquidity */}
-      <div className="flex gap-4 border-t border-white/6 pt-3 text-[11px] text-gray-500">
-        <span>{shortenAddress(token.address)}</span>
-        <span>MCap {formatUsd(token.marketCap)}</span>
-        <span>Liq {formatUsd(token.liquidity)}</span>
+      <div className="space-y-1.5 border-t border-white/8 pt-2.5">
+        <DetailRow icon={<Twitter className="h-4 w-4" />}>
+          {twitterHandle && twitterUrl ? (
+            <a
+              href={twitterUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="truncate rounded-sm text-white/72 transition-colors hover:text-white focus-visible:outline-none
+                focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:ring-offset-2
+                focus-visible:ring-offset-[#111111]"
+            >
+              @{twitterHandle}
+            </a>
+          ) : (
+            "No X account linked"
+          )}
+        </DetailRow>
+        <DetailRow icon={<Globe className="h-4 w-4" />}>
+          {websiteLabel && websiteUrl ? (
+            <a
+              href={websiteUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="truncate rounded-sm text-white/72 transition-colors hover:text-white focus-visible:outline-none
+                focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:ring-offset-2
+                focus-visible:ring-offset-[#111111]"
+            >
+              {websiteLabel}
+            </a>
+          ) : (
+            "No website linked"
+          )}
+        </DetailRow>
       </div>
     </div>
   );

@@ -1,20 +1,26 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useParams, useSearch } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { Clock3, Loader2 } from "lucide-react";
 
 import { queryKeys } from "../api/queryKeys";
 import type { VerificationStatusResponse } from "../api/types";
+import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
+import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
 import { ClaimVerification } from "../features/verification/components/ClaimVerification";
+import { DashboardQueueSection } from "../features/dashboard/components/DashboardQueueSection";
+import { DashboardResultsPlaceholder } from "../features/dashboard/components/DashboardResultsPlaceholder";
+import { DashboardSurface } from "../features/dashboard/components/DashboardSurface";
 import { DrainerWarning } from "../features/verification/components/DrainerWarning";
 import { JobStatusCard } from "../features/verification/components/JobStatusCard";
 import { NoSocialsNotice } from "../features/verification/components/NoSocialsNotice";
-import { ProcessingNotice } from "../features/verification/components/ProcessingNotice";
 import { TokenCard } from "../features/verification/components/TokenCard";
 import { TwitterClaims } from "../features/verification/components/TwitterClaims";
-import { VerificationLogPanel } from "../features/verification/components/VerificationLogPanel";
+import { VerificationForm } from "../features/verification/components/VerificationForm";
 import { useExtractAndEnqueue } from "../features/verification/hooks/useExtractAndEnqueue";
 import { useJobStatus } from "../features/verification/hooks/useJobStatus";
 import { useVerificationStatus } from "../features/verification/hooks/useVerificationStatus";
+import type { VerificationPhase } from "../features/verification/types";
 
 /**
  * Full verification lifecycle page for a single token.
@@ -29,6 +35,7 @@ export const VerifyAddressPage: React.FC = () => {
   const { address } = useParams({ from: "/dashboard/$address" });
   const { force } = useSearch({ from: "/dashboard/$address" });
 
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   // Track whether we've already triggered SSE to avoid double-firing
@@ -42,6 +49,7 @@ export const VerifyAddressPage: React.FC = () => {
   // 2. SSE extraction hook — triggered when status is not_found
   const {
     extractAndEnqueue,
+    reset: resetExtractionState,
     phase,
     loading: extractionLoading,
     result: sseResult,
@@ -54,6 +62,13 @@ export const VerifyAddressPage: React.FC = () => {
   const { data: jobData } = useJobStatus(jobId);
 
   // --- Effects ---
+
+  // Route/input change must clear previous SSE state so old reports/logs
+  // never bleed into the next token verification.
+  useEffect(() => {
+    hasTriggeredSse.current = false;
+    resetExtractionState();
+  }, [address, force, resetExtractionState]);
 
   // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
   // `not_found` = no data exists yet; `force` = user wants to re-run even if completed/queued.
@@ -77,6 +92,7 @@ export const VerifyAddressPage: React.FC = () => {
       status: "queued",
       jobId: sseResult.jobId,
     }));
+
   }, [sseResult?.jobId, address, queryClient]);
 
   // --- Derived state ---
@@ -85,6 +101,8 @@ export const VerifyAddressPage: React.FC = () => {
   const tokenResult = sseResult?.tokenResult ?? statusData?.tokenResult;
   const domainCheckResult = sseResult?.domainCheckResult ?? statusData?.domainCheckResult ?? null;
   const twitterResult = sseResult?.twitterResult ?? statusData?.twitterResult ?? null;
+  const claimsCount = (sseResult?.claims ?? statusData?.claims ?? twitterResult?.claims ?? []).length;
+  const cacheStatus = sseResult?.cacheStatus ?? statusData?.cacheStatus;
   const verificationResult =
     statusData?.status === "completed"
       ? (statusData.verificationResult ?? null)
@@ -96,57 +114,192 @@ export const VerifyAddressPage: React.FC = () => {
   const isQueued = phase === "queued" || statusData?.status === "queued";
   const isCompleted = statusData?.status === "completed" || (phase === "completed" && verificationResult !== null);
   const isJobDone = jobData?.status === "completed" || jobData?.status === "failed";
+  const showRemoteProcessingNotice = isProcessing && !hasTriggeredSse.current;
+  const shouldShowPlaceholder = !tokenResult && !sseError && !isExtracting;
+  const formPhase: VerificationPhase =
+    isCompleted || isJobDone || Boolean(sseError)
+      ? "completed"
+      : isExtracting || isQueued || isProcessing
+        ? "queued"
+        : "idle";
+
+  const handleVerify = (nextAddress: string, nextForce: boolean): void => {
+    const trimmed = nextAddress.trim();
+    if (!trimmed) return;
+
+    void navigate({ to: "/dashboard/$address", params: { address: trimmed }, search: { force: nextForce } });
+  };
+
+  const showProcessingResultsPlaceholder = !verificationResult && (isExtracting || isQueued || isProcessing);
+  const showFinalResults = (isCompleted || isJobDone) && Boolean(verificationResult);
+
+  const topLeftPanel = tokenResult ? (
+    <TokenCard token={tokenResult} domainCheck={domainCheckResult} className="h-full" />
+  ) : (
+    <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
+      <div className="mb-2.5 flex items-center gap-2">
+        <span className="h-2 w-2 rounded-full bg-white/25" />
+        <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">Token Overview</h3>
+      </div>
+      <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+        <p className="text-xs text-white/65">Token metadata will appear shortly.</p>
+      </div>
+    </section>
+  );
+
+  const topRightPanel = twitterResult ? (
+    <TwitterClaims twitter={twitterResult} className="h-full" />
+  ) : tokenResult && !isExtracting && !isProcessing ? (
+    <NoSocialsNotice hasTwitter={Boolean(tokenResult.twitter)} className="mt-0 h-full" />
+  ) : (
+    <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
+      <div className="mb-2.5 flex items-center gap-2.5">
+        <span className="h-2.5 w-2.5 rounded-full bg-purple-400" />
+        <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">1. Extracted Claims</h3>
+      </div>
+      <div className="mb-3 border-t border-white/10" />
+      <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+        <p className="text-xs text-white/65">Claims are being prepared.</p>
+      </div>
+    </section>
+  );
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4 px-6 pt-28 pb-24">
-      {/* Loading state — waiting for first status check */}
-      {statusLoading && !statusData && (
-        <div className="flex items-center justify-center py-32">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-purple-400" />
-          <span className="ml-3 text-sm text-white/45">Loading...</span>
+    <DashboardSurface
+      title="Agent Dashboard"
+      subtitle=""
+      inputPanel={
+        <VerificationForm
+          key={address}
+          phase={formPhase}
+          loading={extractionLoading}
+          onVerify={handleVerify}
+          initialAddress={address}
+        />
+      }
+      mainPanel={
+        <div className="space-y-4 font-mono">
+          {(statusLoading && !statusData) || showRemoteProcessingNotice || isExtracting || sseError ? (
+            <div className="space-y-2.5 font-mono">
+              {/* Compact status updates replace full debug logs in production dashboard view. */}
+              {statusLoading && !statusData && (
+                <Alert className="rounded-md border-white/15 bg-[#111111]">
+                  <Loader2 className="animate-spin text-white/70" />
+                  <AlertTitle className="text-sm text-white/90">Checking existing verification state</AlertTitle>
+                  <AlertDescription className="text-xs text-white/55">
+                    Looking up cached metadata, claims, and queue status for this token.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {showRemoteProcessingNotice && (
+                <Alert className="rounded-md border-white/15 bg-[#111111]">
+                  <Clock3 className="text-white/70" />
+                  <AlertTitle className="text-sm text-white/90">Claim extraction in progress</AlertTitle>
+                  <AlertDescription className="text-xs text-white/55">
+                    Another request is currently extracting claims for this token. This page updates automatically.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {isExtracting && (
+                <Alert className="rounded-md border-purple-500/30 bg-purple-500/6">
+                  <Loader2 className="animate-spin text-purple-300" />
+                  <AlertTitle className="text-sm text-purple-200">Extracting token claims</AlertTitle>
+                  <AlertDescription className="text-xs text-purple-200/80">
+                    Gathering token metadata and social claims before verification is queued.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {sseError && (
+                <Alert variant="destructive" className="rounded-md border-red-500/45 bg-red-950/30 text-red-200">
+                  <AlertTitle className="text-sm text-red-200">Verification failed</AlertTitle>
+                  <AlertDescription className="text-xs text-red-200/90">{sseError}</AlertDescription>
+                </Alert>
+              )}
+            </div>
+          ) : null}
+
+          {isQueued && !isCompleted && jobId && <JobStatusCard jobId={jobId} job={jobData ?? null} />}
+
+          {shouldShowPlaceholder ? (
+            <DashboardResultsPlaceholder />
+          ) : (
+            <div className="grid gap-4">
+              <div className="grid gap-4 lg:grid-cols-[0.34fr_0.66fr] lg:items-stretch lg:gap-5">
+                <div className="h-full">{topLeftPanel}</div>
+                <div className="h-full">{topRightPanel}</div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-[0.34fr_0.66fr] lg:items-stretch lg:gap-5">
+                <DashboardActivityPanel
+                  className="h-full"
+                  phase={phase}
+                  verificationStatus={statusData?.status}
+                  jobStatus={jobData?.status ?? null}
+                  cacheStatus={cacheStatus}
+                  claimsCount={claimsCount}
+                  hasTwitter={tokenResult ? Boolean(tokenResult.twitter) : undefined}
+                  hasWebsite={tokenResult ? Boolean(tokenResult.website) : undefined}
+                  hasTriggeredSse={hasTriggeredSse.current}
+                  logs={logs}
+                  error={sseError}
+                />
+
+                <div className="h-full">
+                  <div className="flex h-full flex-col gap-3">
+                    {verificationResult?.isDrainer && verificationResult.drainReport && (
+                      <DrainerWarning drainReport={verificationResult.drainReport} />
+                    )}
+
+                    {showProcessingResultsPlaceholder && (
+                      <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
+                        <div className="mb-2.5 flex items-center gap-2.5">
+                          <span className="h-2.5 w-2.5 rounded-full bg-purple-400" />
+                          <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">
+                            2. Verification Results
+                          </h3>
+                        </div>
+                        <div className="mb-3 border-t border-white/10" />
+                        <p className="mb-3 text-xs text-white/45">
+                          Verification is in progress. Live execution moved to queue workers.
+                        </p>
+                        <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+                          <p className="text-xs text-white/65">No verification report yet.</p>
+                          <p className="mt-1 text-xs text-white/42">
+                            Results will populate here automatically after queue processing completes.
+                          </p>
+                        </div>
+                      </section>
+                    )}
+
+                    {!showProcessingResultsPlaceholder && !showFinalResults && (
+                      <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
+                        <div className="mb-2.5 flex items-center gap-2.5">
+                          <span className="h-2.5 w-2.5 rounded-full bg-white/25" />
+                          <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">
+                            2. Verification Results
+                          </h3>
+                        </div>
+                        <div className="mb-3 border-t border-white/10" />
+                        <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+                          <p className="text-xs text-white/65">No verification report yet.</p>
+                        </div>
+                      </section>
+                    )}
+
+                    {showFinalResults && verificationResult && (
+                      <ClaimVerification verification={verificationResult} className="h-full" />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
-      )}
-
-      {/* Processing notice — stages 1+2 are running in another tab/request.
-          Hidden when this tab triggered SSE (hasTriggeredSse), since we already
-          show the log panel for our own extraction. */}
-      {isProcessing && !hasTriggeredSse.current && <ProcessingNotice />}
-
-      {/* SSE error banner */}
-      {sseError && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="rounded-xl border border-purple-500/40 bg-purple-500/10 p-4 text-center text-sm text-purple-200"
-        >
-          {sseError}
-        </div>
-      )}
-
-      {/* SSE log panel — visible during extraction */}
-      {logs.length > 0 && <VerificationLogPanel logs={logs} loading={extractionLoading} phase={phase} />}
-
-      {/* Token metadata card */}
-      {tokenResult && <TokenCard token={tokenResult} domainCheck={domainCheckResult} />}
-
-      {/* Twitter claims */}
-      {twitterResult && <TwitterClaims twitter={twitterResult} />}
-
-      {/* No socials notice */}
-      {tokenResult && !twitterResult && !isExtracting && !isProcessing && (
-        <NoSocialsNotice hasTwitter={Boolean(tokenResult.twitter)} hasTelegram={Boolean(tokenResult.telegram)} />
-      )}
-
-      {/* Job status card — shown while stage 3 is queued/active */}
-      {isQueued && !isCompleted && jobId && <JobStatusCard jobId={jobId} job={jobData ?? null} />}
-
-      {/* Drainer warning — rendered above claim results */}
-      {verificationResult?.isDrainer && verificationResult.drainReport && (
-        <DrainerWarning drainReport={verificationResult.drainReport} />
-      )}
-
-      {/* Claim verification verdicts — shown when stage 3 completes */}
-      {(isCompleted || isJobDone) && verificationResult && <ClaimVerification verification={verificationResult} />}
-    </div>
+      }
+      queuePanel={<DashboardQueueSection />}
+    />
   );
 };

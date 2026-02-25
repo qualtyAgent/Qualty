@@ -14,10 +14,7 @@ const navItemClass =
 /** Fixed top navigation bar with logo, section links, social icons, and CTA button. */
 export const SiteTopNav: React.FC = () => {
   return (
-    <nav
-      className="fixed top-0 left-0 z-40 w-full border-b border-white/12 bg-black/55 backdrop-blur-xl
-        supports-[backdrop-filter]:bg-black/45"
-    >
+    <nav className="fixed top-0 left-0 z-40 w-full border-b border-white/12 bg-[#050505]">
       <div className="mx-auto flex h-[4.75rem] w-full max-w-7xl items-center justify-between px-6 md:px-8">
         <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-8 w-auto object-contain" />
 
@@ -30,14 +27,6 @@ export const SiteTopNav: React.FC = () => {
             inactiveProps={{ className: cn(navItemClass, "hidden sm:block") }}
           >
             Home
-          </Link>
-
-          <Link
-            to="/queue"
-            activeProps={{ className: cn(navItemClass, "text-purple-300", "hidden sm:block") }}
-            inactiveProps={{ className: cn(navItemClass, "text-white/60", "hidden sm:block") }}
-          >
-            Queue
           </Link>
 
           <Link
