@@ -88,11 +88,20 @@ export class ClaimService {
     }
 
     // Pick the best verdict per claim: verified wins, otherwise most recent.
-    const best: ClaimVerdict[] = [];
+    // Collect picks with their claim position so we can sort before converting.
+    const picks: { entity: (typeof allVerdicts)[0]; position: number }[] = [];
     for (const [, verdicts] of byClaim) {
       const verified = verdicts.find((v) => v.status === 'verified');
       const pick = verified ?? verdicts[0];
-      const converted = pick.toClaimVerdict();
+      picks.push({ entity: pick, position: pick.claim.position });
+    }
+
+    // Sort by original claim position so verdict order matches the extracted claims panel.
+    picks.sort((a, b) => a.position - b.position);
+
+    const best: ClaimVerdict[] = [];
+    for (const { entity } of picks) {
+      const converted = entity.toClaimVerdict();
       if (converted) best.push(converted);
     }
 
