@@ -150,7 +150,6 @@ export class VerificationPipelineService {
     let token = await this.tokenService.findCached(address);
 
     if (token) {
-      sendLog(`Token found in cache: ${token.name} ($${token.symbol})`);
       cacheStatus = 'token_cached';
     } else {
       sendLog('Fetching token metadata...');
@@ -162,7 +161,7 @@ export class VerificationPipelineService {
           twitterResult: null,
           verificationResult: null,
           cacheStatus: 'fresh',
-          error: 'Token not found on DexScreener or pump.fun',
+          error: 'Token not found, Only solana tokens are currently accepted',
         };
       }
 
@@ -175,11 +174,6 @@ export class VerificationPipelineService {
     // ============================
 
     const domainCheckResult = token.website ? runDomainCheck(token.website) : null;
-    if (domainCheckResult) {
-      sendLog(`Domain check: ${domainCheckResult.passed ? domainCheckResult.domainType : domainCheckResult.reason}`);
-    } else {
-      sendLog('No website linked — skipping domain check');
-    }
 
     // Early exit if no twitter linked — can't extract or verify claims
     if (!token.twitter) {
@@ -205,7 +199,6 @@ export class VerificationPipelineService {
     let claims = existingClaims;
 
     if (hasClaims) {
-      sendLog(`Found ${existingClaims.length} cached claim(s)`);
       cacheStatus = 'claims_cached';
 
       // Reconstruct twitter result from cached profile data
@@ -248,7 +241,6 @@ export class VerificationPipelineService {
     if (!force) {
       const existingVerification = await this.verificationService.findLatest(address);
       if (existingVerification?.allClaimsVerified) {
-        sendLog('All claims already verified (cached)');
         return {
           tokenResult: token,
           domainCheckResult,
@@ -261,7 +253,6 @@ export class VerificationPipelineService {
 
       // If there's an active job for this token, return its jobId
       if (existingVerification?.jobId) {
-        sendLog('Verification already queued');
         return {
           tokenResult: token,
           domainCheckResult,
@@ -276,7 +267,6 @@ export class VerificationPipelineService {
 
     // Need a website URL to verify claims against
     if (!token.website) {
-      sendLog('No website to verify claims against — skipping browser verification');
       return {
         tokenResult: token,
         domainCheckResult,
@@ -287,24 +277,32 @@ export class VerificationPipelineService {
       };
     }
 
-    // Create a new verification run and enqueue the BullMQ job
+    // Create a new verification run and enqueue the BullMQ job.
+    // enqueueVerification deduplicates by token address — if an active/waiting
+    // job already exists, it returns the existing job ID with created=false.
+    // In that case we skip creating a new verification row to avoid orphaned
+    // rows that never receive verdicts (the processor saves results on the
+    // original verification from the job data).
     const verification = await this.verificationService.createRun({
       address,
       tweetsUsed: twitterResult?.tweetsUsed,
       cost: twitterResult?.cost,
     });
 
-    const jobId = await this.queueService.enqueueVerification({
+    const { jobId, created } = await this.queueService.enqueueVerification({
       verificationId: verification.id,
       tokenAddress: address,
       websiteUrl: token.website,
       claims,
     });
 
-    // Link the job ID to the verification row for future lookups
-    await this.verificationService.setJobId(verification.id, jobId);
-
-    sendLog(`Verification queued (${claims.length} claims)`);
+    if (created) {
+      // Link the job ID to the verification row for future lookups
+      await this.verificationService.setJobId(verification.id, jobId);
+    } else {
+      // Job was deduplicated — delete the orphaned verification row
+      await this.verificationService.deleteRun(verification.id);
+    }
 
     return {
       tokenResult: token,

@@ -35,25 +35,14 @@ export class VerificationProcessor extends WorkerHost {
     const { verificationId, tokenAddress, websiteUrl, claims } = job.data;
     this.logger.log(`Processing job ${job.id} for ${tokenAddress} (${claims.length} claims)`);
 
-    // Track how many claims the browser agent has finished so the frontend
-    // can show "2/5 claims verified". We parse completion from the onLog callback
-    // since the browser agent logs a line per completed claim.
-    let completedClaims = 0;
-
-    const onLog = (message: string): void => {
-      // The browser agent logs lines with check/cross marks when a claim finishes.
-      // Detect these to increment the progress counter.
-      if (message.includes('✓') || message.includes('✗')) {
-        completedClaims++;
-        void job.updateProgress({
-          completedClaims,
-          totalClaims: claims.length,
-          lastCompletedClaim: message,
-        } satisfies VerificationJobProgress);
-      }
+    // Progress callback — the browser agent calls this each time a claim
+    // finishes (success or failure). We forward it to BullMQ's updateProgress
+    // so the frontend can poll for "2/5 claims verified".
+    const onProgress = (completed: number, total: number): void => {
+      void job.updateProgress({ completedClaims: completed, totalClaims: total } satisfies VerificationJobProgress);
     };
 
-    const result = await this.verificationService.verify(websiteUrl, claims, tokenAddress, onLog);
+    const result = await this.verificationService.verify(websiteUrl, claims, tokenAddress, onProgress);
 
     // Persist browser agent results (metadata + per-claim verdicts)
     await this.verificationService.saveResults(verificationId, tokenAddress, result);

@@ -42,7 +42,7 @@ export const JobStatusCard: React.FC<JobStatusCardProps> = ({ jobId, job }) => {
           <div>
             {isActive && progress ? (
               <span className="font-mono text-xs font-medium text-white/90">
-                Verifying claim {progress.completedClaims + 1} of {progress.totalClaims}
+                Verifying claims {progress.completedClaims}/{progress.totalClaims}
               </span>
             ) : isWaiting && job?.queuePosition ? (
               <span className="font-mono text-xs font-medium text-white/90">Queue position #{job.queuePosition}</span>

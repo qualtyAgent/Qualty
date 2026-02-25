@@ -49,8 +49,8 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
   };
 
   return (
-    <div className="space-y-1.5">
-      <form onSubmit={handleSubmit} className="flex flex-col gap-2 md:flex-row md:items-stretch">
+    <div className="space-y-3">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 md:flex-row md:items-stretch">
         <div className="relative flex-1">
           <label htmlFor={TOKEN_ADDRESS_FIELD_ID} className="sr-only">
             Token contract address
@@ -77,8 +77,9 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
         <Button
           type="submit"
           disabled={loading || address.trim().length === 0}
-          className="site-header-font h-12 min-w-[10.75rem] cursor-pointer rounded-md border border-white/22
+          className="site-header-font h-12 w-full min-w-[10.75rem] cursor-pointer rounded-md border border-white/22
             bg-white/[0.03] px-6 text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase
+            md:w-auto
             transition-colors duration-200 hover:bg-white hover:text-black focus-visible:ring-2
             focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-black
             disabled:cursor-not-allowed disabled:border-white/15 disabled:bg-white/[0.02] disabled:text-white/35
@@ -89,7 +90,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
       </form>
 
       {/* Force re-verify toggle — bypasses cache and re-runs all pipeline stages */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 pt-0.5">
         <Checkbox
           id="force-rescan"
           checked={forceRescan}

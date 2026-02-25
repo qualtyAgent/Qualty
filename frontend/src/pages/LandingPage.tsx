@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
 import { SiteFooter } from "../components/navigation/SiteFooter";
-import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { CtaBanner } from "../features/landing/components/CtaBanner";
 import { HowItWorks } from "../features/landing/components/HowItWorks";
 import { LandingAddressInput } from "../features/landing/components/LandingAddressInput";
@@ -45,9 +44,9 @@ export const LandingPage: React.FC = () => {
   };
 
   return (
-    <section className="relative min-h-screen [overflow-x:clip] bg-[#09090b] text-white">
+    <section className="relative min-h-screen [overflow-x:clip] bg-[#050505] text-white">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-        <div className="absolute inset-0 bg-[#09090b]" />
+        <div className="absolute inset-0 bg-[#050505]" />
         <div className="absolute inset-0 bg-no-repeat" style={LANDING_BACKGROUND_STYLE} />
       </div>
 
@@ -60,8 +59,6 @@ export const LandingPage: React.FC = () => {
       </a>
 
       <div className="relative z-10 flex min-h-screen flex-col">
-        <SiteTopNav />
-
         <main id="main-content" className="flex-1">
           <header
             className="relative mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-7xl items-center px-6 pt-28
@@ -85,7 +82,10 @@ export const LandingPage: React.FC = () => {
                     text-white uppercase"
                 >
                   The Web3 Native
-                  <span className="text-brand mt-2 block whitespace-nowrap text-[0.9em] tracking-[0.04em]">
+                  <span
+                    className="text-brand mt-2 block whitespace-normal text-[0.9em] tracking-[0.04em]
+                      sm:whitespace-nowrap"
+                  >
                     Browser Agent.
                   </span>
                 </h1>

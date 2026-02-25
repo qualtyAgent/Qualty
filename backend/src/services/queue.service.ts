@@ -6,13 +6,18 @@ import { Job, Queue } from 'bullmq';
 
 import { VERIFICATION_QUEUE } from '../infrastructure/queue/queue.module';
 import {
+  EnqueueResult,
   QueueJobSummary,
   QueueStatusResponse,
   VerificationJobData,
   VerificationJobProgress,
 } from '../infrastructure/queue/queue.types';
+import { extractDisplayHandle } from '../utils/twitter';
 import { QueueTimeEstimatorService } from './queue-time-estimator.service';
 import { TokenService } from './token.service';
+
+/** Max waiting jobs to include in the response (avoids large payloads + N DB lookups). */
+const WAITING_JOBS_LIMIT = 20;
 
 /** Number of recently completed jobs to include in the queue status response. */
 const COMPLETED_JOBS_LIMIT = 20;
@@ -49,25 +54,30 @@ export class QueueService {
    * address already exists in waiting/active state, returns the existing
    * job ID instead of creating a duplicate.
    */
-  async enqueueVerification(data: VerificationJobData): Promise<string> {
-    // Check for existing active/waiting job for this token
+  async enqueueVerification(data: VerificationJobData): Promise<EnqueueResult> {
+    // Check for existing active/waiting job for this token.
+    // If found, return its ID and signal that no new job was created —
+    // the caller should skip creating a new verification row.
     const existingJobId = await this.findActiveJobForToken(data.tokenAddress);
     if (existingJobId) {
       this.logger.log(`Job already exists for ${data.tokenAddress}: ${existingJobId}`);
-      return existingJobId;
+      return { jobId: existingJobId, created: false };
     }
 
     const job = await this.queue.add('verify', data, { ...JOB_OPTIONS, jobId: randomUUID() });
     this.logger.log(`Enqueued job ${job.id} for ${data.tokenAddress} (${data.claims.length} claims)`);
-    return job.id!;
+    return { jobId: job.id!, created: true };
   }
 
-  /** Returns the full queue status with all active, waiting, and recent completed jobs. */
+  /** Returns the queue status with capped waiting list + total count. */
   async getQueueStatus(): Promise<QueueStatusResponse> {
-    const [activeJobs, waitingJobs, completedJobs] = await Promise.all([
+    // Fetch waiting jobs with a cap to avoid N DB lookups per toJobSummary.
+    // getWaitingCount() is O(1) in Redis (LLEN) so we always have the true total.
+    const [activeJobs, waitingJobs, completedJobs, waitingCount] = await Promise.all([
       this.queue.getJobs(['active']),
-      this.queue.getJobs(['waiting']),
+      this.queue.getJobs(['waiting'], 0, WAITING_JOBS_LIMIT - 1),
       this.queue.getJobs(['completed'], 0, COMPLETED_JOBS_LIMIT - 1),
+      this.queue.getWaitingCount(),
     ]);
 
     const [active, waiting, completed] = await Promise.all([
@@ -76,9 +86,9 @@ export class QueueService {
       Promise.all(completedJobs.map((job) => this.toJobSummary(job, 'completed'))),
     ]);
 
-    const estimatedWaitMs = this.timeEstimator.estimateWaitForNewJob(active, waiting);
+    const estimatedWaitMs = this.timeEstimator.estimateWaitForNewJob(active, waiting, waitingCount);
 
-    return { active, waiting, completed, estimatedWaitMs };
+    return { active, waiting, waitingCount, completed, estimatedWaitMs };
   }
 
   /** Returns the status of a single job by its BullMQ job ID. */
@@ -123,10 +133,12 @@ export class QueueService {
     // Fetch token metadata for display (name, symbol, image)
     const token = await this.tokenService.findCached(tokenAddress);
 
-    // Compute time estimate based on status
+    // Compute time estimate based on status.
+    // For active jobs, always estimate — even before any claim finishes (0 completed).
     let estimatedTimeMs: number | undefined;
-    if (status === 'active' && progress) {
-      estimatedTimeMs = this.timeEstimator.estimateRemainingForActiveJob(claims.length, progress.completedClaims);
+    if (status === 'active') {
+      const completedClaims = progress?.completedClaims ?? 0;
+      estimatedTimeMs = this.timeEstimator.estimateRemainingForActiveJob(claims.length, completedClaims);
     } else if (status === 'waiting' && queuePosition !== undefined) {
       estimatedTimeMs = this.timeEstimator.estimateWaitByPosition(queuePosition, claims.length);
     }
@@ -137,6 +149,7 @@ export class QueueService {
       tokenName: token?.name,
       tokenSymbol: token?.symbol,
       tokenImage: token?.image,
+      twitterHandle: token?.twitter ? extractDisplayHandle(token.twitter) : undefined,
       status,
       progress,
       estimatedTimeMs,

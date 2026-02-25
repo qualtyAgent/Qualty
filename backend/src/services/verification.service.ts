@@ -7,7 +7,7 @@ import {
   VerificationRepository,
 } from '../infrastructure/persistence/repositories/verification.repository';
 import { ExtractedClaim } from '../types/claim';
-import { LogFn } from '../types/common';
+import { ProgressFn } from '../types/common';
 import { VerificationResult } from '../types/verification';
 import { verifyClaims } from './browser-agent/orchestrator';
 import { ClaimService } from './claim.service';
@@ -65,6 +65,14 @@ export class VerificationService {
   }
 
   /**
+   * Deletes an orphaned verification run.
+   * Called when job deduplication means the new row would never receive verdicts.
+   */
+  async deleteRun(verificationId: number): Promise<void> {
+    await this.verificationRepository.deleteById(verificationId);
+  }
+
+  /**
    * Saves browser agent results onto an existing verification run.
    * Writes the run-level metadata (step count, timing, cost) and then
    * delegates verdict persistence to ClaimService.
@@ -85,15 +93,16 @@ export class VerificationService {
    * @param url - The token's website URL to verify claims against
    * @param claims - The extracted claims to verify
    * @param tokenAddress - Solana mint address (passed to wallet context)
-   * @param onLog - Optional SSE log callback for streaming progress to the frontend
+   * @param onProgress - Optional callback fired each time a claim finishes,
+   *                      so the BullMQ processor can report progress to the frontend
    */
   async verify(
     url: string,
     claims: ExtractedClaim[],
     tokenAddress?: string,
-    onLog?: LogFn,
+    onProgress?: ProgressFn,
   ): Promise<VerificationResult> {
     this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url}`);
-    return verifyClaims(claims, url, this.learningsRepo, tokenAddress, onLog);
+    return verifyClaims(claims, url, this.learningsRepo, tokenAddress, onProgress);
   }
 }

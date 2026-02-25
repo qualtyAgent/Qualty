@@ -1,29 +1,25 @@
-/** Shared site footer with copyright and legal links. */
+import { Link } from "@tanstack/react-router";
+
+import { SocialIconLink } from "../social/SocialIconLink";
+import { SOCIAL_LINKS } from "../social/socialLinks";
+
+/** Shared site footer used across the website. */
 export const SiteFooter: React.FC = () => {
   return (
-    <footer className="mt-auto border-t border-white/15 px-6 py-8">
+    <footer className="border-t border-white/12 px-6 py-4 md:py-5">
       <div
-        className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-sm tracking-widest
+        className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-4 text-sm tracking-widest
           text-white/45 uppercase md:flex-row"
       >
-        <span>&copy; 2026 Qualty. All rights reserved.</span>
-        <div className="flex items-center gap-8">
-          <a
-            href="/docs#privacy"
-            className="rounded-sm transition-colors hover:text-white/82 focus-visible:outline-none
-              focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:ring-offset-2
-              focus-visible:ring-offset-black"
-          >
-            Privacy
-          </a>
-          <a
-            href="/docs#terms"
-            className="rounded-sm transition-colors hover:text-white/82 focus-visible:outline-none
-              focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:ring-offset-2
-              focus-visible:ring-offset-black"
-          >
-            Terms
-          </a>
+        <span>Qualty</span>
+
+        <div className="flex items-center gap-3">
+          <Link to="/" className="hover:text-purple-300">
+            Home
+          </Link>
+          {SOCIAL_LINKS.map((link) => (
+            <SocialIconLink key={link.href} {...link} />
+          ))}
         </div>
       </div>
     </footer>

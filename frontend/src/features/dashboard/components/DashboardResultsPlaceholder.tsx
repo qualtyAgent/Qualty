@@ -26,13 +26,13 @@ export const DashboardResultsPlaceholder: React.FC = () => {
           <div className="mb-3 border-t border-white/10" />
           <div className="grid gap-2 md:grid-cols-3">
             <div className="rounded-md border border-white/12 bg-[#111111] p-3 text-xs text-white/42">
-              Claim 01 placeholder
+              Claim 01
             </div>
             <div className="rounded-md border border-white/12 bg-[#111111] p-3 text-xs text-white/42">
-              Claim 02 placeholder
+              Claim 02
             </div>
             <div className="rounded-md border border-white/12 bg-[#111111] p-3 text-xs text-white/42">
-              Claim 03 placeholder
+              Claim 03
             </div>
           </div>
         </section>

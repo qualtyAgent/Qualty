@@ -725,13 +725,15 @@ export const DocsContentArea: React.FC<DocsContentAreaProps> = ({ page, onNaviga
   const PageContent = DOC_CONTENT_COMPONENTS[page.id];
 
   return (
-    <div className="min-h-[calc(100vh-6rem)] px-6 pt-8 pb-10 md:px-8 xl:px-12">
+    <div className="min-h-[calc(100vh-6rem)] px-4 pt-8 pb-10 sm:px-6 md:px-8 xl:px-12">
       <article className="mx-auto w-full max-w-195">
         <div className="mb-3">
           <p className="text-brand text-[12px] font-semibold tracking-[0.12em] uppercase">{sectionLabel}</p>
         </div>
 
-        <h1 className="site-display-font text-[42px] leading-[1.1] font-semibold text-white">{page.title}</h1>
+        <h1 className="site-display-font text-[clamp(1.9rem,8vw,2.625rem)] leading-[1.1] font-semibold text-white">
+          {page.title}
+        </h1>
 
         {page.description ? (
           <p className="mt-3 text-[15px] leading-[1.55] font-normal text-white/62">{page.description}</p>

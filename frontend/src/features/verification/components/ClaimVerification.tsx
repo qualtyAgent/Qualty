@@ -170,9 +170,14 @@ const VerdictItem: React.FC<{
   const evidenceText = simplifyEvidence(claim.evidence, index);
 
   return (
-    <article className="space-y-1.5">
+    <article className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-mono text-[12px] leading-snug font-semibold text-white uppercase">
+        <h4
+          className={cn(
+            "break-words font-mono text-[12px] leading-snug font-semibold text-white uppercase",
+            "[overflow-wrap:anywhere]",
+          )}
+        >
           Claim {String(index + 1).padStart(2, "0")}: {claim.claim}
         </h4>
         <span className={`rounded-md border px-2.5 py-1 text-[11px] font-medium uppercase ${ui.classes}`}>
@@ -180,7 +185,12 @@ const VerdictItem: React.FC<{
         </span>
       </div>
 
-      <div className="rounded-md border border-white/12 bg-[#111111] p-3 text-[10px] leading-relaxed text-white/66">
+      <div
+        className={cn(
+          "min-w-0 rounded-md border border-white/12 bg-[#111111] p-3 text-[10px]",
+          "leading-relaxed text-white/66",
+        )}
+      >
         <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceText}</p>
       </div>
 
@@ -191,7 +201,12 @@ const VerdictItem: React.FC<{
 /** Verification results panel styled as final report blocks. */
 export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, className }) => {
   return (
-    <section className={cn("rounded-lg border border-white/12 bg-[#111111] p-4 font-mono", className)}>
+    <section
+      className={cn(
+        "w-full min-w-0 overflow-hidden rounded-lg border border-white/12 bg-[#111111] p-4 font-mono",
+        className,
+      )}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="h-2 w-2 rounded-full bg-white/35" />

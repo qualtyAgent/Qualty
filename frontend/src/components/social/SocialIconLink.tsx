@@ -7,7 +7,8 @@ export const SocialIconLink: React.FC<SocialLinkConfig> = ({ href, label, iconSr
     target="_blank"
     rel="noopener noreferrer"
     aria-label={label}
-    className="group rounded-sm p-1.5 transition-opacity duration-200 focus-visible:outline-none
+    className="group inline-flex h-11 w-11 items-center justify-center rounded-sm transition-opacity duration-200
+      focus-visible:outline-none
       focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
   >
     <img

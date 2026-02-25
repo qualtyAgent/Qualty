@@ -137,6 +137,7 @@ export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({
       <div className="flex items-center gap-2 border-b border-white/10 px-3 py-1.5">
         <span className="font-mono text-[10px] text-white/68">&gt;_</span>
         <p className="font-mono text-[10px] tracking-[0.18em] text-white/56 uppercase">Agent Logs</p>
+
         {isLive ? (
           <span className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-white/62 uppercase">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />

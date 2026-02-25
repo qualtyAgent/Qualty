@@ -57,9 +57,7 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.client.connect();
       await this.client.ping();
-      this.logger.log(
-        `Connected to Valkey at ${this.client.options.host}:${this.client.options.port}`,
-      );
+      this.logger.log(`Connected to Valkey at ${this.client.options.host}:${this.client.options.port}`);
     } catch (error) {
       this.logger.error('Failed to connect to Valkey — is it running?', error);
       // Disconnect to stop retry loop, then crash

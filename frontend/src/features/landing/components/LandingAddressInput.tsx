@@ -20,7 +20,12 @@ export const LandingAddressInput: React.FC = () => {
     if (!trimmed) return;
 
     // Navigate to the dashboard address page where the full verification lifecycle runs
-    void navigate({ to: "/dashboard/$address", params: { address: trimmed }, search: { force: false } });
+    void navigate({
+      to: "/dashboard/$address",
+      params: { address: trimmed },
+      search: { force: false },
+      resetScroll: true,
+    });
   };
 
   return (

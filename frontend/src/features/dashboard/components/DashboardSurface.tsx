@@ -19,17 +19,20 @@ export const DashboardSurface: React.FC<DashboardSurfaceProps> = ({
 }) => {
   return (
     <div
-      className="mx-auto w-full max-w-[1280px] px-5 pt-28 pb-16 font-mono [&_h1]:font-mono [&_h2]:font-mono
+      className="mx-auto w-full max-w-[1280px] px-5 pt-32 pb-16 font-mono [&_h2]:font-mono
         [&_h3]:font-mono [&_h4]:font-mono [&_h5]:font-mono [&_h6]:font-mono md:px-6 lg:px-8"
     >
-      <header className="mb-4">
-        <h1 className="text-[clamp(1.25rem,1.7vw,1.55rem)] leading-[1.08] font-semibold tracking-[0.02em] text-white">
+      <header className="mb-6">
+        <h1
+          className="site-display-font text-[clamp(1.25rem,1.7vw,1.55rem)] leading-[1.08] font-semibold
+            tracking-[0.02em] text-white uppercase"
+        >
           {title}
         </h1>
-        {subtitle ? <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-white/58">{subtitle}</p> : null}
+        {subtitle ? <p className="mt-1.5 max-w-3xl text-[11px] leading-relaxed text-white/58">{subtitle}</p> : null}
       </header>
 
-      <section id="dashboard-input" className="mb-6">
+      <section id="dashboard-input" className="mb-8">
         {inputPanel}
       </section>
 
