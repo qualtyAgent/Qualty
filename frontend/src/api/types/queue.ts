@@ -4,8 +4,6 @@ export interface VerificationJobProgress {
   completedClaims: number;
   /** Total number of claims in this job. */
   totalClaims: number;
-  /** Text of the last claim that was completed (for display). */
-  lastCompletedClaim?: string;
 }
 
 /** Summary of a single BullMQ verification job for display. */
@@ -20,6 +18,8 @@ export interface QueueJobSummary {
   tokenSymbol?: string;
   /** Token logo URL. */
   tokenImage?: string;
+  /** X/Twitter display handle, e.g. `"@exampletoken"`. */
+  twitterHandle?: string;
   /** Job lifecycle state. */
   status: "waiting" | "active" | "completed" | "failed";
   /** Live progress (null when waiting or completed). */
@@ -40,8 +40,10 @@ export interface QueueJobSummary {
 export interface QueueStatusResponse {
   /** Jobs currently being processed by workers. */
   active: QueueJobSummary[];
-  /** Jobs waiting in line. */
+  /** Top waiting jobs (capped server-side to limit payload size). */
   waiting: QueueJobSummary[];
+  /** True total of waiting jobs (may exceed `waiting.length`). */
+  waitingCount: number;
   /** Recently finished jobs. */
   completed: QueueJobSummary[];
   /** Estimated wait time in ms for a hypothetical new job added now. */

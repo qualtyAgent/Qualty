@@ -72,6 +72,14 @@ export class VerificationRepository {
   }
 
   /**
+   * Deletes a verification row by ID.
+   * Used to clean up orphaned rows created before job deduplication kicked in.
+   */
+  async deleteById(id: number): Promise<void> {
+    await this.repository.delete(id);
+  }
+
+  /**
    * Saves browser agent run stats (step count, timing, cost, runId)
    * onto an existing verification row.
    */

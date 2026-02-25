@@ -1,6 +1,7 @@
+import { RotateCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef } from "react";
 
 import { queryKeys } from "../api/queryKeys";
 import type { VerificationStatusResponse } from "../api/types";
@@ -19,15 +20,25 @@ import { useVerificationStatus } from "../features/verification/hooks/useVerific
 /**
  * Full verification lifecycle page for a single token.
  *
- * Mounted at `/verify/:address`. On load, checks the status endpoint:
+ * Mounted at `/verifications/:address`. On load, checks the status endpoint:
  * - `not_found` → starts SSE extraction, streams logs, then polls job
  * - `processing` → shows notice that extraction is running elsewhere
  * - `queued` → shows token/claims + job progress card
  * - `completed` → shows full results with claim verdicts
  */
-export const VerifyAddressPage: React.FC = () => {
-  const { address } = useParams({ from: "/verify/$address" });
-  const { force } = useSearch({ from: "/verify/$address" });
+export const VerificationDetailsPage: React.FC = () => {
+  const { address } = useParams({ from: "/verifications/$address" });
+  const navigate = useNavigate();
+
+  // Read force flag from TanStack Router navigation state — set by the home page
+  // when the "Force Reverify" checkbox is checked. Stored in history.state (not the URL),
+  // so we consume it once into a ref and immediately clear it via replaceState to
+  // prevent accidental re-triggers on page refresh.
+  const routerState = useRouterState({ select: (s) => s.location.state as { force?: boolean } });
+  const forceFromNav = useRef<boolean | null>(null);
+  if (forceFromNav.current === null) {
+    forceFromNav.current = routerState?.force === true;
+  }
 
   const queryClient = useQueryClient();
 
@@ -55,15 +66,25 @@ export const VerifyAddressPage: React.FC = () => {
 
   // --- Effects ---
 
-  // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
-  // `not_found` = no data exists yet; `force` = user wants to re-run even if completed/queued.
+  // Clear the force flag from history.state so a page refresh won't re-trigger.
+  // Runs once on mount — by the time the user could refresh, the state is already clean.
   useEffect(() => {
-    const shouldTrigger = statusData?.status === "not_found" || (force && statusData?.status !== undefined);
+    if (forceFromNav.current) {
+      void navigate({ replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally run once on mount
+  }, []);
+
+  // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
+  // `not_found` = no data exists yet; `forceFromNav` = user navigated here with "Force Reverify" checked.
+  useEffect(() => {
+    const shouldTrigger =
+      statusData?.status === "not_found" || (forceFromNav.current && statusData?.status !== undefined);
     if (shouldTrigger && !hasTriggeredSse.current) {
       hasTriggeredSse.current = true;
-      extractAndEnqueue(address, force);
+      extractAndEnqueue(address, forceFromNav.current ?? false);
     }
-  }, [statusData?.status, address, force, extractAndEnqueue]);
+  }, [statusData?.status, address, extractAndEnqueue]);
 
   // When SSE returns a jobId, the status query cache may still hold a stale
   // "completed" from the previous run (its polling stopped at "completed").
@@ -96,6 +117,14 @@ export const VerifyAddressPage: React.FC = () => {
   const isQueued = phase === "queued" || statusData?.status === "queued";
   const isCompleted = statusData?.status === "completed" || (phase === "completed" && verificationResult !== null);
   const isJobDone = jobData?.status === "completed" || jobData?.status === "failed";
+
+  // Re-verify: triggers a fresh stage 3 (browser verification) without
+  // navigating away. Calls extractAndEnqueue directly with force=true
+  // so the hook resets its state (logs, result, phase) for a clean run.
+  const handleReverify = useCallback(() => {
+    hasTriggeredSse.current = true;
+    extractAndEnqueue(address, true);
+  }, [address, extractAndEnqueue]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4 px-6 pt-28 pb-24">
@@ -147,6 +176,23 @@ export const VerifyAddressPage: React.FC = () => {
 
       {/* Claim verification verdicts — shown when stage 3 completes */}
       {(isCompleted || isJobDone) && verificationResult && <ClaimVerification verification={verificationResult} />}
+
+      {/* Re-verify button — shown when results are complete and SSE extraction isn't running.
+          phase stays at "queued" after SSE finishes (never resets to "idle"), so we
+          only exclude "extracting" where a new SSE stream is actively in progress. */}
+      {isCompleted && phase !== "extracting" && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={handleReverify}
+            className="bg-brand/15 border-brand/30 text-brand hover:bg-brand/25 flex cursor-pointer items-center gap-2
+              rounded-xl border px-6 py-3 text-sm font-medium transition-colors"
+          >
+            <RotateCw className="h-3 w-3" />
+            Re-verify
+          </button>
+        </div>
+      )}
     </div>
   );
 };

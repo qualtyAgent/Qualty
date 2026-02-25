@@ -17,14 +17,23 @@ export interface VerificationJobData {
   claims: ExtractedClaim[];
 }
 
+/**
+ * Result of enqueuing a verification job.
+ * `created` is false when an active/waiting job for the same token
+ * already existed (deduplication) — callers should skip creating
+ * a new verification row in that case.
+ */
+export interface EnqueueResult {
+  jobId: string;
+  created: boolean;
+}
+
 /** Progress payload sent via `job.updateProgress()` during verification. */
 export interface VerificationJobProgress {
   /** Number of claims verified so far. */
   completedClaims: number;
   /** Total claims in the job. */
   totalClaims: number;
-  /** Text of the last completed claim (for display). */
-  lastCompletedClaim?: string;
 }
 
 // ====================================================================
@@ -55,7 +64,10 @@ export interface QueueJobSummary {
 /** Response from `GET /api/v1/queue` — all jobs grouped by status. */
 export interface QueueStatusResponse {
   active: QueueJobSummary[];
+  /** Top waiting jobs (capped to avoid large payloads). */
   waiting: QueueJobSummary[];
+  /** Total number of waiting jobs (may exceed `waiting.length`). */
+  waitingCount: number;
   completed: QueueJobSummary[];
   /** Estimated total wait time for a new job added now, in milliseconds. */
   estimatedWaitMs: number;

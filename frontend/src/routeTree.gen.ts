@@ -12,8 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as QueueRouteImport } from './routes/queue'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as VerifyIndexRouteImport } from './routes/verify/index'
-import { Route as VerifyAddressRouteImport } from './routes/verify/$address'
+import { Route as VerificationsIndexRouteImport } from './routes/verifications/index'
+import { Route as VerificationsAddressRouteImport } from './routes/verifications/$address'
 
 const QueueRoute = QueueRouteImport.update({
   id: '/queue',
@@ -30,14 +30,14 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const VerifyIndexRoute = VerifyIndexRouteImport.update({
-  id: '/verify/',
-  path: '/verify/',
+const VerificationsIndexRoute = VerificationsIndexRouteImport.update({
+  id: '/verifications/',
+  path: '/verifications/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const VerifyAddressRoute = VerifyAddressRouteImport.update({
-  id: '/verify/$address',
-  path: '/verify/$address',
+const VerificationsAddressRoute = VerificationsAddressRouteImport.update({
+  id: '/verifications/$address',
+  path: '/verifications/$address',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -45,38 +45,49 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
   '/queue': typeof QueueRoute
-  '/verify/$address': typeof VerifyAddressRoute
-  '/verify/': typeof VerifyIndexRoute
+  '/verifications/$address': typeof VerificationsAddressRoute
+  '/verifications/': typeof VerificationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
   '/queue': typeof QueueRoute
-  '/verify/$address': typeof VerifyAddressRoute
-  '/verify': typeof VerifyIndexRoute
+  '/verifications/$address': typeof VerificationsAddressRoute
+  '/verifications': typeof VerificationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
   '/queue': typeof QueueRoute
-  '/verify/$address': typeof VerifyAddressRoute
-  '/verify/': typeof VerifyIndexRoute
+  '/verifications/$address': typeof VerificationsAddressRoute
+  '/verifications/': typeof VerificationsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/docs' | '/queue' | '/verify/$address' | '/verify/'
+  fullPaths:
+    | '/'
+    | '/docs'
+    | '/queue'
+    | '/verifications/$address'
+    | '/verifications/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/docs' | '/queue' | '/verify/$address' | '/verify'
-  id: '__root__' | '/' | '/docs' | '/queue' | '/verify/$address' | '/verify/'
+  to: '/' | '/docs' | '/queue' | '/verifications/$address' | '/verifications'
+  id:
+    | '__root__'
+    | '/'
+    | '/docs'
+    | '/queue'
+    | '/verifications/$address'
+    | '/verifications/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DocsRoute: typeof DocsRoute
   QueueRoute: typeof QueueRoute
-  VerifyAddressRoute: typeof VerifyAddressRoute
-  VerifyIndexRoute: typeof VerifyIndexRoute
+  VerificationsAddressRoute: typeof VerificationsAddressRoute
+  VerificationsIndexRoute: typeof VerificationsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -102,18 +113,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/verify/': {
-      id: '/verify/'
-      path: '/verify'
-      fullPath: '/verify/'
-      preLoaderRoute: typeof VerifyIndexRouteImport
+    '/verifications/': {
+      id: '/verifications/'
+      path: '/verifications'
+      fullPath: '/verifications/'
+      preLoaderRoute: typeof VerificationsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/verify/$address': {
-      id: '/verify/$address'
-      path: '/verify/$address'
-      fullPath: '/verify/$address'
-      preLoaderRoute: typeof VerifyAddressRouteImport
+    '/verifications/$address': {
+      id: '/verifications/$address'
+      path: '/verifications/$address'
+      fullPath: '/verifications/$address'
+      preLoaderRoute: typeof VerificationsAddressRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -123,8 +134,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DocsRoute: DocsRoute,
   QueueRoute: QueueRoute,
-  VerifyAddressRoute: VerifyAddressRoute,
-  VerifyIndexRoute: VerifyIndexRoute,
+  VerificationsAddressRoute: VerificationsAddressRoute,
+  VerificationsIndexRoute: VerificationsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

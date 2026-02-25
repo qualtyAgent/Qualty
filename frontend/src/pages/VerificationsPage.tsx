@@ -9,14 +9,21 @@ import { VerificationForm } from "../features/verification/components/Verificati
  * On submit, navigates to `/verify/:address` where the full
  * verification lifecycle runs.
  */
-export const VerifyPage: React.FC = () => {
+export const VerificationsPage: React.FC = () => {
   const navigate = useNavigate();
 
   const handleVerify = (address: string, force: boolean): void => {
     const trimmed = address.trim();
     if (!trimmed) return;
 
-    void navigate({ to: "/verify/$address", params: { address: trimmed }, search: { force } });
+    // Pass force as router state — ephemeral data that doesn't appear in the URL,
+    // so refreshing the page won't accidentally re-trigger verification.
+    // Uses the updater form to merge with existing history state (avoids TS excess-property errors).
+    void navigate({
+      to: "/verifications/$address",
+      params: { address: trimmed },
+      state: (prev) => ({ ...prev, force }),
+    });
   };
 
   return (

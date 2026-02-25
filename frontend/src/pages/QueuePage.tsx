@@ -11,8 +11,9 @@ import { useQueueStatus } from "../features/queue/hooks/useQueueStatus";
 export const QueuePage: React.FC = () => {
   const { data, isLoading } = useQueueStatus();
 
-  // Total number of jobs across all sections — used to show the empty state
-  const totalJobs = (data?.active.length ?? 0) + (data?.waiting.length ?? 0) + (data?.completed.length ?? 0);
+  // Total number of jobs across all sections — used to show the empty state.
+  // Uses waitingCount (true total) instead of waiting.length (capped subset).
+  const totalJobs = (data?.active.length ?? 0) + (data?.waitingCount ?? 0) + (data?.completed.length ?? 0);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-6 pt-28 pb-24">
@@ -40,7 +41,7 @@ export const QueuePage: React.FC = () => {
       {data && (
         <>
           <QueueList title="Active" jobs={data.active} />
-          <QueueList title="Waiting" jobs={data.waiting} />
+          <QueueList title="Waiting" jobs={data.waiting} totalCount={data.waitingCount} />
           <QueueList title="Recently Completed" jobs={data.completed} />
         </>
       )}

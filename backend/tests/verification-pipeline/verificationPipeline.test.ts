@@ -48,13 +48,14 @@ const createMockVerificationService = () =>
     findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
     createRun: jest.fn(),
     setJobId: jest.fn<Promise<void>, [number, string]>(),
+    deleteRun: jest.fn<Promise<void>, [number]>(),
     saveResults: jest.fn<Promise<void>, [number, string, unknown]>(),
     verify: jest.fn(),
   }) as unknown as jest.Mocked<VerificationService>;
 
 const createMockQueueService = () =>
   ({
-    enqueueVerification: jest.fn<Promise<string>, [unknown]>().mockResolvedValue('job-uuid-123'),
+    enqueueVerification: jest.fn().mockResolvedValue({ jobId: 'job-uuid-123', created: true }),
   }) as unknown as jest.Mocked<QueueService>;
 
 const createMockValkeyService = () =>
@@ -243,6 +244,52 @@ describe('VerificationPipelineService.run()', () => {
   });
 
   // ============================
+  // Job deduplication
+  // ============================
+
+  test('links job ID to verification row when a new job is created', async () => {
+    const token = mockToken();
+
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Token swap', passCondition: 'Pass if swap works' },
+    ]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(null);
+    verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 10 }));
+    queueService.enqueueVerification.mockResolvedValue({ jobId: 'new-job-id', created: true });
+
+    await pipeline.run('new-job-addr', false, sendLog);
+
+    // New job → link job ID to verification, do NOT delete the row
+    expect(verificationService.setJobId).toHaveBeenCalledWith(10, 'new-job-id');
+    expect(verificationService.deleteRun).not.toHaveBeenCalled();
+  });
+
+  test('deletes orphaned verification row when job is deduplicated', async () => {
+    const token = mockToken();
+
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Token swap', passCondition: 'Pass if swap works' },
+    ]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(null);
+    verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 20 }));
+    // Simulate dedup — queue returns an existing job, not a new one
+    queueService.enqueueVerification.mockResolvedValue({ jobId: 'existing-job-id', created: false });
+
+    const result = await pipeline.run('dedup-addr', false, sendLog);
+
+    // Dedup → delete the orphaned verification row, do NOT link job ID
+    expect(verificationService.deleteRun).toHaveBeenCalledWith(20);
+    expect(verificationService.setJobId).not.toHaveBeenCalled();
+
+    // Should still return the existing job ID so the frontend can poll it
+    expect(result.jobId).toBe('existing-job-id');
+  });
+
+  // ============================
   // Force re-scan
   // ============================
 
@@ -324,11 +371,7 @@ describe('VerificationPipelineService.run()', () => {
     await pipeline.run('track-addr', false, sendLog);
 
     // Pipeline key should be set at the start
-    expect(valkeyService.set).toHaveBeenCalledWith(
-      'pipeline:running:track-addr',
-      true,
-      300,
-    );
+    expect(valkeyService.set).toHaveBeenCalledWith('pipeline:running:track-addr', true, 300);
 
     // Pipeline key should be deleted after completion
     expect(valkeyService.del).toHaveBeenCalledWith('pipeline:running:track-addr');
@@ -347,7 +390,7 @@ describe('VerificationPipelineService.run()', () => {
   // Logging
   // ============================
 
-  test('sends log messages at each pipeline stage', async () => {
+  test('sends log messages during fresh extraction pipeline', async () => {
     const token = mockToken();
     const twitterResult = mockTwitterResult();
 
@@ -366,14 +409,24 @@ describe('VerificationPipelineService.run()', () => {
     expect(logs.some((l) => l.includes('Fetching token metadata'))).toBe(true);
     expect(logs.some((l) => l.includes('TestToken'))).toBe(true);
 
-    // Domain check
-    expect(logs.some((l) => l.includes('Domain check'))).toBe(true);
-
     // Stage 2: claim extraction
     expect(logs.some((l) => l.includes('Extracting claims'))).toBe(true);
     expect(logs.some((l) => l.includes('Extracted 2 claim(s)'))).toBe(true);
+  });
 
-    // Stage 3: enqueued (not "Verifying" — that's async now)
-    expect(logs.some((l) => l.includes('queued'))).toBe(true);
+  test('sends no logs when claims are cached', async () => {
+    const token = mockToken();
+    const cachedClaims = mockTwitterResult().claims;
+
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue(cachedClaims);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(null);
+    verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 1 }));
+
+    await pipeline.run('cached-addr', false, sendLog);
+
+    // No SSE logs when extraction isn't needed
+    expect(sendLog).not.toHaveBeenCalled();
   });
 });

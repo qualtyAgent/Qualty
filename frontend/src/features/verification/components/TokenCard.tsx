@@ -1,7 +1,8 @@
 import { useState } from "react";
 
 import type { DomainCheckResult, Token } from "../../../api/types";
-import { cleanUrl, formatUsd, shortenAddress } from "../../../utils/string";
+import { CopyableAddress } from "../../../components/CopyableAddress";
+import { cleanUrl, formatUsd } from "../../../utils/string";
 import { DomainBadge } from "./DomainBadge";
 
 interface TokenCardProps {
@@ -87,9 +88,9 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck }) => {
         </div>
       </div>
 
-      {/* Token metadata row — address, market cap, liquidity */}
-      <div className="flex gap-4 border-t border-white/6 pt-3 text-[11px] text-gray-500">
-        <span>{shortenAddress(token.address)}</span>
+      {/* Token metadata row — address (copyable), market cap, liquidity */}
+      <div className="flex items-center gap-4 border-t border-white/6 pt-3 text-[11px] text-gray-500">
+        <CopyableAddress address={token.address} className="text-gray-500 hover:text-gray-300" />
         <span>MCap {formatUsd(token.marketCap)}</span>
         <span>Liq {formatUsd(token.liquidity)}</span>
       </div>

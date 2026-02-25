@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 
 import type { QueueJobSummary } from "../../../api/types";
+import { CopyableAddress } from "../../../components/CopyableAddress";
 import { formatDuration, shortenAddress } from "../../../utils/string";
 
 interface QueueJobCardProps {
@@ -33,9 +34,9 @@ const StatusBadge: React.FC<{ status: QueueJobSummary["status"] }> = ({ status }
 /**
  * Single job row in the queue list.
  *
- * Shows token image, name/symbol, shortened address, status badge,
- * progress info, and estimated time. Clicking anywhere navigates to
- * `/verify/:address` so the user can see full verification details.
+ * Shows token image, name/symbol, shortened address with copy button,
+ * X/Twitter handle, status badge, progress info, and estimated time.
+ * Clicking anywhere navigates to `/verify/:address` for full details.
  */
 export const QueueJobCard: React.FC<QueueJobCardProps> = ({ job }) => {
   // Track whether the token image failed to load — show symbol fallback instead
@@ -48,9 +49,8 @@ export const QueueJobCard: React.FC<QueueJobCardProps> = ({ job }) => {
 
   return (
     <Link
-      to="/verify/$address"
+      to="/verifications/$address"
       params={{ address: job.tokenAddress }}
-      search={{ force: false }}
       className="bg-surface-1 hover:bg-surface-2 flex items-center gap-4 rounded-xl border border-white/6 p-4
         transition-colors"
     >
@@ -71,14 +71,42 @@ export const QueueJobCard: React.FC<QueueJobCardProps> = ({ job }) => {
         </div>
       )}
 
-      {/* Name, symbol, and address */}
+      {/* Name, symbol, address, and twitter handle */}
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="truncate text-sm font-medium text-white">{displayName}</span>
           {job.tokenSymbol && <span className="text-brand text-xs font-medium">${job.tokenSymbol}</span>}
         </div>
-        <span className="font-mono text-[11px] text-white/30">{shortenAddress(job.tokenAddress)}</span>
+        <div className="flex items-center gap-3">
+          {/* Shortened address — clicking text or icon copies the full CA */}
+          <CopyableAddress address={job.tokenAddress} className="text-[11px] text-white/30 hover:text-white/50" />
+          {/* X/Twitter handle — opens profile in new tab */}
+          {job.twitterHandle && (
+            <a
+              href={`https://x.com/${job.twitterHandle.replace(/^@/, "")}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="hidden text-[11px] text-white/30 transition-colors hover:text-white/50 sm:inline"
+            >
+              {job.twitterHandle}
+            </a>
+          )}
+        </div>
       </div>
+
+      {/* BullMQ job ID — useful for debugging and support */}
+      <span className="text-[11px] text-white/20">{job.jobId}</span>
+
+      {/* Queue position for waiting jobs */}
+      {job.status === "waiting" && job.queuePosition && (
+        <span className="hidden text-xs text-white/30 sm:block">#{job.queuePosition}</span>
+      )}
+
+      {/* Claim count */}
+      <span className="hidden text-[11px] text-white/30 sm:block">
+        {job.claimCount} claim{job.claimCount !== 1 ? "s" : ""}
+      </span>
 
       {/* Progress info — mini bar + fraction for active jobs */}
       {job.status === "active" && progress && (
@@ -96,16 +124,6 @@ export const QueueJobCard: React.FC<QueueJobCardProps> = ({ job }) => {
           </span>
         </div>
       )}
-
-      {/* Queue position for waiting jobs */}
-      {job.status === "waiting" && job.queuePosition && (
-        <span className="hidden text-xs text-white/30 sm:block">#{job.queuePosition}</span>
-      )}
-
-      {/* Claim count */}
-      <span className="hidden text-[11px] text-white/30 sm:block">
-        {job.claimCount} claim{job.claimCount !== 1 ? "s" : ""}
-      </span>
 
       {/* Estimated time remaining */}
       {job.estimatedTimeMs !== undefined && job.estimatedTimeMs > 0 && (

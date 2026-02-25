@@ -71,8 +71,16 @@ export class QueueTimeEstimatorService implements OnModuleInit, OnModuleDestroy 
   /**
    * Estimates total wait time for a hypothetical new job added now,
    * considering all active and waiting jobs ahead of it.
+   *
+   * @param activeJobs - Currently processing jobs
+   * @param waitingJobs - Waiting jobs (may be capped to a subset)
+   * @param totalWaitingCount - True total of waiting jobs (from `queue.getWaitingCount()`)
    */
-  estimateWaitForNewJob(activeJobs: QueueJobSummary[], waitingJobs: QueueJobSummary[]): number {
+  estimateWaitForNewJob(
+    activeJobs: QueueJobSummary[],
+    waitingJobs: QueueJobSummary[],
+    totalWaitingCount?: number,
+  ): number {
     let totalMs = 0;
 
     // Time remaining for active jobs
@@ -81,9 +89,19 @@ export class QueueTimeEstimatorService implements OnModuleInit, OnModuleDestroy 
       totalMs += this.estimateRemainingForActiveJob(job.claimCount, completed);
     }
 
-    // Full processing time for all waiting jobs
+    // Full processing time for the fetched waiting jobs
     for (const job of waitingJobs) {
       totalMs += job.claimCount * this.msPerClaim;
+    }
+
+    // Approximate the remaining waiting jobs beyond the fetched subset.
+    // Uses the average claims per job from the fetched subset, or falls
+    // back to the default (3 claims/job) if the subset is empty.
+    const remainingCount = (totalWaitingCount ?? waitingJobs.length) - waitingJobs.length;
+    if (remainingCount > 0) {
+      const avgClaims =
+        waitingJobs.length > 0 ? waitingJobs.reduce((sum, j) => sum + j.claimCount, 0) / waitingJobs.length : 3;
+      totalMs += remainingCount * avgClaims * this.msPerClaim;
     }
 
     return totalMs;

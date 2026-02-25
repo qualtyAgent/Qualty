@@ -1,6 +1,5 @@
-import { createConnection, Socket } from 'net';
-
 import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
+import { createConnection, Socket } from 'net';
 
 import { getLangfuse, shutdownLangfuse } from '../utils/langfuse';
 

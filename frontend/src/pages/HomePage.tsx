@@ -7,10 +7,10 @@ import { VerificationForm } from "../features/verification/components/Verificati
 /**
  * Landing page — product intro + verification form.
  *
- * On submit, navigates to `/verify/:address` where the full
+ * On submit, navigates to `/verifications/:address` where the full
  * verification lifecycle runs. No inline results on this page.
  */
-export const VerificationPage: React.FC = () => {
+export const HomePage: React.FC = () => {
   const navigate = useNavigate();
 
   /** Navigate to the verify page when the user submits the form. */
@@ -18,7 +18,14 @@ export const VerificationPage: React.FC = () => {
     const trimmed = address.trim();
     if (!trimmed) return;
 
-    void navigate({ to: "/verify/$address", params: { address: trimmed }, search: { force } });
+    // Pass force as router state — ephemeral data that doesn't appear in the URL,
+    // so refreshing the page won't accidentally re-trigger verification.
+    // Uses the updater form to merge with existing history state (avoids TS excess-property errors).
+    void navigate({
+      to: "/verifications/$address",
+      params: { address: trimmed },
+      state: (prev) => ({ ...prev, force }),
+    });
   };
 
   return (
