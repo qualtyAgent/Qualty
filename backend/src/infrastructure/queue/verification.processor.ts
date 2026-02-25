@@ -18,7 +18,7 @@ import { VerificationJobData, VerificationJobProgress } from './queue.types';
  * poll for per-claim completion status.
  */
 @Processor(VERIFICATION_QUEUE, {
-  concurrency: Number.parseInt(process.env.VERIFY_WORKER_CONCURRENCY ?? '3', 10) || 3,
+  concurrency: Number.parseInt(process.env.VERIFY_WORKER_CONCURRENCY ?? '5', 10) || 5,
 })
 export class VerificationProcessor extends WorkerHost {
   private readonly logger = new Logger(VerificationProcessor.name);
