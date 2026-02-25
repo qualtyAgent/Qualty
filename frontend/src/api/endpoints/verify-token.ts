@@ -3,16 +3,17 @@ import { sseRequest } from "../sse";
 import type { VerificationPipelineResult } from "../types";
 
 /**
- * Runs the unified verification pipeline for a token address.
+ * Runs the verification pipeline for a token address via SSE.
  *
- * Streams SSE logs as the pipeline progresses through each stage
- * (metadata fetch → claim extraction → browser verification), then
- * resolves with the full {@link VerificationPipelineResult}.
+ * Streams SSE logs as the pipeline progresses through stages 1+2
+ * (metadata fetch → claim extraction), then enqueues stage 3
+ * (browser verification) as a BullMQ job. Resolves with the full
+ * {@link VerificationPipelineResult} including a `jobId` for polling.
  *
  * @param address - Solana token contract address.
- * @param force   - When `true`, bypasses the cache and re-runs all stages.
+ * @param force   - When `true`, skips the "already verified" check and re-enqueues stage 3.
  * @param onLog   - Called with each SSE log line as it arrives.
- * @returns Unified pipeline result with all stage outputs.
+ * @returns Unified pipeline result with all stage outputs + jobId.
  */
 export const verifyToken = async (
   address: string,
@@ -23,7 +24,8 @@ export const verifyToken = async (
   const forceParam = force ? "?force=true" : "";
   const url = `${API_BASE_URL}/verifications/${encodeURIComponent(address)}${forceParam}`;
 
-  const result = await sseRequest<VerificationPipelineResult>(url, {}, { onLog });
+  // POST because this endpoint triggers side effects (saves to DB, enqueues jobs)
+  const result = await sseRequest<VerificationPipelineResult>(url, { method: "POST" }, { onLog });
 
   // If the pipeline returned a top-level error with no token data, throw
   // so the mutation's onError handler can display it.

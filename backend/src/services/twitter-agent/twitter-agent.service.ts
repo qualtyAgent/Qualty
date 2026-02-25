@@ -3,7 +3,7 @@
  *
  * Entry point for the claim extraction pipeline. Takes a Twitter URL,
  * fetches the account's profile and tweets via SocialData, sends them
- * to Claude Sonnet for structured claim extraction, and returns the
+ * to LLM for structured claim extraction, and returns the
  * full analysis result with cost breakdown.
  *
  * Pipeline:
@@ -11,7 +11,7 @@
  *   2. Fetch profile from SocialData
  *   3. Fetch tweets (parallel chunks + fallback)
  *   4. Extract text from all tweets (no filtering)
- *   5. Send all tweets to Claude Sonnet for claim extraction
+ *   5. Send all tweets to LLM for claim extraction
  *   6. Calculate cost breakdown
  *   7. Return structured TwitterAnalysisResult object
  */
@@ -81,31 +81,31 @@ export class TwitterAgentService {
       return null;
     }
 
-    // ---- 4. Send to Claude Sonnet for claim extraction ----
+    // ---- 4. Send to LLM for claim extraction ----
     const userMessage = buildUserMessage(profile.bio, tweetTexts);
 
-    log('Sending tweets to Sonnet 4.5...');
-    const llmResult = await extractClaimsWithModel('claude-sonnet-4-5-20250929', userMessage);
-    log(
-      `Sonnet: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`,
-    );
+    const modelId = 'claude-sonnet-4-5-20250929';
+    const modelName = 'Sonnet 4.5';
+    log(`Sending tweets to LLM (${modelName})...`);
+    const llmResult = await extractClaimsWithModel(modelId, userMessage);
+    log(`LLM: ${llmResult.claims.length} claims (${llmResult.inputTokens} in / ${llmResult.outputTokens} out tokens)`);
 
     // ---- 5. Build cost breakdown ----
     // SocialData charges per ITEM returned: $0.0002 per tweet + $0.0002 for the profile.
     const socialDataCost = (1 + allTweets.length) * SOCIALDATA_COST_PER_ITEM;
 
-    // Sonnet cost: input tokens * $3/1M + output tokens * $15/1M
-    const sonnetCost = llmResult.inputTokens * SONNET_INPUT_RATE + llmResult.outputTokens * SONNET_OUTPUT_RATE;
+    // LLM cost: input tokens * $3/1M + output tokens * $15/1M
+    const llmCost = llmResult.inputTokens * SONNET_INPUT_RATE + llmResult.outputTokens * SONNET_OUTPUT_RATE;
 
     const cost: CostBreakdown = {
       socialData: socialDataCost,
-      llm: sonnetCost,
-      total: socialDataCost + sonnetCost,
+      llm: llmCost,
+      total: socialDataCost + llmCost,
     };
 
     const costStr =
       `Cost: $${cost.total.toFixed(4)} — ` +
-      `SocialData $${socialDataCost.toFixed(4)}, Sonnet $${sonnetCost.toFixed(4)}`;
+      `SocialData $${socialDataCost.toFixed(4)}, ${modelName} $${llmCost.toFixed(4)}`;
     console.log(`[X] ${costStr}`);
     log(costStr);
 

@@ -56,6 +56,21 @@ services:
       timeout: 5s
       retries: 5
 
+  valkey:
+    image: valkey/valkey:9.0
+    container_name: qualty-valkey
+    restart: always
+    volumes:
+      - valkey-data:/data
+    # AOF persistence — Valkey writes every operation to an append-only file
+    # so BullMQ job state survives container restarts.
+    command: valkey-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   backend:
     build:
       context: ./backend
@@ -72,6 +87,8 @@ services:
       - DB_HOST=db
       - DB_NAME=${DB_NAME_PREFIX:-qualty}-prod
       - BROWSER_VISIBLE=false
+      # BullMQ connects to Valkey on the shared Docker network
+      - VALKEY_HOST=valkey
       # Langfuse tracing — backend pushes traces to langfuse-web on the shared Docker network.
       # Both local dev (via SSH tunnel) and prod push to this same Langfuse instance.
       - LANGFUSE_BASE_URL=http://langfuse-web:3000
@@ -79,6 +96,8 @@ services:
       - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
     depends_on:
       db:
+        condition: service_healthy
+      valkey:
         condition: service_healthy
     labels:
       - "traefik.enable=true"
@@ -124,4 +143,5 @@ services:
 
 volumes:
   pgdata:
+  valkey-data:
   letsencrypt:

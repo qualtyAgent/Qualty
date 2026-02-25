@@ -15,11 +15,11 @@ import { performance } from 'perf_hooks';
 import { BrowserContext, Page } from 'playwright';
 
 import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';
-import { LogFn } from '../../types/common';
+import { ProgressFn } from '../../types/common';
 import { getLangfuse } from '../../utils/langfuse';
 import { randomId } from '../../utils/random';
 // withTiming — centralized async timing wrapper (Phase 10 instrumentation).
-// Wraps each pipeline stage to log duration to console and optionally SSE.
+// Wraps each pipeline stage to log duration to console and optionally vlog.
 // Used for: browser_context, preflight, wallet_funding, investigation, token_sellback, reclaim.
 import { withTiming } from '../../utils/timing';
 import { closePage, getContext } from '../browser/browser.runtime';
@@ -1650,6 +1650,16 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
               recordSonnetUsage(retryJudgeResult.inputTokens, retryJudgeResult.outputTokens);
 
               finalVerdict = retryJudgeResult.verdict;
+
+              // Guard: if the retry Judge ALSO returns 'retry', force untestable.
+              // We only retry once — a second 'retry' means the Judge can't decide.
+              if (finalVerdict.status === 'retry') {
+                forcedStatus = 'untestable';
+                reasonCode = 'INSUFFICIENT_EVIDENCE';
+                forcedEvidenceSummary =
+                  'Judge returned retry twice — insufficient evidence after second investigation.';
+                vlog.log('[JUDGE_RETRY_GUARD] double-retry resolved as untestable');
+              }
             }
           }
         }
@@ -1958,8 +1968,8 @@ async function setupClaimPage(
 //   4. Keypair zeroing (always, even if reclaim failed)
 //
 // Called as fire-and-forget (`void runCleanup(...).catch(...)`) AFTER the result
-// is assembled and BEFORE the function returns. This means the SSE result reaches
-// the user immediately — cleanup continues in the background after res.end().
+// is assembled and BEFORE the function returns. This means the result reaches
+// the BullMQ worker immediately — cleanup continues in the background.
 //
 // Per locked decision: cleanup is fully silent to users. All logs go to console.error
 // or vlog.log() (server-side only). Failures never surface to the frontend.
@@ -1994,7 +2004,7 @@ async function runCleanup(
     const { sellBackTokens } = await import('./wallet/wallet-swap');
     await withTiming('token_sellback', async () => sellBackTokens(walletSession), {
       sendLog: (msg) => vlog.log(msg),
-      sseLabel: 'Tokens sold back',
+      label: 'Tokens sold back',
       timeoutMs: 15_000,
     });
     vlog.log(`[Cleanup] Token sellback completed`);
@@ -2017,7 +2027,7 @@ async function runCleanup(
       const { reclaimSessionWallet } = await import('./wallet');
       await withTiming('reclaim', async () => reclaimSessionWallet(walletSession), {
         sendLog: (msg) => vlog.log(msg),
-        sseLabel: 'SOL reclaimed',
+        label: 'SOL reclaimed',
         timeoutMs: 15_000,
       });
       vlog.log(`[Cleanup] SOL reclaimed from ${walletSession.sessionAddress} (attempt ${attempt})`);
@@ -2072,38 +2082,30 @@ async function runCleanup(
 //   Passed to walletContext.scannedTokenAddress so swap_tokens can default to
 //   the scanned token and get_wallet_balance can highlight it. When omitted (e.g.,
 //   standalone browser verification without a token scan), scannedTokenAddress is null.
-// @param onLog — Optional SSE log callback. When provided, timing events are sent to
-//   both the server-side vlog file AND the client's SSE stream (via the combined sseLog
-//   helper created below). This bridges Phase 10 instrumentation to the frontend log panel.
+// @param onProgress — Optional progress callback. Called each time a claim finishes
+//   in the concurrent pool so the BullMQ processor can update job.progress().
 export async function verifyClaims(
   claims: ExtractedClaim[],
   websiteUrl: string,
   learningRepo: LearningRepository,
   tokenAddress?: string,
-  onLog?: LogFn,
+  onProgress?: ProgressFn,
 ): Promise<VerificationResult> {
   const startTime = Date.now();
   const runId = randomId();
   const vlog = new VerifyLogger(websiteUrl, runId);
 
-  // ---- Combined SSE + vlog logger (Phase 13: VALD-02) ----
-  // Sends timing events to BOTH destinations:
-  //   1. vlog.human(msg) — writes to the server-side log file for debugging
-  //   2. onLog(msg) — sends to the SSE stream so the frontend log panel shows timing
-  // Used by preflight and wallet_funding withTiming calls. NOT used by cleanup stages
-  // (those remain vlog-only per locked decision: cleanup is silent to users).
-  const sseLog = (msg: string) => {
-    vlog.human(msg);
-    onLog?.(msg);
-  };
   const metrics = getBrowserAgentMetrics();
   const costGovernor = new CostGovernor();
+
+  // Track how many claims have finished so onProgress reports cumulative count.
+  // Incremented inside the concurrent pool as each claim completes.
+  let claimsCompleted = 0;
 
   vlog.log(`Run ID: ${runId}`);
   const transcriptPath = vlog.getTranscriptPath();
   if (transcriptPath) {
     vlog.log(`Full session transcript path: ${transcriptPath}`);
-    onLog?.(`Session transcript: ${transcriptPath}`);
   }
   vlog.log(`Claims to verify (${claims.length}):`);
   claims.forEach((c, i) => vlog.log(`  [${i}] "${c.claim}" — pass: "${c.passCondition}"`));
@@ -2205,7 +2207,7 @@ export async function verifyClaims(
     // means cookies/localStorage are shared — important for future wallet login.
     console.log(`[Verify-v3] Starting verification for ${websiteUrl} with ${claims.length} claims`);
     // Replace ad-hoc Date.now() timing with withTiming for consistent instrumentation.
-    // Console logs: "[Timing] browser_context: 320ms" | No SSE label (internal-only stage).
+    // Console logs: "[Timing] browser_context: 320ms" | No label (internal-only stage).
     browserContext = await withTiming('browser_context', async () => getContext());
     // Register context-level resource blocking BEFORE any pages are created.
     // This ensures both the preflight page and all claim pages automatically
@@ -2265,7 +2267,7 @@ export async function verifyClaims(
       // This covers: generateSessionWallet + persistSession + fundSessionWallet +
       // injectWalletProvider + takeBalanceSnapshot. If the timeout fires, the AbortController
       // triggers and the error propagates as a rejection (allSettled captures it).
-      // Console logs: "[Timing] wallet_funding: 1.2s" | SSE: "Wallet funded (1.2s)"
+      // Console logs: "[Timing] wallet_funding: 1.2s" | vlog: "Wallet funded (1.2s)"
       try {
         const walletResult = await withTiming(
           'wallet_funding',
@@ -2334,11 +2336,11 @@ export async function verifyClaims(
             // Return both the funded session and the snapshot so the caller can assign them
             return { fundedSession, snapshot };
           },
-          { sendLog: sseLog, sseLabel: 'Wallet funded', timeoutMs: 15_000 },
+          { sendLog: (msg: string) => vlog.human(msg), label: 'Wallet funded', timeoutMs: 15_000 },
         );
 
         // Mark wallet branch as done and log "waiting" if preflight is still running.
-        // Per-operation timing is visible via the withTiming wrapper above (SSE label).
+        // Per-operation timing is visible via the withTiming wrapper above.
         walletDone = true;
         if (!preflightDone) {
           vlog.human(`Wallet funded, waiting for preflight...`);
@@ -2419,11 +2421,11 @@ export async function verifyClaims(
 
       // Wrap the preflight analysis in withTiming('preflight') to measure how long
       // page reconnaissance takes (aria snapshot, tech detection, link extraction).
-      // Console logs: "[Timing] preflight: 3.1s" | SSE: "Preflight complete (3.1s)"
+      // Console logs: "[Timing] preflight: 3.1s" | vlog: "Preflight complete (3.1s)"
       const preflightResult = await withTiming(
         'preflight',
         async () => runPreflight(preflightPage, parsed.href, vlog),
-        { sendLog: sseLog, sseLabel: 'Preflight complete' },
+        { sendLog: (msg: string) => vlog.human(msg), label: 'Preflight complete' },
       );
 
       vlog.human(
@@ -2799,7 +2801,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
           //
           // Wrap each claim's investigation in withTiming('investigation') to measure
           // per-claim investigation duration. Console: "[Timing] investigation: 45.3s"
-          // SSE: "Claim N investigated (45.3s)" via the per-claim logger.
+          // vlog: "Claim N investigated (45.3s)" via the per-claim logger.
           const claimResult = await withTiming(
             'investigation',
             async () =>
@@ -2825,14 +2827,20 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                 },
                 walletContext, // Thread wallet context so executeTool can access wallet tools
               ),
-            { sendLog: (msg) => cvlog.human(msg), sseLabel: `Claim ${i + 1} investigated` },
+            { sendLog: (msg) => cvlog.human(msg), label: `Claim ${i + 1} investigated` },
           );
 
           cvlog.log(
             `Result: ${claimResult.result.status} — ${claimResult.result.evidence?.slice(0, 150) ?? '(no evidence)'}`,
           );
+
           return claimResult;
         } finally {
+          // Report progress as each claim finishes inside the pool (real-time).
+          // In finally so it fires for both success and error (thrown → pool catches as { ok: false }).
+          claimsCompleted++;
+          onProgress?.(claimsCompleted, claims.length);
+
           // Clean up the claim's page (tab) regardless of success or failure.
           // The context stays open — other claim pages may still be running.
           try {
@@ -3029,7 +3037,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
     // ---- Minimal finally block: non-wallet browser context cleanup only ----
     // Funded wallet cleanup (sellback + reclaim + discard) is handled by the
     // fire-and-forget runCleanup() call below the try/catch, AFTER the result
-    // is assembled. This ensures the SSE result reaches the user immediately.
+    // is assembled. This ensures the result reaches the caller immediately.
     //
     // The finally block ONLY handles the error path where no funded wallet exists
     // (or the wallet branch hasn't been reached yet). In those cases, we just
@@ -3113,45 +3121,6 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
     console.log(`[Timing] pipeline_summary: fundingMode=${fundingMode} | ${summaryParts.join(' | ')}`);
   }
 
-  // ---- SSE timing end summary (Phase 13: VALD-02) ----
-  // Emit per-stage durations as regular log entries to the SSE stream.
-  // These blend into the existing log panel — no distinct visual header.
-  // Only emits if onLog is available (i.e., the SSE stream is still open).
-  // Uses onLog directly (NOT sseLog) because the vlog already has its own
-  // detailed summary in the vlog.section('FINAL RESULTS') block below.
-  if (onLog) {
-    // Ordered list of top-level pipeline stages with human-readable labels.
-    // Stage names match the keys used in the stageTimes accumulator populated
-    // by withTiming() calls throughout the pipeline. Only includes user-visible
-    // stages — cleanup stages (token_sellback, reclaim) run after SSE closes.
-    const STAGE_ORDER: Array<{ key: string; label: string; parallel?: boolean }> = [
-      { key: 'preflight', label: 'Preflight', parallel: true },
-      { key: 'wallet_funding', label: 'Wallet funding', parallel: true },
-      { key: 'investigation', label: 'Investigation' },
-    ];
-
-    // Emit each stage's duration (or "skipped" if it didn't run)
-    for (const { key, label, parallel } of STAGE_ORDER) {
-      // Look up the recorded duration from the stageTimes accumulator
-      const ms = stageTimes[key];
-      if (ms !== undefined) {
-        // Format: "3.1s" for durations >= 1 second, "450ms" for sub-second
-        const formatted = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
-        // Parallel stages (preflight + wallet_funding) share wall-clock time
-        // from the Promise.allSettled block, so annotate them accordingly
-        const suffix = parallel ? ' (parallel)' : '';
-        onLog(`${label}: ${formatted}${suffix}`);
-      } else {
-        // Stage was skipped — show "skipped" so users see the full pipeline shape.
-        // Common case: wallet_funding when WALLET_ENABLED=false.
-        onLog(`${label}: skipped`);
-      }
-    }
-
-    // Total scan time — uses the already-computed totalMs from Date.now() - startTime
-    onLog(`Total: ${(totalMs / 1000).toFixed(1)}s`);
-  }
-
   // ---- Final log ----
   vlog.section('FINAL RESULTS');
   vlog.humanSection('RUN RESULT');
@@ -3233,10 +3202,9 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   );
 
   // ---- Fire-and-forget cleanup (PARA-02) ----
-  // Send the result to the user IMMEDIATELY. Cleanup (sellback + reclaim + discard)
-  // runs in the background after the return. The SSE connection closes when
-  // sendResult() calls res.end() in the controller — cleanup continues after
-  // the user sees their verification results.
+  // Return the result to the caller IMMEDIATELY. Cleanup (sellback + reclaim + discard)
+  // runs in the background after the return — the BullMQ worker gets the result
+  // while cleanup continues asynchronously.
   //
   // The `void` prefix signals intentional fire-and-forget to TypeScript and linters.
   // The `.catch()` ensures no unhandled rejection warnings appear in the console.

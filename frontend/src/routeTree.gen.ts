@@ -9,9 +9,17 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as QueueRouteImport } from './routes/queue'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as VerificationsIndexRouteImport } from './routes/verifications/index'
+import { Route as VerificationsAddressRouteImport } from './routes/verifications/$address'
 
+const QueueRoute = QueueRouteImport.update({
+  id: '/queue',
+  path: '/queue',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
@@ -22,35 +30,75 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VerificationsIndexRoute = VerificationsIndexRouteImport.update({
+  id: '/verifications/',
+  path: '/verifications/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerificationsAddressRoute = VerificationsAddressRouteImport.update({
+  id: '/verifications/$address',
+  path: '/verifications/$address',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
+  '/queue': typeof QueueRoute
+  '/verifications/$address': typeof VerificationsAddressRoute
+  '/verifications/': typeof VerificationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
+  '/queue': typeof QueueRoute
+  '/verifications/$address': typeof VerificationsAddressRoute
+  '/verifications': typeof VerificationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
+  '/queue': typeof QueueRoute
+  '/verifications/$address': typeof VerificationsAddressRoute
+  '/verifications/': typeof VerificationsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/docs'
+  fullPaths:
+    | '/'
+    | '/docs'
+    | '/queue'
+    | '/verifications/$address'
+    | '/verifications/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/docs'
-  id: '__root__' | '/' | '/docs'
+  to: '/' | '/docs' | '/queue' | '/verifications/$address' | '/verifications'
+  id:
+    | '__root__'
+    | '/'
+    | '/docs'
+    | '/queue'
+    | '/verifications/$address'
+    | '/verifications/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DocsRoute: typeof DocsRoute
+  QueueRoute: typeof QueueRoute
+  VerificationsAddressRoute: typeof VerificationsAddressRoute
+  VerificationsIndexRoute: typeof VerificationsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/queue': {
+      id: '/queue'
+      path: '/queue'
+      fullPath: '/queue'
+      preLoaderRoute: typeof QueueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs': {
       id: '/docs'
       path: '/docs'
@@ -65,12 +113,29 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verifications/': {
+      id: '/verifications/'
+      path: '/verifications'
+      fullPath: '/verifications/'
+      preLoaderRoute: typeof VerificationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verifications/$address': {
+      id: '/verifications/$address'
+      path: '/verifications/$address'
+      fullPath: '/verifications/$address'
+      preLoaderRoute: typeof VerificationsAddressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DocsRoute: DocsRoute,
+  QueueRoute: QueueRoute,
+  VerificationsAddressRoute: VerificationsAddressRoute,
+  VerificationsIndexRoute: VerificationsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

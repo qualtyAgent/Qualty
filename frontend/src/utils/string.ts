@@ -56,6 +56,21 @@ export const formatCost = (amount: number): string => {
 };
 
 /**
+ * Format milliseconds into a compact human-readable duration.
+ *
+ * @example formatDuration(150_000) // → "2m 30s"
+ * @example formatDuration(45_000)  // → "45s"
+ * @example formatDuration(120_000) // → "2m"
+ */
+export const formatDuration = (ms: number): string => {
+  const totalSeconds = Math.round(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+};
+
+/**
  * Format a number as a human-readable USD string with M/K suffixes.
  *
  * Returns an em-dash for null/undefined values.

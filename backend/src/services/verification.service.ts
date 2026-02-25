@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { VerificationEntity } from '../infrastructure/persistence/entities/verification.entity';
 import { LearningRepository } from '../infrastructure/persistence/repositories/learning.repository';
@@ -7,23 +7,24 @@ import {
   VerificationRepository,
 } from '../infrastructure/persistence/repositories/verification.repository';
 import { ExtractedClaim } from '../types/claim';
+import { ProgressFn } from '../types/common';
 import { VerificationResult } from '../types/verification';
 import { verifyClaims } from './browser-agent/orchestrator';
-import { verifyRunQueue } from './browser-agent/queue/verifyRunQueue';
 import { ClaimService } from './claim.service';
 
-// ====================================================================
-// VerificationService — verification run lifecycle + browser agent.
-//
-// Manages the full lifecycle of verification runs:
-//   - Cache lookups (findLatest)
-//   - Creating new runs with claims (createWithClaims)
-//   - Saving browser agent results (saveResults → metadata + verdicts)
-//   - Running the browser agent itself (verify)
-// ====================================================================
-
+/**
+ * Verification run lifecycle + browser agent execution.
+ *
+ * Manages the full lifecycle of verification runs:
+ *   - Cache lookups ({@link findLatest})
+ *   - Creating new runs ({@link createRun})
+ *   - Running the browser agent ({@link verify})
+ *   - Saving results ({@link saveResults})
+ */
 @Injectable()
 export class VerificationService {
+  private readonly logger = new Logger(VerificationService.name);
+
   constructor(
     private readonly verificationRepository: VerificationRepository,
     private readonly claimService: ClaimService,
@@ -36,7 +37,7 @@ export class VerificationService {
 
   /**
    * Finds the most recent verification for a token address.
-   * Returns the full entity with eager-loaded claims, or null
+   * Returns the full entity with eager-loaded claim verdicts, or null
    * if no verification has ever been run for this token.
    */
   async findLatest(address: string): Promise<VerificationEntity | null> {
@@ -48,11 +49,27 @@ export class VerificationService {
   // ============================
 
   /**
-   * Creates a new verification run for a token with its extracted claims.
-   * Claims are cascade-inserted in a single round-trip via the entity config.
+   * Creates a new verification run for a token.
+   * Claims are no longer attached here — they belong to the token.
    */
-  async createWithClaims(input: CreateVerificationInput): Promise<VerificationEntity> {
+  async createRun(input: CreateVerificationInput): Promise<VerificationEntity> {
     return this.verificationRepository.createForToken(input);
+  }
+
+  /**
+   * Links a BullMQ job ID to a verification run so the frontend
+   * can poll job progress for a specific verification.
+   */
+  async setJobId(verificationId: number, jobId: string): Promise<void> {
+    await this.verificationRepository.setJobId(verificationId, jobId);
+  }
+
+  /**
+   * Deletes an orphaned verification run.
+   * Called when job deduplication means the new row would never receive verdicts.
+   */
+  async deleteRun(verificationId: number): Promise<void> {
+    await this.verificationRepository.deleteById(verificationId);
   }
 
   /**
@@ -60,9 +77,9 @@ export class VerificationService {
    * Writes the run-level metadata (step count, timing, cost) and then
    * delegates verdict persistence to ClaimService.
    */
-  async saveResults(verificationId: number, result: VerificationResult): Promise<void> {
+  async saveResults(verificationId: number, tokenAddress: string, result: VerificationResult): Promise<void> {
     await this.verificationRepository.saveVerificationMetadata(verificationId, result.metadata);
-    await this.claimService.saveVerdicts(verificationId, result.verdicts);
+    await this.claimService.saveVerdicts(verificationId, tokenAddress, result.verdicts);
   }
 
   // ============================
@@ -71,25 +88,21 @@ export class VerificationService {
 
   /**
    * Runs the browser agent to verify claims against a website.
-   * Uses a queue when VERIFY_USE_QUEUE=true (disabled in production
-   * by default since the in-memory queue isn't durable across restarts).
+   * Called by the BullMQ worker — no in-process queue logic needed.
+   *
+   * @param url - The token's website URL to verify claims against
+   * @param claims - The extracted claims to verify
+   * @param tokenAddress - Solana mint address (passed to wallet context)
+   * @param onProgress - Optional callback fired each time a claim finishes,
+   *                      so the BullMQ processor can report progress to the frontend
    */
-  async verify(url: string, claims: ExtractedClaim[]): Promise<VerificationResult> {
-    const useQueue = process.env.VERIFY_USE_QUEUE === 'true';
-    const isProduction = process.env.NODE_ENV === 'production';
-    const allowInProcessQueueInProd = process.env.VERIFY_ALLOW_INPROCESS_QUEUE_IN_PROD === 'true';
-
-    // In-memory queue is intentionally disabled in production by default because
-    // it is not durable across process crashes/restarts.
-    if (useQueue && isProduction && !allowInProcessQueueInProd) {
-      console.warn('[VERIFY_QUEUE] In-process queue disabled in production; running verification inline.');
-      return verifyClaims(claims, url, this.learningsRepo);
-    }
-
-    if (useQueue) {
-      const queuedId = `verify-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-      return verifyRunQueue.enqueue(queuedId, () => verifyClaims(claims, url, this.learningsRepo));
-    }
-    return verifyClaims(claims, url, this.learningsRepo);
+  async verify(
+    url: string,
+    claims: ExtractedClaim[],
+    tokenAddress?: string,
+    onProgress?: ProgressFn,
+  ): Promise<VerificationResult> {
+    this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url}`);
+    return verifyClaims(claims, url, this.learningsRepo, tokenAddress, onProgress);
   }
 }

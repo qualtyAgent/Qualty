@@ -27,6 +27,14 @@ export const SiteTopNav: React.FC = () => {
           </Link>
 
           <Link
+            to="/queue"
+            activeProps={{ className: cn(navItemClass, "text-purple-300", "hidden sm:block") }}
+            inactiveProps={{ className: cn(navItemClass, "text-white/60", "hidden sm:block") }}
+          >
+            Queue
+          </Link>
+
+          <Link
             to="/docs"
             activeProps={{ className: cn(navItemClass, "text-purple-300", "hidden sm:block") }}
             inactiveProps={{ className: cn(navItemClass, "text-white/60", "hidden sm:block") }}
@@ -45,7 +53,7 @@ export const SiteTopNav: React.FC = () => {
             className="site-subheader-font h-9 cursor-pointer rounded border border-purple-500 bg-black px-5 text-sm
               font-bold tracking-[0.2em] text-purple-300 uppercase hover:bg-purple-500 hover:text-white"
           >
-            <Link to="/">Analyse</Link>
+            <Link to="/verifications">Verify</Link>
           </Button>
         </div>
       </div>

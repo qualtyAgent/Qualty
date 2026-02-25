@@ -26,18 +26,18 @@ import { performance } from 'perf_hooks';
  * still provides console timing and reliability logging.
  */
 export interface TimingOptions {
-  /** SSE sendLog callback — when provided, timing is streamed to the frontend */
+  /** Log callback — when provided, a human-readable timing line is sent on completion */
   sendLog?: (message: string) => void;
 
   /** Timeout in milliseconds — if the operation exceeds this, it rejects with a timeout error */
   timeoutMs?: number;
 
   /**
-   * Human-readable label for the SSE log message.
-   * Example: sseLabel="Token fetched" → SSE receives "Token fetched (420ms)"
-   * If not provided, no SSE message is sent (even if sendLog is provided).
+   * Human-readable label for the log message.
+   * Example: label="Token fetched" → sendLog receives "Token fetched (420ms)"
+   * If not provided, no log message is sent (even if sendLog is provided).
    */
-  sseLabel?: string;
+  label?: string;
 }
 
 /**
@@ -45,7 +45,7 @@ export interface TimingOptions {
  *
  * TIMING: Uses performance.now() from perf_hooks for monotonic, sub-millisecond timing.
  * LOGGING: Logs to console in format "[Timing] name: 420ms" (or "1.2s" for >=1s).
- *          If sendLog + sseLabel are provided, also sends "Label (420ms)" via SSE.
+ *          If sendLog + label are provided, also sends "Label (420ms)" via the callback.
  * TIMEOUT: If timeoutMs is set, races the operation against a timeout promise.
  *          On timeout: aborts the operation via AbortController, then rejects.
  * CLEANUP: The finally block always clears the timeout timer and logs duration,
@@ -54,7 +54,7 @@ export interface TimingOptions {
  * @param name - Stage name for console logs (snake_case, e.g., "token_fetch")
  * @param fn - The async operation to time. Receives an optional AbortSignal
  *             that the operation should respect for cancellation cleanup.
- * @param options - Optional: sendLog callback, timeoutMs, sseLabel
+ * @param options - Optional: sendLog callback, timeoutMs, label
  * @returns The result of fn()
  * @throws The original error from fn(), or a timeout error
  *
@@ -62,13 +62,13 @@ export interface TimingOptions {
  * // Simple timing (no timeout):
  * const token = await withTiming('token_fetch', async () => {
  *   return fetchToken(address);
- * }, { sendLog, sseLabel: 'Token fetched' });
+ * }, { sendLog, label: 'Token fetched' });
  *
  * @example
  * // With timeout and abort signal:
  * await withTiming('wallet_funding', async (signal) => {
  *   return fundWallet(session, signal);
- * }, { timeoutMs: 15_000, sendLog, sseLabel: 'Wallet funded' });
+ * }, { timeoutMs: 15_000, sendLog, label: 'Wallet funded' });
  */
 export const withTiming = async <T>(
   name: string,
@@ -147,12 +147,10 @@ export const withTiming = async <T>(
     // Example: "[Timing] token_fetch: 420ms"
     console.log(`[Timing] ${name}: ${formatted}`);
 
-    // If an SSE callback and label are provided, send the timing to the frontend.
+    // If a log callback and label are provided, emit a human-readable timing line.
     // Example: sendLog("Token fetched (420ms)")
-    // This weaves timing into the existing progress log flow (per locked decision:
-    // no separate timing summary event — timing is inline with progress).
-    if (options?.sendLog && options.sseLabel) {
-      options.sendLog(`${options.sseLabel} (${formatted})`);
+    if (options?.sendLog && options.label) {
+      options.sendLog(`${options.label} (${formatted})`);
     }
   }
 };

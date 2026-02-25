@@ -65,7 +65,7 @@ export const TwitterClaims: React.FC<TwitterClaimsProps> = ({ twitter }) => {
   const tweetCount = twitter.tweetsUsed?.length || 0;
 
   return (
-    <div className="bg-surface-2 mt-3 rounded-2xl border border-white/8 p-5">
+    <div className="bg-surface-2 rounded-2xl border border-white/8 p-5">
       {/* Header: section title + handle + follower count */}
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-white">X Claims</span>
