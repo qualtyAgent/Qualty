@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { Clock3, Loader2 } from "lucide-react";
 
@@ -32,11 +32,20 @@ import type { VerificationPhase } from "../features/verification/types";
  * - `queued` → shows token/claims + job progress card
  * - `completed` → shows full results with claim verdicts
  */
-export const VerifyAddressPage: React.FC = () => {
+export const VerificationDetailsPage: React.FC = () => {
   const { address } = useParams({ from: "/dashboard/$address" });
-  const { force } = useSearch({ from: "/dashboard/$address" });
-
   const navigate = useNavigate();
+
+  // Read force flag from TanStack Router navigation state — set by the dashboard/landing
+  // page when the "Force Reverify" checkbox is checked. Stored in history.state (not the URL),
+  // so we consume it once into a ref and immediately clear it via replaceState to
+  // prevent accidental re-triggers on page refresh.
+  const routerState = useRouterState({ select: (s) => s.location.state as { force?: boolean } });
+  const forceFromNav = useRef<boolean | null>(null);
+  if (forceFromNav.current === null) {
+    forceFromNav.current = routerState?.force === true;
+  }
+
   const queryClient = useQueryClient();
 
   // Track whether we've already triggered SSE to avoid double-firing
@@ -64,22 +73,32 @@ export const VerifyAddressPage: React.FC = () => {
 
   // --- Effects ---
 
+  // Clear the force flag from history.state so a page refresh won't re-trigger.
+  // Runs once on mount — by the time the user could refresh, the state is already clean.
+  useEffect(() => {
+    if (forceFromNav.current) {
+      void navigate({ replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally run once on mount
+  }, []);
+
   // Route/input change must clear previous SSE state so old reports/logs
   // never bleed into the next token verification.
   useEffect(() => {
     hasTriggeredSse.current = false;
     resetExtractionState();
-  }, [address, force, resetExtractionState]);
+  }, [address, resetExtractionState]);
 
   // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
-  // `not_found` = no data exists yet; `force` = user wants to re-run even if completed/queued.
+  // `not_found` = no data exists yet; `forceFromNav` = user navigated here with "Force Reverify" checked.
   useEffect(() => {
-    const shouldTrigger = statusData?.status === "not_found" || (force && statusData?.status !== undefined);
+    const shouldTrigger =
+      statusData?.status === "not_found" || (forceFromNav.current && statusData?.status !== undefined);
     if (shouldTrigger && !hasTriggeredSse.current) {
       hasTriggeredSse.current = true;
-      extractAndEnqueue(address, force);
+      extractAndEnqueue(address, forceFromNav.current ?? false);
     }
-  }, [statusData?.status, address, force, extractAndEnqueue]);
+  }, [statusData?.status, address, extractAndEnqueue]);
 
   // When SSE returns a jobId, the status query cache may still hold a stale
   // "completed" from the previous run (its polling stopped at "completed").
@@ -93,7 +112,6 @@ export const VerifyAddressPage: React.FC = () => {
       status: "queued",
       jobId: sseResult.jobId,
     }));
-
   }, [sseResult?.jobId, address, queryClient]);
 
   // --- Derived state ---
@@ -123,11 +141,16 @@ export const VerifyAddressPage: React.FC = () => {
         ? "queued"
         : "idle";
 
+  /** Navigate to a (possibly different) token's dashboard page with an ephemeral force flag. */
   const handleVerify = (nextAddress: string, nextForce: boolean): void => {
     const trimmed = nextAddress.trim();
     if (!trimmed) return;
 
-    void navigate({ to: "/dashboard/$address", params: { address: trimmed }, search: { force: nextForce } });
+    void navigate({
+      to: "/dashboard/$address",
+      params: { address: trimmed },
+      state: (prev) => ({ ...prev, force: nextForce }),
+    });
   };
 
   const showProcessingResultsPlaceholder = !verificationResult && (isExtracting || isQueued || isProcessing);

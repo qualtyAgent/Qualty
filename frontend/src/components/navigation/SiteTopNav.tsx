@@ -27,7 +27,7 @@ export const SiteTopNav: React.FC = () => {
 
   return (
     <nav className="fixed top-0 left-0 z-40 w-full border-b border-white/12 bg-[#050505]">
-      <div className="mx-auto flex h-[4.75rem] w-full max-w-7xl items-center justify-between px-4 sm:px-6 md:px-8">
+      <div className="mx-auto flex h-19 w-full max-w-7xl items-center justify-between px-4 sm:px-6 md:px-8">
         <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-7 w-auto object-contain sm:h-8" />
 
         <div className="hidden items-center gap-2.5 sm:flex sm:gap-4 md:gap-6">
@@ -59,9 +59,8 @@ export const SiteTopNav: React.FC = () => {
             asChild
             className="site-header-font h-9 cursor-pointer rounded-md border border-white/22 bg-white/[0.03] px-4
               text-[10px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
-              sm:px-5 sm:text-[11px]
               hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white/40
-              focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+              focus-visible:ring-offset-2 focus-visible:ring-offset-black sm:px-5 sm:text-[11px]"
           >
             <Link to="/dashboard">Dashboard</Link>
           </Button>

@@ -17,7 +17,11 @@ export const DashboardPage: React.FC = () => {
     const trimmed = address.trim();
     if (!trimmed) return;
 
-    void navigate({ to: "/dashboard/$address", params: { address: trimmed }, search: { force } });
+    void navigate({
+      to: "/dashboard/$address",
+      params: { address: trimmed },
+      state: (prev) => ({ ...prev, force }),
+    });
   };
 
   return (

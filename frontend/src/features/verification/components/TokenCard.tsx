@@ -86,8 +86,8 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck, classN
               type="button"
               onClick={() => void handleCopyAddress()}
               className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1 font-mono text-[11px] text-white/48
-                transition-colors hover:text-white/72 focus-visible:outline-none focus-visible:ring-2
-                focus-visible:ring-white/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111111]"
+                transition-colors hover:text-white/72 focus-visible:ring-2 focus-visible:ring-white/35
+                focus-visible:ring-offset-2 focus-visible:ring-offset-[#111111] focus-visible:outline-none"
               aria-label="Copy contract address"
               title="Copy contract address"
             >
@@ -106,9 +106,9 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck, classN
               href={twitterUrl}
               target="_blank"
               rel="noreferrer"
-              className="truncate rounded-sm text-white/72 transition-colors hover:text-white focus-visible:outline-none
-                focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:ring-offset-2
-                focus-visible:ring-offset-[#111111]"
+              className="truncate rounded-sm text-white/72 transition-colors hover:text-white focus-visible:ring-2
+                focus-visible:ring-white/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111111]
+                focus-visible:outline-none"
             >
               @{twitterHandle}
             </a>
@@ -122,9 +122,9 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck, classN
               href={websiteUrl}
               target="_blank"
               rel="noreferrer"
-              className="truncate rounded-sm text-white/72 transition-colors hover:text-white focus-visible:outline-none
-                focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:ring-offset-2
-                focus-visible:ring-offset-[#111111]"
+              className="truncate rounded-sm text-white/72 transition-colors hover:text-white focus-visible:ring-2
+                focus-visible:ring-white/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111111]
+                focus-visible:outline-none"
             >
               {websiteLabel}
             </a>
