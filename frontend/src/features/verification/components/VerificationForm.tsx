@@ -74,7 +74,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
         <Button
           type="submit"
           disabled={loading || address.trim().length === 0}
-          className="landing-space-font h-14 min-w-40 cursor-pointer rounded-lg border border-purple-500 bg-black px-10
+          className="site-display-font h-14 min-w-40 cursor-pointer rounded-lg border border-purple-500 bg-black px-10
             text-sm font-bold tracking-[0.18em] text-purple-300 uppercase hover:bg-purple-500 hover:text-white
             disabled:cursor-not-allowed disabled:border-white/25 disabled:bg-black disabled:text-white/45"
         >

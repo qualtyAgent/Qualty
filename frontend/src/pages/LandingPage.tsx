@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
+import { SiteFooter } from "../components/navigation/SiteFooter";
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 import { CtaBanner } from "../features/landing/components/CtaBanner";
 import { HowItWorks } from "../features/landing/components/HowItWorks";
 import { LandingAddressInput } from "../features/landing/components/LandingAddressInput";
+import { ProblemsSolved } from "../features/landing/components/ProblemsSolved";
 
 const SCROLL_CUE_HIDE_OFFSET = 24;
+const LANDING_BACKGROUND_STYLE = {
+  backgroundImage: "url('/images/landing-bg.png')",
+  backgroundSize: "100% auto",
+  backgroundPosition: "top center",
+} as const;
 
 /**
  * Product landing page with a split hero:
@@ -17,7 +24,8 @@ export const LandingPage: React.FC = () => {
 
   useEffect(() => {
     const handleScroll = (): void => {
-      setIsScrollCueVisible(window.scrollY <= SCROLL_CUE_HIDE_OFFSET);
+      const nextVisible = window.scrollY <= SCROLL_CUE_HIDE_OFFSET;
+      setIsScrollCueVisible((prev) => (prev === nextVisible ? prev : nextVisible));
     };
 
     handleScroll();
@@ -37,17 +45,10 @@ export const LandingPage: React.FC = () => {
   };
 
   return (
-    <section className="relative min-h-screen [overflow-x:clip] bg-surface-0 text-white">
+    <section className="relative min-h-screen [overflow-x:clip] bg-[#09090b] text-white">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-        <div className="absolute inset-0 bg-surface-0" />
-        <div
-          className="absolute inset-0 bg-no-repeat"
-          style={{
-            backgroundImage: "url('/images/landing-bg.png')",
-            backgroundSize: "100% auto",
-            backgroundPosition: "top center",
-          }}
-        />
+        <div className="absolute inset-0 bg-[#09090b]" />
+        <div className="absolute inset-0 bg-no-repeat" style={LANDING_BACKGROUND_STYLE} />
       </div>
 
       <a
@@ -69,25 +70,28 @@ export const LandingPage: React.FC = () => {
             <div className="grid w-full items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:gap-12">
               <div>
                 <div
-                  className="mb-10 inline-flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.03]
-                    px-5 py-2"
+                  className="mb-10 inline-flex items-center gap-2 rounded-md border border-white/12 bg-black/55
+                    px-3.5 py-1.5"
                 >
-                  <span className="bg-brand h-2 w-2 rounded-full" />
-                  <span className="site-body-font text-xs tracking-[0.24em] text-white/55 uppercase">
+                  <span className="bg-brand h-1.5 w-1.5 rounded-full" />
+                  <span className="site-body-font text-[10px] tracking-[0.2em] text-white/58 uppercase">
                     LIVE BETA
                   </span>
                 </div>
 
                 <h1
-                  className="site-header-font max-w-3xl text-balance text-4xl leading-[0.95] font-semibold
-                    tracking-[-0.03em] text-white md:text-6xl lg:text-7xl"
+                  className="site-display-font max-w-2xl text-balance
+                    text-[clamp(1.75rem,4.6vw,3.6rem)] leading-[0.95] font-medium tracking-[0.09em]
+                    text-white uppercase"
                 >
                   The Web3 Native
-                  <span className="mt-2 block text-[#c7bbff]">Browser Agent.</span>
+                  <span className="text-brand mt-2 block whitespace-nowrap text-[0.9em] tracking-[0.04em]">
+                    Browser Agent.
+                  </span>
                 </h1>
 
                 <p className="site-body-font mt-7 max-w-xl text-base leading-relaxed text-white/68 md:text-lg">
-                  Seamless utility verification and qualty assurance automation
+                  Seamless utility verification and quality assurance automation.
                 </p>
               </div>
 
@@ -113,25 +117,12 @@ export const LandingPage: React.FC = () => {
             <HowItWorks />
           </div>
 
+          <ProblemsSolved />
+
           <CtaBanner />
         </main>
 
-        <footer className="mt-auto border-t border-white/15 px-6 py-8">
-          <div
-            className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-4 text-sm tracking-widest
-              text-white/45 uppercase md:flex-row"
-          >
-            <span>&copy; 2026 Qualty. All rights reserved.</span>
-            <div className="flex items-center gap-8">
-              <a href="#" className="hover:text-purple-300">
-                Privacy
-              </a>
-              <a href="#" className="hover:text-purple-300">
-                Terms
-              </a>
-            </div>
-          </div>
-        </footer>
+        <SiteFooter />
       </div>
     </section>
   );

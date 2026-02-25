@@ -36,7 +36,7 @@ export const ComingSoonPage: React.FC = () => {
             <p className="text-[10px] font-medium tracking-[0.5em] text-purple-400 uppercase md:text-xs">
               System Initialization
             </p>
-            <h1 className="coming-soon-display-font text-4xl text-balance text-white md:text-7xl">Coming Soon</h1>
+            <h1 className="site-display-font text-4xl text-balance text-white md:text-7xl">Coming Soon</h1>
           </div>
 
           <p className="mx-auto max-w-xs text-base leading-7 font-light tracking-wide text-zinc-300/80 md:max-w-md">

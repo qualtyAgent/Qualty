@@ -729,7 +729,7 @@ export const DocsContentArea: React.FC<DocsContentAreaProps> = ({ page, onNaviga
           <p className="text-brand text-[12px] font-semibold tracking-[0.12em] uppercase">{sectionLabel}</p>
         </div>
 
-        <h1 className="landing-space-font text-[42px] leading-[1.1] font-semibold text-white">{page.title}</h1>
+        <h1 className="site-display-font text-[42px] leading-[1.1] font-semibold text-white">{page.title}</h1>
 
         {page.description ? (
           <p className="mt-3 text-[15px] leading-[1.55] font-normal text-white/62">{page.description}</p>

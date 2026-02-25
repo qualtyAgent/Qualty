@@ -12,35 +12,32 @@ interface TerminalLine {
 
 const CAPABILITIES: Capability[] = [
   {
-    title: "Autonomous Navigation",
+    title: "Human-Like Navigation",
     description:
-      "The agent discovers official links from the contract, navigates to project websites, and " +
-      "bypasses basic anti-bot protections to read actual content.",
+      "Opens websites, clicks through flows, and walks the product end-to-end in a live, isolated browser.",
   },
   {
-    title: "Contextual Extraction",
+    title: "Tool Access",
     description:
-      "It does not just scrape text; it understands the DOM structure to identify roadmaps, team " +
-      "sections, and utility claims accurately.",
+      "Connects wallets, signs actions, executes transactions, and analyzes on-chain state in real time.",
   },
   {
-    title: "Cross-Referencing",
+    title: "Adaptive Reasoning",
     description:
-      "Claims found on Twitter or Telegram are cross-referenced against on-chain reality and the " +
-      "project's own documentation.",
+      "Reasons about what it sees, adjusts to UI changes, and self-corrects to finish verification tasks autonomously.",
   },
 ];
 
 const TERMINAL_LINES: TerminalLine[] = [
   { text: "> Initializing browser agent...", tone: "accent" },
-  { text: "> Navigating to solscan.io/token/7n...", tone: "normal" },
   { text: "> Extracting social links: [Twitter, Website]", tone: "normal" },
+  { text: "> Found claim: \"Staking dashboard\"", tone: "normal" },
   { text: "> Loading project website...", tone: "normal" },
-  { text: "- Bypassing CloudFlare...", tone: "muted" },
+  { text: "> Navigating to staking page...", tone: "normal" },
   { text: "- Parsing DOM structure...", tone: "muted" },
-  { text: "> Found claim: \"Deflationary mechanics\"", tone: "normal" },
-  { text: "> Cross-referencing with contract code...", tone: "normal" },
-  { text: "> WARNING: Mint function exposed.", tone: "danger" },
+  { text: "- Connecting wallet...", tone: "muted" },
+  { text: "> Cross-checking backend responses...", tone: "normal" },
+  { text: "> WARNING: Stale website, no functionality", tone: "danger" },
   { text: "> Generating final report_", tone: "accent" },
 ];
 
@@ -54,7 +51,7 @@ const LINE_TONE_CLASS: Record<LogTone, string> = {
 const SECTION_CLASS = "mx-auto w-full max-w-[1160px] px-6 pt-16 pb-20 md:px-8 md:pt-20 lg:px-12 lg:pt-24 lg:pb-24";
 
 const HEADING_CLASS = [
-  "coming-soon-display-font text-[clamp(1.65rem,2.25vw,2.75rem)] leading-[1.08]",
+  "site-display-font text-[clamp(1.65rem,2.25vw,2.75rem)] leading-[1.08]",
   "tracking-[0.15em] text-white uppercase",
 ].join(" ");
 
@@ -65,7 +62,7 @@ const FEATURE_TITLE_CLASS =
   "site-header-font text-[clamp(1rem,1.05vw,1.3rem)] leading-[1.25] font-semibold tracking-[-0.005em] text-white";
 
 const FEATURE_BODY_CLASS =
-  "site-body-font mt-1.5 max-w-[590px] text-[clamp(0.86rem,0.8vw,1rem)] leading-[1.5] text-white/54";
+  "site-body-font mt-1.5 text-[clamp(0.9rem,0.86vw,1rem)] leading-[1.55] text-white/58";
 
 const TERMINAL_LINE_CLASS = "font-mono text-[clamp(0.78rem,0.78vw,0.95rem)] leading-[1.55]";
 
@@ -76,8 +73,7 @@ export const HowItWorks: React.FC = () => {
       <div className="max-w-[900px]">
         <h2 className={HEADING_CLASS}>How the Agent Works</h2>
         <h3 className={SUBHEADING_CLASS}>
-          Unlike static scanners, our AI operates a headless browser to interact with the web exactly like a human
-          researcher would, but at machine speed.
+          Not a scanner. Not a scraper. A real agent that uses crypto products like a user would.
         </h3>
       </div>
 
@@ -97,11 +93,19 @@ export const HowItWorks: React.FC = () => {
         </div>
 
         <div>
-          <div className="overflow-hidden rounded-[22px] border border-white/12 bg-black/70">
-            <div className="flex items-center gap-2 border-b border-white/12 px-4 py-3 md:px-5 md:py-3.5">
-              <span className="h-3 w-3 rounded-full bg-white/24" />
-              <span className="h-3 w-3 rounded-full bg-white/18" />
-              <span className="h-3 w-3 rounded-full bg-white/15" />
+          <div
+            className="overflow-hidden rounded-[16px] border border-white/12 bg-black/75
+              shadow-[0_24px_64px_rgba(0,0,0,0.56)] backdrop-blur-[1px]"
+          >
+            <div className="flex items-center justify-between border-b border-white/12 px-4 py-3 md:px-5 md:py-3.5">
+              <div className="flex items-center gap-2">
+                <span className="h-3 w-3 rounded-full bg-white/24" />
+                <span className="h-3 w-3 rounded-full bg-white/18" />
+                <span className="h-3 w-3 rounded-full bg-white/15" />
+              </div>
+              <span className="site-body-font text-[10px] tracking-[0.18em] text-white/45 uppercase">
+                Live runtime
+              </span>
             </div>
 
             <div className="space-y-2 px-4 py-4.5 md:px-5 md:py-6 lg:min-h-[332px]">
