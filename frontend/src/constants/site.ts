@@ -1,7 +1,7 @@
 /**
  * Whether the site is in "coming soon" mode (landing page only).
  *
- * Set via `VITE_COMING_SOON=true` build arg in deploy scripts.
- * Defaults to `false` (full app) in local development.
+ * Hardcoded to `false` — the full app is now live.
+ * To re-enable, change back to: `import.meta.env.VITE_COMING_SOON === "true"`
  */
-export const isComingSoonMode = import.meta.env.VITE_COMING_SOON === "true";
+export const isComingSoonMode = false;
