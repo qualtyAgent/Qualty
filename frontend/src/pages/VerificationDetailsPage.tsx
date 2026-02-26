@@ -1,11 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clock3, Loader2 } from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { queryKeys } from "../api/queryKeys";
+import type { Token } from "../api/types";
 import type { VerificationStatusResponse } from "../api/types";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
 import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
 import { ClaimVerification } from "../features/verification/components/ClaimVerification";
 import { DashboardQueueSection } from "../features/dashboard/components/DashboardQueueSection";
@@ -21,6 +24,7 @@ import { useExtractAndEnqueue } from "../features/verification/hooks/useExtractA
 import { useJobStatus } from "../features/verification/hooks/useJobStatus";
 import { useVerificationStatus } from "../features/verification/hooks/useVerificationStatus";
 import type { VerificationPhase } from "../features/verification/types";
+import { generateVerificationReportImage } from "../features/verification/utils/exportVerificationReportImage";
 
 /**
  * Full verification lifecycle page for a single token.
@@ -34,6 +38,12 @@ import type { VerificationPhase } from "../features/verification/types";
 export const VerificationDetailsPage: React.FC = () => {
   const { address } = useParams({ from: "/dashboard/$address" });
   const navigate = useNavigate();
+  const [isExporting, setIsExporting] = useState(false);
+  const [isExportPreviewOpen, setIsExportPreviewOpen] = useState(false);
+  const [exportPreview, setExportPreview] = useState<{ url: string; filename: string } | null>(null);
+  const [isCopyingExport, setIsCopyingExport] = useState(false);
+  const [didCopyExport, setDidCopyExport] = useState(false);
+  const copyResetTimeoutRef = useRef<number | null>(null);
 
   // Read force flag from the query string (?force=true), set by the dashboard index page
   // when the "Force Reverify" checkbox is checked. Consumed once into a ref so React
@@ -87,6 +97,23 @@ export const VerificationDetailsPage: React.FC = () => {
     hasTriggeredSse.current = false;
     resetExtractionState();
   }, [address, resetExtractionState]);
+
+  // Prevent object URL leaks when preview image changes or component unmounts.
+  useEffect(() => {
+    return () => {
+      if (exportPreview?.url) {
+        URL.revokeObjectURL(exportPreview.url);
+      }
+    };
+  }, [exportPreview]);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimeoutRef.current !== null) {
+        window.clearTimeout(copyResetTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
   // `not_found` = no data exists yet; `forceConsumed` = user navigated here with "Force Reverify" checked.
@@ -168,6 +195,96 @@ export const VerificationDetailsPage: React.FC = () => {
 
   const showProcessingResultsPlaceholder = !verificationResult && (isExtracting || isQueued || isProcessing);
   const showFinalResults = (isCompleted || isJobDone) && Boolean(verificationResult);
+  const canExportReport = Boolean(showFinalResults && verificationResult);
+
+  const resetCopyState = (): void => {
+    setDidCopyExport(false);
+    setIsCopyingExport(false);
+    if (copyResetTimeoutRef.current !== null) {
+      window.clearTimeout(copyResetTimeoutRef.current);
+      copyResetTimeoutRef.current = null;
+    }
+  };
+
+  const closeExportPreview = (): void => {
+    resetCopyState();
+    setIsExportPreviewOpen(false);
+    setExportPreview(null);
+  };
+
+  const handleCopyPreview = async (): Promise<void> => {
+    if (!exportPreview || isCopyingExport) return;
+
+    if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
+      window.alert("Copy is not supported in this browser.");
+      return;
+    }
+
+    try {
+      setIsCopyingExport(true);
+      setDidCopyExport(false);
+      const response = await fetch(exportPreview.url);
+      const blob = await response.blob();
+      const mimeType = blob.type?.startsWith("image/") ? blob.type : "image/png";
+      await navigator.clipboard.write([new ClipboardItem({ [mimeType]: blob })]);
+      setDidCopyExport(true);
+
+      if (copyResetTimeoutRef.current !== null) {
+        window.clearTimeout(copyResetTimeoutRef.current);
+      }
+      copyResetTimeoutRef.current = window.setTimeout(() => {
+        setDidCopyExport(false);
+        copyResetTimeoutRef.current = null;
+      }, 2000);
+    } catch {
+      window.alert("Copy failed. Please try again.");
+    } finally {
+      setIsCopyingExport(false);
+    }
+  };
+
+  const handleDownloadPreview = (): void => {
+    if (!exportPreview) return;
+
+    const anchor = document.createElement("a");
+    anchor.href = exportPreview.url;
+    anchor.download = exportPreview.filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  };
+
+  const handleExport = async (): Promise<void> => {
+    if (!verificationResult || isExporting) return;
+
+    const tokenForExport: Token = tokenResult ?? {
+      address,
+      name: "Unknown Token",
+      symbol: "TOKEN",
+      marketCap: 0,
+      liquidity: 0,
+      websites: [],
+    };
+
+    try {
+      setIsExporting(true);
+      const generated = await generateVerificationReportImage({
+        token: tokenForExport,
+        verification: verificationResult,
+        filenameSymbol: tokenForExport.symbol,
+      });
+      setExportPreview({
+        url: URL.createObjectURL(generated.blob),
+        filename: generated.filename,
+      });
+      resetCopyState();
+      setIsExportPreviewOpen(true);
+    } catch {
+      window.alert("Export failed. Please try again.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const topLeftPanel = tokenResult ? (
     <TokenCard token={tokenResult} domainCheck={domainCheckResult} className="h-full" />
@@ -326,7 +443,13 @@ export const VerificationDetailsPage: React.FC = () => {
                       )}
 
                       {showFinalResults && verificationResult && (
-                        <ClaimVerification verification={verificationResult} className="h-full" />
+                        <ClaimVerification
+                          verification={verificationResult}
+                          className="h-full"
+                          onExport={canExportReport ? handleExport : undefined}
+                          isExporting={isExporting}
+                          exportDisabled={!canExportReport || isExporting}
+                        />
                       )}
                     </div>
                   </div>
@@ -337,6 +460,83 @@ export const VerificationDetailsPage: React.FC = () => {
         }
         queuePanel={<DashboardQueueSection />}
       />
+      <DialogPrimitive.Root
+        open={isExportPreviewOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeExportPreview();
+          } else {
+            setIsExportPreviewOpen(true);
+          }
+        }}
+      >
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay
+            className="fixed inset-0 z-50 bg-[#050506]/75 backdrop-blur-[2px] data-[state=open]:animate-in
+              data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          />
+          <DialogPrimitive.Content
+            className="fixed top-1/2 left-1/2 z-50 w-[min(96vw,980px)] -translate-x-1/2 -translate-y-1/2 rounded-xl
+              border border-white/15 bg-[#0b0b0d] p-4 font-mono shadow-[0_30px_90px_rgba(0,0,0,0.65)]
+              data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0
+              data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <DialogPrimitive.Title className="text-[11px] tracking-[0.14em] text-white/70 uppercase">
+                Report Preview
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Close asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="font-mono text-[10px] tracking-[0.14em] text-white/72 uppercase hover:bg-white/8
+                    hover:text-white"
+                >
+                  Close
+                </Button>
+              </DialogPrimitive.Close>
+            </div>
+
+            <div className="overflow-hidden rounded-md border border-white/12 bg-[#060607]">
+              {exportPreview ? (
+                <img
+                  src={exportPreview.url}
+                  alt="Verification report export preview"
+                  className="h-auto w-full"
+                />
+              ) : (
+                <div className="px-4 py-12 text-center text-xs text-white/50">No preview available.</div>
+              )}
+            </div>
+
+            <div className="mt-3 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleCopyPreview}
+                disabled={!exportPreview || isCopyingExport}
+                className="border-white/20 bg-[#111111] font-mono text-[11px] tracking-[0.14em] text-white/82
+                  uppercase hover:bg-white/6 hover:text-white disabled:border-white/12 disabled:text-white/40"
+              >
+                {isCopyingExport ? "Copying..." : didCopyExport ? "Copied" : "Copy to Clipboard"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadPreview}
+                disabled={!exportPreview}
+                className="border-white/20 bg-[#111111] font-mono text-[11px] tracking-[0.14em] text-white/82
+                  uppercase hover:bg-white/6 hover:text-white disabled:border-white/12 disabled:text-white/40"
+              >
+                Download PNG
+              </Button>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
     </section>
   );
 };

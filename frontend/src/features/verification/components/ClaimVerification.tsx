@@ -1,10 +1,14 @@
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
+import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/utils";
 
 interface ClaimVerificationProps {
   /** Full verification result containing verdicts and run metadata. */
   verification: VerificationResult;
   className?: string;
+  onExport?: () => void;
+  isExporting?: boolean;
+  exportDisabled?: boolean;
 }
 
 const STATUS_UI: Record<ClaimStatus, { label: string; classes: string }> = {
@@ -199,7 +203,13 @@ const VerdictItem: React.FC<{
 };
 
 /** Verification results panel styled as final report blocks. */
-export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, className }) => {
+export const ClaimVerification: React.FC<ClaimVerificationProps> = ({
+  verification,
+  className,
+  onExport,
+  isExporting = false,
+  exportDisabled = false,
+}) => {
   return (
     <section
       className={cn(
@@ -214,6 +224,23 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
             2. Verification Results
           </h3>
         </div>
+        {onExport ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onExport}
+            disabled={exportDisabled || isExporting}
+            className={cn(
+              "rounded-md border border-brand/45 bg-brand/12 px-2.5 py-1 font-mono",
+              "text-[11px] tracking-[0.12em] text-purple-200 uppercase",
+              "hover:border-brand/60 hover:bg-brand/20 hover:text-purple-100",
+              "disabled:border-brand/25 disabled:bg-brand/10 disabled:text-purple-200/45",
+            )}
+          >
+            {isExporting ? "Exporting..." : "Export"}
+          </Button>
+        ) : null}
       </div>
       <div className="mb-3 border-t border-white/10" />
 
