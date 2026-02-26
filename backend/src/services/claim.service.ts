@@ -3,7 +3,6 @@ import { Injectable } from '@nestjs/common';
 import { ClaimRepository } from '../infrastructure/persistence/repositories/claim.repository';
 import { ClaimVerdictRepository } from '../infrastructure/persistence/repositories/claim-verdict.repository';
 import { ExtractedClaim } from '../types/claim';
-import { LogFn } from '../types/common';
 import { TwitterAnalysisResult } from '../types/twitter';
 import { ClaimVerdict } from '../types/verification';
 import { TwitterAgentService } from './twitter-agent/twitter-agent.service';
@@ -33,8 +32,8 @@ export class ClaimService {
    * Delegates to the Twitter agent (SocialData profile/tweet fetch + LLM).
    * Returns null if the account has no analyzable content or the API key is missing.
    */
-  async extractClaims(twitterUrl: string, sendLog: LogFn): Promise<TwitterAnalysisResult | null> {
-    return this.twitterAgentService.analyze(twitterUrl, sendLog);
+  async extractClaims(twitterUrl: string): Promise<TwitterAnalysisResult | null> {
+    return this.twitterAgentService.analyze(twitterUrl);
   }
 
   // ============================

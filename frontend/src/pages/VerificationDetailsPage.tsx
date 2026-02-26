@@ -276,8 +276,6 @@ export const VerificationDetailsPage: React.FC = () => {
                     verificationStatus={statusData?.status}
                     jobStatus={jobData?.status ?? null}
                     cacheStatus={cacheStatus}
-                    hasTwitter={tokenResult ? Boolean(tokenResult.twitter) : undefined}
-                    hasWebsite={tokenResult ? Boolean(tokenResult.website) : undefined}
                     hasTriggeredSse={hasTriggeredSse.current}
                     logs={logs}
                     error={sseError}

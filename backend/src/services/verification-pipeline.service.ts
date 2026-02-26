@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { ValkeyService } from '../infrastructure/queue/valkey.service';
-import { LogFn } from '../types/common';
 import { VerificationResult } from '../types/verification';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
+import { SseContext } from '../utils/sse-context';
 import { ClaimService } from './claim.service';
 import { QueueService } from './queue.service';
 import { TokenService } from './token.service';
@@ -50,16 +50,15 @@ export class VerificationPipelineService {
    *
    * @param address - Solana token contract address
    * @param force - When true, skips the "already verified" cache check and re-enqueues stage 3
-   * @param sendLog - SSE log callback for streaming progress to the frontend
    */
-  async run(address: string, force: boolean, sendLog: LogFn): Promise<VerificationPipelineResult> {
+  async run(address: string, force: boolean): Promise<VerificationPipelineResult> {
     // Mark this address as having an in-flight pipeline so other requests
     // can detect it via the status endpoint and show "processing" state
     const pipelineKey = `${PIPELINE_RUNNING_PREFIX}${address}`;
     await this.valkey.set(pipelineKey, true, PIPELINE_RUNNING_TTL_SECONDS);
 
     try {
-      return await this.runPipeline(address, force, sendLog);
+      return await this.runPipeline(address, force);
     } finally {
       // Always clean up the tracking key when stages 1+2 finish (or error)
       await this.valkey.del(pipelineKey);
@@ -161,7 +160,9 @@ export class VerificationPipelineService {
     return result;
   }
 
-  private async runPipeline(address: string, force: boolean, sendLog: LogFn): Promise<VerificationPipelineResult> {
+  private async runPipeline(address: string, force: boolean): Promise<VerificationPipelineResult> {
+    // Grab the SSE context once — all sendLog calls in this method use it
+    const sse = SseContext.getInstance();
     let cacheStatus: CacheStatus = 'fresh';
 
     // ============================
@@ -173,7 +174,7 @@ export class VerificationPipelineService {
     if (token) {
       cacheStatus = 'token_cached';
     } else {
-      sendLog('Fetching token metadata...');
+      sse.sendLog('Preparing token data');
       token = await this.tokenMetadataService.fetchToken(address);
 
       if (!token) {
@@ -186,7 +187,7 @@ export class VerificationPipelineService {
         };
       }
 
-      sendLog(`Found: ${token.name} ($${token.symbol})`);
+      sse.sendLog('Token data ready');
       await this.tokenService.save(token);
     }
 
@@ -198,7 +199,7 @@ export class VerificationPipelineService {
 
     // Early exit if no twitter linked — can't extract or verify claims
     if (!token.twitter) {
-      sendLog('No X/Twitter linked — skipping claim extraction');
+      sse.sendLog('No X account linked, claim extraction skipped');
       return {
         tokenResult: token,
         domainCheckResult,
@@ -232,11 +233,10 @@ export class VerificationPipelineService {
       }
     } else {
       // Run fresh claim extraction via Twitter agent
-      sendLog('Extracting claims from X/Twitter...');
-      twitterResult = await this.claimService.extractClaims(token.twitter, sendLog);
+      twitterResult = await this.claimService.extractClaims(token.twitter);
 
       if (!twitterResult || twitterResult.claims.length === 0) {
-        sendLog('No claims extracted');
+        sse.sendLog('No claims extracted');
         return {
           tokenResult: token,
           domainCheckResult,
@@ -251,7 +251,7 @@ export class VerificationPipelineService {
       await this.claimService.saveForToken(address, twitterResult.claims);
       claims = twitterResult.claims;
 
-      sendLog(`Extracted ${twitterResult.claims.length} claim(s)`);
+      sse.sendLog(`${twitterResult.claims.length} ${twitterResult.claims.length === 1 ? 'claim' : 'claims'} extracted`);
     }
 
     // ============================
@@ -288,6 +288,7 @@ export class VerificationPipelineService {
 
     // Need a website URL to verify claims against
     if (!token.website) {
+      sse.sendLog('No website found, browser verification skipped');
       return {
         tokenResult: token,
         domainCheckResult,

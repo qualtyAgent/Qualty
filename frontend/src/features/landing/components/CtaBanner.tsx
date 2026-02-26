@@ -4,11 +4,10 @@ import { ArrowRight } from "lucide-react";
 /** Bottom CTA banner that drives users from the landing page to the dashboard. */
 export const CtaBanner: React.FC = () => {
   return (
-    <section className="mx-auto mt-12 w-full max-w-7xl px-8 pb-20 md:mt-16 md:px-12 md:pb-24 lg:px-16 lg:mt-20">
+    <section className="mx-auto mt-12 w-full max-w-7xl px-8 pb-20 md:mt-16 md:px-12 md:pb-24 lg:mt-20 lg:px-16">
       <div
-        className="rounded-2xl border border-white/15
-          bg-[#111111]/35
-          px-7 py-10 shadow-[0_24px_64px_rgba(0,0,0,0.54)] backdrop-blur-sm md:px-12 md:py-12 lg:px-14"
+        className="rounded-2xl border border-white/15 bg-[#111111]/35 px-7 py-10 shadow-[0_24px_64px_rgba(0,0,0,0.54)]
+          backdrop-blur-sm md:px-12 md:py-12 lg:px-14"
       >
         <div
           className="flex flex-col items-center gap-6 text-center lg:flex-row lg:items-center lg:justify-between

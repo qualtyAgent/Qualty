@@ -24,8 +24,7 @@ export const DocsSidebar: React.FC<DocsSidebarProps> = ({ currentSlug, onNavigat
       collapsible="none"
       aria-label="Documentation navigation"
       className="sticky top-24 hidden h-[calc(100vh-6rem)] w-72.5! shrink-0 self-start border-r border-white/10
-        bg-[#050505]
-        lg:flex xl:w-77.5!"
+        bg-[#050505] lg:flex xl:w-77.5!"
     >
       <SidebarContent className="custom-scrollbar h-full overflow-y-auto px-2 pt-8 pb-6">
         <p

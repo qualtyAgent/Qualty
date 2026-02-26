@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import { Response } from 'express';
 
 import { LogFn } from '../types/common';
+import { SseContext } from './sse-context';
 
 /** SSE event carrying a progress log message for the frontend. */
 export interface SseLogEvent {
@@ -75,8 +76,10 @@ export const withSse = async <TResult>(
   const stream = setupSse<TResult>(res);
 
   try {
-    // Run the controller's actual logic
-    await handler(stream);
+    // Run the controller's actual logic inside the SSE context so that any
+    // downstream service can call SseContext.getInstance().sendLog() without
+    // needing sendLog passed as a parameter.
+    await SseContext.getInstance().run(stream.sendLog, () => handler(stream));
   } catch (err: unknown) {
     // --- Known errors (HttpException) → clean message, warn-level log ---
     if (err instanceof HttpException) {
