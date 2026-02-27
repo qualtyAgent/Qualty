@@ -475,9 +475,10 @@ export const VerificationDetailsPage: React.FC = () => {
               <DialogPrimitive.Close asChild>
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="xs"
-                  className="font-mono text-xs tracking-[0.14em] text-white/72 uppercase hover:bg-white/8
+                  variant="outline"
+                  size="sm"
+                  className="cursor-pointer border-white/20 bg-[#111111] font-mono text-xs tracking-[0.14em]
+                    text-white/82 uppercase transition-all duration-150 hover:border-white/35 hover:bg-white/8
                     hover:text-white"
                 >
                   Close
