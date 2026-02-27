@@ -32,7 +32,7 @@ export const SiteTopNav: React.FC = () => {
   const activeDocSlug = location.hash.replace("#", "");
 
   return (
-    <nav className="fixed top-0 left-0 z-40 w-full border-b border-white/12 bg-[#050505]">
+    <nav className="bg-surface-0 fixed top-0 left-0 z-40 w-full border-b border-white/12">
       <div className="mx-auto flex h-19 w-full max-w-7xl items-center justify-between px-4 sm:px-6 md:px-8">
         <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-7 w-auto object-contain sm:h-8" />
 
@@ -62,10 +62,7 @@ export const SiteTopNav: React.FC = () => {
           <Link
             to="/dashboard"
             activeProps={{
-              className: cn(
-                dashboardBtnBase,
-                "border-brand/40 bg-brand/10 text-brand hover:bg-brand/20",
-              ),
+              className: cn(dashboardBtnBase, "border-brand/40 bg-brand/10 text-brand hover:bg-brand/20"),
             }}
             inactiveProps={{
               className: cn(

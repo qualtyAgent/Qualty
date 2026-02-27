@@ -12,7 +12,6 @@ cp .env.example .env     # fill in API keys and DB password
 docker compose up -d                                # start DB
 npm run server:dev                                 # start backend (terminal 1)
 npm run client:dev                                 # start frontend (terminal 2)
-VITE_COMING_SOON=true npm run client:dev           # start frontend in coming-soon mode (terminal 2)
 # ... do your work ...
 docker compose down               # stop DB when done
 ```

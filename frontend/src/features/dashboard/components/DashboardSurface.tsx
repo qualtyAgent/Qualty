@@ -19,8 +19,8 @@ export const DashboardSurface: React.FC<DashboardSurfaceProps> = ({
 }) => {
   return (
     <div
-      className="mx-auto w-full max-w-[1280px] px-5 pt-32 pb-16 font-mono [&_h2]:font-mono
-        [&_h3]:font-mono [&_h4]:font-mono [&_h5]:font-mono [&_h6]:font-mono md:px-6 lg:px-8"
+      className="mx-auto w-full max-w-[1280px] px-5 pt-32 pb-16 font-mono md:px-6 lg:px-8 [&_h2]:font-mono
+        [&_h3]:font-mono [&_h4]:font-mono [&_h5]:font-mono [&_h6]:font-mono"
     >
       <header className="mb-6">
         <h1

@@ -5,9 +5,10 @@ import { Clock3, Loader2 } from "lucide-react";
 
 import { queryKeys } from "../api/queryKeys";
 import type { VerificationStatusResponse } from "../api/types";
+import { SectionPanel } from "../components/SectionPanel";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
-import { ClaimVerification } from "../features/verification/components/ClaimVerification";
+import { VerificationResultsPanel } from "../features/verification/components/VerificationResultsPanel";
 import { DashboardQueueSection } from "../features/dashboard/components/DashboardQueueSection";
 import { DashboardResultsPlaceholder } from "../features/dashboard/components/DashboardResultsPlaceholder";
 import { DashboardSurface } from "../features/dashboard/components/DashboardSurface";
@@ -172,15 +173,11 @@ export const VerificationDetailsPage: React.FC = () => {
   const topLeftPanel = tokenResult ? (
     <TokenCard token={tokenResult} domainCheck={domainCheckResult} className="h-full" />
   ) : (
-    <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
-      <div className="mb-2.5 flex items-center gap-2">
-        <span className="h-2 w-2 rounded-full bg-white/25" />
-        <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">Token Overview</h3>
-      </div>
-      <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+    <SectionPanel title="Token Overview" className="h-full">
+      <div className="bg-surface-1 rounded-md border border-white/12 p-3">
         <p className="text-xs text-white/65">Token metadata will appear shortly.</p>
       </div>
-    </section>
+    </SectionPanel>
   );
 
   const topRightPanel = twitterResult ? (
@@ -188,16 +185,11 @@ export const VerificationDetailsPage: React.FC = () => {
   ) : tokenResult && !isExtracting && !isProcessing ? (
     <NoSocialsNotice hasTwitter={Boolean(tokenResult.twitter)} className="mt-0 h-full" />
   ) : (
-    <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
-      <div className="mb-2.5 flex items-center gap-2.5">
-        <span className="h-2.5 w-2.5 rounded-full bg-purple-400" />
-        <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">1. Extracted Claims</h3>
-      </div>
-      <div className="mb-3 border-t border-white/10" />
-      <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+    <SectionPanel title="1. Extracted Claims" dotColor="purple" hasDivider className="h-full">
+      <div className="bg-surface-1 rounded-md border border-white/12 p-3">
         <p className="text-xs text-white/65">Claims are being prepared.</p>
       </div>
-    </section>
+    </SectionPanel>
   );
 
   return (
@@ -288,43 +280,29 @@ export const VerificationDetailsPage: React.FC = () => {
                       )}
 
                       {showProcessingResultsPlaceholder && (
-                        <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
-                          <div className="mb-2.5 flex items-center gap-2.5">
-                            <span className="h-2.5 w-2.5 rounded-full bg-purple-400" />
-                            <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">
-                              2. Verification Results
-                            </h3>
-                          </div>
-                          <div className="mb-3 border-t border-white/10" />
+                        <SectionPanel title="2. Verification Results" dotColor="purple" hasDivider className="h-full">
                           <p className="mb-3 text-xs text-white/45">
                             Verification is in progress. Live execution moved to queue workers.
                           </p>
-                          <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+                          <div className="bg-surface-1 rounded-md border border-white/12 p-3">
                             <p className="text-xs text-white/65">No verification report yet.</p>
                             <p className="mt-1 text-xs text-white/42">
                               Results will populate here automatically after queue processing completes.
                             </p>
                           </div>
-                        </section>
+                        </SectionPanel>
                       )}
 
                       {!showProcessingResultsPlaceholder && !showFinalResults && (
-                        <section className="h-full rounded-lg border border-white/12 bg-[#111111] p-4">
-                          <div className="mb-2.5 flex items-center gap-2.5">
-                            <span className="h-2.5 w-2.5 rounded-full bg-white/25" />
-                            <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">
-                              2. Verification Results
-                            </h3>
-                          </div>
-                          <div className="mb-3 border-t border-white/10" />
-                          <div className="rounded-md border border-white/12 bg-[#111111] p-3">
+                        <SectionPanel title="2. Verification Results" hasDivider className="h-full">
+                          <div className="bg-surface-1 rounded-md border border-white/12 p-3">
                             <p className="text-xs text-white/65">No verification report yet.</p>
                           </div>
-                        </section>
+                        </SectionPanel>
                       )}
 
                       {showFinalResults && verificationResult && (
-                        <ClaimVerification verification={verificationResult} className="h-full" />
+                        <VerificationResultsPanel verification={verificationResult} className="h-full" />
                       )}
                     </div>
                   </div>

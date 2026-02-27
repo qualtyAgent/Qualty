@@ -225,14 +225,13 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
 
 - **Routing:** TanStack Router with file-based route generation. Routes live in `routes/`, auto-generated tree in `routeTree.gen.ts`. The Vite plugin (`@tanstack/router-plugin/vite`) regenerates the route tree on file changes.
   - `routes/__root.tsx` — Root route, renders `RootLayout`
-  - `routes/index.tsx` — Landing page (conditionally renders `LandingPage` or `ComingSoonPage` based on `constants/site.ts`)
+  - `routes/index.tsx` — Landing page (renders `LandingPage`)
   - `routes/dashboard/index.tsx` — Dashboard home page
   - `routes/dashboard/$address.tsx` — Verification details for a token (supports `?force=true` query param via `validateSearch`)
   - `routes/docs.tsx` — Documentation page
 - **Layouts:** `layouts/RootLayout.tsx` — Shared layout with top nav, footer, background spheres
 - **Pages:**
   - `pages/LandingPage.tsx` — Marketing landing page with address input CTA
-  - `pages/ComingSoonPage.tsx` — Coming soon placeholder
   - `pages/DashboardPage.tsx` — Dashboard home: queue section + recent activity
   - `pages/VerificationDetailsPage.tsx` — Verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling)
   - `pages/DocsPage.tsx` — Documentation viewer
@@ -255,7 +254,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
     - `components/DocsContentArea.tsx`, `DocsSidebar.tsx`
 - **Shared components:** `components/ui/` (shadcn/ui: button, card, input, badge, tooltip, etc.), `components/navigation/` (`SiteTopNav.tsx`, `SiteFooter.tsx`), `components/social/SocialIconLink.tsx`, `components/CopyableAddress.tsx`
 - **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts`, `api/endpoints/queue.ts` (`fetchQueueStatus`, `fetchJobStatus`), `api/endpoints/verification-status.ts` (`fetchVerificationStatus`), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `queue.ts`). Barrel export from `api/index.ts`.
-- **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`), `constants/site.ts` — Feature flags like `COMING_SOON`
+- **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
 - **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd, formatDuration)
 - **Styles:** `index.css` — Tailwind v4 `@import` + `@theme` with brand colors and animations
 

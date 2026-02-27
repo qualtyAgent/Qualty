@@ -28,13 +28,6 @@
   --font-mono-tech: "JetBrains Mono", "SFMono-Regular", "Menlo", "Consolas", monospace;
 }
 
-.coming-soon-no-scroll {
-  overscroll-behavior: none;
-  overflow: hidden;
-  background: #050505;
-  color-scheme: dark;
-}
-
 .docs-no-overscroll {
   overscroll-behavior: auto;
   background: #050505;

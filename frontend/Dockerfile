@@ -25,10 +25,6 @@ COPY . .
 ARG VITE_API_BASE_URL=/api/v1
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 
-# Show coming-soon page instead of full app. Remove this arg to launch.
-ARG VITE_COMING_SOON=false
-ENV VITE_COMING_SOON=${VITE_COMING_SOON}
-
 # Build the Vite app — output goes to /app/dist
 RUN npm run build
 

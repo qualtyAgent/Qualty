@@ -1,9 +1,10 @@
-import { Check, Copy, Globe, Twitter } from "lucide-react";
-import { useState } from "react";
+import { Globe } from "lucide-react";
 
 import type { DomainCheckResult, Token } from "../../../api/types";
+import { CopyableAddress } from "../../../components/CopyableAddress";
+import { TokenImage } from "../../../components/TokenImage";
 import { cn } from "../../../lib/utils";
-import { cleanUrl, shortenAddress } from "../../../utils/string";
+import { cleanUrl } from "../../../utils/string";
 import { DomainBadge } from "./DomainBadge";
 
 interface TokenCardProps {
@@ -30,9 +31,6 @@ const toExternalUrl = (url: string): string => {
 
 /** Compact token overview block used on the left side of dashboard analysis. */
 export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck, className }) => {
-  const [imgError, setImgError] = useState(false);
-  const [copied, setCopied] = useState(false);
-
   const tokenSymbol = token.symbol || "TKN";
   const tokenName = token.name || "Token Name";
   const twitterHandle = token.twitter
@@ -46,34 +44,10 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck, classN
     : null;
   const websiteUrl = token.website ? toExternalUrl(token.website) : null;
 
-  const handleCopyAddress = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(token.address);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   return (
     <div className={cn("rounded-lg border border-white/12 bg-[#111111] p-4 font-mono", className)}>
       <div className="mb-3.5 flex items-start gap-3">
-        {token.image && !imgError ? (
-          <img
-            src={token.image}
-            alt=""
-            className="h-11 w-11 rounded-full object-cover"
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <div
-            className="bg-surface-3 flex h-11 w-11 items-center justify-center rounded-full text-sm font-semibold
-              text-white/70"
-          >
-            {tokenSymbol.slice(0, 2)}
-          </div>
-        )}
+        <TokenImage src={token.image} symbol={tokenSymbol} size="md" />
 
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
@@ -81,26 +55,21 @@ export const TokenCard: React.FC<TokenCardProps> = ({ token, domainCheck, classN
             <span className="text-white/20">|</span>
             <p className="truncate text-sm text-white/65">{tokenName}</p>
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handleCopyAddress()}
-              className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1 font-mono text-[11px] text-white/48
-                transition-colors hover:text-white/72 focus-visible:ring-2 focus-visible:ring-white/35
-                focus-visible:ring-offset-2 focus-visible:ring-offset-[#111111] focus-visible:outline-none"
-              aria-label="Copy contract address"
-              title="Copy contract address"
-            >
-              <span>{shortenAddress(token.address)}</span>
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <CopyableAddress
+              address={token.address}
+              className="min-h-7 rounded-sm pr-1 text-xs text-white/48 hover:text-white/72 focus-visible:ring-2
+                focus-visible:ring-white/35 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111111]
+                focus-visible:outline-none"
+              iconClassName="h-3.5 w-3.5"
+            />
             <DomainBadge domainCheck={domainCheck} />
           </div>
         </div>
       </div>
 
       <div className="space-y-1.5 border-t border-white/8 pt-2.5">
-        <DetailRow icon={<Twitter className="h-4 w-4" />}>
+        <DetailRow icon={<img src="/icons/x.svg" alt="" className="h-3.5 w-3.5 opacity-50 brightness-0 invert" />}>
           {twitterHandle && twitterUrl ? (
             <a
               href={twitterUrl}

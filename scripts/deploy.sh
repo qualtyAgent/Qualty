@@ -20,7 +20,6 @@ docker buildx build \
   --provenance=false \
   --sbom=false \
   --build-arg VITE_API_BASE_URL=/api/v1 \
-  --build-arg VITE_COMING_SOON=false \
   -t "${REGISTRY}/qualty-frontend:prod" \
   -f frontend/Dockerfile frontend --push
 
