@@ -1,6 +1,7 @@
 import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { createConnection, Socket } from 'net';
 
+import { CONFIG } from '../config';
 import { getLangfuse, shutdownLangfuse } from '../utils/langfuse';
 
 /**
@@ -56,7 +57,7 @@ export class LangfuseLifecycleService implements OnModuleInit, OnApplicationShut
 
     // Parse the configured base URL to see if it's a localhost address.
     // Only localhost URLs need a tunnel — remote URLs (production) are always reachable.
-    const baseUrl = process.env.LANGFUSE_BASE_URL || 'http://localhost:3002';
+    const { baseUrl } = CONFIG.langfuse;
     const parsed = new URL(baseUrl);
     const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
 

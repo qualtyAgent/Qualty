@@ -15,6 +15,8 @@
 
 import { Langfuse } from 'langfuse';
 
+import { CONFIG } from '../config';
+
 /** Regex matching env var key names that contain secrets (api_key, password, private_key, etc.). */
 const SENSITIVE_KEY_PATTERN =
   /(api[-_]?key|secret|token|authorization|password|private[-_]?key|mnemonic|seed|signature)/i;
@@ -85,16 +87,6 @@ const maskValue = (value: unknown, key: string = 'root', seen: WeakSet<object> =
 /** Langfuse `mask` callback — entry point for redacting trace event payloads. */
 const maskLangfuseEvent = ({ data }: { data: unknown }): unknown => maskValue(data);
 
-/** Parse `LANGFUSE_SAMPLE_RATE` env var, clamping to [0, 1]. Returns `undefined` if unset/invalid. */
-const parseSampleRate = (value: string | undefined): number | undefined => {
-  if (!value) return undefined;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return undefined;
-  if (parsed <= 0) return 0;
-  if (parsed >= 1) return 1;
-  return parsed;
-};
-
 /**
  * Singleton instance — created once, reused across all verification runs.
  * `null` means "not initialized yet", `undefined` means "disabled (no env vars)".
@@ -104,22 +96,18 @@ let instance: Langfuse | null | undefined;
 /**
  * Returns the shared Langfuse client, or `null` if tracing is disabled.
  *
- * The first call initializes the client from env vars; subsequent calls return
- * the cached instance. Returns `null` when `LANGFUSE_SECRET_KEY` or
- * `LANGFUSE_PUBLIC_KEY` are missing — callers should check for `null`.
+ * The first call initializes the client from {@link CONFIG.langfuse}; subsequent
+ * calls return the cached instance. Returns `null` when `secretKey` or
+ * `publicKey` are missing — callers should check for `null`.
  */
 export const getLangfuse = (): Langfuse | null => {
   // Already resolved (either a client or explicitly disabled)
   if (instance !== undefined) return instance ?? null;
 
-  const secretKey = process.env.LANGFUSE_SECRET_KEY;
-  const publicKey = process.env.LANGFUSE_PUBLIC_KEY;
-  const sampleRate = parseSampleRate(process.env.LANGFUSE_SAMPLE_RATE);
-  const environment = process.env.LANGFUSE_ENVIRONMENT || process.env.NODE_ENV || 'development';
-  const release = process.env.LANGFUSE_RELEASE || process.env.APP_RELEASE || process.env.npm_package_version || 'dev';
+  const { secretKey, publicKey, baseUrl, sampleRate, environment, release } = CONFIG.langfuse;
 
   // If either key is missing, disable tracing permanently for this process.
-  // This avoids re-checking env vars on every call.
+  // This avoids re-checking on every call.
   if (!secretKey || !publicKey) {
     instance = null;
     return null;
@@ -127,11 +115,10 @@ export const getLangfuse = (): Langfuse | null => {
 
   // Create the Langfuse client with the user's keys.
   // baseUrl defaults to the self-hosted instance at localhost:3002.
-  // flushAt=1 sends events immediately (good for debugging; increase for production).
   instance = new Langfuse({
     secretKey,
     publicKey,
-    baseUrl: process.env.LANGFUSE_BASE_URL || 'http://localhost:3002',
+    baseUrl,
     // Send events in small batches for near-real-time visibility in the UI.
     // In production you'd increase this to reduce network overhead.
     flushAt: 5,
@@ -144,7 +131,7 @@ export const getLangfuse = (): Langfuse | null => {
 
   console.log(
     '[Langfuse] Tracing enabled — traces will appear at',
-    process.env.LANGFUSE_BASE_URL || 'http://localhost:3002',
+    baseUrl,
     `(env=${environment}, release=${release}${sampleRate !== undefined ? `, sampleRate=${sampleRate}` : ''})`,
   );
 

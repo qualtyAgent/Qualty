@@ -7,7 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import path from 'path';
 
-import { readBoundedFloatEnv, readPositiveIntEnv } from '../../utils/env';
+import { readBoundedFloatEnv, readPositiveIntEnv } from '../../utils/parsing';
 
 // --- Step budgets ---
 // Base steps every claim gets. The Investigator starts with this many turns.

@@ -11,12 +11,14 @@
 
 import { Browser, BrowserContext, BrowserContextOptions, chromium, Page } from 'playwright';
 
+import { CONFIG } from '../../config';
+
 /**
  * Debug mode — set `BROWSER_VISIBLE=true` in `.env` to open a visible Chromium
  * window and watch the agent navigate in real time. Adds a 500 ms slowMo delay
  * between every Playwright action so clicks/scrolls are easy to follow.
  */
-const VISIBLE = process.env.BROWSER_VISIBLE === 'true';
+const VISIBLE = CONFIG.browser.visible;
 
 /** Shared context options applied to every new BrowserContext (viewport, UA, stealth). */
 const buildContextOptions = (): BrowserContextOptions => ({

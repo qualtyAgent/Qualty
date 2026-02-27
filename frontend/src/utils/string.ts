@@ -28,8 +28,7 @@ export const cleanUrl = (url: string): string => {
  */
 export const shortenAddress = (addr: string): string => {
   if (!addr) return "";
-  // .slice(0, 6) = first 6 characters
-  // .slice(-4) = last 4 characters (negative index counts from the end)
+
   return addr.slice(0, 6) + "..." + addr.slice(-4);
 };
 
@@ -65,8 +64,10 @@ export const formatCost = (amount: number): string => {
 export const formatDuration = (ms: number): string => {
   const totalSeconds = Math.round(ms / 1000);
   if (totalSeconds < 60) return `${totalSeconds}s`;
+
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
+
   return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
 };
 

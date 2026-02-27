@@ -1,5 +1,5 @@
 /**
- * Helpers for reading typed, validated values from environment variables.
+ * Helpers for parsing and validating raw values (strings, env vars, etc.).
  */
 
 /**
@@ -36,4 +36,45 @@ export const readBoundedFloatEnv = (name: string, fallback: number, min = 0, max
   const raw = Number.parseFloat(process.env[name] || '');
   if (!Number.isFinite(raw)) return fallback;
   return Math.min(max, Math.max(min, raw));
+};
+
+/**
+ * Parses a string as a base-10 integer with a fallback.
+ * Returns `fallback` when the value is missing, empty, or not a valid integer.
+ *
+ * @param value    - Raw string to parse (typically from `process.env`).
+ * @param fallback - Value returned when the input is missing or invalid.
+ *
+ * @example
+ * parseInt('42', 0);       // 42
+ * parseInt(undefined, 10); // 10
+ * parseInt('abc', 5);      // 5
+ */
+export const parseInt = (value: string | undefined, fallback: number): number => {
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+/**
+ * Parses a raw string as a float and clamps it within [min, max].
+ * Returns `undefined` when the value is missing or not a valid number —
+ * useful for optional numeric config where "not set" is meaningful.
+ *
+ * @param value - Raw string to parse (typically from `process.env`).
+ * @param min   - Lower bound (inclusive, default 0).
+ * @param max   - Upper bound (inclusive, default 1).
+ * @returns The parsed and clamped value, or `undefined`.
+ *
+ * @example
+ * parseClampedFloat('0.5');       // 0.5
+ * parseClampedFloat('1.5');       // 1 (clamped)
+ * parseClampedFloat(undefined);   // undefined
+ */
+export const parseClampedFloat = (value: string | undefined, min = 0, max = 1): number | undefined => {
+  if (!value) return undefined;
+
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed)) return undefined;
+
+  return Math.min(max, Math.max(min, parsed));
 };

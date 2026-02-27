@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
 
 import { HealthController } from './controllers/health.controller';
 import { MetricsController } from './controllers/metrics.controller';
@@ -20,14 +19,7 @@ import { VerificationService } from './services/verification.service';
 import { VerificationPipelineService } from './services/verification-pipeline.service';
 
 @Module({
-  imports: [
-    ConfigModule.forRoot({
-      isGlobal: true,
-      envFilePath: ['.env.local', '.env'],
-    }),
-    PersistenceModule,
-    QueueModule,
-  ],
+  imports: [PersistenceModule, QueueModule],
   controllers: [HealthController, MetricsController, QueueController, VerificationController],
   providers: [
     TokenService,

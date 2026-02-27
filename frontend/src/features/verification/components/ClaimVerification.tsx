@@ -37,9 +37,7 @@ const LONG_ATOM_REGEX = /[A-Za-z0-9+/_=-]{96,}/g;
 
 const shortenLongAtoms = (text: string): string =>
   text.replace(LONG_ATOM_REGEX, (atom) =>
-    atom.length < LONG_ATOM_THRESHOLD
-      ? atom
-      : `${atom.slice(0, LONG_ATOM_HEAD)}...${atom.slice(-LONG_ATOM_TAIL)}`,
+    atom.length < LONG_ATOM_THRESHOLD ? atom : `${atom.slice(0, LONG_ATOM_HEAD)}...${atom.slice(-LONG_ATOM_TAIL)}`,
   );
 
 const extractTransactionId = (text: string): string | null => {
@@ -124,7 +122,10 @@ const isFailurePayload = (text: string): boolean =>
   ).test(text);
 
 const simplifyClaim2SuccessPayload = (text: string): string => {
-  const prefix = text.split("{")[0]?.trim().replace(/\|\s*$/, "");
+  const prefix = text
+    .split("{")[0]
+    ?.trim()
+    .replace(/\|\s*$/, "");
   const httpStatus = extractHttpStatus(text);
   const endpoint = extractEndpoint(text);
   const txId = extractTransactionId(text);
@@ -170,12 +171,12 @@ const VerdictItem: React.FC<{
   const evidenceText = simplifyEvidence(claim.evidence, index);
 
   return (
-    <article className="min-w-0 space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <article className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pl-1">
         <h4
           className={cn(
-            "break-words font-mono text-[12px] leading-snug font-semibold text-white uppercase",
-            "[overflow-wrap:anywhere]",
+            "warp-break-word font-mono text-[12px] leading-snug font-semibold text-white uppercase",
+            "wrap-anywhere",
           )}
         >
           Claim {String(index + 1).padStart(2, "0")}: {claim.claim}
@@ -191,9 +192,8 @@ const VerdictItem: React.FC<{
           "leading-relaxed text-white/66",
         )}
       >
-        <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceText}</p>
+        <p className="warp-break-word wrap-anywhere whitespace-pre-wrap">{evidenceText}</p>
       </div>
-
     </article>
   );
 };
@@ -210,9 +210,7 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="h-2 w-2 rounded-full bg-white/35" />
-          <h3 className="text-[11px] tracking-[0.14em] text-white/64 uppercase">
-            2. Verification Results
-          </h3>
+          <h3 className="text-[11px] tracking-[0.14em] text-white/64 uppercase">2. Verification Results</h3>
         </div>
       </div>
       <div className="mb-3 border-t border-white/10" />

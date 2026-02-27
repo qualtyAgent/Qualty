@@ -1,17 +1,16 @@
 import 'reflect-metadata';
-import './utils/load-env';
 
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
+import { CONFIG } from './config';
 import { ApiValidationPipe } from './infrastructure/http/api-validation.pipe';
 import { GlobalExceptionFilter } from './infrastructure/http/global-exception.filter';
 import { HttpMetricsInterceptor } from './infrastructure/http/http-metrics.interceptor';
 
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const { port: PORT, clientDomain: CLIENT_DOMAIN } = CONFIG.app;
 const API_PREFIX = 'api/v1';
-const CLIENT_DOMAIN = process.env.CLIENT_DOMAIN;
 
 // CORS origin validator: allows localhost (any port) + CLIENT_DOMAIN if set
 const corsOrigin = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void): void => {
