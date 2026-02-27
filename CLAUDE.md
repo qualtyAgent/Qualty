@@ -31,6 +31,9 @@ qualty/
         ├── main.ts
         ├── app.module.ts
         ├── config.ts          # Centralized typed config (reads all env vars)
+        ├── assets/            # Static files copied to dist/ by nest build
+        │   ├── fonts/         # TTF fonts for report image generation (JetBrains Mono, Sora)
+        │   └── images/        # Background images (report_card.png)
         ├── controllers/
         ├── validators/
         ├── services/
@@ -169,7 +172,7 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `main.ts` — Nest bootstrap, CORS config, global prefix (`api/v1`), global pipes and filters.
 - `app.module.ts` — Nest wiring for controllers and providers.
 - `config.ts` — Centralized typed config object (`CONFIG`). Imports `load-env.ts`, then reads all env vars once at module load time. Typed interfaces per section (`AppConfig`, `DbConfig`, `ValkeyConfig`, `QueueConfig`, etc.). Services import `CONFIG` instead of reading `process.env` directly. Also exports `requireEnv()` for vars that must be set.
-- `controllers/verification.controller.ts` — `POST /api/v1/verifications/:address?force=true` (SSE, runs stages 1+2 and enqueues stage 3), `GET /api/v1/verifications/:address/status` (JSON, polls verification lifecycle state).
+- `controllers/verification.controller.ts` — `POST /api/v1/verifications/:address?force=true` (SSE, runs stages 1+2 and enqueues stage 3), `GET /api/v1/verifications/:address/status` (JSON, polls verification lifecycle state), `GET /api/v1/verifications/:address/report-image` (PNG report card, rate-limited 10 req/min per IP via `@nestjs/throttler`).
 - `controllers/queue.controller.ts` — `GET /api/v1/queue` (all queue jobs), `GET /api/v1/queue/jobs/:jobId` (single job status).
 - `controllers/health.controller.ts` — `GET /api/v1/health` health check.
 - `controllers/metrics.controller.ts` — `GET /api/v1/metrics` Prometheus metrics.
@@ -180,6 +183,7 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `services/claim.service.ts` — Claim extraction (`extractClaims()`), verdict persistence (`saveVerdicts()`), and best-verdict aggregation (`findBestVerdicts()`).
 - `services/verification.service.ts` — Verification run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support).
 - `services/queue.service.ts` — BullMQ queue operations: enqueue (with deduplication by token address), queue status, single job status.
+- `services/report-image.service.ts` — Server-side PNG report card generator. Builds an SVG from token + verification data, fetches token images server-side (with IPFS gateway fallbacks), and renders to PNG via `@resvg/resvg-js`. Bundled TTF fonts in `assets/fonts/` are loaded by resvg for text rendering.
 - `services/queue-time-estimator.service.ts` — Estimates wait times for queued and active jobs.
 - `services/langfuse-lifecycle.service.ts` — Langfuse observability initialization and graceful shutdown.
 - `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction). Entry: `twitter-agent.service.ts`. Uses Zod validation (`SocialDataRawTwitterProfileSchema`) on SocialData API responses.
@@ -193,6 +197,7 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `infrastructure/queue/verification.processor.ts` — BullMQ worker that processes stage 3 verification jobs.
 - `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`.
 - `utils/domain.ts` — Domain classification helper (`runDomainCheck`).
+- `utils/ipfs.ts` — IPFS URL parsing and gateway rewriting (`extractIpfsPath`, `rewriteIpfsUrl`, `IPFS_GATEWAYS`). Used by both `TokenMetadataService` and `ReportImageService`.
 - `utils/parsing.ts` — Typed parsing helpers (`parseInt`, `parseClampedFloat`, `readPositiveIntEnv`, `readBoundedFloatEnv`).
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper for automatic error handling.
 - `utils/global-exception.filter.ts` — Global exception filter for non-SSE routes.
@@ -234,7 +239,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `pages/LandingPage.tsx` — Marketing landing page with address input CTA
   - `pages/ComingSoonPage.tsx` — Coming soon placeholder
   - `pages/DashboardPage.tsx` — Dashboard home: queue section + recent activity
-  - `pages/VerificationDetailsPage.tsx` — Verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling)
+  - `pages/VerificationDetailsPage.tsx` — Verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling). Includes export dialog that displays a server-generated PNG report card (preloaded before dialog opens), with copy-to-clipboard and blob-based download.
   - `pages/DocsPage.tsx` — Documentation viewer
 - **Features:** Feature-based organization under `features/`:
   - `features/verification/` — Verification pipeline components and hooks:
@@ -311,8 +316,8 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 
 **Testing conventions:**
 - Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`.
-- Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for `Token`, `TwitterProfile`, `VerificationResult`, `TokenEntity`, `VerificationEntity`, etc.
-- For services with DI, construct manually with `jest.fn()` mocks — no NestJS testing module needed.
+- Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for data objects (`mockToken`, `mockVerificationEntity`, etc.) and service stubs (`createMockTokenService`, `createMockVerificationService`, etc.).
+- For services with DI, construct manually with `jest.fn()` mocks — no NestJS testing module needed. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
 - Entity conversion methods are pure functions — test directly with `Object.assign(new Entity(), { ... })`.
 - Zod schemas validate at external API boundaries (e.g. SocialData responses) — return `null` on validation failure.
 
@@ -332,3 +337,5 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 - Prettier (printWidth: 120) + ESLint configured per service
 - Frontend uses `prettier-plugin-tailwindcss` for class sorting and `prettier-plugin-classnames` for class wrapping
 - Browser agent tools live in `services/browser-agent/tools/` — each tool is a separate file registered in `tools/registry.ts`
+- Report image generation uses `@resvg/resvg-js` (Rust-based SVG→PNG renderer) with bundled TTF fonts (JetBrains Mono + Sora). Static assets in `backend/src/assets/` are copied to `dist/` via `nest-cli.json` `compilerOptions.assets`.
+- Rate limiting uses `@nestjs/throttler` — global defaults in `ThrottlerModule.forRoot()`, enforced only on endpoints that apply `@UseGuards(ThrottlerGuard)` + `@Throttle()` (currently just the report-image endpoint).
