@@ -68,8 +68,8 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
             inputMode="text"
             enterKeyHint="search"
             required
-            className="h-12 rounded-md border border-white/16 bg-[#111111]/80 pl-10 font-mono text-sm text-white
-              tracking-[0.015em] placeholder:text-white/35 focus:border-purple-400/75 focus-visible:ring-2
+            className="h-12 rounded-md border border-white/16 bg-[#111111]/80 pl-10 font-mono text-sm tracking-[0.015em]
+              text-white placeholder:text-white/35 focus:border-purple-400/75 focus-visible:ring-2
               focus-visible:ring-purple-400/35"
           />
         </div>
@@ -77,13 +77,11 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
         <Button
           type="submit"
           disabled={loading || address.trim().length === 0}
-          className="site-header-font h-12 w-full min-w-[10.75rem] cursor-pointer rounded-md border border-white/22
-            bg-white/[0.03] px-6 text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase
-            md:w-auto
-            transition-colors duration-200 hover:bg-white hover:text-black focus-visible:ring-2
-            focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-black
-            disabled:cursor-not-allowed disabled:border-white/15 disabled:bg-white/[0.02] disabled:text-white/35
-            disabled:hover:bg-white/[0.02] disabled:hover:text-white/35"
+          className="site-header-font h-12 w-full min-w-43 cursor-pointer rounded-md border border-white/22 bg-white/3
+            px-6 text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
+            hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2
+            focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:border-white/15 disabled:bg-white/2
+            disabled:text-white/35 disabled:hover:bg-white/2 disabled:hover:text-white/35 md:w-auto"
         >
           {BUTTON_LABELS[phase]} Token
         </Button>
@@ -96,8 +94,8 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
           checked={forceRescan}
           onCheckedChange={(checked) => setForceRescan(checked === true)}
           disabled={loading}
-          className="size-4 rounded-[3px] border-white/12 bg-[#050505]
-            data-[state=checked]:border-white/22 data-[state=checked]:bg-white/15"
+          className="bg-surface-0 size-4 rounded-[3px] border-white/12 data-[state=checked]:border-white/22
+            data-[state=checked]:bg-white/15"
         />
         <Label htmlFor="force-rescan" className="cursor-pointer text-xs tracking-wide text-white/72 uppercase">
           Force Reverify

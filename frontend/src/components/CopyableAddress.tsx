@@ -2,12 +2,15 @@ import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 
 import { shortenAddress } from "../utils/string";
+import { cn } from "@/lib/utils";
 
 interface CopyableAddressProps {
   /** Full Solana address to copy to clipboard. */
   address: string;
-  /** Additional CSS classes for the outer wrapper. */
+  /** Additional CSS classes for the outer `<button>` wrapper. */
   className?: string;
+  /** Override the default icon sizing classes (applied to both Copy and Check icons). */
+  iconClassName?: string;
 }
 
 /**
@@ -17,7 +20,7 @@ interface CopyableAddressProps {
  * Calls `e.preventDefault()` + `e.stopPropagation()` so it works safely
  * inside parent `<Link>` or `<a>` elements without triggering navigation.
  */
-export const CopyableAddress: React.FC<CopyableAddressProps> = ({ address, className = "" }) => {
+export const CopyableAddress: React.FC<CopyableAddressProps> = ({ address, className = "", iconClassName = "" }) => {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = (e: React.MouseEvent) => {
@@ -33,11 +36,15 @@ export const CopyableAddress: React.FC<CopyableAddressProps> = ({ address, class
     <button
       type="button"
       onClick={handleCopy}
-      className={`inline-flex cursor-pointer items-center gap-1 font-mono transition-colors ${className}`}
+      className={`inline-flex cursor-pointer items-center gap-2 font-mono transition-colors ${className}`}
       title="Copy contract address"
     >
       <span>{shortenAddress(address)}</span>
-      {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+      {copied ? (
+        <Check className={cn("h-3 w-3 text-emerald-300", iconClassName)} />
+      ) : (
+        <Copy className={cn("h-3 w-3", iconClassName)} />
+      )}
     </button>
   );
 };

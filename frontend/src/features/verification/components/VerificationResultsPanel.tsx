@@ -1,10 +1,12 @@
 import { Loader2 } from "lucide-react";
 
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
+import type { StatusBadgeVariant } from "../../../components/StatusBadge";
+import { StatusBadge } from "../../../components/StatusBadge";
 import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/utils";
 
-interface ClaimVerificationProps {
+interface VerificationResultsPanelProps {
   /** Full verification result containing verdicts and run metadata. */
   verification: VerificationResult;
   className?: string;
@@ -13,27 +15,13 @@ interface ClaimVerificationProps {
   isExportLoading?: boolean;
 }
 
-const STATUS_UI: Record<ClaimStatus, { label: string; classes: string }> = {
-  verified: {
-    label: "Verified",
-    classes: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
-  },
-  larp: {
-    label: "LARP",
-    classes: "border-red-500/35 bg-red-500/10 text-red-300",
-  },
-  untestable: {
-    label: "Untestable",
-    classes: "border-white/20 bg-white/5 text-white/72",
-  },
-  site_not_functioning: {
-    label: "Site Not Functioning",
-    classes: "border-white/20 bg-white/5 text-white/72",
-  },
-  inconclusive: {
-    label: "Inconclusive",
-    classes: "border-purple-400/30 bg-purple-500/8 text-purple-200",
-  },
+/** Maps claim verdict statuses to badge color variants and display labels. */
+const STATUS_CONFIG: Record<ClaimStatus, { variant: StatusBadgeVariant; label: string }> = {
+  verified: { variant: "success", label: "Verified" },
+  larp: { variant: "danger", label: "LARP" },
+  untestable: { variant: "muted", label: "Untestable" },
+  site_not_functioning: { variant: "muted", label: "Site Not Functioning" },
+  inconclusive: { variant: "purple", label: "Inconclusive" },
 };
 
 const LONG_ATOM_THRESHOLD = 96;
@@ -173,7 +161,7 @@ const VerdictItem: React.FC<{
   claim: VerificationResult["verdicts"][number];
   index: number;
 }> = ({ claim, index }) => {
-  const ui = STATUS_UI[claim.status];
+  const { variant, label } = STATUS_CONFIG[claim.status];
   const evidenceText = simplifyEvidence(claim.evidence, index);
 
   return (
@@ -187,9 +175,9 @@ const VerdictItem: React.FC<{
         >
           Claim {String(index + 1).padStart(2, "0")}: {claim.claim}
         </h4>
-        <span className={`rounded-md border px-2.5 py-1 text-[11px] font-medium uppercase ${ui.classes}`}>
-          {ui.label}
-        </span>
+        <StatusBadge variant={variant} className="px-2.5 py-1 text-[11px] uppercase">
+          {label}
+        </StatusBadge>
       </div>
 
       <div
@@ -205,7 +193,7 @@ const VerdictItem: React.FC<{
 };
 
 /** Verification results panel styled as final report blocks. */
-export const ClaimVerification: React.FC<ClaimVerificationProps> = ({
+export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> = ({
   verification,
   className,
   onExport,

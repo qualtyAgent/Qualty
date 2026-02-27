@@ -3,21 +3,19 @@ import { useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent } from "react";
 
 import type { QueueJobSummary } from "../../../api/types";
-import { formatDuration, shortenAddress } from "../../../utils/string";
+import { CopyableAddress } from "../../../components/CopyableAddress";
+import type { StatusBadgeVariant } from "../../../components/StatusBadge";
+import { StatusBadge } from "../../../components/StatusBadge";
+import { TokenImage } from "../../../components/TokenImage";
+import { formatDuration } from "../../../utils/string";
 import { useQueueStatus } from "../../queue/hooks/useQueueStatus";
 
-const STATUS_CLASS: Record<QueueJobSummary["status"], string> = {
-  waiting: "border-purple-400/30 bg-purple-500/10 text-purple-200",
-  active: "border-purple-500/45 bg-purple-500/15 text-purple-200",
-  completed: "border-emerald-400/30 bg-emerald-500/10 text-emerald-300",
-  failed: "border-red-400/30 bg-red-500/10 text-red-300",
-};
-
-const STATUS_LABEL: Record<QueueJobSummary["status"], string> = {
-  waiting: "Queued",
-  active: "Verification In Progress",
-  completed: "Analysis Complete",
-  failed: "Failed",
+/** Maps queue job lifecycle states to badge color variants and display labels. */
+const STATUS_CONFIG: Record<QueueJobSummary["status"], { variant: StatusBadgeVariant; label: string }> = {
+  waiting: { variant: "purple", label: "Queued" },
+  active: { variant: "purple-active", label: "Verification In Progress" },
+  completed: { variant: "success", label: "Analysis Complete" },
+  failed: { variant: "danger", label: "Failed" },
 };
 
 const getJobsInDisplayOrder = (jobs: {
@@ -29,8 +27,7 @@ const getJobsInDisplayOrder = (jobs: {
 };
 
 const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => void }> = ({ job, onOpen }) => {
-  const statusClass = STATUS_CLASS[job.status];
-  const statusLabel = STATUS_LABEL[job.status];
+  const { variant, label: statusLabel } = STATUS_CONFIG[job.status];
   const progress = job.progress;
   const showEstimate = job.status !== "completed" && job.estimatedTimeMs !== undefined && job.estimatedTimeMs > 0;
 
@@ -53,15 +50,7 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
     >
       <td className="px-2.5 py-5 md:px-3">
         <div className="flex items-center gap-2.5 rounded-md p-1 transition-colors">
-          {job.tokenImage ? (
-            <img src={job.tokenImage} alt="" className="h-8 w-8 rounded-full object-cover" />
-          ) : (
-            <div
-              className="bg-surface-3 flex h-8 w-8 items-center justify-center rounded-full text-[10px] text-white/50"
-            >
-              {(job.tokenSymbol ?? "?").slice(0, 2)}
-            </div>
-          )}
+          <TokenImage src={job.tokenImage} symbol={job.tokenSymbol ?? "?"} size="sm" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-white group-hover:text-purple-200">
               {job.tokenSymbol ?? "TKN"}
@@ -70,25 +59,22 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
           </div>
         </div>
       </td>
-      <td className="px-2.5 py-5 font-mono text-xs text-white/70 md:px-3">{shortenAddress(job.tokenAddress)}</td>
+      <td className="px-2.5 py-5 md:px-3">
+        <CopyableAddress address={job.tokenAddress} className="text-xs text-white/70 hover:text-white/90" />
+      </td>
       <td className="px-2.5 py-5 md:px-3">
         <div className="flex flex-col gap-1">
-          <span
-            className={[
-              "inline-flex w-fit items-center rounded-md border px-2.5 py-0.5 text-[10px] font-medium",
-              statusClass,
-            ].join(" ")}
-          >
+          <StatusBadge variant={variant} className="w-fit px-2.5 py-0.5 text-xs">
             {job.status === "active" && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
             {statusLabel}
-          </span>
+          </StatusBadge>
           {progress && (
-            <span className="text-[10px] text-white/55">
+            <span className="ml-1 text-xs text-white/55">
               {progress.completedClaims}/{progress.totalClaims} claims verified
             </span>
           )}
           {job.queuePosition && job.status === "waiting" && (
-            <span className="text-[10px] text-white/45">Position #{job.queuePosition}</span>
+            <span className="text-xs text-white/45">Position #{job.queuePosition}</span>
           )}
         </div>
       </td>
@@ -128,8 +114,7 @@ export const DashboardQueueSection: React.FC = () => {
     <>
       <div className="space-y-2 md:hidden">
         {jobs.map((job) => {
-          const statusClass = STATUS_CLASS[job.status];
-          const statusLabel = STATUS_LABEL[job.status];
+          const { variant, label: statusLabel } = STATUS_CONFIG[job.status];
           const progress = job.progress;
           const showEstimate =
             job.status !== "completed" && job.estimatedTimeMs !== undefined && job.estimatedTimeMs > 0;
@@ -152,31 +137,26 @@ export const DashboardQueueSection: React.FC = () => {
               <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="min-w-0 rounded-sm p-0.5">
                   <p className="truncate text-sm font-semibold text-white">{job.tokenSymbol ?? "TKN"}</p>
-                  <p className="truncate text-[11px] text-white/48">{job.tokenName ?? "Unknown token"}</p>
+                  <p className="truncate text-xs text-white/48">{job.tokenName ?? "Unknown token"}</p>
                 </div>
 
-                <span
-                  className={[
-                    "inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-medium",
-                    statusClass,
-                  ].join(" ")}
-                >
+                <StatusBadge variant={variant} className="px-2 py-0.5 text-xs">
                   {job.status === "active" && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
                   {statusLabel}
-                </span>
+                </StatusBadge>
               </div>
 
-              <p className="text-[10px] text-white/62">CA: {shortenAddress(job.tokenAddress)}</p>
+              <CopyableAddress address={job.tokenAddress} className="text-xs text-white/62 hover:text-white/80" />
               {progress && (
-                <p className="mt-1 text-[10px] text-white/55">
+                <p className="mt-1 text-xs text-white/55">
                   {progress.completedClaims}/{progress.totalClaims} claims verified
                 </p>
               )}
               {job.queuePosition && job.status === "waiting" && (
-                <p className="mt-1 text-[10px] text-white/45">Position #{job.queuePosition}</p>
+                <p className="mt-1 text-xs text-white/45">Position #{job.queuePosition}</p>
               )}
               {showEstimate && (
-                <p className="mt-1 inline-flex items-center gap-2 text-[10px] text-white/55">
+                <p className="mt-1 inline-flex items-center gap-2 text-xs text-white/55">
                   <Clock3 className="h-3 w-3 text-white/40" />
                   {`~${formatDuration(job.estimatedTimeMs!)}`}
                 </p>
@@ -189,7 +169,7 @@ export const DashboardQueueSection: React.FC = () => {
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full min-w-[680px] table-auto border-collapse">
           <thead>
-            <tr className="text-left font-mono text-[10px] tracking-[0.18em] text-white/45 uppercase">
+            <tr className="text-left font-mono text-xs tracking-[0.18em] text-white/45 uppercase">
               <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
                 Token
               </th>
@@ -199,7 +179,7 @@ export const DashboardQueueSection: React.FC = () => {
               <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
                 Status
               </th>
-              <th scope="col" className="w-24 px-2.5 pb-2.5 text-center font-medium md:px-3">
+              <th scope="col" className="w-28 px-2.5 pb-2.5 text-center font-medium whitespace-nowrap md:px-3">
                 Est. Time
               </th>
             </tr>
