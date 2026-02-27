@@ -247,17 +247,20 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
     - `hooks/useVerificationStatus.ts` — Polls `GET /verifications/:address/status` for lifecycle state
     - `components/VerificationForm.tsx` — Address input with force re-verify option
     - `components/VerificationLogPanel.tsx` — Unified log panel for SSE progress
-    - `components/TokenCard.tsx`, `TwitterClaims.tsx`, `ClaimVerification.tsx`, `DomainBadge.tsx`, `DrainerWarning.tsx`, `NoSocialsNotice.tsx`, `ProcessingNotice.tsx`, `JobStatusCard.tsx`
+    - `components/TokenCard.tsx`, `TwitterClaims.tsx`, `VerificationResultsPanel.tsx`, `DomainBadge.tsx`, `DrainerWarning.tsx`, `NoSocialsNotice.tsx`, `JobStatusCard.tsx`
   - `features/queue/` — Queue status display:
     - `hooks/useQueueStatus.ts` — Polls `GET /api/v1/queue` every 5s
-    - `components/QueueJobCard.tsx`, `QueueList.tsx`
   - `features/dashboard/` — Dashboard page sections:
     - `components/DashboardQueueSection.tsx`, `DashboardActivityPanel.tsx`, `DashboardResultsPlaceholder.tsx`, `DashboardSurface.tsx`
   - `features/landing/` — Landing page sections:
-    - `components/CtaBanner.tsx`, `FeatureCard.tsx`, `HowItWorks.tsx`, `LandingAddressInput.tsx`, `ProblemsSolved.tsx`
+    - `components/CtaBanner.tsx`, `HowItWorks.tsx`, `LandingAddressInput.tsx`, `ProblemsSolved.tsx`
   - `features/docs/` — Documentation viewer:
     - `components/DocsContentArea.tsx`, `DocsSidebar.tsx`
-- **Shared components:** `components/ui/` (shadcn/ui: button, card, input, badge, tooltip, etc.), `components/navigation/` (`SiteTopNav.tsx`, `SiteFooter.tsx`), `components/social/SocialIconLink.tsx`, `components/CopyableAddress.tsx`
+- **Shared components:** `components/ui/` (shadcn/ui: button, card, input, badge, tooltip, etc.), `components/navigation/` (`SiteTopNav.tsx`, `SiteFooter.tsx`), `components/social/SocialIconLink.tsx`, plus these extracted shared components:
+  - `components/CopyableAddress.tsx` — Shortened address with click-to-copy + emerald checkmark flash. Accepts `iconClassName` for size overrides. Used in `TokenCard` and `DashboardQueueSection`.
+  - `components/TokenImage.tsx` — Token avatar with automatic fallback to symbol initials. Size presets: `"sm"` (32px) and `"md"` (44px). Handles broken image URLs via `onError`.
+  - `components/StatusBadge.tsx` — Pill-shaped status badge with color variants (`success`, `danger`, `muted`, `purple`, `purple-active`). Used by `DashboardQueueSection` (queue job statuses) and `VerificationResultsPanel` (claim verdict statuses).
+  - `components/SectionPanel.tsx` — Reusable section card with dot + uppercase title + optional divider. Props: `title`, `dotColor` (`"muted"` | `"purple"`), `hasDivider`. Used for placeholder/empty states across dashboard and verification pages.
 - **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts`, `api/endpoints/queue.ts` (`fetchQueueStatus`, `fetchJobStatus`), `api/endpoints/verification-status.ts` (`fetchVerificationStatus`), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `queue.ts`). Barrel export from `api/index.ts`.
 - **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
 - **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd, formatDuration)
