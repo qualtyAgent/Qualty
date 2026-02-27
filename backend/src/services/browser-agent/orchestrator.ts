@@ -564,14 +564,35 @@ async function verifySingleClaim(
     confidenceScore: number,
     missing: string[] = [],
   ): SingleClaimResult => {
+    let normalizedStatus = status;
+    let normalizedEvidence = evidenceText;
+    let normalizedCode = code;
+
+    // Product policy: if prerequisites are missing, classify as untestable
+    // and explain that the flow is unavailable in this beta environment.
+    if (missing.length > 0 && status !== 'verified') {
+      normalizedStatus = 'untestable';
+      if (
+        normalizedCode === 'NEGATIVE_PROOF' ||
+        normalizedCode === 'INSUFFICIENT_EVIDENCE' ||
+        normalizedCode === 'SYSTEM_ERROR'
+      ) {
+        normalizedCode = 'MISSING_PRECONDITION';
+      }
+      normalizedEvidence =
+        `Untestable in beta environment: required prerequisite(s) unavailable (` +
+        `${missing.join('; ')}).` +
+        (evidenceText ? ` ${evidenceText}` : '');
+    }
+
     if (!claimEndLogged) {
       claimEndLogged = true;
       logStructured(vlog, {
         runId,
         stage: 'claim_end',
         claim: claim.claim,
-        status,
-        reasonCode: code,
+        status: normalizedStatus,
+        reasonCode: normalizedCode,
         confidence: clampConfidence(confidenceScore),
         claimTypes,
         evidenceCount: evidence.length,
@@ -583,10 +604,10 @@ async function verifySingleClaim(
     }
     vlog.humanSection('CLAIM RESULT');
     vlog.human(`Claim: ${claim.claim}`);
-    vlog.human(`Status: ${status}`);
-    vlog.human(`Reason code: ${code}`);
+    vlog.human(`Status: ${normalizedStatus}`);
+    vlog.human(`Reason code: ${normalizedCode}`);
     vlog.human(`Confidence: ${clampConfidence(confidenceScore)}`);
-    vlog.human(`Evidence summary: ${evidenceText}`);
+    vlog.human(`Evidence summary: ${normalizedEvidence}`);
     if (missing.length > 0) {
       vlog.human(`Missing preconditions: ${missing.join(' | ')}`);
     }
@@ -594,8 +615,8 @@ async function verifySingleClaim(
     // End Langfuse claim span with the final verdict + investigation stop reasons.
     claimSpan?.end({
       output: {
-        status,
-        reasonCode: code,
+        status: normalizedStatus,
+        reasonCode: normalizedCode,
         confidence: clampConfidence(confidenceScore),
         investigationStops,
       },
@@ -604,7 +625,7 @@ async function verifySingleClaim(
       `Deterministic stats: httpRequests=${stats.httpRequestAttempts}, uiExecAttempts=${stats.uiExecutionAttempts}, ` +
         `realtimeObserveMs=${stats.realtimeObservationMs}, realtimeProbes=${stats.realtimeConnectionProbes}`,
     );
-    return buildClaimResult(status, evidenceText, code, confidenceScore, missing);
+    return buildClaimResult(normalizedStatus, normalizedEvidence, normalizedCode, confidenceScore, missing);
   };
 
   const tryFinalizeStrongPositiveLock = (phase: string): SingleClaimResult | null => {

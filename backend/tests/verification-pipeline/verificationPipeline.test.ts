@@ -1,65 +1,25 @@
 import { ValkeyService } from '../../src/infrastructure/queue/valkey.service';
-import { VerificationEntity } from '../../src/infrastructure/persistence/entities/verification.entity';
 import { ClaimService } from '../../src/services/claim.service';
 import { QueueService } from '../../src/services/queue.service';
 import { TokenMetadataService } from '../../src/services/token-metadata.service';
 import { TokenService } from '../../src/services/token.service';
 import { VerificationPipelineService } from '../../src/services/verification-pipeline.service';
 import { VerificationService } from '../../src/services/verification.service';
-import { Token } from '../../src/types/token';
-import { TwitterProfile } from '../../src/types/twitter';
 import { SseContext } from '../../src/utils/sse-context';
 import {
+  createMockClaimService,
+  createMockQueueService,
+  createMockTokenMetadataService,
+  createMockTokenService,
+  createMockVerificationService,
   mockToken,
   mockTwitterProfile,
   mockTwitterResult,
   mockVerificationEntity,
-  mockVerificationResult,
 } from '../mocks/factories';
 
-// ====================================================================
-// Mock service constructors — creates jest.fn() stubs for each method.
-// These are test-specific (not shared) because they're tightly coupled
-// to the VerificationPipelineService constructor signature.
-// ====================================================================
-
-const createMockTokenService = () =>
-  ({
-    findCached: jest.fn<Promise<Token | null>, [string]>(),
-    save: jest.fn<Promise<void>, [Token]>(),
-    getTwitterProfile: jest.fn<Promise<TwitterProfile | null>, [string]>(),
-    updateTwitterProfile: jest.fn<Promise<void>, [string, TwitterProfile]>(),
-  }) as unknown as jest.Mocked<TokenService>;
-
-const createMockTokenMetadataService = () =>
-  ({
-    fetchToken: jest.fn<Promise<Token | null>, [string]>(),
-  }) as unknown as jest.Mocked<TokenMetadataService>;
-
-const createMockClaimService = () =>
-  ({
-    extractClaims: jest.fn(),
-    saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
-    saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
-    findByToken: jest.fn().mockResolvedValue([]),
-    findBestVerdicts: jest.fn().mockResolvedValue([]),
-  }) as unknown as jest.Mocked<ClaimService>;
-
-const createMockVerificationService = () =>
-  ({
-    findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
-    createRun: jest.fn(),
-    setJobId: jest.fn<Promise<void>, [number, string]>(),
-    deleteRun: jest.fn<Promise<void>, [number]>(),
-    saveResults: jest.fn<Promise<void>, [number, string, unknown]>(),
-    verify: jest.fn(),
-  }) as unknown as jest.Mocked<VerificationService>;
-
-const createMockQueueService = () =>
-  ({
-    enqueueVerification: jest.fn().mockResolvedValue({ jobId: 'job-uuid-123', created: true }),
-  }) as unknown as jest.Mocked<QueueService>;
-
+// Defined here instead of in factories.ts because ValkeyService is only
+// used by the pipeline test and needs test-specific defaults (mockResolvedValue).
 const createMockValkeyService = () =>
   ({
     set: jest.fn<Promise<void>, [string, unknown, number?]>().mockResolvedValue(undefined),

@@ -561,8 +561,7 @@ const QualtyTokenContent: React.FC = () => {
       >
         <CircleAlert size={16} className="shrink-0 text-white/55" />
         <p>
-          The <span className="font-semibold text-white">$QUALTY</span> token has not yet launched. Please be aware of
-          scams.
+          Token CA: <span className="font-semibold text-white">7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump</span>
         </p>
       </div>
 
