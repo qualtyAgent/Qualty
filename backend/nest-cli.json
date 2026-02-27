@@ -8,6 +8,10 @@
       {
         "include": "services/browser-agent/wallet/nacl-fast.min.js",
         "watchAssets": true
+      },
+      {
+        "include": "assets/**/*",
+        "watchAssets": false
       }
     ]
   }

@@ -1,12 +1,18 @@
+import { Loader2 } from "lucide-react";
+
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
 import type { StatusBadgeVariant } from "../../../components/StatusBadge";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/utils";
 
 interface VerificationResultsPanelProps {
   /** Full verification result containing verdicts and run metadata. */
   verification: VerificationResult;
   className?: string;
+  onExport?: () => void;
+  /** When true, the Export button shows a spinner while the report image preloads. */
+  isExportLoading?: boolean;
 }
 
 /** Maps claim verdict statuses to badge color variants and display labels. */
@@ -187,7 +193,12 @@ const VerdictItem: React.FC<{
 };
 
 /** Verification results panel styled as final report blocks. */
-export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> = ({ verification, className }) => {
+export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> = ({
+  verification,
+  className,
+  onExport,
+  isExportLoading,
+}) => {
   return (
     <section
       className={cn(
@@ -198,8 +209,33 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="h-2 w-2 rounded-full bg-white/35" />
-          <h3 className="text-[11px] tracking-[0.14em] text-white/64 uppercase">2. Verification Results</h3>
+          <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">2. Verification Results</h3>
         </div>
+        {onExport ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onExport}
+            disabled={isExportLoading}
+            className={cn(
+              "border-brand/45 bg-brand/12 rounded-md border px-2.5 py-1 font-mono",
+              "text-xs tracking-[0.12em] text-purple-200 uppercase",
+              "cursor-pointer transition-all duration-150",
+              "hover:border-brand/60 hover:bg-brand/20 hover:text-purple-100",
+              "disabled:cursor-default disabled:opacity-70",
+            )}
+          >
+            {isExportLoading ? (
+              <span className="flex items-center gap-1.5">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Loading
+              </span>
+            ) : (
+              "Export"
+            )}
+          </Button>
+        ) : null}
       </div>
       <div className="mb-3 border-t border-white/10" />
 
