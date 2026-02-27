@@ -3,33 +3,10 @@ import { Injectable } from '@nestjs/common';
 import { DexScreenerPair, DexScreenerResponseSchema } from '../types/dexscreener';
 import { PumpFunCoinSchema } from '../types/pumpfun';
 import { Token } from '../types/token';
+import { rewriteIpfsUrl } from '../utils/ipfs';
 
 const DEXSCREENER_API = 'https://api.dexscreener.com/tokens/v1';
 const PUMPFUN_API = 'https://frontend-api-v3.pump.fun/coins-v2';
-
-// ============================
-// Helpers
-// ============================
-
-/**
- * Rewrites IPFS image URLs to use the pump.fun Pinata gateway for reliable loading.
- * Handles two common formats from pump.fun tokens:
- *   - `ipfs://QmAbc123...` — bare IPFS protocol URL
- *   - `https://cf-ipfs.com/ipfs/QmAbc123...` — gateway-wrapped IPFS URL
- * Non-IPFS URLs (DexScreener CDN, DigitalOcean Spaces, etc.) are returned unchanged.
- */
-const rewriteIpfsUrl = (url: string): string => {
-  // Match bare IPFS protocol: ipfs://QmAbc123...
-  const bareMatch = url.match(/^ipfs:\/\/(.+)/i);
-  if (bareMatch) return `https://pump.mypinata.cloud/ipfs/${bareMatch[1]}`;
-
-  // Match gateway-style: https://anything.com/ipfs/QmAbc123...
-  const gatewayMatch = url.match(/\/ipfs\/(.+)/i);
-  if (gatewayMatch) return `https://pump.mypinata.cloud/ipfs/${gatewayMatch[1]}`;
-
-  // Not an IPFS URL — return unchanged
-  return url;
-};
 
 /**
  * Merges token data from DexScreener and pump.fun into a single Token.

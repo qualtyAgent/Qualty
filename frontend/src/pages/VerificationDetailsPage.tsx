@@ -5,10 +5,10 @@ import { Clock3, Loader2 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { queryKeys } from "../api/queryKeys";
-import type { Token } from "../api/types";
 import type { VerificationStatusResponse } from "../api/types";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import { API_BASE_URL } from "../constants/api";
 import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
 import { ClaimVerification } from "../features/verification/components/ClaimVerification";
 import { DashboardQueueSection } from "../features/dashboard/components/DashboardQueueSection";
@@ -24,7 +24,6 @@ import { useExtractAndEnqueue } from "../features/verification/hooks/useExtractA
 import { useJobStatus } from "../features/verification/hooks/useJobStatus";
 import { useVerificationStatus } from "../features/verification/hooks/useVerificationStatus";
 import type { VerificationPhase } from "../features/verification/types";
-import { generateVerificationReportImage } from "../features/verification/utils/exportVerificationReportImage";
 
 /**
  * Full verification lifecycle page for a single token.
@@ -38,12 +37,23 @@ import { generateVerificationReportImage } from "../features/verification/utils/
 export const VerificationDetailsPage: React.FC = () => {
   const { address } = useParams({ from: "/dashboard/$address" });
   const navigate = useNavigate();
-  const [isExporting, setIsExporting] = useState(false);
+
+  // --- Export state ---
+  // The report image is generated server-side at a stable URL. The frontend
+  // just opens a preview dialog pointing to that URL — no client-side generation.
   const [isExportPreviewOpen, setIsExportPreviewOpen] = useState(false);
-  const [exportPreview, setExportPreview] = useState<{ url: string; filename: string } | null>(null);
   const [isCopyingExport, setIsCopyingExport] = useState(false);
   const [didCopyExport, setDidCopyExport] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  /** True while the report image is being preloaded before the dialog opens. */
+  const [isExportLoading, setIsExportLoading] = useState(false);
   const copyResetTimeoutRef = useRef<number | null>(null);
+
+  /** Backend URL that generates the PNG report card on demand. */
+  const reportImageUrl = `${API_BASE_URL}/verifications/${address}/report-image`;
+
+  /** Safe filename for the download link, derived from the token symbol. */
+  const reportFilename = `qualty-report-${(address ?? "token").slice(0, 12).toLowerCase()}.png`;
 
   // Read force flag from the query string (?force=true), set by the dashboard index page
   // when the "Force Reverify" checkbox is checked. Consumed once into a ref so React
@@ -98,15 +108,7 @@ export const VerificationDetailsPage: React.FC = () => {
     resetExtractionState();
   }, [address, resetExtractionState]);
 
-  // Prevent object URL leaks when preview image changes or component unmounts.
-  useEffect(() => {
-    return () => {
-      if (exportPreview?.url) {
-        URL.revokeObjectURL(exportPreview.url);
-      }
-    };
-  }, [exportPreview]);
-
+  // Clean up the copy-feedback timeout on unmount
   useEffect(() => {
     return () => {
       if (copyResetTimeoutRef.current !== null) {
@@ -197,6 +199,8 @@ export const VerificationDetailsPage: React.FC = () => {
   const showFinalResults = (isCompleted || isJobDone) && Boolean(verificationResult);
   const canExportReport = Boolean(showFinalResults && verificationResult);
 
+  // --- Export handlers ---
+
   const resetCopyState = (): void => {
     setDidCopyExport(false);
     setIsCopyingExport(false);
@@ -206,24 +210,39 @@ export const VerificationDetailsPage: React.FC = () => {
     }
   };
 
-  const closeExportPreview = (): void => {
+  /**
+   * Preload the report image, then open the preview dialog once it's ready.
+   * The Export button shows a loading spinner while the image generates/downloads.
+   */
+  const handleExport = (): void => {
+    if (isExportLoading) return;
+
     resetCopyState();
-    setIsExportPreviewOpen(false);
-    setExportPreview(null);
+    setIsExportLoading(true);
+
+    // Preload via an off-screen Image element — triggers the browser cache
+    // so the <img> inside the dialog renders instantly when it opens.
+    const img = new Image();
+    img.onload = () => {
+      setIsExportLoading(false);
+      setIsExportPreviewOpen(true);
+    };
+    img.onerror = () => {
+      setIsExportLoading(false);
+    };
+    img.src = reportImageUrl;
   };
 
+  /** Fetch the report PNG from the backend and write it to the clipboard. */
   const handleCopyPreview = async (): Promise<void> => {
-    if (!exportPreview || isCopyingExport) return;
+    if (isCopyingExport) return;
 
-    if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
-      window.alert("Copy is not supported in this browser.");
-      return;
-    }
+    if (!navigator.clipboard || typeof ClipboardItem === "undefined") return;
 
     try {
       setIsCopyingExport(true);
       setDidCopyExport(false);
-      const response = await fetch(exportPreview.url);
+      const response = await fetch(reportImageUrl);
       const blob = await response.blob();
       const mimeType = blob.type?.startsWith("image/") ? blob.type : "image/png";
       await navigator.clipboard.write([new ClipboardItem({ [mimeType]: blob })]);
@@ -237,52 +256,42 @@ export const VerificationDetailsPage: React.FC = () => {
         copyResetTimeoutRef.current = null;
       }, 2000);
     } catch {
-      window.alert("Copy failed. Please try again.");
+      // Silently fail — the button state resets on its own
     } finally {
       setIsCopyingExport(false);
     }
   };
 
-  const handleDownloadPreview = (): void => {
-    if (!exportPreview) return;
-
-    const anchor = document.createElement("a");
-    anchor.href = exportPreview.url;
-    anchor.download = exportPreview.filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-  };
-
-  const handleExport = async (): Promise<void> => {
-    if (!verificationResult || isExporting) return;
-
-    const tokenForExport: Token = tokenResult ?? {
-      address,
-      name: "Unknown Token",
-      symbol: "TOKEN",
-      marketCap: 0,
-      liquidity: 0,
-      websites: [],
-    };
+  /**
+   * Trigger a browser download of the report PNG.
+   *
+   * Cross-origin URLs ignore the `download` attribute — the browser navigates
+   * to the image instead of saving it. To work around this, we fetch the image
+   * as a blob, create a same-origin blob URL, and trigger the download from that.
+   */
+  const handleDownloadPreview = async (): Promise<void> => {
+    if (isDownloading) return;
 
     try {
-      setIsExporting(true);
-      const generated = await generateVerificationReportImage({
-        token: tokenForExport,
-        verification: verificationResult,
-        filenameSymbol: tokenForExport.symbol,
-      });
-      setExportPreview({
-        url: URL.createObjectURL(generated.blob),
-        filename: generated.filename,
-      });
-      resetCopyState();
-      setIsExportPreviewOpen(true);
+      setIsDownloading(true);
+      const response = await fetch(reportImageUrl);
+      const blob = await response.blob();
+
+      // Create a same-origin blob URL so the `download` attribute is respected
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = reportFilename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+
+      // Free the blob memory after a short delay (browser needs time to start the download)
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
     } catch {
-      window.alert("Export failed. Please try again.");
+      // Silently fail — nothing meaningful to show the user
     } finally {
-      setIsExporting(false);
+      setIsDownloading(false);
     }
   };
 
@@ -447,8 +456,7 @@ export const VerificationDetailsPage: React.FC = () => {
                           verification={verificationResult}
                           className="h-full"
                           onExport={canExportReport ? handleExport : undefined}
-                          isExporting={isExporting}
-                          exportDisabled={!canExportReport || isExporting}
+                          isExportLoading={isExportLoading}
                         />
                       )}
                     </div>
@@ -460,11 +468,14 @@ export const VerificationDetailsPage: React.FC = () => {
         }
         queuePanel={<DashboardQueueSection />}
       />
+
+      {/* Export preview dialog — shows the server-generated report PNG with copy/download actions */}
       <DialogPrimitive.Root
         open={isExportPreviewOpen}
         onOpenChange={(open) => {
           if (!open) {
-            closeExportPreview();
+            resetCopyState();
+            setIsExportPreviewOpen(false);
           } else {
             setIsExportPreviewOpen(true);
           }
@@ -472,17 +483,17 @@ export const VerificationDetailsPage: React.FC = () => {
       >
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay
-            className="fixed inset-0 z-50 bg-[#050506]/75 backdrop-blur-[2px] data-[state=open]:animate-in
-              data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+            className="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0
+              data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-[#050506]/75 backdrop-blur-[2px]"
           />
           <DialogPrimitive.Content
-            className="fixed top-1/2 left-1/2 z-50 w-[min(96vw,980px)] -translate-x-1/2 -translate-y-1/2 rounded-xl
-              border border-white/15 bg-[#0b0b0d] p-4 font-mono shadow-[0_30px_90px_rgba(0,0,0,0.65)]
-              data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0
-              data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+            className="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0
+              data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-1/2
+              left-1/2 z-50 w-[min(96vw,980px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-white/15
+              bg-[#0b0b0d] p-4 font-mono shadow-[0_30px_90px_rgba(0,0,0,0.65)]"
           >
             <div className="mb-3 flex items-center justify-between gap-2">
-              <DialogPrimitive.Title className="text-[11px] tracking-[0.14em] text-white/70 uppercase">
+              <DialogPrimitive.Title className="text-xs tracking-[0.14em] text-white/70 uppercase">
                 Report Preview
               </DialogPrimitive.Title>
               <DialogPrimitive.Close asChild>
@@ -490,7 +501,7 @@ export const VerificationDetailsPage: React.FC = () => {
                   type="button"
                   variant="ghost"
                   size="xs"
-                  className="font-mono text-[10px] tracking-[0.14em] text-white/72 uppercase hover:bg-white/8
+                  className="font-mono text-xs tracking-[0.14em] text-white/72 uppercase hover:bg-white/8
                     hover:text-white"
                 >
                   Close
@@ -499,15 +510,7 @@ export const VerificationDetailsPage: React.FC = () => {
             </div>
 
             <div className="overflow-hidden rounded-md border border-white/12 bg-[#060607]">
-              {exportPreview ? (
-                <img
-                  src={exportPreview.url}
-                  alt="Verification report export preview"
-                  className="h-auto w-full"
-                />
-              ) : (
-                <div className="px-4 py-12 text-center text-xs text-white/50">No preview available.</div>
-              )}
+              <img src={reportImageUrl} alt="Verification report export preview" className="h-auto w-full" />
             </div>
 
             <div className="mt-3 flex justify-end gap-2">
@@ -516,9 +519,10 @@ export const VerificationDetailsPage: React.FC = () => {
                 variant="outline"
                 size="sm"
                 onClick={handleCopyPreview}
-                disabled={!exportPreview || isCopyingExport}
-                className="border-white/20 bg-[#111111] font-mono text-[11px] tracking-[0.14em] text-white/82
-                  uppercase hover:bg-white/6 hover:text-white disabled:border-white/12 disabled:text-white/40"
+                disabled={isCopyingExport}
+                className="cursor-pointer border-white/20 bg-[#111111] font-mono text-xs tracking-[0.14em] text-white/82
+                  uppercase transition-all duration-150 hover:border-white/35 hover:bg-white/8 hover:text-white
+                  disabled:cursor-default disabled:border-white/12 disabled:text-white/40"
               >
                 {isCopyingExport ? "Copying..." : didCopyExport ? "Copied" : "Copy to Clipboard"}
               </Button>
@@ -527,11 +531,12 @@ export const VerificationDetailsPage: React.FC = () => {
                 variant="outline"
                 size="sm"
                 onClick={handleDownloadPreview}
-                disabled={!exportPreview}
-                className="border-white/20 bg-[#111111] font-mono text-[11px] tracking-[0.14em] text-white/82
-                  uppercase hover:bg-white/6 hover:text-white disabled:border-white/12 disabled:text-white/40"
+                disabled={isDownloading}
+                className="cursor-pointer border-white/20 bg-[#111111] font-mono text-xs tracking-[0.14em] text-white/82
+                  uppercase transition-all duration-150 hover:border-white/35 hover:bg-white/8 hover:text-white
+                  disabled:cursor-default disabled:border-white/12 disabled:text-white/40"
               >
-                Download PNG
+                {isDownloading ? "Saving..." : "Download PNG"}
               </Button>
             </div>
           </DialogPrimitive.Content>

@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "generate:metadata-image": "node scripts/generate-metadata-image.mjs",
     "preview": "vite preview",
     "start": "vite preview",
     "lint": "eslint . --ext .ts,.tsx",
