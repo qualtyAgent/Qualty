@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 
 import { HealthController } from './controllers/health.controller';
@@ -23,10 +22,6 @@ import { VerificationPipelineService } from './services/verification-pipeline.se
 
 @Module({
   imports: [
-    ConfigModule.forRoot({
-      isGlobal: true,
-      envFilePath: ['.env.local', '.env'],
-    }),
     PersistenceModule,
     QueueModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints

@@ -5,6 +5,7 @@ import { TokenMetadataService } from '../../src/services/token-metadata.service'
 import { TokenService } from '../../src/services/token.service';
 import { VerificationPipelineService } from '../../src/services/verification-pipeline.service';
 import { VerificationService } from '../../src/services/verification.service';
+import { SseContext } from '../../src/utils/sse-context';
 import {
   createMockClaimService,
   createMockQueueService,
@@ -41,6 +42,14 @@ describe('VerificationPipelineService.run()', () => {
   let pipeline: VerificationPipelineService;
   let sendLog: jest.Mock;
 
+  /**
+   * Runs the pipeline inside an SSE context so that SseContext.getInstance().sendLog()
+   * calls are captured by the mock. This replaces the old pattern where sendLog was
+   * passed as a parameter to pipeline.run().
+   */
+  const runPipeline = (address: string, force: boolean) =>
+    SseContext.getInstance().run(sendLog, () => pipeline.run(address, force));
+
   beforeEach(() => {
     tokenService = createMockTokenService();
     tokenMetadataService = createMockTokenMetadataService();
@@ -69,7 +78,7 @@ describe('VerificationPipelineService.run()', () => {
   test('returns error when token is not found', async () => {
     tokenMetadataService.fetchToken.mockResolvedValue(null);
 
-    const result = await pipeline.run('unknown-address', false, sendLog);
+    const result = await runPipeline('unknown-address', false);
 
     expect(result.error).toBe('Token not found, Only solana tokens are currently accepted');
     expect(result.cacheStatus).toBe('fresh');
@@ -84,7 +93,7 @@ describe('VerificationPipelineService.run()', () => {
     const token = mockToken({ twitter: undefined });
     tokenMetadataService.fetchToken.mockResolvedValue(token);
 
-    const result = await pipeline.run('no-twitter-addr', false, sendLog);
+    const result = await runPipeline('no-twitter-addr', false);
 
     expect(result.tokenResult).toEqual(token);
     expect(result.domainCheckResult).not.toBeNull();
@@ -114,7 +123,7 @@ describe('VerificationPipelineService.run()', () => {
     claimService.extractClaims.mockResolvedValue(twitterResult);
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 42 }));
 
-    const result = await pipeline.run('fresh-addr', false, sendLog);
+    const result = await runPipeline('fresh-addr', false);
 
     expect(result.cacheStatus).toBe('fresh');
     expect(result.tokenResult).toEqual(token);
@@ -143,7 +152,7 @@ describe('VerificationPipelineService.run()', () => {
     verificationService.findLatest.mockResolvedValue(cachedVerification);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
 
-    const result = await pipeline.run('cached-addr', false, sendLog);
+    const result = await runPipeline('cached-addr', false);
 
     expect(result.cacheStatus).toBe('full_cache');
     expect(result.verificationResult).not.toBeNull();
@@ -166,7 +175,7 @@ describe('VerificationPipelineService.run()', () => {
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 8 }));
 
-    const result = await pipeline.run('claims-cached-addr', false, sendLog);
+    const result = await runPipeline('claims-cached-addr', false);
 
     expect(result.cacheStatus).toBe('claims_cached');
     // Verification is enqueued, not completed synchronously
@@ -192,7 +201,7 @@ describe('VerificationPipelineService.run()', () => {
     claimService.extractClaims.mockResolvedValue(twitterResult);
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 99 }));
 
-    const result = await pipeline.run('token-cached-addr', false, sendLog);
+    const result = await runPipeline('token-cached-addr', false);
 
     expect(result.cacheStatus).toBe('token_cached');
 
@@ -218,7 +227,7 @@ describe('VerificationPipelineService.run()', () => {
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 10 }));
     queueService.enqueueVerification.mockResolvedValue({ jobId: 'new-job-id', created: true });
 
-    await pipeline.run('new-job-addr', false, sendLog);
+    await runPipeline('new-job-addr', false);
 
     // New job → link job ID to verification, do NOT delete the row
     expect(verificationService.setJobId).toHaveBeenCalledWith(10, 'new-job-id');
@@ -236,7 +245,7 @@ describe('VerificationPipelineService.run()', () => {
     // Simulate dedup — queue returns an existing job, not a new one
     queueService.enqueueVerification.mockResolvedValue({ jobId: 'existing-job-id', created: false });
 
-    const result = await pipeline.run('dedup-addr', false, sendLog);
+    const result = await runPipeline('dedup-addr', false);
 
     // Dedup → delete the orphaned verification row, do NOT link job ID
     expect(verificationService.deleteRun).toHaveBeenCalledWith(20);
@@ -263,7 +272,7 @@ describe('VerificationPipelineService.run()', () => {
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 55 }));
 
-    const result = await pipeline.run('force-addr', true, sendLog);
+    const result = await runPipeline('force-addr', true);
 
     // Cache status reflects the stages 1+2 cache hits (force only affects stage 3)
     expect(result.cacheStatus).toBe('claims_cached');
@@ -289,7 +298,7 @@ describe('VerificationPipelineService.run()', () => {
     verificationService.findLatest.mockResolvedValue(null);
     claimService.extractClaims.mockResolvedValue({ profile: mockTwitterProfile(), claims: [] });
 
-    const result = await pipeline.run('no-claims-addr', false, sendLog);
+    const result = await runPipeline('no-claims-addr', false);
 
     expect(result.twitterResult).toEqual({ profile: mockTwitterProfile(), claims: [] });
     expect(result.verificationResult).toBeNull();
@@ -307,7 +316,7 @@ describe('VerificationPipelineService.run()', () => {
     verificationService.findLatest.mockResolvedValue(null);
     claimService.extractClaims.mockResolvedValue(twitterResult);
 
-    const result = await pipeline.run('no-website-addr', false, sendLog);
+    const result = await runPipeline('no-website-addr', false);
 
     expect(result.twitterResult).toEqual(twitterResult);
     expect(result.verificationResult).toBeNull();
@@ -325,7 +334,7 @@ describe('VerificationPipelineService.run()', () => {
     const token = mockToken({ twitter: undefined });
     tokenMetadataService.fetchToken.mockResolvedValue(token);
 
-    await pipeline.run('track-addr', false, sendLog);
+    await runPipeline('track-addr', false);
 
     // Pipeline key should be set at the start
     expect(valkeyService.set).toHaveBeenCalledWith('pipeline:running:track-addr', true, 300);
@@ -337,7 +346,7 @@ describe('VerificationPipelineService.run()', () => {
   test('clears the pipeline tracking key even when an error occurs', async () => {
     tokenMetadataService.fetchToken.mockRejectedValue(new Error('API down'));
 
-    await expect(pipeline.run('error-addr', false, sendLog)).rejects.toThrow('API down');
+    await expect(runPipeline('error-addr', false)).rejects.toThrow('API down');
 
     // del() should still be called in the finally block
     expect(valkeyService.del).toHaveBeenCalledWith('pipeline:running:error-addr');
@@ -357,18 +366,17 @@ describe('VerificationPipelineService.run()', () => {
     claimService.extractClaims.mockResolvedValue(twitterResult);
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 1 }));
 
-    await pipeline.run('log-addr', false, sendLog);
+    await runPipeline('log-addr', false);
 
     // Collect all log messages sent during the run
     const logs = sendLog.mock.calls.map((call: [string]) => call[0]);
 
     // Stage 1: token fetch
-    expect(logs.some((l) => l.includes('Fetching token metadata'))).toBe(true);
-    expect(logs.some((l) => l.includes('TestToken'))).toBe(true);
+    expect(logs).toContain('Preparing token data');
+    expect(logs).toContain('Token data ready');
 
-    // Stage 2: claim extraction
-    expect(logs.some((l) => l.includes('Extracting claims'))).toBe(true);
-    expect(logs.some((l) => l.includes('Extracted 2 claim(s)'))).toBe(true);
+    // Stage 2: claim extraction result
+    expect(logs.some((l) => l.includes('claims extracted'))).toBe(true);
   });
 
   test('sends no logs when claims are cached', async () => {
@@ -381,7 +389,7 @@ describe('VerificationPipelineService.run()', () => {
     verificationService.findLatest.mockResolvedValue(null);
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 1 }));
 
-    await pipeline.run('cached-addr', false, sendLog);
+    await runPipeline('cached-addr', false);
 
     // No SSE logs when extraction isn't needed
     expect(sendLog).not.toHaveBeenCalled();

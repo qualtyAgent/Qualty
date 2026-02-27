@@ -46,9 +46,9 @@ services:
     container_name: qualty-postgres-exporter
     restart: unless-stopped
     environment:
-      DATA_SOURCE_URI: db:5432/${DB_NAME:-qualty-dev}?sslmode=disable
-      DATA_SOURCE_USER: ${DB_USER_NAME:-postgres}
-      DATA_SOURCE_PASS: ${DB_USER_PASSWORD:-postgres}
+      DATA_SOURCE_URI: db:5432/${DB_NAME_PREFIX:-qualty}-prod?sslmode=disable
+      DATA_SOURCE_USER: ${DB_USER_NAME:?DB_USER_NAME is required}
+      DATA_SOURCE_PASS: ${DB_USER_PASSWORD:?DB_USER_PASSWORD is required}
     depends_on:
       - db
 

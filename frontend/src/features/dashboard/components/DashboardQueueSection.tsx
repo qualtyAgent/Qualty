@@ -36,6 +36,7 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTableRowElement>): void => {
     if (event.key !== "Enter" && event.key !== " ") return;
+
     event.preventDefault();
     onOpen(job.tokenAddress);
   };
@@ -47,17 +48,16 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
       onClick={() => onOpen(job.tokenAddress)}
       onKeyDown={handleKeyDown}
       aria-label={`Open verification report for ${job.tokenSymbol ?? "token"}`}
-      className="group cursor-pointer border-t border-white/8 transition-colors hover:bg-white/[0.015]
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35"
+      className="group cursor-pointer border-t border-white/8 transition-colors hover:bg-white/1.5 focus-visible:ring-2
+        focus-visible:ring-white/35 focus-visible:outline-none"
     >
-      <td className="px-2.5 py-2.5 md:px-3">
+      <td className="px-2.5 py-5 md:px-3">
         <div className="flex items-center gap-2.5 rounded-md p-1 transition-colors">
           {job.tokenImage ? (
             <img src={job.tokenImage} alt="" className="h-8 w-8 rounded-full object-cover" />
           ) : (
             <div
-              className="bg-surface-3 flex h-8 w-8 items-center justify-center rounded-full text-[10px]
-                text-white/50"
+              className="bg-surface-3 flex h-8 w-8 items-center justify-center rounded-full text-[10px] text-white/50"
             >
               {(job.tokenSymbol ?? "?").slice(0, 2)}
             </div>
@@ -70,8 +70,8 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
           </div>
         </div>
       </td>
-      <td className="px-2.5 py-2.5 font-mono text-xs text-white/70 md:px-3">{shortenAddress(job.tokenAddress)}</td>
-      <td className="px-2.5 py-2.5 md:px-3">
+      <td className="px-2.5 py-5 font-mono text-xs text-white/70 md:px-3">{shortenAddress(job.tokenAddress)}</td>
+      <td className="px-2.5 py-5 md:px-3">
         <div className="flex flex-col gap-1">
           <span
             className={[
@@ -92,12 +92,9 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
           )}
         </div>
       </td>
-      <td className="px-2.5 py-2.5 text-right text-xs text-white/62 md:px-3">
+      <td className="px-2.5 py-5 text-center text-xs text-white/62 md:px-3">
         {showEstimate ? (
-          <span className="inline-flex items-center gap-1">
-            <Clock3 className="h-3 w-3 text-white/40" />
-            {`~${formatDuration(job.estimatedTimeMs!)}`}
-          </span>
+          <span className="inline-flex items-center gap-2">{`~${formatDuration(job.estimatedTimeMs!)}`}</span>
         ) : (
           "—"
         )}
@@ -110,6 +107,7 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
 export const DashboardQueueSection: React.FC = () => {
   const navigate = useNavigate();
   const { data } = useQueueStatus();
+
   const openReport = (address: string): void => {
     void navigate({ to: "/dashboard/$address", params: { address }, search: { force: false } });
   };
@@ -148,9 +146,8 @@ export const DashboardQueueSection: React.FC = () => {
                 event.preventDefault();
                 openReport(job.tokenAddress);
               }}
-              className="cursor-pointer rounded-md border border-white/10 bg-[#111111] p-3 font-mono
-                transition-colors hover:bg-white/[0.015] focus-visible:outline-none focus-visible:ring-2
-                focus-visible:ring-white/35"
+              className="cursor-pointer rounded-md border border-white/10 bg-[#111111] p-3 font-mono transition-colors
+                hover:bg-white/1.5 focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:outline-none"
             >
               <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="min-w-0 rounded-sm p-0.5">
@@ -179,7 +176,7 @@ export const DashboardQueueSection: React.FC = () => {
                 <p className="mt-1 text-[10px] text-white/45">Position #{job.queuePosition}</p>
               )}
               {showEstimate && (
-                <p className="mt-1 inline-flex items-center gap-1 text-[10px] text-white/55">
+                <p className="mt-1 inline-flex items-center gap-2 text-[10px] text-white/55">
                   <Clock3 className="h-3 w-3 text-white/40" />
                   {`~${formatDuration(job.estimatedTimeMs!)}`}
                 </p>
@@ -202,7 +199,7 @@ export const DashboardQueueSection: React.FC = () => {
               <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
                 Status
               </th>
-              <th scope="col" className="px-2.5 pb-2.5 text-right font-medium md:px-3">
+              <th scope="col" className="w-24 px-2.5 pb-2.5 text-center font-medium md:px-3">
                 Est. Time
               </th>
             </tr>

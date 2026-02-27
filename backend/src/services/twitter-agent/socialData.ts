@@ -9,7 +9,9 @@
  * user profiles, tweets, and search results. It charges per item returned.
  */
 
-import { LogFn } from '../../types/common';
+import { Logger } from '@nestjs/common';
+
+import { SseContext } from '../../utils/sse-context';
 import {
   FALLBACK_MAX_PAGES,
   FETCH_TIMEOUT,
@@ -26,6 +28,9 @@ import {
   SocialDataTwitterProfile,
 } from './types';
 import { withRetry } from './utils';
+
+/** Module-level NestJS logger — works with custom loggers set via `app.useLogger()`. */
+const logger = new Logger('SocialData');
 
 /**
  * Makes an authenticated GET request to the SocialData API.
@@ -87,7 +92,7 @@ export const fetchTwitterProfile = async (handle: string): Promise<SocialDataTwi
     const parsed = SocialDataRawTwitterProfileSchema.safeParse(raw);
 
     if (!parsed.success) {
-      console.error(`[X] Profile validation failed for @${handle}:`, parsed.error.message);
+      logger.error(`Profile validation failed for @${handle}: ${parsed.error.message}`);
       return null;
     }
 
@@ -102,7 +107,7 @@ export const fetchTwitterProfile = async (handle: string): Promise<SocialDataTwi
       createdAt: user.created_at,
     };
   } catch (err: any) {
-    console.error(`[X] Profile fetch failed for @${handle}:`, err.message);
+    logger.error(`Profile fetch failed for @${handle}: ${err.message}`);
     return null;
   }
 };
@@ -142,7 +147,7 @@ const fetchSearchChunk = async (handle: string, sinceDate: string, untilDate: st
       if (!data.next_cursor) break;
       cursor = data.next_cursor;
     } catch (err: any) {
-      console.error(`[X] Search chunk ${sinceDate}→${untilDate} page ${page} failed:`, err.message);
+      logger.error(`Search chunk ${sinceDate}→${untilDate} page ${page} failed: ${err.message}`);
       break;
     }
   }
@@ -163,10 +168,10 @@ const fetchSearchChunk = async (handle: string, sinceDate: string, untilDate: st
  *
  * @param handle    - Twitter handle to search for.
  * @param createdAt - Account creation date string (from profile).
- * @param log       - SSE log callback for progress messages.
  * @returns Deduplicated array of tweets from all chunks.
  */
-const fetchTweetsParallel = async (handle: string, createdAt: string, log: LogFn): Promise<SocialDataTweet[]> => {
+const fetchTweetsParallel = async (handle: string, createdAt: string): Promise<SocialDataTweet[]> => {
+  const sse = SseContext.getInstance();
   const now = new Date();
 
   // Cap the lookback at 2 years — older tweets are rarely relevant
@@ -182,7 +187,8 @@ const fetchTweetsParallel = async (handle: string, createdAt: string, log: LogFn
   const windowDays = Math.round(lookbackMs / (24 * 60 * 60 * 1000));
   const windowStr =
     lookbackMs >= maxLookbackMs ? '2yr cap' : windowDays >= 30 ? `${Math.round(windowDays / 30)}mo` : `${windowDays}d`;
-  log(`Fetching tweets in ${PARALLEL_CHUNKS} parallel chunks (${windowStr} window)...`);
+  sse.sendLog('Fetching tweets from X');
+  logger.log(`Fetching tweets in ${PARALLEL_CHUNKS} parallel chunks (${windowStr} window)`);
 
   // Split the time window into equal chunks
   const chunkMs = lookbackMs / PARALLEL_CHUNKS;
@@ -197,7 +203,7 @@ const fetchTweetsParallel = async (handle: string, createdAt: string, log: LogFn
     });
   }
 
-  chunks.forEach((c, i) => log(`  Chunk ${i + 1}: ${c.since} → ${c.until}`));
+  chunks.forEach((c, i) => logger.log(`Chunk ${i + 1}: ${c.since} → ${c.until}`));
 
   // Fire all chunks in parallel — Promise.allSettled ensures one failure
   // doesn't cancel the others (unlike Promise.all which fails fast).
@@ -206,12 +212,12 @@ const fetchTweetsParallel = async (handle: string, createdAt: string, log: LogFn
   // Extract successful results, replace failures with empty arrays
   const results: SocialDataTweet[][] = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
 
-  // Log results for each chunk
+  // Log results for each chunk (server-only debug info)
   settled.forEach((s, i) => {
     if (s.status === 'fulfilled') {
-      log(`  Chunk ${i + 1}: ${s.value.length} tweets`);
+      logger.log(`Chunk ${i + 1}: ${s.value.length} tweets`);
     } else {
-      log(`  Chunk ${i + 1}: failed — ${s.reason?.message || 'unknown error'}`);
+      logger.warn(`Chunk ${i + 1}: failed — ${s.reason?.message || 'unknown error'}`);
     }
   });
 
@@ -228,9 +234,9 @@ const fetchTweetsParallel = async (handle: string, createdAt: string, log: LogFn
   }
 
   const dupes = merged.length - allTweets.length;
-  if (dupes > 0) log(`  Deduplicated: removed ${dupes} duplicate tweet${dupes === 1 ? '' : 's'}`);
+  if (dupes > 0) logger.log(`Deduplicated: removed ${dupes} duplicate tweet${dupes === 1 ? '' : 's'}`);
 
-  console.log(`[X] Parallel search fetched ${merged.length} tweets (${dupes} duplicates removed)`);
+  logger.log(`Parallel search fetched ${merged.length} tweets (${dupes} duplicates removed)`);
   return allTweets;
 };
 
@@ -249,7 +255,7 @@ const fetchTweetsFallback = async (userId: string): Promise<SocialDataTweet[]> =
   const allTweets: SocialDataTweet[] = [];
   let cursor: string | null = null;
 
-  console.log(`[X] Falling back to sequential timeline fetch for user ${userId}`);
+  logger.log(`Falling back to sequential timeline fetch for user ${userId}`);
 
   for (let page = 0; page < FALLBACK_MAX_PAGES; page++) {
     try {
@@ -267,12 +273,12 @@ const fetchTweetsFallback = async (userId: string): Promise<SocialDataTweet[]> =
       if (!data.next_cursor) break;
       cursor = data.next_cursor;
     } catch (err: any) {
-      console.error(`[X] Fallback page ${page} failed for ${userId}:`, err.message);
+      logger.error(`Fallback page ${page} failed for ${userId}: ${err.message}`);
       break;
     }
   }
 
-  console.log(`[X] Fallback fetched ${allTweets.length} tweets across ${FALLBACK_MAX_PAGES} max pages`);
+  logger.log(`Fallback fetched ${allTweets.length} tweets across ${FALLBACK_MAX_PAGES} max pages`);
   return allTweets;
 };
 
@@ -286,14 +292,9 @@ const fetchTweetsFallback = async (userId: string): Promise<SocialDataTweet[]> =
  *
  * @param handle  - Twitter handle to search for.
  * @param profile - Profile object returned by {@link fetchTwitterProfile}.
- * @param log     - SSE log callback for progress messages.
  * @returns Deduplicated merged array of tweets from both sources.
  */
-export const fetchAllTweets = async (
-  handle: string,
-  profile: SocialDataTwitterProfile,
-  log: LogFn,
-): Promise<SocialDataTweet[]> => {
+export const fetchAllTweets = async (handle: string, profile: SocialDataTwitterProfile): Promise<SocialDataTweet[]> => {
   // If the profile says the account has no tweets, skip fetching entirely
   if (profile.totalTweets === 0) return [];
 
@@ -302,11 +303,11 @@ export const fetchAllTweets = async (
   // The timeline endpoint paginates sequentially but catches tweets
   // that search misses (common with newer or partially-indexed accounts).
   const [searchTweets, timelineTweets] = await Promise.all([
-    fetchTweetsParallel(handle, profile.createdAt, log),
+    fetchTweetsParallel(handle, profile.createdAt),
     fetchTweetsFallback(profile.id),
   ]);
 
-  log(`Search found ${searchTweets.length} tweets, timeline found ${timelineTweets.length} tweets`);
+  logger.log(`Search found ${searchTweets.length} tweets, timeline found ${timelineTweets.length} tweets`);
 
   // Merge both sources and deduplicate by tweet ID
   const seen = new Set<string>();
@@ -323,9 +324,9 @@ export const fetchAllTweets = async (
   }
 
   const dupes = searchTweets.length + timelineTweets.length - merged.length;
-  if (dupes > 0) log(`Deduped: ${dupes} duplicate tweet${dupes === 1 ? '' : 's'} removed after merge`);
-  console.log(
-    `[X] Merged: ${merged.length} unique tweets (search: ${searchTweets.length}, timeline: ${timelineTweets.length})`,
+  if (dupes > 0) logger.log(`Deduped: ${dupes} duplicate tweet${dupes === 1 ? '' : 's'} removed after merge`);
+  logger.log(
+    `Merged: ${merged.length} unique tweets (search: ${searchTweets.length}, timeline: ${timelineTweets.length})`,
   );
 
   return merged;

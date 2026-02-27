@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 
+import { CONFIG } from '../../config';
 import { ValkeyService } from './valkey.service';
 
 /** BullMQ queue name for browser verification jobs. */
@@ -13,12 +14,12 @@ export const VERIFICATION_QUEUE = 'verification';
  */
 @Module({
   imports: [
-    // Connect BullMQ to Valkey using the same env vars as ValkeyService
+    // Connect BullMQ to Valkey using the same config as ValkeyService
     BullModule.forRoot({
       connection: {
-        host: process.env.VALKEY_HOST ?? 'localhost',
-        port: Number.parseInt(process.env.VALKEY_PORT ?? '6379', 10),
-        password: process.env.VALKEY_PASSWORD || undefined,
+        host: CONFIG.valkey.host,
+        port: CONFIG.valkey.port,
+        password: CONFIG.valkey.password,
       },
     }),
     // Register the verification queue so it can be injected with @InjectQueue

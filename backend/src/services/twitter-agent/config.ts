@@ -5,7 +5,7 @@
  * in twitterAgent/ so changes propagate everywhere automatically.
  */
 
-import { readBoundedFloatEnv } from '../../utils/env';
+import { CONFIG } from '../../config';
 
 // ── Pricing constants (per-unit rates from each API provider) ────────
 
@@ -27,8 +27,8 @@ export const SONNET_OUTPUT_RATE = 15 / 1_000_000;
 /** Base URL for the SocialData.tools API (Twitter data provider). */
 export const SOCIALDATA_API_URL = 'https://api.socialdata.tools';
 
-/** API key loaded from environment — if not set, twitter analysis is skipped entirely. */
-export const SOCIALDATA_KEY = process.env.SOCIALDATA_API_KEY;
+/** API key — if not set, twitter analysis is skipped entirely. */
+export const SOCIALDATA_KEY = CONFIG.twitter.socialDataApiKey;
 
 // ── Tweet fetching configuration ─────────────────────────────────────
 
@@ -62,7 +62,7 @@ export const LLM_TIMEOUT = 30_000;
  * Claim extraction should be deterministic so minor upstream ordering changes
  * don't cause large shifts in extracted claim wording.
  */
-export const CLAIM_EXTRACTION_TEMPERATURE = readBoundedFloatEnv('VERIFY_CLAIM_EXTRACTION_TEMPERATURE', 0);
+export const CLAIM_EXTRACTION_TEMPERATURE = CONFIG.twitter.claimExtractionTemperature;
 
 // ── Retry configuration for transient failures ──────────────────────
 

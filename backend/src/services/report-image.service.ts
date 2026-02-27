@@ -347,7 +347,8 @@ const buildTokenVisualSvg = (tokenImageDataUrl: string | null, tile: string): st
         ${shadowFilter}
       </defs>
       <g filter="url(#tokenTileShadow)">
-        <rect x="${TOKEN_TILE_X}" y="${TOKEN_TILE_Y}" width="${TOKEN_TILE_SIZE}" height="${TOKEN_TILE_SIZE}" fill="#191b20" />
+        <rect x="${TOKEN_TILE_X}" y="${TOKEN_TILE_Y}"
+          width="${TOKEN_TILE_SIZE}" height="${TOKEN_TILE_SIZE}" fill="#191b20" />
         <image
           href="${tokenImageDataUrl}"
           x="${TOKEN_TILE_X}"

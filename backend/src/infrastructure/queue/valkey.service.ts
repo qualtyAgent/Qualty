@@ -1,6 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 
+import { CONFIG } from '../../config';
+
 /**
  * Shared Valkey (Redis-compatible) client for non-BullMQ operations.
  *
@@ -21,9 +23,7 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
   private shuttingDown = false;
 
   constructor() {
-    const host = process.env.VALKEY_HOST ?? 'localhost';
-    const port = Number.parseInt(process.env.VALKEY_PORT ?? '6379', 10);
-    const password = process.env.VALKEY_PASSWORD || undefined;
+    const { host, port, password } = CONFIG.valkey;
 
     this.logger.log(`Connecting to Valkey at ${host}:${port}`);
 

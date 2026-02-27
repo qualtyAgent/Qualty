@@ -7,6 +7,3 @@ export type LogFn = (message: string) => void;
  * BullMQ processor can call `job.updateProgress()` for frontend polling.
  */
 export type ProgressFn = (completed: number, total: number) => void;
-
-/** No-op logger for when log output isn't needed. */
-export const noop: LogFn = () => {};

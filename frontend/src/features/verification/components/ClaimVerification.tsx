@@ -177,12 +177,12 @@ const VerdictItem: React.FC<{
   const evidenceText = simplifyEvidence(claim.evidence, index);
 
   return (
-    <article className="min-w-0 space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <article className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pl-1">
         <h4
           className={cn(
-            "font-mono text-[12px] leading-snug font-semibold break-words text-white uppercase",
-            "[overflow-wrap:anywhere]",
+            "warp-break-word font-mono text-[12px] leading-snug font-semibold text-white uppercase",
+            "wrap-anywhere",
           )}
         >
           Claim {String(index + 1).padStart(2, "0")}: {claim.claim}
@@ -198,7 +198,7 @@ const VerdictItem: React.FC<{
           "leading-relaxed text-white/66",
         )}
       >
-        <p className="[overflow-wrap:anywhere] break-words whitespace-pre-wrap">{evidenceText}</p>
+        <p className="warp-break-word wrap-anywhere whitespace-pre-wrap">{evidenceText}</p>
       </div>
     </article>
   );

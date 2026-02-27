@@ -8,8 +8,12 @@ This is a multi-package repository with two services:
 
 ```
 qualty/
-├── package.json          # Root script orchestrator
-├── frontend/             # React + Vite + Tailwind (port 5173)
+├── package.json               # Root script orchestrator
+├── docker-compose.yml         # Local dev (Postgres + Valkey)
+├── docker-compose.prod.yml    # Production (backend + frontend + Watchtower)
+├── scripts/                   # Deployment scripts (deploy.sh, deploy-backend.sh, deploy-frontend.sh)
+├── frontend/                  # React + Vite + Tailwind (port 5173)
+│   ├── Dockerfile
 │   ├── package.json
 │   ├── vite.config.ts
 │   ├── tsconfig.json
@@ -17,7 +21,8 @@ qualty/
 │   ├── .prettierrc
 │   ├── index.html
 │   └── src/
-└── backend/              # NestJS API server (port 3000)
+└── backend/                   # NestJS API server (port 3000)
+    ├── Dockerfile
     ├── package.json
     ├── nest-cli.json
     ├── tsconfig.json
@@ -25,9 +30,16 @@ qualty/
     └── src/
         ├── main.ts
         ├── app.module.ts
+        ├── config.ts          # Centralized typed config (reads all env vars)
+        ├── assets/            # Static files copied to dist/ by nest build
+        │   ├── fonts/         # TTF fonts for report image generation (JetBrains Mono, Sora)
+        │   └── images/        # Background images (report_card.png)
         ├── controllers/
         ├── validators/
         ├── services/
+        ├── infrastructure/
+        │   ├── persistence/   # TypeORM entities, repos, migrations
+        │   └── queue/         # BullMQ + Valkey queue infrastructure
         ├── types/
         └── utils/
 ```
@@ -66,7 +78,7 @@ ESLint and Prettier are configured per service. Frontend uses React plugins + br
 ## Environment Variables
 
 Put environment variables in `backend/.env`.
-`backend/.env.local` can be used for local overrides (loaded first by NestJS ConfigModule).
+`backend/.env.local` can be used for local overrides (loaded with `override: true` by `utils/load-env.ts`).
 
 **API keys:**
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
@@ -79,9 +91,10 @@ Put environment variables in `backend/.env`.
 **Database (PostgreSQL):**
 - `DB_HOST` (default: `localhost`)
 - `DB_PORT` (default: `5432`)
-- `DB_USERNAME` / `DB_USER_NAME` (default: `postgres`)
-- `DB_PASSWORD` / `DB_USER_PASSWORD` (default: `postgres`)
-- `DB_NAME` (default: `qualty-dev`)
+- `DB_USER_NAME` — **required**, no default
+- `DB_USER_PASSWORD` — **required**, no default
+- `DB_NAME` (default: `${DB_NAME_PREFIX:-qualty}-dev`)
+- `DB_NAME_PREFIX` (default: `qualty`) — used by docker-compose to construct DB name with environment suffix
 - `DB_LOGGING` (default: `false`, set `true` for SQL logs)
 - `DB_POOL_MAX` (default: `20`)
 - `RUN_DB_MIGRATIONS` (default: `false`, set `true` to auto-run on startup)
@@ -95,9 +108,29 @@ The browser agent stores learnings (cross-claim knowledge) in AWS DynamoDB. Both
 - `AWS_REGION` — AWS region (e.g. `eu-central-1`)
 - `DYNAMODB_LEARNINGS_TABLE` — Table name (default: `qualty-learnings`)
 
-**Browser agent:**
+**Valkey (Redis-compatible queue backend):**
+- `VALKEY_HOST` (default: `localhost`)
+- `VALKEY_PORT` (default: `6379`)
+- `VALKEY_PASSWORD` (optional)
+
+**Queue:**
 - `VERIFY_USE_QUEUE` (default: `false`, set `true` for queue-based verification)
-- `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium)
+- `VERIFY_WORKER_CONCURRENCY` (default: `5`) — BullMQ worker concurrency
+
+**Browser agent:**
+- `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium with slowMo)
+- `HELIUS_RPC_URL` (optional) — Solana RPC endpoint for wallet operations
+- `FUNDER_PRIVATE_KEY` (optional) — Funder wallet private key for on-chain operations
+
+**Langfuse (observability):**
+- `LANGFUSE_SECRET_KEY` (optional)
+- `LANGFUSE_PUBLIC_KEY` (optional)
+- `LANGFUSE_BASE_URL` (default: `http://localhost:3002`)
+- `LANGFUSE_SAMPLE_RATE` (optional) — Tracing sample rate, clamped to [0, 1]
+- `LANGFUSE_ENVIRONMENT` (default: `NODE_ENV` or `development`)
+
+**Twitter agent:**
+- `VERIFY_CLAIM_EXTRACTION_TEMPERATURE` (default: `0`) — LLM temperature for claim extraction, clamped to [0, 1]
 
 ## Architecture
 
@@ -113,6 +146,9 @@ Stage 2: Claim extraction → SocialData + LLM (e.g. Claude Sonnet) → verifica
 Stage 3: Verification     → Browser agent (Playwright + Claude) → claims table (verdict columns)
 ```
 
+**Stages 1+2 run synchronously** via an SSE endpoint that streams progress logs.
+**Stage 3 runs asynchronously** — the SSE result includes a `jobId` for a BullMQ job queued in Valkey. The frontend polls `GET /api/v1/queue/jobs/:jobId` to track progress. When `VERIFY_USE_QUEUE=false`, stage 3 runs inline (no queue).
+
 Cache lookup order:
 1. Full cache (token + claims + all claims verified) → return instantly
 2. Claims cached but not verified → skip to Stage 3
@@ -121,7 +157,9 @@ Cache lookup order:
 
 A `?force=true` query parameter bypasses the cache and runs everything from scratch.
 
-**SSE protocol:** All scan/verification endpoints stream responses as Server-Sent Events. The backend `withSse()` helper (in `utils/sse.ts`) sends events in this format:
+**Best verdicts:** When returning results, the pipeline checks all previous verification runs for the same token. If any historical run returned `verified` for a claim, that verdict is shown instead of the latest run's potentially flaky result. Only `verified` is sticky — `larp` and other statuses always use the latest run. The `allClaimsVerified` check uses the latest run only.
+
+**SSE protocol:** Stages 1+2 stream responses as Server-Sent Events. The backend `withSse()` helper (in `utils/sse.ts`) sends events in this format:
 - `{ type: "log", message: string }` — progress messages displayed to the user during processing
 - `{ type: "result", data: T }` — final payload, sent once at the end
 
@@ -132,26 +170,41 @@ The frontend `sseRequest<T>()` helper (in `api/sse.ts`) parses these events, for
 NestJS with dependency injection. All services are registered as providers in `app.module.ts`. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
 
 - `main.ts` — Nest bootstrap, CORS config, global prefix (`api/v1`), global pipes and filters.
-- `app.module.ts` — Nest wiring for controllers and providers. Uses `ConfigModule.forRoot()` for env loading.
-- `controllers/verification.controller.ts` — `GET /api/v1/verifications/:address?force=true`, calls `VerificationPipelineService` via `withSse()`.
+- `app.module.ts` — Nest wiring for controllers and providers.
+- `config.ts` — Centralized typed config object (`CONFIG`). Imports `load-env.ts`, then reads all env vars once at module load time. Typed interfaces per section (`AppConfig`, `DbConfig`, `ValkeyConfig`, `QueueConfig`, etc.). Services import `CONFIG` instead of reading `process.env` directly. Also exports `requireEnv()` for vars that must be set.
+- `controllers/verification.controller.ts` — `POST /api/v1/verifications/:address?force=true` (SSE, runs stages 1+2 and enqueues stage 3), `GET /api/v1/verifications/:address/status` (JSON, polls verification lifecycle state), `GET /api/v1/verifications/:address/report-image` (PNG report card, rate-limited 10 req/min per IP via `@nestjs/throttler`).
+- `controllers/queue.controller.ts` — `GET /api/v1/queue` (all queue jobs), `GET /api/v1/queue/jobs/:jobId` (single job status).
+- `controllers/health.controller.ts` — `GET /api/v1/health` health check.
+- `controllers/metrics.controller.ts` — `GET /api/v1/metrics` Prometheus metrics.
 - `validators/verification-pipeline.dto.ts` — DTO for the `:address` route param (trim + non-empty).
-- `services/verification-pipeline.service.ts` — Cache-aware pipeline orchestrator. Checks DB at each stage, only runs what's missing. Coordinates TokenService, ClaimService, VerificationService.
+- `services/verification-pipeline.service.ts` — Cache-aware pipeline orchestrator. Checks DB at each stage, only runs what's missing. Enriches results with best historical verdicts. Coordinates TokenService, ClaimService, VerificationService.
 - `services/token.service.ts` — Token persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`.
 - `services/token-metadata.service.ts` — DexScreener + pump.fun fetch logic (external API calls).
-- `services/claim.service.ts` — Claim extraction (`extractClaims()`) and verdict persistence (`saveVerdicts()`).
+- `services/claim.service.ts` — Claim extraction (`extractClaims()`), verdict persistence (`saveVerdicts()`), and best-verdict aggregation (`findBestVerdicts()`).
 - `services/verification.service.ts` — Verification run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support).
+- `services/queue.service.ts` — BullMQ queue operations: enqueue (with deduplication by token address), queue status, single job status.
+- `services/report-image.service.ts` — Server-side PNG report card generator. Builds an SVG from token + verification data, fetches token images server-side (with IPFS gateway fallbacks), and renders to PNG via `@resvg/resvg-js`. Bundled TTF fonts in `assets/fonts/` are loaded by resvg for text rendering.
+- `services/queue-time-estimator.service.ts` — Estimates wait times for queued and active jobs.
+- `services/langfuse-lifecycle.service.ts` — Langfuse observability initialization and graceful shutdown.
 - `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction). Entry: `twitter-agent.service.ts`. Uses Zod validation (`SocialDataRawTwitterProfileSchema`) on SocialData API responses.
-- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`.
+- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, wallet integration, and learning persistence.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
 - `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium.
 - `infrastructure/persistence/` — TypeORM entities, repositories, migrations, and DB config (see Database section below).
+- `infrastructure/queue/queue.module.ts` — NestJS module registering BullMQ queue + Valkey connection.
+- `infrastructure/queue/queue.types.ts` — Queue job data, progress, and response interfaces.
+- `infrastructure/queue/valkey.service.ts` — Valkey (Redis) client lifecycle management.
+- `infrastructure/queue/verification.processor.ts` — BullMQ worker that processes stage 3 verification jobs.
 - `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`.
 - `utils/domain.ts` — Domain classification helper (`runDomainCheck`).
+- `utils/ipfs.ts` — IPFS URL parsing and gateway rewriting (`extractIpfsPath`, `rewriteIpfsUrl`, `IPFS_GATEWAYS`). Used by both `TokenMetadataService` and `ReportImageService`.
+- `utils/parsing.ts` — Typed parsing helpers (`parseInt`, `parseClampedFloat`, `readPositiveIntEnv`, `readBoundedFloatEnv`).
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper for automatic error handling.
 - `utils/global-exception.filter.ts` — Global exception filter for non-SSE routes.
 - `utils/api-validation.pipe.ts` — Global DTO validation + error formatting.
 - `utils/twitter.ts` — Shared twitter URL and handle helpers.
-- `utils/load-env.ts` — Dotenv loading (imported side-effect in `main.ts`).
+- `utils/load-env.ts` — Dotenv loading (imported as side-effect by `config.ts`).
+- `utils/langfuse.ts` — Langfuse client singleton and helper functions.
 
 **Database (`backend/src/infrastructure/persistence/`):**
 
@@ -166,29 +219,53 @@ TypeORM with PostgreSQL. SnakeNamingStrategy converts camelCase properties to sn
 - `repositories/token.repository.ts` — `saveToken()`, `findByAddress()`, `updateTwitterProfile()`.
 - `repositories/verification.repository.ts` — `findLatestByAddress()`, `createForToken()`, `saveVerificationMetadata()`.
 - `repositories/claim.repository.ts` — `updateClaimVerdicts()`.
+- `repositories/claim-verdict.repository.ts` — `findAllForToken()` (used by best-verdict aggregation).
 - `dynamodb.service.ts` — DynamoDB client lifecycle + convenience methods (scan, get, put, delete, update).
 - `repositories/learning.repository.ts` — Browser agent learning CRUD (uses `DynamoDBService`).
 - `migrations/` — TypeORM auto-generated migrations.
 
 **Frontend (`frontend/src/`):**
 
-React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack Query (mutations).
+React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack Query (mutations + queries).
 
 - **Routing:** TanStack Router with file-based route generation. Routes live in `routes/`, auto-generated tree in `routeTree.gen.ts`. The Vite plugin (`@tanstack/router-plugin/vite`) regenerates the route tree on file changes.
   - `routes/__root.tsx` — Root route, renders `RootLayout`
-  - `routes/index.tsx` — Home page, renders `VerificationPage` (unified verification pipeline)
-- **Layouts:** `layouts/RootLayout.tsx` — Shared layout with centered brand name, background spheres (no nav — single page app)
-- **Pages:** `pages/VerificationPage.tsx` — Unified verification page: address input → verification pipeline → results
+  - `routes/index.tsx` — Landing page (conditionally renders `LandingPage` or `ComingSoonPage` based on `constants/site.ts`)
+  - `routes/dashboard/index.tsx` — Dashboard home page
+  - `routes/dashboard/$address.tsx` — Verification details for a token (supports `?force=true` query param via `validateSearch`)
+  - `routes/docs.tsx` — Documentation page
+- **Layouts:** `layouts/RootLayout.tsx` — Shared layout with top nav, footer, background spheres
+- **Pages:**
+  - `pages/LandingPage.tsx` — Marketing landing page with address input CTA
+  - `pages/ComingSoonPage.tsx` — Coming soon placeholder
+  - `pages/DashboardPage.tsx` — Dashboard home: queue section + recent activity
+  - `pages/VerificationDetailsPage.tsx` — Verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling). Includes export dialog that displays a server-generated PNG report card (preloaded before dialog opens), with copy-to-clipboard and blob-based download.
+  - `pages/DocsPage.tsx` — Documentation viewer
 - **Features:** Feature-based organization under `features/`:
-  - `features/verification/` — Verification flow: `hooks/useVerify.ts` (pipeline lifecycle hook — exposes `verify()`, phase, result, error, logs), `components/VerificationForm.tsx` (address input + force re-verify, owns its own form state), `components/VerificationLogPanel.tsx` (unified log panel)
-- **Shared components:** `components/TokenCard.tsx`, `components/TwitterClaims.tsx`, `components/DomainBadge.tsx`, `components/ClaimVerification.tsx`, `components/NoSocialsNotice.tsx`
-- **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts` (`verifyToken()` function), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`). Barrel export from `api/index.ts`.
-- **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
-- **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd)
+  - `features/verification/` — Verification pipeline components and hooks:
+    - `hooks/useExtractAndEnqueue.ts` — Runs stages 1+2 (SSE mutation), returns pipeline result with `jobId`
+    - `hooks/useJobStatus.ts` — Polls a BullMQ job by ID until completion
+    - `hooks/useVerificationStatus.ts` — Polls `GET /verifications/:address/status` for lifecycle state
+    - `components/VerificationForm.tsx` — Address input with force re-verify option
+    - `components/VerificationLogPanel.tsx` — Unified log panel for SSE progress
+    - `components/TokenCard.tsx`, `TwitterClaims.tsx`, `ClaimVerification.tsx`, `DomainBadge.tsx`, `DrainerWarning.tsx`, `NoSocialsNotice.tsx`, `ProcessingNotice.tsx`, `JobStatusCard.tsx`
+  - `features/queue/` — Queue status display:
+    - `hooks/useQueueStatus.ts` — Polls `GET /api/v1/queue` every 5s
+    - `components/QueueJobCard.tsx`, `QueueList.tsx`
+  - `features/dashboard/` — Dashboard page sections:
+    - `components/DashboardQueueSection.tsx`, `DashboardActivityPanel.tsx`, `DashboardResultsPlaceholder.tsx`, `DashboardSurface.tsx`
+  - `features/landing/` — Landing page sections:
+    - `components/CtaBanner.tsx`, `FeatureCard.tsx`, `HowItWorks.tsx`, `LandingAddressInput.tsx`, `ProblemsSolved.tsx`
+  - `features/docs/` — Documentation viewer:
+    - `components/DocsContentArea.tsx`, `DocsSidebar.tsx`
+- **Shared components:** `components/ui/` (shadcn/ui: button, card, input, badge, tooltip, etc.), `components/navigation/` (`SiteTopNav.tsx`, `SiteFooter.tsx`), `components/social/SocialIconLink.tsx`, `components/CopyableAddress.tsx`
+- **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts`, `api/endpoints/queue.ts` (`fetchQueueStatus`, `fetchJobStatus`), `api/endpoints/verification-status.ts` (`fetchVerificationStatus`), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `queue.ts`). Barrel export from `api/index.ts`.
+- **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`), `constants/site.ts` — Feature flags like `COMING_SOON`
+- **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd, formatDuration)
 - **Styles:** `index.css` — Tailwind v4 `@import` + `@theme` with brand colors and animations
 
-**Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. Both run via `concurrently`.
-**Prod setup:** Backend and frontend are independent artifacts. Backend serves API only (no static frontend serving).
+**Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. Both run via `concurrently`. Local services (Postgres, Valkey) run via `docker-compose.yml`.
+**Prod setup:** Both services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Env vars are SCP'd from `backend/.env` to the VPS (note: `backend/.env.local` is local-only and not deployed — used for local Langfuse keys that differ from prod).
 
 ## Code Style
 
@@ -239,8 +316,8 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 
 **Testing conventions:**
 - Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`.
-- Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for `Token`, `TwitterProfile`, `VerificationResult`, `TokenEntity`, `VerificationEntity`, etc.
-- For services with DI, construct manually with `jest.fn()` mocks — no NestJS testing module needed.
+- Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for data objects (`mockToken`, `mockVerificationEntity`, etc.) and service stubs (`createMockTokenService`, `createMockVerificationService`, etc.).
+- For services with DI, construct manually with `jest.fn()` mocks — no NestJS testing module needed. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
 - Entity conversion methods are pure functions — test directly with `Object.assign(new Entity(), { ... })`.
 - Zod schemas validate at external API boundaries (e.g. SocialData responses) — return `null` on validation failure.
 
@@ -260,3 +337,5 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 - Prettier (printWidth: 120) + ESLint configured per service
 - Frontend uses `prettier-plugin-tailwindcss` for class sorting and `prettier-plugin-classnames` for class wrapping
 - Browser agent tools live in `services/browser-agent/tools/` — each tool is a separate file registered in `tools/registry.ts`
+- Report image generation uses `@resvg/resvg-js` (Rust-based SVG→PNG renderer) with bundled TTF fonts (JetBrains Mono + Sora). Static assets in `backend/src/assets/` are copied to `dist/` via `nest-cli.json` `compilerOptions.assets`.
+- Rate limiting uses `@nestjs/throttler` — global defaults in `ThrottlerModule.forRoot()`, enforced only on endpoints that apply `@UseGuards(ThrottlerGuard)` + `@Throttle()` (currently just the report-image endpoint).

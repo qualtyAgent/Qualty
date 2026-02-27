@@ -2,6 +2,7 @@ import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 
+import { CONFIG } from '../../config';
 import { VerificationService } from '../../services/verification.service';
 import { formatDurationMs } from '../../utils/format';
 import { VERIFICATION_QUEUE } from './queue.module';
@@ -18,7 +19,7 @@ import { VerificationJobData, VerificationJobProgress } from './queue.types';
  * poll for per-claim completion status.
  */
 @Processor(VERIFICATION_QUEUE, {
-  concurrency: Number.parseInt(process.env.VERIFY_WORKER_CONCURRENCY ?? '5', 10) || 5,
+  concurrency: CONFIG.queue.workerConcurrency,
 })
 export class VerificationProcessor extends WorkerHost {
   private readonly logger = new Logger(VerificationProcessor.name);

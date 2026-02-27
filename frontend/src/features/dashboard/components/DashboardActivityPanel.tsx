@@ -9,64 +9,16 @@ interface DashboardActivityPanelProps {
   verificationStatus?: VerificationStatus;
   jobStatus?: QueueJobSummary["status"] | null;
   cacheStatus?: CacheStatus;
-  hasTwitter?: boolean;
-  hasWebsite?: boolean;
   hasTriggeredSse?: boolean;
   logs?: string[];
   error?: string | null;
   className?: string;
 }
 
-const parseLogLine = (line: string): string | null => {
-  const text = line.trim();
-  if (!text) return null;
-
-  let match = text.match(/^Fetched (\d+) raw tweets total/i);
-  if (match) return `Fetched ${match[1]} tweets`;
-
-  match = text.match(/^Processing:\s*(\d+) raw tweets → (\d+) unique text tweets/i);
-  if (match) return `Prepared ${match[2]} unique tweets for analysis`;
-
-  match = text.match(/^Search found (\d+) tweets, timeline found (\d+) tweets/i);
-  if (match) return `Tweet sources loaded (${match[1]} search, ${match[2]} timeline)`;
-
-  match = text.match(/^Found (\d+) cached claim\(s\)/i);
-  if (match) return `Using ${match[1]} cached claims`;
-
-  match = text.match(/^Extracted (\d+) claim\(s\)/i);
-  if (match) return `${match[1]} claims extracted`;
-
-  match = text.match(/^Verification queued \((\d+) claims\)/i);
-  if (match) return `Queued for verification (${match[1]} claims)`;
-
-  if (/^Fetching token metadata/i.test(text)) return "Preparing token data";
-  if (/^Token found in cache:/i.test(text)) return "Using cached token data";
-  if (/^Found:/i.test(text)) return "Token data ready";
-  if (/^Fetching @[\w.]+ profile/i.test(text)) return "Checking social sources";
-  if (/^Fetching tweets in /i.test(text)) return "Fetching tweets from X";
-  if (/^Sending tweets to LLM/i.test(text)) return "Sending tweets for analysis";
-  if (/^LLM:\s*\d+ claims/i.test(text)) return "Analysis response received";
-  if (/^No claims extracted/i.test(text)) return "No claims extracted";
-  if (/^Verification already queued/i.test(text)) return "Verification already queued";
-  if (/^All claims already verified \(cached\)/i.test(text)) return "Using cached verification report";
-  if (/^No X\/Twitter linked/i.test(text)) return "No X account linked, claim extraction skipped";
-  if (/^No website to verify claims against/i.test(text)) return "No website found, browser verification skipped";
-
-  return null;
-};
-
-const toLiveUpdates = (logs: string[]): string[] => {
-  const parsed = logs.map(parseLogLine).filter((line): line is string => Boolean(line));
-  const collapsed: string[] = [];
-
-  for (const line of parsed) {
-    if (collapsed[collapsed.length - 1] === line) continue;
-    collapsed.push(line);
-  }
-
-  return collapsed.slice(-40);
-};
-
+/**
+ * Appends a line to the updates array only if it differs from the last entry.
+ * Prevents consecutive duplicate messages (e.g. from overlapping SSE + state).
+ */
 const pushUnique = (updates: string[], line: string): void => {
   if (updates[updates.length - 1] === line) return;
   updates.push(line);
@@ -78,8 +30,6 @@ export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({
   verificationStatus,
   jobStatus,
   cacheStatus,
-  hasTwitter,
-  hasWebsite,
   hasTriggeredSse = false,
   logs = [],
   error,
@@ -91,37 +41,30 @@ export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({
   const isCompleted = verificationStatus === "completed" || jobStatus === "completed";
   const isLive = isExtracting || isQueued || isRunning;
 
-  const tokenResolved = typeof hasTwitter === "boolean" || typeof hasWebsite === "boolean";
-  const noTwitter = tokenResolved && hasTwitter === false;
-  const noWebsite = tokenResolved && hasWebsite === false;
   const verificationAlreadyQueued = verificationStatus === "queued" && !hasTriggeredSse;
   const usingCachedVerificationReport = cacheStatus === "full_cache" && isCompleted;
 
   const liveUpdates = useMemo(() => {
-    const updates = toLiveUpdates(logs);
+    // Backend sends user-friendly messages directly — no parsing needed.
+    // Just deduplicate consecutive identical lines as a safety measure.
+    const updates: string[] = [];
+    for (const line of logs) {
+      const trimmed = line.trim();
+      if (trimmed) pushUnique(updates, trimmed);
+    }
 
-    if (noTwitter) pushUnique(updates, "No X account linked, claim extraction skipped");
-    if (!noTwitter && noWebsite) pushUnique(updates, "No website found, browser verification skipped");
+    // Stage 3 (browser verification) runs as a BullMQ job after the SSE
+    // stream ends, so its status comes from polling — not SSE. These
+    // synthetic messages fill in that gap.
     if (verificationAlreadyQueued) pushUnique(updates, "Verification already queued");
     if (usingCachedVerificationReport) pushUnique(updates, "Using cached verification report");
-
     if (isQueued && !verificationAlreadyQueued) pushUnique(updates, "Queued for verification");
     if (isRunning) pushUnique(updates, "Verification in progress");
     if (isCompleted) pushUnique(updates, "Verification complete");
     if (error) pushUnique(updates, "Verification failed");
 
     return updates;
-  }, [
-    logs,
-    noTwitter,
-    noWebsite,
-    verificationAlreadyQueued,
-    usingCachedVerificationReport,
-    isQueued,
-    isRunning,
-    isCompleted,
-    error,
-  ]);
+  }, [logs, verificationAlreadyQueued, usingCachedVerificationReport, isQueued, isRunning, isCompleted, error]);
 
   const streamRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {

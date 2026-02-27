@@ -9,9 +9,11 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
+import { CONFIG } from '../../config';
+
 /**
  * Manages the DynamoDB client lifecycle and exposes convenience methods
- * for common operations. Table name and credentials are read from env vars.
+ * for common operations. Table name and credentials come from {@link CONFIG.aws}.
  * Crashes the app on startup if DynamoDB is unreachable.
  */
 @Injectable()
@@ -25,23 +27,18 @@ export class DynamoDBService implements OnModuleInit, OnModuleDestroy {
    * Throws on failure — the app won't start if DynamoDB is unreachable.
    */
   async onModuleInit(): Promise<void> {
-    this.tableName = process.env.DYNAMODB_LEARNINGS_TABLE ?? 'qualty-learnings';
+    const { aws } = CONFIG;
+    this.tableName = aws.dynamoLearningsTable;
 
-    // Create the low-level DynamoDB client with explicit credentials.
-    // We read from process.env directly instead of relying on the SDK's
-    // default credential chain, because the shell may have AWS_PROFILE
-    // set to a different account (e.g., a work profile) which would
-    // override our .env credentials.
+    // Create the low-level DynamoDB client with explicit credentials from CONFIG.
+    // We don't rely on the SDK's default credential chain because the shell may
+    // have AWS_PROFILE set to a different account (e.g., a work profile).
     this.client = new DynamoDBClient({
-      region: process.env.AWS_REGION ?? 'eu-central-1',
-      ...(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
-        ? {
-            credentials: {
-              accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-              secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-            },
-          }
-        : {}),
+      region: aws.region,
+      credentials: {
+        accessKeyId: aws.accessKeyId,
+        secretAccessKey: aws.secretAccessKey,
+      },
     });
 
     // Wrap with the Document Client for simplified JSON marshalling.

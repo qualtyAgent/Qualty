@@ -47,8 +47,8 @@ export class VerificationController {
     // Query params come as strings — treat "true" as force rescan
     const forceRescan = force === 'true';
 
-    await withSse<VerificationSseResult>(res, async ({ sendLog, sendResult }) => {
-      const result = await this.pipelineService.run(params.address, forceRescan, sendLog);
+    await withSse<VerificationSseResult>(res, async ({ sendResult }) => {
+      const result = await this.pipelineService.run(params.address, forceRescan);
       sendResult(result);
     });
   }

@@ -4,9 +4,14 @@
  * Small helper functions used across multiple twitter agent files.
  */
 
-import { LogFn } from '../../types/common';
+import { Logger } from '@nestjs/common';
+
+import { SseContext } from '../../utils/sse-context';
 import { MAX_RETRIES, RETRY_BASE_DELAY, RETRYABLE_STATUS_CODES } from './config';
 import { SocialDataTweet } from './types';
+
+/** Module-level NestJS logger — works with custom loggers set via `app.useLogger()`. */
+const logger = new Logger('TwitterAgent');
 
 /**
  * Retry wrapper with exponential backoff.
@@ -43,7 +48,7 @@ export const withRetry = async <T>(fn: () => Promise<T>, label: string): Promise
 
       // Exponential backoff: 500ms, 1000ms, 2000ms
       const delay = RETRY_BASE_DELAY * Math.pow(2, attempt);
-      console.log(`[X] ${label} attempt ${attempt + 1} failed: ${err.message} — retrying in ${delay}ms`);
+      logger.warn(`${label} attempt ${attempt + 1} failed: ${err.message} — retrying in ${delay}ms`);
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
@@ -115,10 +120,9 @@ export const extractHandle = (twitterUrl: string): string | null => {
  * text so repeated timeline/search rows don't add prompt noise.
  *
  * @param raw - Raw tweets from SocialData's search or timeline endpoints.
- * @param log - SSE log callback for progress messages shown to the user.
  * @returns Array of unique tweet text strings, newest first.
  */
-export const processTweets = (raw: SocialDataTweet[], log: LogFn): string[] => {
+export const processTweets = (raw: SocialDataTweet[]): string[] => {
   // Stabilize ordering across runs:
   // 1) newer tweets first by tweet_created_at
   // 2) deterministic fallback by tweet ID when timestamps are missing/equal
@@ -157,12 +161,11 @@ export const processTweets = (raw: SocialDataTweet[], log: LogFn): string[] => {
     texts.push(text);
   }
 
-  log(
-    `Processing: ${raw.length} raw tweets → ${texts.length} unique text tweets ` +
-      `(dropped ${droppedDuplicates} duplicate text entries)`,
+  SseContext.getInstance().sendLog(
+    `Prepared ${texts.length} unique ${texts.length === 1 ? 'tweet' : 'tweets'} for analysis`,
   );
-  console.log(
-    `[X] ${raw.length} raw tweets → ${texts.length} unique texts sent to LLM ` +
+  logger.log(
+    `${raw.length} raw tweets → ${texts.length} unique texts sent to LLM ` +
       `(dropped ${droppedDuplicates} duplicate text entries)`,
   );
 

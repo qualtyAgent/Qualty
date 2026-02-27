@@ -1,5 +1,6 @@
 import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 
+import { CONFIG } from '../../config';
 import { recoverOrphanedWallets, validateFunderWallet } from '../browser-agent/wallet';
 import { closeBrowser } from './browser.runtime';
 
@@ -29,8 +30,8 @@ export class BrowserLifecycleService implements OnModuleInit, OnApplicationShutd
    * - Both set → validate funder wallet, then recover orphans
    */
   async onModuleInit(): Promise<void> {
-    const hasHeliusUrl = !!process.env.HELIUS_RPC_URL;
-    const hasFunderKey = !!process.env.FUNDER_PRIVATE_KEY;
+    const hasHeliusUrl = !!CONFIG.browser.heliusRpcUrl;
+    const hasFunderKey = !!CONFIG.browser.funderPrivateKey;
 
     // Neither env var set — wallet disabled (development mode).
     if (!hasHeliusUrl && !hasFunderKey) {

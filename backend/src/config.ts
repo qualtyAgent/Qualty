@@ -1,0 +1,171 @@
+/**
+ * Centralized, typed application configuration.
+ *
+ * All environment variables are read once at module load time and exposed as
+ * typed properties on the {@link CONFIG} object. Every file that needs config
+ * imports from here instead of reading `process.env` directly.
+ *
+ * **Load order:** This module imports `load-env.ts` as its first side-effect,
+ * which populates `process.env` from `.env` / `.env.local` files before any
+ * reads happen. `.env.local` overrides `.env` (local dev secrets).
+ *
+ * @module
+ */
+
+// Ensure env vars are populated from .env / .env.local before we read anything.
+import './utils/load-env';
+
+import { parseClampedFloat, parseInt, readBoundedFloatEnv } from './utils/parsing';
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+/**
+ * Read a required environment variable or throw immediately.
+ * Use this for vars where the app genuinely cannot function without them.
+ *
+ * @example
+ * const secret = requireEnv('MY_SECRET'); // throws if missing
+ */
+export const requireEnv = (name: string): string => {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing required environment variable: ${name}`);
+
+  return value;
+};
+
+// ── Section interfaces ───────────────────────────────────────────────
+
+export interface AppConfig {
+  port: number;
+  /** Production frontend origin for CORS (e.g. `https://qualty.io`). Localhost is always allowed. */
+  clientDomain: string | undefined;
+}
+
+export interface DbConfig {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  /** Database name — constructed from DB_NAME_PREFIX in local dev if DB_NAME is not set. */
+  database: string;
+  /** Set `true` for SQL query logging. */
+  logging: boolean;
+  migrationsTable: string;
+  runMigrations: boolean;
+  poolMax: number;
+}
+
+export interface AwsConfig {
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  dynamoLearningsTable: string;
+}
+
+export interface ValkeyConfig {
+  host: string;
+  port: number;
+  password: string | undefined;
+}
+
+export interface QueueConfig {
+  /** BullMQ worker concurrency for browser verification jobs. */
+  workerConcurrency: number;
+}
+
+export interface TwitterConfig {
+  /** SocialData.tools API key — if not set, twitter analysis is skipped entirely. */
+  socialDataApiKey: string | undefined;
+  /** LLM temperature for claim extraction (0 = deterministic, clamped to [0, 1]). */
+  claimExtractionTemperature: number;
+}
+
+export interface LangfuseConfig {
+  /** Required to enable tracing — if missing, all tracing is a no-op. */
+  secretKey: string | undefined;
+  /** Required to enable tracing — if missing, all tracing is a no-op. */
+  publicKey: string | undefined;
+  baseUrl: string;
+  /** Parsed and clamped to [0, 1]. `undefined` if not set or invalid. */
+  sampleRate: number | undefined;
+  environment: string;
+  release: string;
+}
+
+export interface BrowserConfig {
+  /** Set `true` for headed Chromium with slowMo (debug mode). */
+  visible: boolean;
+  /** Solana RPC endpoint — required together with funderPrivateKey for wallet infrastructure. */
+  heliusRpcUrl: string | undefined;
+  /** Funder wallet private key — required together with heliusRpcUrl for wallet infrastructure. */
+  funderPrivateKey: string | undefined;
+}
+
+export interface Config {
+  app: AppConfig;
+  db: DbConfig;
+  aws: AwsConfig;
+  valkey: ValkeyConfig;
+  queue: QueueConfig;
+  twitter: TwitterConfig;
+  langfuse: LangfuseConfig;
+  browser: BrowserConfig;
+}
+
+// ── The config object (evaluated once at module load) ────────────────
+
+export const CONFIG: Config = {
+  app: {
+    port: parseInt(process.env.PORT, 3000),
+    clientDomain: process.env.CLIENT_DOMAIN,
+  },
+
+  db: {
+    host: process.env.DB_HOST ?? 'localhost',
+    port: parseInt(process.env.DB_PORT, 5432),
+    username: requireEnv('DB_USER_NAME'),
+    password: requireEnv('DB_USER_PASSWORD'),
+    database: process.env.DB_NAME ?? `${process.env.DB_NAME_PREFIX ?? 'qualty'}-dev`,
+    logging: process.env.DB_LOGGING === 'true',
+    migrationsTable: process.env.DB_MIGRATIONS_TABLE ?? 'migrations',
+    runMigrations: process.env.RUN_DB_MIGRATIONS === 'true',
+    poolMax: parseInt(process.env.DB_POOL_MAX, 20),
+  },
+
+  aws: {
+    region: process.env.AWS_REGION ?? 'eu-central-1',
+    accessKeyId: requireEnv('AWS_ACCESS_KEY_ID'),
+    secretAccessKey: requireEnv('AWS_SECRET_ACCESS_KEY'),
+    dynamoLearningsTable: process.env.DYNAMODB_LEARNINGS_TABLE ?? 'qualty-learnings',
+  },
+
+  valkey: {
+    host: process.env.VALKEY_HOST ?? 'localhost',
+    port: parseInt(process.env.VALKEY_PORT, 6379),
+    password: process.env.VALKEY_PASSWORD || undefined,
+  },
+
+  queue: {
+    workerConcurrency: parseInt(process.env.VERIFY_WORKER_CONCURRENCY, 5) || 5,
+  },
+
+  twitter: {
+    socialDataApiKey: process.env.SOCIALDATA_API_KEY,
+    claimExtractionTemperature: readBoundedFloatEnv('VERIFY_CLAIM_EXTRACTION_TEMPERATURE', 0),
+  },
+
+  langfuse: {
+    secretKey: process.env.LANGFUSE_SECRET_KEY,
+    publicKey: process.env.LANGFUSE_PUBLIC_KEY,
+    baseUrl: process.env.LANGFUSE_BASE_URL || 'http://localhost:3002',
+    sampleRate: parseClampedFloat(process.env.LANGFUSE_SAMPLE_RATE),
+    environment: process.env.LANGFUSE_ENVIRONMENT || process.env.NODE_ENV || 'development',
+    release: process.env.LANGFUSE_RELEASE || process.env.APP_RELEASE || process.env.npm_package_version || 'dev',
+  },
+
+  browser: {
+    visible: process.env.BROWSER_VISIBLE === 'true',
+    heliusRpcUrl: process.env.HELIUS_RPC_URL,
+    funderPrivateKey: process.env.FUNDER_PRIVATE_KEY,
+  },
+};
