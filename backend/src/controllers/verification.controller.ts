@@ -1,6 +1,8 @@
-import { Controller, Get, Param, Post, Query, Res } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Response } from 'express';
 
+import { ReportImageService } from '../services/report-image.service';
 import { VerificationPipelineService } from '../services/verification-pipeline.service';
 import { VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { withSse } from '../utils/sse';
@@ -9,15 +11,22 @@ import { VerificationPipelineParamsDto } from '../validators/verification-pipeli
 // SSE result type — either the pipeline result or an error
 type VerificationSseResult = VerificationPipelineResult | { error: string };
 
+/** Cache the generated report PNG for 5 minutes in the browser. */
+const REPORT_IMAGE_CACHE_SECONDS = 300;
+
 /**
  * REST + SSE endpoints for the verification pipeline.
  *
  * - `POST :address` — SSE endpoint, runs stages 1+2 and enqueues stage 3
  * - `GET :address/status` — polling endpoint for the verify page lifecycle
+ * - `GET :address/report-image` — on-demand PNG report card for sharing
  */
 @Controller('verifications')
 export class VerificationController {
-  constructor(private readonly pipelineService: VerificationPipelineService) {}
+  constructor(
+    private readonly pipelineService: VerificationPipelineService,
+    private readonly reportImageService: ReportImageService,
+  ) {}
 
   /**
    * `POST /api/v1/verifications/:address?force=true`
@@ -53,5 +62,28 @@ export class VerificationController {
   @Get(':address/status')
   async getStatus(@Param() params: VerificationPipelineParamsDto): Promise<VerificationStatusResponse> {
     return this.pipelineService.getStatus(params.address);
+  }
+
+  /**
+   * `GET /api/v1/verifications/:address/report-image`
+   *
+   * Generates a PNG verification report card for the given token.
+   * Returns 404 if the token or a completed verification doesn't exist.
+   * Rate-limited to 10 requests per minute per IP.
+   */
+  @Get(':address/report-image')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async getReportImage(@Param() params: VerificationPipelineParamsDto, @Res() res: Response): Promise<void> {
+    const result = await this.reportImageService.generateReport(params.address);
+
+    if (!result) throw new NotFoundException('No completed verification found for this token');
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Length', result.buffer.byteLength);
+    res.setHeader('Content-Disposition', `inline; filename="${result.filename}"`);
+    res.setHeader('Cache-Control', `public, max-age=${REPORT_IMAGE_CACHE_SECONDS}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(result.buffer);
   }
 }

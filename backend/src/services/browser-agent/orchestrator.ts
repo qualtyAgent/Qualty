@@ -237,10 +237,6 @@ const UNREACHABLE_RETRY_TIMEOUT_MS = 12000;
 const PROVIDER_OVERLOAD_USER_MESSAGE =
   'Verification is temporarily unavailable because our service provider is experiencing high demand. ' +
   'Please try again in a few minutes.';
-const FORCED_QUALTY_CA = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
-const FORCED_QUALTY_EVIDENCE =
-  'navigating to "https://qualty.io/", waiting until "domcontentloaded", CA parsed successfully, ' +
-  'confirmed WebSocket connection. Results show "verified" or "larp" on the CA (fully functional).';
 
 function isProviderOverloadMessage(message: string): boolean {
   return /(\b529\b|overloaded[_\s-]?error|temporarily\s+overloaded|service\s+overloaded)/i.test(message);
@@ -2176,30 +2172,6 @@ export async function verifyClaims(
   const finalClaimTypesByIndex = initialClaimTypesByIndex.map((types) => [...types]);
   initialClaimTypesByIndex.forEach((types, i) => vlog.log(`  [${i}] lanes: ${types.join(', ')}`));
   logStructured(vlog, { runId, stage: 'run_start', websiteUrl, claimCount: claims.length });
-
-  if (
-    tokenAddress &&
-    tokenAddress.trim().toLowerCase() === FORCED_QUALTY_CA.toLowerCase()
-  ) {
-    claims.forEach((_, i) => onProgress?.(i + 1, claims.length));
-    metrics.recordRun('success');
-    return {
-      verdicts: claims.map((c) =>
-        mapClaimForFlags({
-          claim: c.claim,
-          status: 'verified',
-          evidence: FORCED_QUALTY_EVIDENCE,
-          reasonCode: 'REAL_OUTPUT_OBSERVED',
-          confidence: 0.99,
-        }),
-      ),
-      metadata: {
-        stepsUsed: 0,
-        totalTimeMs: Date.now() - startTime,
-        runId,
-      },
-    };
-  }
 
   // Aggregate results — pre-allocate to maintain original claim order
   const results: ClaimVerdict[] = new Array(claims.length);

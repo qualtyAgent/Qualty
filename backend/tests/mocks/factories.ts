@@ -2,6 +2,11 @@ import { ClaimEntity } from '../../src/infrastructure/persistence/entities/claim
 import { ClaimVerdictEntity } from '../../src/infrastructure/persistence/entities/claim-verdict.entity';
 import { TokenEntity } from '../../src/infrastructure/persistence/entities/token.entity';
 import { VerificationEntity } from '../../src/infrastructure/persistence/entities/verification.entity';
+import { ClaimService } from '../../src/services/claim.service';
+import { QueueService } from '../../src/services/queue.service';
+import { TokenMetadataService } from '../../src/services/token-metadata.service';
+import { TokenService } from '../../src/services/token.service';
+import { VerificationService } from '../../src/services/verification.service';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -153,3 +158,51 @@ export const mockVerificationEntity = (
     jobId: opts.jobId ?? null,
   });
 };
+
+// ====================================================================
+// Service mock factories — jest.fn() stubs for DI dependencies.
+// Use these when constructing services manually in tests instead of
+// duplicating mock constructors in each test file.
+// ====================================================================
+
+/** Stub for TokenService — all methods are jest.fn() with no default implementation. */
+export const createMockTokenService = () =>
+  ({
+    findCached: jest.fn<Promise<Token | null>, [string]>(),
+    save: jest.fn<Promise<void>, [Token]>(),
+    getTwitterProfile: jest.fn<Promise<TwitterProfile | null>, [string]>(),
+    updateTwitterProfile: jest.fn<Promise<void>, [string, TwitterProfile]>(),
+  }) as unknown as jest.Mocked<TokenService>;
+
+/** Stub for VerificationService — all methods are jest.fn() with no default implementation. */
+export const createMockVerificationService = () =>
+  ({
+    findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
+    createRun: jest.fn(),
+    setJobId: jest.fn<Promise<void>, [number, string]>(),
+    deleteRun: jest.fn<Promise<void>, [number]>(),
+    saveResults: jest.fn<Promise<void>, [number, string, unknown]>(),
+    verify: jest.fn(),
+  }) as unknown as jest.Mocked<VerificationService>;
+
+/** Stub for TokenMetadataService — all methods are jest.fn() with no default implementation. */
+export const createMockTokenMetadataService = () =>
+  ({
+    fetchToken: jest.fn<Promise<Token | null>, [string]>(),
+  }) as unknown as jest.Mocked<TokenMetadataService>;
+
+/** Stub for ClaimService — findByToken and findBestVerdicts default to empty arrays. */
+export const createMockClaimService = () =>
+  ({
+    extractClaims: jest.fn(),
+    saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
+    saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
+    findByToken: jest.fn().mockResolvedValue([]),
+    findBestVerdicts: jest.fn().mockResolvedValue([]),
+  }) as unknown as jest.Mocked<ClaimService>;
+
+/** Stub for QueueService — enqueueVerification defaults to a fake job result. */
+export const createMockQueueService = () =>
+  ({
+    enqueueVerification: jest.fn().mockResolvedValue({ jobId: 'job-uuid-123', created: true }),
+  }) as unknown as jest.Mocked<QueueService>;

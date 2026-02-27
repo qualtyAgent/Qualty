@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 import { HealthController } from './controllers/health.controller';
 import { MetricsController } from './controllers/metrics.controller';
@@ -13,6 +14,7 @@ import { ClaimService } from './services/claim.service';
 import { LangfuseLifecycleService } from './services/langfuse-lifecycle.service';
 import { QueueService } from './services/queue.service';
 import { QueueTimeEstimatorService } from './services/queue-time-estimator.service';
+import { ReportImageService } from './services/report-image.service';
 import { TokenService } from './services/token.service';
 import { TokenMetadataService } from './services/token-metadata.service';
 import { TwitterAgentService } from './services/twitter-agent/twitter-agent.service';
@@ -27,6 +29,9 @@ import { VerificationPipelineService } from './services/verification-pipeline.se
     }),
     PersistenceModule,
     QueueModule,
+    // Global rate-limit defaults (60 req/min). Only enforced on endpoints
+    // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
   ],
   controllers: [HealthController, MetricsController, QueueController, VerificationController],
   providers: [
@@ -36,6 +41,7 @@ import { VerificationPipelineService } from './services/verification-pipeline.se
     TwitterAgentService,
     VerificationService,
     VerificationPipelineService,
+    ReportImageService,
     QueueService,
     QueueTimeEstimatorService,
     VerificationProcessor,

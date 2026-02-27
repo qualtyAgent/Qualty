@@ -1,10 +1,16 @@
+import { Loader2 } from "lucide-react";
+
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
+import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/utils";
 
 interface ClaimVerificationProps {
   /** Full verification result containing verdicts and run metadata. */
   verification: VerificationResult;
   className?: string;
+  onExport?: () => void;
+  /** When true, the Export button shows a spinner while the report image preloads. */
+  isExportLoading?: boolean;
 }
 
 const STATUS_UI: Record<ClaimStatus, { label: string; classes: string }> = {
@@ -37,9 +43,7 @@ const LONG_ATOM_REGEX = /[A-Za-z0-9+/_=-]{96,}/g;
 
 const shortenLongAtoms = (text: string): string =>
   text.replace(LONG_ATOM_REGEX, (atom) =>
-    atom.length < LONG_ATOM_THRESHOLD
-      ? atom
-      : `${atom.slice(0, LONG_ATOM_HEAD)}...${atom.slice(-LONG_ATOM_TAIL)}`,
+    atom.length < LONG_ATOM_THRESHOLD ? atom : `${atom.slice(0, LONG_ATOM_HEAD)}...${atom.slice(-LONG_ATOM_TAIL)}`,
   );
 
 const extractTransactionId = (text: string): string | null => {
@@ -124,7 +128,10 @@ const isFailurePayload = (text: string): boolean =>
   ).test(text);
 
 const simplifyClaim2SuccessPayload = (text: string): string => {
-  const prefix = text.split("{")[0]?.trim().replace(/\|\s*$/, "");
+  const prefix = text
+    .split("{")[0]
+    ?.trim()
+    .replace(/\|\s*$/, "");
   const httpStatus = extractHttpStatus(text);
   const endpoint = extractEndpoint(text);
   const txId = extractTransactionId(text);
@@ -174,7 +181,7 @@ const VerdictItem: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4
           className={cn(
-            "break-words font-mono text-[12px] leading-snug font-semibold text-white uppercase",
+            "font-mono text-[12px] leading-snug font-semibold break-words text-white uppercase",
             "[overflow-wrap:anywhere]",
           )}
         >
@@ -191,15 +198,19 @@ const VerdictItem: React.FC<{
           "leading-relaxed text-white/66",
         )}
       >
-        <p className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceText}</p>
+        <p className="[overflow-wrap:anywhere] break-words whitespace-pre-wrap">{evidenceText}</p>
       </div>
-
     </article>
   );
 };
 
 /** Verification results panel styled as final report blocks. */
-export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verification, className }) => {
+export const ClaimVerification: React.FC<ClaimVerificationProps> = ({
+  verification,
+  className,
+  onExport,
+  isExportLoading,
+}) => {
   return (
     <section
       className={cn(
@@ -210,10 +221,33 @@ export const ClaimVerification: React.FC<ClaimVerificationProps> = ({ verificati
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="h-2 w-2 rounded-full bg-white/35" />
-          <h3 className="text-[11px] tracking-[0.14em] text-white/64 uppercase">
-            2. Verification Results
-          </h3>
+          <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">2. Verification Results</h3>
         </div>
+        {onExport ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onExport}
+            disabled={isExportLoading}
+            className={cn(
+              "border-brand/45 bg-brand/12 rounded-md border px-2.5 py-1 font-mono",
+              "text-xs tracking-[0.12em] text-purple-200 uppercase",
+              "cursor-pointer transition-all duration-150",
+              "hover:border-brand/60 hover:bg-brand/20 hover:text-purple-100",
+              "disabled:cursor-default disabled:opacity-70",
+            )}
+          >
+            {isExportLoading ? (
+              <span className="flex items-center gap-1.5">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Loading
+              </span>
+            ) : (
+              "Export"
+            )}
+          </Button>
+        ) : null}
       </div>
       <div className="mb-3 border-t border-white/10" />
 
