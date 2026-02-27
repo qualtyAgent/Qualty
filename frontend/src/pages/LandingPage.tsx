@@ -7,11 +7,6 @@ import { LandingAddressInput } from "../features/landing/components/LandingAddre
 import { ProblemsSolved } from "../features/landing/components/ProblemsSolved";
 
 const SCROLL_CUE_HIDE_OFFSET = 24;
-const LANDING_BACKGROUND_STYLE = {
-  backgroundImage: "url('/images/landing-bg.png')",
-  backgroundSize: "100% auto",
-  backgroundPosition: "top center",
-} as const;
 
 /**
  * Product landing page with a split hero:
@@ -44,11 +39,6 @@ export const LandingPage: React.FC = () => {
 
   return (
     <section className="bg-surface-0 relative min-h-screen overflow-x-clip text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-        <div className="bg-surface-0 absolute inset-0" />
-        <div className="absolute inset-0 bg-no-repeat" style={LANDING_BACKGROUND_STYLE} />
-      </div>
-
       <a
         href="#main-content"
         className="sr-only rounded-md border border-white/20 bg-[#111111] px-3 py-2 text-xs text-white focus:not-sr-only
@@ -60,8 +50,8 @@ export const LandingPage: React.FC = () => {
       <div className="relative z-10 flex min-h-screen flex-col">
         <main id="main-content" className="flex-1">
           <header
-            className="relative mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-7xl items-center px-6 pt-28 pb-16
-              md:px-10 md:pt-32 md:pb-20 lg:px-16 lg:pt-36 lg:pb-24"
+            className="relative mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-7xl items-center px-4 pt-28 pb-16
+              sm:px-6 md:px-8 md:pt-32 md:pb-20 lg:pt-36 lg:pb-24"
           >
             <div className="grid w-full items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:gap-12">
               <div>

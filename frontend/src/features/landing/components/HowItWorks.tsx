@@ -13,13 +13,11 @@ interface TerminalLine {
 const CAPABILITIES: Capability[] = [
   {
     title: "Human-Like Navigation",
-    description:
-      "Opens websites, clicks through flows, and walks the product end-to-end in a live, isolated browser.",
+    description: "Opens websites, clicks through flows, and walks the product end-to-end in a live, isolated browser.",
   },
   {
     title: "Tool Access",
-    description:
-      "Connects wallets, signs actions, executes transactions, and analyzes on-chain state in real time.",
+    description: "Connects wallets, signs actions, executes transactions, and analyzes on-chain state in real time.",
   },
   {
     title: "Adaptive Reasoning",
@@ -31,7 +29,7 @@ const CAPABILITIES: Capability[] = [
 const TERMINAL_LINES: TerminalLine[] = [
   { text: "> Initializing browser agent...", tone: "accent" },
   { text: "> Extracting social links: [Twitter, Website]", tone: "normal" },
-  { text: "> Found claim: \"Staking dashboard\"", tone: "normal" },
+  { text: '> Found claim: "Staking dashboard"', tone: "normal" },
   { text: "> Loading project website...", tone: "normal" },
   { text: "> Navigating to staking page...", tone: "normal" },
   { text: "- Parsing DOM structure...", tone: "muted" },
@@ -48,7 +46,7 @@ const LINE_TONE_CLASS: Record<LogTone, string> = {
   danger: "text-red-400",
 };
 
-const SECTION_CLASS = "mx-auto w-full max-w-[1160px] px-6 pt-16 pb-20 md:px-8 md:pt-20 lg:px-12 lg:pt-24 lg:pb-24";
+const SECTION_CLASS = "mx-auto w-full max-w-7xl px-4 pt-16 pb-20 sm:px-6 md:px-8 md:pt-20 lg:pt-24 lg:pb-24";
 
 const HEADING_CLASS = [
   "site-display-font text-[clamp(1.65rem,2.25vw,2.75rem)] leading-[1.08]",
@@ -61,8 +59,7 @@ const SUBHEADING_CLASS =
 const FEATURE_TITLE_CLASS =
   "site-header-font text-[clamp(1rem,1.05vw,1.3rem)] leading-[1.25] font-semibold tracking-[-0.005em] text-white";
 
-const FEATURE_BODY_CLASS =
-  "site-body-font mt-1.5 text-[clamp(0.9rem,0.86vw,1rem)] leading-[1.55] text-white/58";
+const FEATURE_BODY_CLASS = "site-body-font mt-1.5 text-[clamp(0.9rem,0.86vw,1rem)] leading-[1.55] text-white/58";
 
 const TERMINAL_LINE_CLASS = "font-mono text-[clamp(0.78rem,0.78vw,0.95rem)] leading-[1.55]";
 
@@ -78,8 +75,8 @@ export const HowItWorks: React.FC = () => {
       </div>
 
       <div
-        className="mt-10 grid items-start gap-8 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.93fr)]
-          lg:items-center lg:gap-10"
+        className="mt-10 grid items-start gap-8 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.93fr)] lg:items-center
+          lg:gap-10"
       >
         <div className="max-w-[660px]">
           <div className="space-y-6 lg:space-y-7">
@@ -103,9 +100,7 @@ export const HowItWorks: React.FC = () => {
                 <span className="h-3 w-3 rounded-full bg-white/18" />
                 <span className="h-3 w-3 rounded-full bg-white/15" />
               </div>
-              <span className="site-body-font text-[10px] tracking-[0.18em] text-white/45 uppercase">
-                Live runtime
-              </span>
+              <span className="site-body-font text-[10px] tracking-[0.18em] text-white/45 uppercase">Live runtime</span>
             </div>
 
             <div className="space-y-2 px-4 py-4.5 md:px-5 md:py-6 lg:min-h-[332px]">

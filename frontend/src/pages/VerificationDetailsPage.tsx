@@ -11,10 +11,8 @@ import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { API_BASE_URL } from "../constants/api";
 import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
-import { VerificationResultsPanel } from "../features/verification/components/VerificationResultsPanel";
-import { DashboardQueueSection } from "../features/dashboard/components/DashboardQueueSection";
-import { DashboardResultsPlaceholder } from "../features/dashboard/components/DashboardResultsPlaceholder";
 import { DashboardSurface } from "../features/dashboard/components/DashboardSurface";
+import { VerificationResultsPanel } from "../features/verification/components/VerificationResultsPanel";
 import { DrainerWarning } from "../features/verification/components/DrainerWarning";
 import { JobStatusCard } from "../features/verification/components/JobStatusCard";
 import { NoSocialsNotice } from "../features/verification/components/NoSocialsNotice";
@@ -162,7 +160,6 @@ export const VerificationDetailsPage: React.FC = () => {
   const isCompleted = statusData?.status === "completed" || (phase === "completed" && verificationResult !== null);
   const isJobDone = jobData?.status === "completed" || jobData?.status === "failed";
   const showRemoteProcessingNotice = isProcessing && !hasTriggeredSse.current;
-  const shouldShowPlaceholder = !tokenResult && !sseError && !isExtracting;
   const formPhase: VerificationPhase =
     isCompleted || isJobDone || Boolean(sseError)
       ? "completed"
@@ -321,8 +318,6 @@ export const VerificationDetailsPage: React.FC = () => {
   return (
     <section className="flex min-h-screen flex-col">
       <DashboardSurface
-        title="Agent Dashboard"
-        subtitle=""
         inputPanel={
           <VerificationForm
             key={address}
@@ -378,71 +373,66 @@ export const VerificationDetailsPage: React.FC = () => {
 
             {isQueued && !isCompleted && jobId && <JobStatusCard jobId={jobId} job={jobData ?? null} />}
 
-            {shouldShowPlaceholder ? (
-              <DashboardResultsPlaceholder />
-            ) : (
-              <div className="grid gap-4">
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
-                  <div className="h-full min-w-0">{topLeftPanel}</div>
-                  <div className="h-full min-w-0">{topRightPanel}</div>
-                </div>
+            <div className="grid gap-4">
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
+                <div className="h-full min-w-0">{topLeftPanel}</div>
+                <div className="h-full min-w-0">{topRightPanel}</div>
+              </div>
 
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
-                  <DashboardActivityPanel
-                    className="h-full min-w-0"
-                    phase={phase}
-                    verificationStatus={statusData?.status}
-                    jobStatus={jobData?.status ?? null}
-                    cacheStatus={cacheStatus}
-                    hasTriggeredSse={hasTriggeredSse.current}
-                    logs={logs}
-                    error={sseError}
-                  />
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
+                <DashboardActivityPanel
+                  className="h-full min-w-0"
+                  phase={phase}
+                  verificationStatus={statusData?.status}
+                  jobStatus={jobData?.status ?? null}
+                  cacheStatus={cacheStatus}
+                  hasTriggeredSse={hasTriggeredSse.current}
+                  logs={logs}
+                  error={sseError}
+                />
 
-                  <div className="h-full min-w-0">
-                    <div className="flex h-full min-w-0 flex-col gap-3">
-                      {verificationResult?.isDrainer && verificationResult.drainReport && (
-                        <DrainerWarning drainReport={verificationResult.drainReport} />
-                      )}
+                <div className="h-full min-w-0">
+                  <div className="flex h-full min-w-0 flex-col gap-3">
+                    {verificationResult?.isDrainer && verificationResult.drainReport && (
+                      <DrainerWarning drainReport={verificationResult.drainReport} />
+                    )}
 
-                      {showProcessingResultsPlaceholder && (
-                        <SectionPanel title="2. Verification Results" dotColor="purple" hasDivider className="h-full">
-                          <p className="mb-3 text-xs text-white/45">
-                            Verification is in progress. Live execution moved to queue workers.
+                    {showProcessingResultsPlaceholder && (
+                      <SectionPanel title="2. Verification Results" dotColor="purple" hasDivider className="h-full">
+                        <p className="mb-3 text-xs text-white/45">
+                          Verification is in progress. Live execution moved to queue workers.
+                        </p>
+                        <div className="bg-surface-1 rounded-md border border-white/12 p-3">
+                          <p className="text-xs text-white/65">No verification report yet.</p>
+                          <p className="mt-1 text-xs text-white/42">
+                            Results will populate here automatically after queue processing completes.
                           </p>
-                          <div className="bg-surface-1 rounded-md border border-white/12 p-3">
-                            <p className="text-xs text-white/65">No verification report yet.</p>
-                            <p className="mt-1 text-xs text-white/42">
-                              Results will populate here automatically after queue processing completes.
-                            </p>
-                          </div>
-                        </SectionPanel>
-                      )}
+                        </div>
+                      </SectionPanel>
+                    )}
 
-                      {!showProcessingResultsPlaceholder && !showFinalResults && (
-                        <SectionPanel title="2. Verification Results" hasDivider className="h-full">
-                          <div className="bg-surface-1 rounded-md border border-white/12 p-3">
-                            <p className="text-xs text-white/65">No verification report yet.</p>
-                          </div>
-                        </SectionPanel>
-                      )}
+                    {!showProcessingResultsPlaceholder && !showFinalResults && (
+                      <SectionPanel title="2. Verification Results" hasDivider className="h-full">
+                        <div className="bg-surface-1 rounded-md border border-white/12 p-3">
+                          <p className="text-xs text-white/65">No verification report yet.</p>
+                        </div>
+                      </SectionPanel>
+                    )}
 
-                      {showFinalResults && verificationResult && (
-                        <VerificationResultsPanel
-                          verification={verificationResult}
-                          className="h-full"
-                          onExport={canExportReport ? handleExport : undefined}
-                          isExportLoading={isExportLoading}
-                        />
-                      )}
-                    </div>
+                    {showFinalResults && verificationResult && (
+                      <VerificationResultsPanel
+                        verification={verificationResult}
+                        className="h-full"
+                        onExport={canExportReport ? handleExport : undefined}
+                        isExportLoading={isExportLoading}
+                      />
+                    )}
                   </div>
                 </div>
               </div>
-            )}
+            </div>
           </div>
         }
-        queuePanel={<DashboardQueueSection />}
       />
 
       {/* Export preview dialog — shows the server-generated report PNG with copy/download actions */}

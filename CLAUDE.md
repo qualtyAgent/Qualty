@@ -251,7 +251,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `features/queue/` — Queue status display:
     - `hooks/useQueueStatus.ts` — Polls `GET /api/v1/queue` every 5s
   - `features/dashboard/` — Dashboard page sections:
-    - `components/DashboardQueueSection.tsx`, `DashboardActivityPanel.tsx`, `DashboardResultsPlaceholder.tsx`, `DashboardSurface.tsx`
+    - `components/DashboardQueueSection.tsx`, `DashboardActivityPanel.tsx`, `DashboardSurface.tsx`
   - `features/landing/` — Landing page sections:
     - `components/CtaBanner.tsx`, `HowItWorks.tsx`, `LandingAddressInput.tsx`, `ProblemsSolved.tsx`
   - `features/docs/` — Documentation viewer:
