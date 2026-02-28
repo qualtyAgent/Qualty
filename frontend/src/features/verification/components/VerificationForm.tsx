@@ -7,16 +7,17 @@ import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 
 import type { VerificationPhase } from "../types";
+import { useVerificationStore } from "../store";
 
 interface VerificationFormProps {
-  /** Current pipeline phase — controls button label and disabled state. */
-  phase: VerificationPhase;
-  /** `true` while the SSE stream is in progress. */
-  loading: boolean;
-  /** Called on submit with the entered address and force-rescan flag. */
-  onVerify: (address: string, force: boolean) => void;
-  /** Pre-filled address from URL search params (e.g. when redirected from the landing page). */
+  /** Pre-filled address from URL params (e.g. when navigating from the landing page). */
   initialAddress?: string;
+  /**
+   * Optional verify handler — takes priority over the store's `handleVerify`.
+   * Used on pages without a verification lifecycle (e.g. `/dashboard` home)
+   * where the form just navigates to `/dashboard/:address`.
+   */
+  onVerify?: (address: string, force: boolean) => void;
 }
 
 /** HTML `id` for the token address input — used by both `<label>` and `<Input>`. */
@@ -33,19 +34,35 @@ const BUTTON_LABELS: Record<VerificationPhase, string> = {
 /**
  * Token CA input form with force-rescan toggle.
  *
- * Owns its own form state (address, forceRescan) and calls
- * {@link onVerify} when the user submits. Accepts an optional
- * `initialAddress` to pre-fill the input from URL search params.
+ * Reads pipeline phase, loading state, and the verify action directly
+ * from the Zustand verification store. Only accepts `initialAddress`
+ * as a prop since it comes from URL params, not the lifecycle.
  */
-export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loading, onVerify, initialAddress }) => {
-  // Form owns its own input state — the parent hook only cares about pipeline lifecycle
+export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddress, onVerify }) => {
+  // Lifecycle state from the Zustand store
+  const formPhase = useVerificationStore((s) => s.formPhase);
+  const extractionLoading = useVerificationStore((s) => s.extractionLoading);
+  const storeVerify = useVerificationStore((s) => s.handleVerify);
+
+  // Pages with a lifecycle hook (e.g. /dashboard/:address) rely on the store's handler.
+  // Pages without one (e.g. /dashboard home) pass their own onVerify prop.
+  const handleVerify = onVerify ?? storeVerify;
+
+  // Form owns its own input state — the store only cares about pipeline lifecycle
   const [address, setAddress] = useState(initialAddress ?? "");
   const [forceRescan, setForceRescan] = useState(false);
 
-  // On submit, pass the current form values up to the pipeline hook
+  // The store's formPhase only applies to the token currently being verified.
+  // If the user typed a different address (or there's no initialAddress, e.g. on /dashboard),
+  // ignore the store phase and treat it as idle — this is a fresh verification.
+  const isSameAddress = address.trim() === (initialAddress ?? "");
+  const effectivePhase: VerificationPhase = isSameAddress ? formPhase : "idle";
+  const alreadyVerified = effectivePhase === "completed" && !forceRescan;
+
+  // On submit, pass the current form values to the lifecycle action in the store
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    onVerify(address, forceRescan);
+    handleVerify(address, forceRescan);
   };
 
   return (
@@ -76,14 +93,14 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
 
         <Button
           type="submit"
-          disabled={loading || address.trim().length === 0}
-          className="site-header-font h-12 w-full min-w-43 cursor-pointer rounded-md border border-white/22 bg-white/3
-            px-6 text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
+          disabled={extractionLoading || address.trim().length === 0 || alreadyVerified}
+          className="site-header-font h-12 w-full cursor-pointer rounded-md border border-white/22 bg-white/3 px-6
+            text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
             hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2
             focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:border-white/15 disabled:bg-white/2
-            disabled:text-white/35 disabled:hover:bg-white/2 disabled:hover:text-white/35 md:w-auto"
+            disabled:text-white/35 disabled:hover:bg-white/2 disabled:hover:text-white/35 md:w-48"
         >
-          {BUTTON_LABELS[phase]} Token
+          {alreadyVerified ? "Already Verified" : `${BUTTON_LABELS[effectivePhase]} Token`}
         </Button>
       </form>
 
@@ -93,7 +110,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ phase, loadi
           id="force-rescan"
           checked={forceRescan}
           onCheckedChange={(checked) => setForceRescan(checked === true)}
-          disabled={loading}
+          disabled={extractionLoading}
           className="bg-surface-0 size-4 rounded-[3px] border-white/12 data-[state=checked]:border-white/22
             data-[state=checked]:bg-white/15"
         />

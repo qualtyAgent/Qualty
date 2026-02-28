@@ -32,9 +32,6 @@ import {
   type SolanaRpcApiMainnet,
   type SolanaRpcSubscriptionsApi,
 } from '@solana/kit';
-// Import the performance timer for measuring confirmation duration.
-// performance.now() is monotonic and sub-millisecond — ideal for timing.
-import { performance } from 'perf_hooks';
 
 // Import config helpers that read the Helius endpoint URLs from env vars.
 // getHeliusRpcUrl() reads HELIUS_RPC_URL, getHeliusWssUrl() derives the WSS version.

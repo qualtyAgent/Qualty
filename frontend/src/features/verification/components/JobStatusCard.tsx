@@ -1,23 +1,23 @@
-import { Link } from "@tanstack/react-router";
-
-import type { QueueJobSummary } from "../../../api/types";
 import { formatDuration } from "../../../utils/string";
-
-interface JobStatusCardProps {
-  /** BullMQ job ID. */
-  jobId: string;
-  /** Live job data from polling (null while first fetch is loading). */
-  job: QueueJobSummary | null;
-}
+import { useVerificationStore } from "../store";
 
 /**
  * Job status card — shows queue position or verification progress.
  *
- * Displayed on the `/dashboard/:address` page while stage 3 (browser
- * verification) is queued or actively running. Styled as a single
- * card with a status badge, progress info, and a link to the queue section.
+ * Reads `jobId`, `jobData`, `isQueued`, and `isCompleted` directly from the
+ * Zustand verification store and renders itself only when stage 3 is queued
+ * or actively running. Returns `null` otherwise — no conditional rendering
+ * needed in the parent.
  */
-export const JobStatusCard: React.FC<JobStatusCardProps> = ({ jobId, job }) => {
+export const JobStatusCard: React.FC = () => {
+  const jobId = useVerificationStore((s) => s.jobId);
+  const job = useVerificationStore((s) => s.jobData);
+  const isQueued = useVerificationStore((s) => s.isQueued);
+  const isCompleted = useVerificationStore((s) => s.isCompleted);
+
+  // Only visible while stage 3 is queued/active and not yet completed
+  if (!isQueued || isCompleted || !jobId) return null;
+
   // Derive display values from job data
   const isActive = job?.status === "active";
   const isWaiting = !job || job.status === "waiting";
@@ -59,14 +59,13 @@ export const JobStatusCard: React.FC<JobStatusCardProps> = ({ jobId, job }) => {
           </div>
         </div>
 
-        {/* Link to dashboard queue section */}
-        <Link
-          to="/dashboard"
-          hash="dashboard-queue"
+        {/* Scroll to the queue section on the current page */}
+        <a
+          href="#dashboard-queue"
           className="font-mono text-xs text-purple-200/80 transition-colors hover:text-purple-200"
         >
           Moved to Queue &rarr;
-        </Link>
+        </a>
       </div>
 
       {/* Progress bar — only shown when actively processing */}

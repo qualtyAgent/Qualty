@@ -162,8 +162,7 @@ const truncateText = (value: string, max: number): string => {
  *
  * @example sanitizeFilenameSymbol("$TEST/123") // "test-123"
  */
-const sanitizeFilenameSymbol = (value: string | undefined): string => {
-  if (!value) return '';
+const sanitizeFilenameSymbol = (value: string): string => {
   return value
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-')
@@ -171,7 +170,7 @@ const sanitizeFilenameSymbol = (value: string | undefined): string => {
 };
 
 /** Build download filename from a token symbol. */
-const buildFileName = (symbol: string | undefined): string => {
+const buildFileName = (symbol: string): string => {
   const safe = sanitizeFilenameSymbol(symbol);
   return safe ? `qualty-report-${safe}.png` : 'qualty-report-token.png';
 };
@@ -198,13 +197,14 @@ const tokenSymbolForDisplay = (token: Token): { symbol: string; display: string;
 
 /** Convert verification verdicts into display rows (max 3). */
 const toRows = (verification: VerificationResult): ExportRow[] => {
-  const verdicts = verification.verdicts ?? [];
-  if (verdicts.length === 0) {
+  // verdicts is always an array (required field in VerificationResult)
+  if (verification.verdicts.length === 0) {
     return [{ claim: 'NO CLAIMS AVAILABLE', status: STATUS_STYLE.inconclusive }];
   }
-  return verdicts.slice(0, MAX_ROWS).map((verdict, index) => ({
+  return verification.verdicts.slice(0, MAX_ROWS).map((verdict, index) => ({
     claim: `UTILITY ${index + 1}`,
-    status: STATUS_STYLE[verdict.status] ?? STATUS_STYLE.inconclusive,
+    // STATUS_STYLE is Record<ClaimStatus, StatusStyle> — every status is always mapped
+    status: STATUS_STYLE[verdict.status],
   }));
 };
 
@@ -217,8 +217,8 @@ const statusPillWidth = (label: string): number => Math.max(170, label.length * 
  * is a reliable approximation without needing a Canvas/font metrics engine.
  */
 const measureClaimWidth = (claim: string, fontSize: number, letterSpacing: number): number => {
-  const text = claim || ' ';
-  return text.length * fontSize * 0.62 + Math.max(0, text.length - 1) * letterSpacing;
+  // claim is always non-empty (toRows produces 'UTILITY N' or 'NO CLAIMS AVAILABLE')
+  return claim.length * fontSize * 0.62 + Math.max(0, claim.length - 1) * letterSpacing;
 };
 
 /**
@@ -528,7 +528,7 @@ export class ReportImageService {
     // 5. Prepare display data
     const tokenInfo = tokenSymbolForDisplay(token);
     const rows = toRows(verificationResult);
-    const totalClaims = verificationResult.verdicts?.length ?? 0;
+    const totalClaims = verificationResult.verdicts.length;
     const overflowNote = totalClaims > MAX_ROWS ? `SHOWING ${MAX_ROWS} OF ${totalClaims}` : null;
 
     // 6. Build SVG string from the template
@@ -589,9 +589,8 @@ export class ReportImageService {
 
     // Verify all font files exist at startup to fail fast with a clear error
     for (const fontPath of paths) {
-      if (!fs.existsSync(fontPath)) {
-        throw new Error(`Missing font file: ${fontPath}`);
-      }
+      /* v8 ignore next 3 -- deployment safety check, fonts always exist at runtime */
+      if (!fs.existsSync(fontPath)) throw new Error(`Missing font file: ${fontPath}`);
     }
 
     this.logger.log(`Loaded ${paths.length} font files from ${fontsDir}`);
@@ -604,11 +603,12 @@ export class ReportImageService {
    */
   private loadBackgroundDataUrl(): string {
     const imgPath = path.join(__dirname, '..', 'assets', 'images', 'report_card.png');
-    if (!fs.existsSync(imgPath)) {
-      throw new Error(`Missing background image: ${imgPath}`);
-    }
+    /* v8 ignore next 3 -- deployment safety check, background always exists at runtime */
+    if (!fs.existsSync(imgPath)) throw new Error(`Missing background image: ${imgPath}`);
+
     const buffer = fs.readFileSync(imgPath);
     this.logger.log(`Loaded background image (${(buffer.byteLength / 1024).toFixed(0)} KB) from ${imgPath}`);
+
     return `data:image/png;base64,${buffer.toString('base64')}`;
   }
 
@@ -654,8 +654,10 @@ export class ReportImageService {
       const buffer = Buffer.from(await res.arrayBuffer());
       if (buffer.byteLength === 0) return null;
 
-      // Use the actual content type (e.g. "image/png", "image/jpeg")
-      const mimeType = contentType.split(';')[0]?.trim() || 'image/png';
+      // Extract the MIME type before any parameters (e.g. "image/png; charset=utf-8" → "image/png").
+      // split(';') always returns at least one element, and we already verified contentType
+      // starts with 'image/' above, so the first segment is always a valid MIME type.
+      const mimeType = contentType.split(';')[0].trim();
       return `data:${mimeType};base64,${buffer.toString('base64')}`;
     } catch {
       return null;

@@ -9,9 +9,6 @@ import Anthropic from '@anthropic-ai/sdk';
 // Base58 decoder: converts raw key bytes to a base58 string for the recovery file.
 // getBase58Decoder().decode(bytes) -> base58 string (opposite of getBase58Encoder().encode).
 import { getBase58Decoder } from '@solana/kit';
-// performance.now() from perf_hooks — used to capture stage durations into
-// the stageTimes accumulator for the pipeline_summary log line.
-import { performance } from 'perf_hooks';
 import { BrowserContext, Page } from 'playwright';
 
 import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';

@@ -51,7 +51,9 @@ export const DashboardSurface: React.FC<DashboardSurfaceProps> = ({ inputPanel, 
       <section id="dashboard-queue" className="bg-surface-1 rounded-lg border border-white/12 p-4 md:p-5">
         <div className="mb-3">
           <h2 className="text-xs tracking-[0.14em] text-white/64 uppercase">Recent Verifications</h2>
-          <p className="mt-1 text-xs text-white/50">Queue-backed jobs with live progress and completion history.</p>
+          <p className="mt-1 text-xs text-white/50">
+            Active jobs and recently completed verifications from the past 24 hours.
+          </p>
         </div>
         <Separator className="mb-3 bg-white/10" />
         <DashboardQueueSection />

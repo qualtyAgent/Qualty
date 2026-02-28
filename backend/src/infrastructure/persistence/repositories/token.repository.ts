@@ -33,7 +33,7 @@ export class TokenRepository {
         liquidity: token.liquidity,
         dexUrl: token.dexUrl || null,
         telegram: token.telegram || null,
-        websites: token.websites?.length ? token.websites : null,
+        websites: token.websites.length > 0 ? token.websites : null,
         website: token.website || null,
 
         // Twitter URL (from DexScreener socials)

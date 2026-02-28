@@ -119,7 +119,8 @@ export class VerificationPipelineService {
         domainCheckResult,
         twitterResult,
         claims,
-        verificationResult: await this.enrichWithBestVerdicts(latestVerification.toVerificationResult(), address),
+        // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
+        verificationResult: await this.enrichWithBestVerdicts(latestVerification.toVerificationResult()!, address),
         cacheStatus: 'full_cache',
       };
     }
@@ -146,13 +147,11 @@ export class VerificationPipelineService {
    * Swaps the verdicts in a {@link VerificationResult} with the best historical
    * verdicts for the token. If any previous run returned `verified` for a claim,
    * that verdict is used instead of the latest run's potentially flaky result.
+   *
+   * Only called when `allClaimsVerified` is true, so `result` is always non-null
+   * (toVerificationResult() returns non-null for completed verifications).
    */
-  private async enrichWithBestVerdicts(
-    result: VerificationResult | null,
-    address: string,
-  ): Promise<VerificationResult | null> {
-    if (!result) return null;
-
+  private async enrichWithBestVerdicts(result: VerificationResult, address: string): Promise<VerificationResult> {
     const bestVerdicts = await this.claimService.findBestVerdicts(address);
     if (bestVerdicts.length > 0) {
       return { ...result, verdicts: bestVerdicts };
@@ -267,7 +266,8 @@ export class VerificationPipelineService {
           domainCheckResult,
           twitterResult,
           claims,
-          verificationResult: await this.enrichWithBestVerdicts(existingVerification.toVerificationResult(), address),
+          // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
+          verificationResult: await this.enrichWithBestVerdicts(existingVerification.toVerificationResult()!, address),
           cacheStatus: 'full_cache',
         };
       }

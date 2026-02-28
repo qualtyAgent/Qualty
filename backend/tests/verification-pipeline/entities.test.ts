@@ -161,6 +161,52 @@ describe('ClaimVerdictEntity.toClaimVerdict()', () => {
     // The verdict's `claim` field in the output comes from the ClaimEntity relation
     expect(verdict.toClaimVerdict()!.claim).toBe('Staking rewards');
   });
+
+  test('returns null when claim relation is not loaded', () => {
+    // Simulate an entity where the claim relation wasn't eagerly loaded.
+    // Use a type cast because TypeORM hydrates entities with undefined relations,
+    // but the TypeScript type requires ClaimEntity.
+    const verdict = new ClaimVerdictEntity();
+    (verdict as any).status = 'verified';
+
+    expect(verdict.toClaimVerdict()).toBeNull();
+  });
+});
+
+// ====================================================================
+// ClaimVerdictEntity constructor
+// ====================================================================
+
+describe('ClaimVerdictEntity constructor', () => {
+  test('sets all fields from verdict + claimEntity + verificationId', () => {
+    const claim = new ClaimEntity(0, 'Token swap', 'Pass if swap works');
+    const verdict = { claim: 'Token swap', status: 'verified' as const, evidence: 'It worked', confidence: 0.9 };
+
+    const entity = new ClaimVerdictEntity(verdict, claim, 42);
+
+    expect(entity.status).toBe('verified');
+    expect(entity.evidence).toBe('It worked');
+    expect(entity.confidence).toBe(0.9);
+    expect(entity.claim).toBe(claim);
+    expect(entity.verification.id).toBe(42);
+  });
+
+  test('maps undefined verdict fields to null', () => {
+    const claim = new ClaimEntity(0, 'Test', 'Condition');
+    const verdict = { claim: 'Test', status: 'larp' as const };
+
+    const entity = new ClaimVerdictEntity(verdict, claim, 1);
+
+    expect(entity.evidence).toBeNull();
+    expect(entity.reasonCode).toBeNull();
+    expect(entity.confidence).toBeNull();
+  });
+
+  test('returns early when any argument is missing', () => {
+    // TypeORM calls new ClaimVerdictEntity() with no args during hydration
+    const entity = new ClaimVerdictEntity();
+    expect(entity.status).toBeUndefined();
+  });
 });
 
 // ====================================================================
@@ -248,5 +294,28 @@ describe('VerificationEntity.toVerificationResult()', () => {
       reasonCode: 'NEGATIVE_PROOF',
       confidence: 0.85,
     });
+  });
+
+  test('filters out null verdicts from claims with missing relations', () => {
+    // Create a verdict entity with no claim relation (toClaimVerdict returns null).
+    // Use a bare instance — the claim field remains undefined (not loaded).
+    const brokenVerdict = new ClaimVerdictEntity();
+    (brokenVerdict as any).status = 'verified';
+
+    const goodClaim = new ClaimEntity(0, 'Good claim', 'Condition');
+    const goodVerdict = mockClaimVerdictEntity(goodClaim, { status: 'verified', evidence: 'Works' });
+
+    const metadata = { stepsUsed: 5, totalTimeMs: 3000, runId: 'run-filter', apiCost: 0.01, llmCalls: 3 };
+
+    const entity = mockVerificationEntity({
+      metadata,
+      claimVerdicts: [brokenVerdict, goodVerdict],
+    });
+
+    const result = entity.toVerificationResult()!;
+
+    // The broken verdict (null) should be filtered out
+    expect(result.verdicts).toHaveLength(1);
+    expect(result.verdicts[0].claim).toBe('Good claim');
   });
 });
