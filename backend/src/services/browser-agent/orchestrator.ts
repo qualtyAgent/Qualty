@@ -14,6 +14,7 @@ import { getBase58Decoder } from '@solana/kit';
 import { performance } from 'perf_hooks';
 import { BrowserContext, Page } from 'playwright';
 
+import { getMetricsRegistry } from '../../infrastructure/metrics/metrics-registry';
 import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';
 import { ProgressFn } from '../../types/common';
 import { getLangfuse } from '../../utils/langfuse';
@@ -57,8 +58,7 @@ import { applyRuntimeLaneCorrection } from './laneCorrection';
 import { findRelevantLearnings } from './learnings';
 // LLM scheduler — all API calls go through this for rate limiting
 import { createScheduler, LLMScheduler } from './llmScheduler';
-import { ClaimLogger, VerifyLogger, VLog } from './logger';
-import { getBrowserAgentMetrics, logStructured } from './metrics';
+import { ClaimLogger, logStructured, VerifyLogger, VLog } from './logger';
 // Pool for running claim pipelines concurrently
 import { PoolResult, runClaimPool } from './pool';
 import { evaluatePreconditions } from './preconditionEngine';
@@ -1290,7 +1290,7 @@ Continue your investigation following this guidance.`,
       if (lockedAtGate) return lockedAtGate;
 
       if (evidence.length === 0) {
-        getBrowserAgentMetrics().incZeroEvidenceJudge();
+        getMetricsRegistry().incZeroEvidenceJudge();
       }
 
       // Preconditions can become clearer after deterministic fallback artifacts.
@@ -1565,7 +1565,7 @@ Gather additional evidence addressing this feedback.`,
 
             const hasMeaningfulDelta = hasMediumOrStrongEvidenceDelta(evidenceBeforeRetry, evidence);
             if (!hasMeaningfulDelta) {
-              getBrowserAgentMetrics().incRetryNoNewEvidence();
+              getMetricsRegistry().incRetryNoNewEvidence();
               if (hasStrongNegativeProof(evidence) && !hasStrongPositiveProof(evidence)) {
                 forcedStatus = 'larp';
                 reasonCode = 'NEGATIVE_PROOF';
@@ -2154,7 +2154,7 @@ export async function verifyClaims(
   const runId = randomId();
   const vlog = new VerifyLogger(websiteUrl, runId);
 
-  const metrics = getBrowserAgentMetrics();
+  const metrics = getMetricsRegistry();
   const costGovernor = new CostGovernor();
 
   // Track how many claims have finished so onProgress reports cumulative count.

@@ -1,21 +1,64 @@
+# ============================================
+# prometheus.yml — Scrape configuration
+# ============================================
+# Prometheus pulls metrics from these targets every 15 seconds.
+#
+# The backend uses Docker service discovery (docker_sd_configs) instead of
+# static targets. This means Prometheus automatically finds backend containers
+# with `prometheus.scrape=true` labels — no config changes needed when scaling
+# to multiple replicas.
+#
+# postgres-exporter and Prometheus itself stay as static targets because
+# they're always at known, fixed addresses.
+
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
 scrape_configs:
+  # ---- Backend (auto-discovered via Docker labels) ----
+  # Prometheus queries the Docker socket to find containers with
+  # prometheus.scrape=true, then reads prometheus.port and prometheus.path
+  # labels to know where to scrape. Each container gets an `instance` label
+  # derived from its name (e.g. "qualty-backend", "qualty-backend-2").
   - job_name: qualty-backend
-    metrics_path: /api/v1/metrics
-    static_configs:
-      - targets: ["backend:3000"]
-        labels:
-          environment: production
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 30s
+        filters:
+          - name: label
+            values: ["prometheus.scrape=true"]
+    relabel_configs:
+      # Build the scrape address from the container's network IP + port label.
+      # __meta_docker_network_ip is the container's IP on the Docker network,
+      # prometheus.port is set in docker-compose.prod.yml labels.
+      - source_labels:
+          [
+            __meta_docker_network_ip,
+            __meta_docker_container_label_prometheus_port,
+          ]
+        separator: ":"
+        target_label: __address__
+      # Use the prometheus.path label as the metrics endpoint path
+      - source_labels: [__meta_docker_container_label_prometheus_path]
+        target_label: __metrics_path__
+      # Set a human-readable instance label from the container name
+      # (Docker prefixes names with '/', so strip the leading slash)
+      - source_labels: [__meta_docker_container_name]
+        regex: "/?(.+)"
+        target_label: instance
+      # Tag all backend metrics with environment=production
+      - target_label: environment
+        replacement: production
 
+  # ---- PostgreSQL metrics (via postgres-exporter) ----
   - job_name: qualty-postgres
     static_configs:
       - targets: ["postgres-exporter:9187"]
         labels:
           environment: production
 
+  # ---- Prometheus self-monitoring ----
   - job_name: prometheus
     static_configs:
       - targets: ["prometheus:9090"]

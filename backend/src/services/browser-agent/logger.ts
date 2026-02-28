@@ -198,3 +198,16 @@ export class ClaimLogger implements VLog {
     this.parent.flush();
   }
 }
+
+// ============================================
+// logStructured — Emit a JSON-formatted log line via the run logger
+// ============================================
+// Used by the orchestrator to emit machine-readable events (e.g. run_end)
+// that can be parsed by log aggregators alongside human-readable logs.
+//
+// @example
+//   logStructured(vlog, { runId: 'abc', stage: 'run_end', totalMs: 12345 });
+//   // → [12.3s] [JSON] {"runId":"abc","stage":"run_end","totalMs":12345}
+export const logStructured = (vlog: VLog, event: Record<string, unknown>): void => {
+  vlog.log(`[JSON] ${JSON.stringify(event)}`);
+};
