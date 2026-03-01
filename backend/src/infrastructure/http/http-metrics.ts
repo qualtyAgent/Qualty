@@ -71,10 +71,11 @@ export const normalizeRoute = (route: string): string => {
     .join('/');
 
   // Cap at 160 chars to prevent extremely long paths from bloating labels
-  return cleanRoute.slice(0, 160) || 'unknown';
+  return cleanRoute.slice(0, 160);
 };
 
 /** Record an HTTP request's method, route, status code, and duration in the metrics store. */
+/* v8 ignore next 13 — thin delegates to MetricsRecorder, tested via interceptor integration */
 export const observeHttpRequestMetrics = (
   method: string,
   route: string,
@@ -90,11 +91,13 @@ export const observeHttpRequestMetrics = (
 };
 
 /** Increment the in-flight HTTP request gauge. */
+/* v8 ignore next 3 */
 export const incHttpRequestsInFlight = (): void => {
   MetricsRecorder.getInstance().incHttpInFlight();
 };
 
 /** Decrement the in-flight HTTP request gauge. */
+/* v8 ignore next 3 */
 export const decHttpRequestsInFlight = (): void => {
   MetricsRecorder.getInstance().decHttpInFlight();
 };

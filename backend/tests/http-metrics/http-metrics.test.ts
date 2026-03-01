@@ -31,15 +31,11 @@ describe('normalizeRoute', () => {
   // ---- UUIDs (BullMQ job IDs from randomUUID()) ----
 
   test('replaces UUID v4 in queue jobs path', () => {
-    expect(normalizeRoute('/api/v1/queue/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890')).toBe(
-      '/api/v1/queue/jobs/:id',
-    );
+    expect(normalizeRoute('/api/v1/queue/jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890')).toBe('/api/v1/queue/jobs/:id');
   });
 
   test('replaces uppercase UUID', () => {
-    expect(normalizeRoute('/api/v1/queue/jobs/A1B2C3D4-E5F6-7890-ABCD-EF1234567890')).toBe(
-      '/api/v1/queue/jobs/:id',
-    );
+    expect(normalizeRoute('/api/v1/queue/jobs/A1B2C3D4-E5F6-7890-ABCD-EF1234567890')).toBe('/api/v1/queue/jobs/:id');
   });
 
   // ---- Static routes (should NOT be modified) ----
