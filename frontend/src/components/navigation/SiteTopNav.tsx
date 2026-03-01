@@ -1,4 +1,4 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useMatchRoute } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -21,14 +21,15 @@ const dashboardBtnBase =
   "focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-black sm:px-5 sm:text-[11px]";
 
 const mobileMenuItemClass =
-  "site-header-font rounded-md border border-white/12 px-3 py-2 text-left text-[11px] tracking-[0.14em] " +
-  "text-white/78 uppercase transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none " +
+  "site-header-font rounded-md px-1 py-2 text-left text-sm tracking-[0.14em] " +
+  "text-white/72 uppercase transition-colors duration-200 hover:text-white focus-visible:outline-none " +
   "focus-visible:ring-2 focus-visible:ring-purple-300/60";
 
 /** Fixed top navigation bar with logo, section links, social icons, and CTA button. */
 export const SiteTopNav: React.FC = () => {
   const location = useLocation();
-  const isDocsRoute = location.pathname.startsWith("/docs");
+  const matchRoute = useMatchRoute();
+  const isDocsRoute = Boolean(matchRoute({ to: "/docs" }));
   const activeDocSlug = location.hash.replace("#", "");
 
   return (
@@ -36,7 +37,7 @@ export const SiteTopNav: React.FC = () => {
       <div className="mx-auto flex h-19 w-full max-w-7xl items-center justify-between px-4 sm:px-6 md:px-8">
         <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-7 w-auto object-contain sm:h-8" />
 
-        <div className="hidden items-center gap-2.5 sm:flex sm:gap-4 md:gap-6">
+        <div className="hidden items-center gap-2 sm:flex sm:gap-3 md:gap-4">
           {/* TanStack Router applies activeProps/inactiveProps based on the current route. */}
           <Link
             to="/"
@@ -90,16 +91,14 @@ export const SiteTopNav: React.FC = () => {
           </SheetTrigger>
 
           <SheetContent
-            side="right"
-            className="gap-0 border-white/12 bg-[#111111] p-0 text-white sm:max-w-[320px]"
+            side="left"
+            className="gap-0 border-white/12 bg-[#111111] p-0 text-white data-[state=closed]:duration-150
+              data-[state=open]:duration-300 sm:max-w-[320px]"
             showCloseButton
           >
             <SheetHeader className="border-b border-white/10 px-4 py-4">
               <SheetTitle
-                className={cn(
-                  "site-subheader-font text-[11px] font-semibold tracking-[0.14em]",
-                  "text-white/75 uppercase",
-                )}
+                className={cn("site-subheader-font text-sm font-semibold tracking-[0.14em]", "text-white/75 uppercase")}
               >
                 Menu
               </SheetTitle>
@@ -107,19 +106,15 @@ export const SiteTopNav: React.FC = () => {
 
             <div className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-4">
               <div className="space-y-2">
-                <p className="site-subheader-font px-1 text-[10px] tracking-[0.12em] text-white/62 uppercase">
-                  Navigate
-                </p>
+                <p className="site-subheader-font px-1 text-xs tracking-[0.12em] text-white/62 uppercase">Navigate</p>
 
-                <div className="grid gap-1.5">
+                <div className="flex flex-col items-start gap-1.5">
                   <SheetClose asChild>
                     <Link
                       to="/"
                       activeOptions={{ exact: true }}
-                      className={cn(
-                        mobileMenuItemClass,
-                        location.pathname === "/" && "border-purple-400/35 text-white",
-                      )}
+                      activeProps={{ className: cn(mobileMenuItemClass, "text-brand hover:text-brand") }}
+                      inactiveProps={{ className: mobileMenuItemClass }}
                     >
                       Home
                     </Link>
@@ -128,10 +123,8 @@ export const SiteTopNav: React.FC = () => {
                   <SheetClose asChild>
                     <Link
                       to="/docs"
-                      className={cn(
-                        mobileMenuItemClass,
-                        location.pathname === "/docs" && "border-purple-400/35 text-white",
-                      )}
+                      activeProps={{ className: cn(mobileMenuItemClass, "text-brand hover:text-brand") }}
+                      inactiveProps={{ className: mobileMenuItemClass }}
                     >
                       Docs
                     </Link>
@@ -140,10 +133,8 @@ export const SiteTopNav: React.FC = () => {
                   <SheetClose asChild>
                     <Link
                       to="/dashboard"
-                      className={cn(
-                        mobileMenuItemClass,
-                        location.pathname.startsWith("/dashboard") && "border-purple-400/35 text-white",
-                      )}
+                      activeProps={{ className: cn(mobileMenuItemClass, "text-brand hover:text-brand") }}
+                      inactiveProps={{ className: mobileMenuItemClass }}
                     >
                       Dashboard
                     </Link>
@@ -153,18 +144,18 @@ export const SiteTopNav: React.FC = () => {
 
               {isDocsRoute ? (
                 <div className="space-y-2">
-                  <p className="site-subheader-font px-1 text-[10px] tracking-[0.12em] text-white/62 uppercase">
+                  <p className="site-subheader-font px-1 text-xs tracking-[0.12em] text-white/62 uppercase">
                     Documentation
                   </p>
 
-                  <div className="grid gap-1.5">
+                  <div className="flex flex-col items-start gap-1.5">
                     {DOC_NAV.map((item) => {
                       if (item.isHeader) {
                         return (
                           <p
                             key={item.id}
                             className={cn(
-                              "site-subheader-font px-1 pt-2 text-[10px]",
+                              "site-subheader-font px-1 pt-2 text-xs",
                               "tracking-[0.12em] text-white/82 uppercase",
                             )}
                           >
@@ -194,7 +185,7 @@ export const SiteTopNav: React.FC = () => {
                           <Link
                             to="/docs"
                             hash={item.slug}
-                            className={cn(mobileMenuItemClass, isActive && "border-purple-400/35 text-white")}
+                            className={cn(mobileMenuItemClass, isActive && "text-brand hover:text-brand")}
                           >
                             {item.title}
                           </Link>
@@ -206,7 +197,7 @@ export const SiteTopNav: React.FC = () => {
               ) : null}
 
               <div className="space-y-2">
-                <p className="site-subheader-font px-1 text-[10px] tracking-[0.12em] text-white/62 uppercase">Social</p>
+                <p className="site-subheader-font px-1 text-xs tracking-[0.12em] text-white/62 uppercase">Socials</p>
                 <div className="flex items-center gap-1 px-0.5">
                   {SOCIAL_LINKS.map((link) => (
                     <SocialIconLink key={link.href} {...link} />

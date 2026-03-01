@@ -4,15 +4,58 @@ const config: Config = {
   preset: 'ts-jest',
   testEnvironment: 'node',
   roots: ['<rootDir>/tests'],
+  // Silence NestJS Logger and dotenv notices during tests
+  setupFiles: ['<rootDir>/tests/setup.ts'],
   testMatch: ['**/*.test.ts'],
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }],
   },
+
+  // Use V8's built-in coverage instead of Istanbul. V8 measures coverage at
+  // the engine level, so TypeScript decorator arrow callbacks (@ManyToOne,
+  // @OneToMany, @InjectRepository, etc.) don't show up as uncovered lines.
+  coverageProvider: 'v8',
   // Mock langfuse — the real package uses dynamic import() in langfuse-core,
   // which crashes Jest's VM on Node.js 24 (ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG).
   moduleNameMapper: {
     '^langfuse$': '<rootDir>/tests/mocks/langfuse.ts',
   },
+
+  // Coverage — which source files to measure.
+  // Excludes: browser-agent, twitter-agent, infrastructure lifecycle (DynamoDB, Valkey,
+  // Langfuse, browser runtime), NestJS wiring (modules, controllers, validators), and config.
+  collectCoverageFrom: [
+    'src/**/*.ts',
+    // --- Entry points & config ---
+    '!src/main.ts',
+    '!src/config.ts',
+    // --- NestJS wiring (decorators only, no logic) ---
+    '!src/app.module.ts',
+    '!src/controllers/**',
+    '!src/validators/**',
+    // --- Types (interfaces only, no runtime code) ---
+    '!src/types/**',
+    // --- Database migrations & config ---
+    '!src/infrastructure/persistence/migrations/**',
+    '!src/infrastructure/persistence/data-source.ts',
+    '!src/infrastructure/persistence/typeorm.config.ts',
+    '!src/infrastructure/persistence/persistence.module.ts',
+    // --- External service lifecycle (DynamoDB, Valkey, Langfuse, browser) ---
+    '!src/infrastructure/persistence/dynamodb.service.ts',
+    '!src/infrastructure/persistence/repositories/learning.repository.ts',
+    '!src/infrastructure/queue/valkey.service.ts',
+    '!src/infrastructure/queue/verification.processor.ts',
+    // --- Agent packages (excluded per user request) ---
+    '!src/services/browser-agent/**',
+    '!src/services/twitter-agent/**',
+    '!src/services/browser/**',
+    // --- Other infra ---
+    '!src/utils/load-env.ts',
+    '!src/utils/langfuse.ts',
+    '!src/utils/sse-context.ts',
+    '!src/services/langfuse-lifecycle.service.ts',
+  ],
+  coverageDirectory: 'coverage',
 };
 
 export default config;

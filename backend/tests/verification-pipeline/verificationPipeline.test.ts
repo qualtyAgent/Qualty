@@ -394,4 +394,226 @@ describe('VerificationPipelineService.run()', () => {
     // No SSE logs when extraction isn't needed
     expect(sendLog).not.toHaveBeenCalled();
   });
+
+  // ============================
+  // enrichWithBestVerdicts coverage
+  // ============================
+
+  test('uses best historical verdicts when findBestVerdicts returns non-empty', async () => {
+    const token = mockToken();
+    const cachedVerification = mockVerificationEntity({ allVerified: true });
+
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
+    ]);
+    verificationService.findLatest.mockResolvedValue(cachedVerification);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+
+    // Make findBestVerdicts return non-empty so line 158 is covered
+    const bestVerdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Works from a prior run' }];
+    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
+
+    const result = await runPipeline('best-verdicts-addr', false);
+
+    // The result should use the best historical verdicts, not the raw ones
+    expect(result.verificationResult!.verdicts).toBe(bestVerdicts);
+  });
+
+  // ============================
+  // Existing jobId (non-force) coverage
+  // ============================
+
+  test('returns existing jobId when verification has active job (not force)', async () => {
+    const token = mockToken();
+    // Verification exists with a jobId but NOT all claims verified
+    const existingVerification = mockVerificationEntity({ id: 30, jobId: 'existing-queue-job' });
+
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
+    ]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(existingVerification);
+
+    const result = await runPipeline('existing-job-addr', false);
+
+    // Should return the existing job ID without creating a new one
+    expect(result.jobId).toBe('existing-queue-job');
+    expect(result.verificationResult).toBeNull();
+    expect(queueService.enqueueVerification).not.toHaveBeenCalled();
+    expect(verificationService.createRun).not.toHaveBeenCalled();
+  });
+
+  // ============================
+  // Singular claim message
+  // ============================
+
+  test('sends singular "claim" message when exactly 1 claim extracted', async () => {
+    const token = mockToken();
+    const singleClaimResult = mockTwitterResult({
+      claims: [{ claim: 'Only claim', passCondition: 'Pass' }],
+    });
+
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    claimService.extractClaims.mockResolvedValue(singleClaimResult);
+    verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 1 }));
+
+    await runPipeline('single-claim-addr', false);
+
+    const logs = sendLog.mock.calls.map((call: [string]) => call[0]);
+    expect(logs).toContain('1 claim extracted');
+  });
+});
+
+// ====================================================================
+// VerificationPipelineService.getStatus()
+// ====================================================================
+
+describe('VerificationPipelineService.getStatus()', () => {
+  let tokenService: jest.Mocked<TokenService>;
+  let claimService: jest.Mocked<ClaimService>;
+  let verificationService: jest.Mocked<VerificationService>;
+  let valkeyService: jest.Mocked<ValkeyService>;
+  let pipeline: VerificationPipelineService;
+
+  beforeEach(() => {
+    tokenService = createMockTokenService();
+    claimService = createMockClaimService();
+    verificationService = createMockVerificationService();
+    valkeyService = createMockValkeyService();
+
+    pipeline = new VerificationPipelineService(
+      tokenService,
+      createMockTokenMetadataService(),
+      claimService,
+      verificationService,
+      createMockQueueService(),
+      valkeyService,
+    );
+  });
+
+  test('returns "processing" when pipeline is running (Valkey key exists)', async () => {
+    valkeyService.exists.mockResolvedValue(true);
+
+    const result = await pipeline.getStatus('addr123');
+
+    expect(result.status).toBe('processing');
+  });
+
+  test('returns "not_found" when no token exists', async () => {
+    tokenService.findCached.mockResolvedValue(null);
+
+    const result = await pipeline.getStatus('missing-addr');
+
+    expect(result.status).toBe('not_found');
+    expect(result.tokenResult).toBeUndefined();
+  });
+
+  test('returns "not_found" with token when token exists but no claims', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+
+    const result = await pipeline.getStatus('no-claims-addr');
+
+    expect(result.status).toBe('not_found');
+    expect(result.tokenResult).not.toBeUndefined();
+    expect(result.domainCheckResult).not.toBeUndefined();
+  });
+
+  test('returns "not_found" with token + claims when no verification run exists', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(null);
+
+    const result = await pipeline.getStatus('no-verification-addr');
+
+    expect(result.status).toBe('not_found');
+    expect(result.claims).toHaveLength(1);
+    expect(result.twitterResult).not.toBeNull();
+  });
+
+  test('returns "not_found" when verification has no jobId and is incomplete', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    // Verification exists but has no jobId and is not complete
+    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ id: 5, jobId: null }));
+
+    // Suppress the warn log
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await pipeline.getStatus('orphaned-addr');
+
+    expect(result.status).toBe('not_found');
+  });
+
+  test('returns "queued" when verification has jobId but not all claims verified', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ id: 10, jobId: 'queue-job-id' }));
+
+    const result = await pipeline.getStatus('queued-addr');
+
+    expect(result.status).toBe('queued');
+    expect(result.jobId).toBe('queue-job-id');
+  });
+
+  test('returns "completed" with enriched verdicts when all claims verified', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+
+    const bestVerdicts = [{ claim: 'Test', status: 'verified' as const, evidence: 'Works' }];
+    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
+
+    const result = await pipeline.getStatus('completed-addr');
+
+    expect(result.status).toBe('completed');
+    expect(result.verificationResult).not.toBeNull();
+    expect(result.cacheStatus).toBe('full_cache');
+  });
+
+  test('returns null domainCheckResult when token has no website', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken({ website: undefined }));
+
+    const result = await pipeline.getStatus('no-website-addr');
+
+    expect(result.domainCheckResult).toBeNull();
+  });
+
+  test('includes domainCheckResult when token has a website', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken({ website: 'https://testtoken.com' }));
+
+    const result = await pipeline.getStatus('domain-addr');
+
+    expect(result.domainCheckResult).not.toBeUndefined();
+  });
+
+  test('includes twitterResult when claims and profile exist', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(null);
+
+    const result = await pipeline.getStatus('twitter-addr');
+
+    expect(result.twitterResult).not.toBeNull();
+    expect(result.twitterResult!.profile.handle).toBe('testtoken');
+  });
+
+  test('sets twitterResult to null when no twitter profile cached', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(null);
+    verificationService.findLatest.mockResolvedValue(null);
+
+    const result = await pipeline.getStatus('no-twitter-addr');
+
+    expect(result.twitterResult).toBeNull();
+  });
 });

@@ -45,8 +45,8 @@ const QueueRow: React.FC<{ job: QueueJobSummary; onOpen: (address: string) => vo
       onClick={() => onOpen(job.tokenAddress)}
       onKeyDown={handleKeyDown}
       aria-label={`Open verification report for ${job.tokenSymbol ?? "token"}`}
-      className="group cursor-pointer border-t border-white/8 transition-colors hover:bg-white/1.5 focus-visible:ring-2
-        focus-visible:ring-white/35 focus-visible:outline-none"
+      className="group cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-white/35
+        focus-visible:outline-none"
     >
       <td className="px-2.5 py-5 md:px-3">
         <div className="flex items-center gap-2.5 rounded-md p-1 transition-colors">
@@ -167,7 +167,10 @@ export const DashboardQueueSection: React.FC = () => {
       </div>
 
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[680px] table-auto border-collapse">
+        {/* border-separate lets us apply border-radius to individual cells —
+            border-collapse ignores border-radius entirely. border-spacing-0
+            keeps cells flush so they look the same as border-collapse. */}
+        <table className="w-full min-w-[680px] table-auto border-separate border-spacing-0">
           <thead>
             <tr className="text-left font-mono text-xs tracking-[0.18em] text-white/45 uppercase">
               <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
@@ -184,7 +187,18 @@ export const DashboardQueueSection: React.FC = () => {
               </th>
             </tr>
           </thead>
-          <tbody className="rounded-md border border-white/10 bg-[#111111] font-mono">
+
+          {/* Rounded container border + background applied per-cell via arbitrary variants,
+              since border-radius only works on <td> elements, not <tbody>/<tr>. */}
+          <tbody
+            className="font-mono [&_td]:bg-[#111111] [&>tr:first-child>td]:border-t
+              [&>tr:first-child>td]:border-white/10 [&>tr:first-child>td:first-child]:rounded-tl-md
+              [&>tr:first-child>td:last-child]:rounded-tr-md [&>tr:hover>td]:bg-white/2.5 [&>tr:last-child>td]:border-b
+              [&>tr:last-child>td]:border-white/10 [&>tr:last-child>td:first-child]:rounded-bl-md
+              [&>tr:last-child>td:last-child]:rounded-br-md [&>tr:not(:first-child)>td]:border-t
+              [&>tr:not(:first-child)>td]:border-white/8 [&>tr>td:first-child]:border-l
+              [&>tr>td:first-child]:border-white/10 [&>tr>td:last-child]:border-r [&>tr>td:last-child]:border-white/10"
+          >
             {jobs.map((job) => (
               <QueueRow key={job.jobId} job={job} onOpen={openReport} />
             ))}

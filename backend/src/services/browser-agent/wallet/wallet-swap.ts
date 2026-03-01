@@ -33,8 +33,6 @@ import {
   type Signature,
   signTransaction,
 } from '@solana/kit';
-// Import performance timer for measuring verification duration
-import { performance } from 'perf_hooks';
 
 // Import swap constants from the browser-agent config module
 import { SWAP_MAX_PRIORITY_FEE_LAMPORTS, SWAP_SELLBACK_SLIPPAGE_BPS } from '../config';

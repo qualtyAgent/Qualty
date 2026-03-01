@@ -1,13 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 
-import { DashboardQueueSection } from "../features/dashboard/components/DashboardQueueSection";
-import { DashboardResultsPlaceholder } from "../features/dashboard/components/DashboardResultsPlaceholder";
 import { DashboardSurface } from "../features/dashboard/components/DashboardSurface";
 import { VerificationForm } from "../features/verification/components/VerificationForm";
 
 /**
- * Dashboard landing page for production usage.
- * Keeps input, results placeholders, and queue visible at all times.
+ * Dashboard landing page — shows the verification form and queue table.
+ *
+ * No results panels are rendered here. When the user submits an address,
+ * they're navigated to `/dashboard/$address` where the full verification
+ * lifecycle runs.
  */
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -23,13 +24,5 @@ export const DashboardPage: React.FC = () => {
     });
   };
 
-  return (
-    <DashboardSurface
-      title="Agent Dashboard"
-      subtitle=""
-      inputPanel={<VerificationForm phase="idle" loading={false} onVerify={handleVerify} />}
-      mainPanel={<DashboardResultsPlaceholder />}
-      queuePanel={<DashboardQueueSection />}
-    />
-  );
+  return <DashboardSurface inputPanel={<VerificationForm onVerify={handleVerify} />} />;
 };

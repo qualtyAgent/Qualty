@@ -1,17 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
 
-import type { CacheStatus, QueueJobSummary, VerificationStatus } from "../../../api/types";
 import { cn } from "../../../lib/utils";
-import type { VerificationPhase } from "../../verification/types";
+import { useVerificationStore } from "../../verification/store";
 
 interface DashboardActivityPanelProps {
-  phase: VerificationPhase;
-  verificationStatus?: VerificationStatus;
-  jobStatus?: QueueJobSummary["status"] | null;
-  cacheStatus?: CacheStatus;
-  hasTriggeredSse?: boolean;
-  logs?: string[];
-  error?: string | null;
   className?: string;
 }
 
@@ -24,47 +16,63 @@ const pushUnique = (updates: string[], line: string): void => {
   updates.push(line);
 };
 
-/** Terminal-like activity panel with live update stream only. */
-export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({
-  phase,
-  verificationStatus,
-  jobStatus,
-  cacheStatus,
-  hasTriggeredSse = false,
-  logs = [],
-  error,
-  className,
-}) => {
+/**
+ * Terminal-like activity panel with live update stream.
+ *
+ * Reads pipeline phase, verification status, job status, logs, and errors
+ * directly from the Zustand verification store. Only accepts `className`
+ * as a prop for layout styling.
+ */
+export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({ className }) => {
+  // Read lifecycle state from the Zustand store
+  const phase = useVerificationStore((s) => s.phase);
+  const verificationStatus = useVerificationStore((s) => s.statusData)?.status;
+  const jobStatus = useVerificationStore((s) => s.jobData)?.status ?? null;
+  const logs = useVerificationStore((s) => s.logs);
+  const error = useVerificationStore((s) => s.sseError);
+
   const isExtracting = phase === "extracting" || verificationStatus === "processing";
   const isQueued = phase === "queued" || verificationStatus === "queued" || jobStatus === "waiting";
   const isRunning = jobStatus === "active";
   const isCompleted = verificationStatus === "completed" || jobStatus === "completed";
   const isLive = isExtracting || isQueued || isRunning;
 
-  const verificationAlreadyQueued = verificationStatus === "queued" && !hasTriggeredSse;
-  const usingCachedVerificationReport = cacheStatus === "full_cache" && isCompleted;
-
   const liveUpdates = useMemo(() => {
-    // Backend sends user-friendly messages directly — no parsing needed.
-    // Just deduplicate consecutive identical lines as a safety measure.
     const updates: string[] = [];
+
+    // Real SSE logs from the extraction pipeline — backend sends user-friendly
+    // messages directly, just deduplicate consecutive identical lines.
     for (const line of logs) {
       const trimmed = line.trim();
       if (trimmed) pushUnique(updates, trimmed);
     }
 
-    // Stage 3 (browser verification) runs as a BullMQ job after the SSE
-    // stream ends, so its status comes from polling — not SSE. These
-    // synthetic messages fill in that gap.
-    if (verificationAlreadyQueued) pushUnique(updates, "Verification already queued");
-    if (usingCachedVerificationReport) pushUnique(updates, "Using cached verification report");
-    if (isQueued && !verificationAlreadyQueued) pushUnique(updates, "Queued for verification");
-    if (isRunning) pushUnique(updates, "Verification in progress");
-    if (isCompleted) pushUnique(updates, "Verification complete");
+    // Whether this client triggered SSE extraction — real logs exist when it did.
+    // Used to distinguish "this session ran work" from "results were already cached."
+    const clientTriggeredWork = logs.length > 0;
+
+    // User navigated to a token that was already queued from another session
+    const arrivedWithJobQueued = verificationStatus === "queued" && !clientTriggeredWork;
+    if (arrivedWithJobQueued) {
+      pushUnique(updates, "Verification already queued");
+    }
+
+    // Show job progress messages only for sessions with actual work in progress.
+    // Stage 3 (browser verification) runs as a BullMQ job after the SSE stream
+    // ends, so its status comes from polling — not SSE.
+    if (clientTriggeredWork || arrivedWithJobQueued) {
+      if (isQueued && !arrivedWithJobQueued) pushUnique(updates, "Queued for verification");
+      if (isRunning) pushUnique(updates, "Verification in progress");
+      if (isCompleted) pushUnique(updates, "Verification complete");
+    } else if (isCompleted) {
+      // No SSE logs and status is completed — data was loaded from the database
+      pushUnique(updates, "Fetching existing verification data");
+    }
+
     if (error) pushUnique(updates, "Verification failed");
 
     return updates;
-  }, [logs, verificationAlreadyQueued, usingCachedVerificationReport, isQueued, isRunning, isCompleted, error]);
+  }, [logs, verificationStatus, isQueued, isRunning, isCompleted, error]);
 
   const streamRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
