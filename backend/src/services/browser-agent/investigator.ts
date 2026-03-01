@@ -15,7 +15,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { LangfuseSpanClient } from 'langfuse';
 import { BrowserContext, Page } from 'playwright';
 
-import { getMetricsRegistry } from '../../infrastructure/metrics/metrics-registry';
+import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
 import { INPUT_UNLOCK_PROMPT, INVESTIGATOR_PROMPT } from './agents';
 import { classifyClaimTypes } from './claimClassifier';
 import {
@@ -1017,7 +1017,7 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}`;
       timedOut = true;
       stopReason = 'claim_timeout';
       stopDetail = 'Claim wall-clock timeout reached before starting next step.';
-      getMetricsRegistry().incTimeout('claim');
+      MetricsRecorder.getInstance().incTimeout('claim');
       break;
     }
 
@@ -1250,7 +1250,7 @@ ${evidenceState}`;
         err?.message === 'Sonnet timeout' ||
         (typeof err?.message === 'string' && err.message.includes('API timeout') && err.message.includes(SONNET_MODEL));
       if (sonnetTimedOut) {
-        getMetricsRegistry().incTimeout('sonnet');
+        MetricsRecorder.getInstance().incTimeout('primary');
         // Short-circuit: check if enough claim time remains for an Opus call.
         // If not, skip Opus and proceed to Judge with current evidence.
         const claimRemainingMs = getRemainingMs();
@@ -1313,7 +1313,7 @@ ${evidenceState}`;
           vlog.log(`[SONNET_TIMEOUT] Opus succeeded (${Date.now() - tApiStart}ms)`);
         } catch (opusErr: any) {
           vlog.log(`[SONNET_TIMEOUT] Opus also failed: ${opusErr.message}`);
-          getMetricsRegistry().incTimeout('opus_fallback');
+          MetricsRecorder.getInstance().incTimeout('fallback');
           stopReason = 'sonnet_timeout_opus_failed';
           stopDetail = `Sonnet timed out, then Opus fallback failed: ${opusErr.message}`;
           llmGen?.end({ output: { error: stopDetail } });

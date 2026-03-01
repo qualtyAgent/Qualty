@@ -1,20 +1,21 @@
-// ============================================
-// metrics-registry.ts — Prometheus metrics registry using prom-client
-// ============================================
-// Central metrics store for the entire backend. All Prometheus metrics are
-// defined here and exposed via GET /api/v1/metrics. Uses the official
-// `prom-client` library instead of hand-rolled stores.
-//
-// This is a module-level singleton (not a NestJS injectable). Prometheus
-// metrics are process-scoped — each Node.js process maintains its own
-// counters in memory, and Prometheus scrapes each instance separately.
-// The singleton pattern is intentional and standard for Prometheus clients.
-//
-// Consumers call `getMetricsRegistry()` to record events, and the
-// MetricsController calls `renderPrometheusMetrics()` to serve the
-// Prometheus exposition text.
+/**
+ * Application-level metrics recorder — domain-specific counters, histograms,
+ * summaries, and gauges for verification runs, LLM calls, and HTTP traffic.
+ *
+ * Each public method maps to a business event (run completed, claim verified,
+ * LLM call finished, HTTP request handled). The methods hide prom-client's
+ * label API behind simple typed parameters so callers don't need to know
+ * about Prometheus internals.
+ *
+ * Uses the singleton pattern — call `MetricsRecorder.getInstance()` to get the
+ * shared instance. Prometheus metrics are process-scoped, so each Node.js
+ * process maintains its own counters in memory and Prometheus scrapes each
+ * instance separately.
+ */
 
 import * as client from 'prom-client';
+
+import { registry } from './prometheus';
 
 // ============================================
 // Histogram bucket boundaries
@@ -30,16 +31,37 @@ const CLAIM_LATENCY_BUCKETS_MS = [5_000, 10_000, 20_000, 30_000, 45_000, 60_000,
 const HTTP_LATENCY_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000];
 
 /**
- * Wraps `prom-client` with domain-specific recording methods.
+ * Singleton that wraps prom-client with domain-specific recording methods.
  *
- * Each public method maps to a business event (run completed, claim verified,
- * LLM call finished, HTTP request handled). The methods hide prom-client's
- * label API behind simple typed parameters so callers don't need to know
- * about Prometheus internals.
+ * All metrics are registered against the shared `registry` from `prometheus.ts`
+ * so they appear alongside default Node.js process metrics when Prometheus
+ * scrapes `/api/v1/metrics`.
+ *
+ * @example
+ *   // One-off call (fine for isolated recording sites):
+ *   MetricsRecorder.getInstance().incTimeout('claim');
+ *
+ *   // Multiple calls in the same scope — extract instance first:
+ *   const metrics = MetricsRecorder.getInstance();
+ *   metrics.recordRun('completed');
+ *   metrics.observeCost(totalCost);
+ *   metrics.observeLlmCalls(totalCalls, claimCount);
  */
-class MetricsRegistry {
-  /** Custom registry — avoids polluting prom-client's global default registry. */
-  private registry: client.Registry;
+export class MetricsRecorder {
+  /** Singleton instance, lazily created on first `getInstance()` call. */
+  private static instance: MetricsRecorder;
+
+  /**
+   * Get the shared MetricsRecorder singleton. Creates it on first call.
+   * Every file that needs to record metrics calls this method.
+   */
+  static getInstance(): MetricsRecorder {
+    if (!MetricsRecorder.instance) {
+      MetricsRecorder.instance = new MetricsRecorder();
+    }
+
+    return MetricsRecorder.instance;
+  }
 
   // ---- Verification pipeline counters ----
 
@@ -55,7 +77,7 @@ class MetricsRegistry {
   /** Times the investigator retried but found no new evidence. */
   private retryNoDelta: client.Counter;
 
-  /** Timeouts by stage (claim, sonnet, opus_fallback). */
+  /** Timeouts by stage (claim, primary, fallback). */
   private timeouts: client.Counter;
 
   // ---- Verification pipeline histograms/summaries ----
@@ -111,62 +133,54 @@ class MetricsRegistry {
   /** Number of HTTP requests currently being processed. */
   private httpInFlight: client.Gauge;
 
-  constructor() {
-    // Create a custom registry so our metrics don't mix with anything else
-    // that might use prom-client's global default registry.
-    this.registry = new client.Registry();
-
-    // Collect Node.js process metrics automatically (heap, CPU, event loop
-    // lag, GC, etc.). The `qualty_` prefix is prepended to all default metric
-    // names, e.g. `qualty_nodejs_heap_size_used_bytes`.
-    client.collectDefaultMetrics({ register: this.registry, prefix: 'qualty_' });
-
+  /** Private — use `MetricsRecorder.getInstance()` instead of `new`. */
+  private constructor() {
     // ---- Verification pipeline ----
 
     this.runs = new client.Counter({
       name: 'verify_runs_total',
       help: 'Total verification runs by final status',
       labelNames: ['status'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.claims = new client.Counter({
       name: 'verify_claims_total',
       help: 'Total claims processed by status, reason code, and claim type',
       labelNames: ['status', 'reason_code', 'claim_type'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.zeroEvidenceJudge = new client.Counter({
       name: 'verify_zero_evidence_judge_total',
       help: 'Times the judge was called with zero evidence',
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.retryNoDelta = new client.Counter({
       name: 'verify_retry_no_new_evidence_total',
       help: 'Times the investigator retried without finding new evidence',
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.timeouts = new client.Counter({
       name: 'verify_timeouts_total',
       help: 'Timeouts by pipeline stage',
       labelNames: ['stage'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.claimLatency = new client.Histogram({
       name: 'verify_claim_latency_ms',
       help: 'Time to verify a single claim in milliseconds',
       buckets: CLAIM_LATENCY_BUCKETS_MS,
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.cost = new client.Summary({
       name: 'verify_cost_usd',
       help: 'USD cost per verification run',
-      registers: [this.registry],
+      registers: [registry],
     });
 
     // ---- LLM metrics ----
@@ -175,63 +189,63 @@ class MetricsRegistry {
       name: 'verify_llm_queue_wait_ms',
       help: 'Time spent waiting in the LLM scheduler queue in ms',
       labelNames: ['model'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.llmApi = new client.Summary({
       name: 'verify_llm_api_ms',
       help: 'Anthropic API round-trip time in ms',
       labelNames: ['model'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.llmCallsPerClaim = new client.Summary({
       name: 'verify_llm_calls_per_claim',
       help: 'Average number of LLM calls per claim',
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.llmCallsPerRun = new client.Summary({
       name: 'verify_llm_calls_per_run',
       help: 'Total LLM calls per verification run',
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.llmInputTokens = new client.Counter({
       name: 'verify_llm_input_tokens_total',
       help: 'Total input tokens sent to Anthropic by model',
       labelNames: ['model'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.llmOutputTokens = new client.Counter({
       name: 'verify_llm_output_tokens_total',
       help: 'Total output tokens received from Anthropic by model',
       labelNames: ['model'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     // ---- HTTP metrics ----
 
     this.httpRequests = new client.Counter({
-      name: 'qualty_http_requests_total',
+      name: 'backend_http_requests_total',
       help: 'Total HTTP requests by method, route, and status code',
       labelNames: ['method', 'route', 'status_code'],
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.httpRequestDuration = new client.Histogram({
-      name: 'qualty_http_request_duration_ms',
+      name: 'backend_http_request_duration_ms',
       help: 'HTTP request duration in milliseconds',
       labelNames: ['method', 'route', 'status_code'],
       buckets: HTTP_LATENCY_BUCKETS_MS,
-      registers: [this.registry],
+      registers: [registry],
     });
 
     this.httpInFlight = new client.Gauge({
-      name: 'qualty_http_requests_in_flight',
+      name: 'backend_http_requests_in_flight',
       help: 'Number of HTTP requests currently being processed',
-      registers: [this.registry],
+      registers: [registry],
     });
   }
 
@@ -267,7 +281,7 @@ class MetricsRegistry {
    * Record timing for a single LLM API call.
    * @param queueMs — Time the request waited in the scheduler queue before dispatch
    * @param apiMs — Actual Anthropic API round-trip time (including retries)
-   * @param model — Model ID string, e.g. 'claude-sonnet-4-5-20250929'
+   * @param model — Model ID string, e.g. 'claude-sonnet-4-6'
    */
   observeLlmTiming(queueMs: number, apiMs: number, model: string): void {
     this.llmQueueWait.observe({ model }, queueMs);
@@ -279,7 +293,7 @@ class MetricsRegistry {
    * tokens/second for queue concurrency tuning.
    * @param inputTokens — Number of input tokens sent to Anthropic
    * @param outputTokens — Number of output tokens received from Anthropic
-   * @param model — Model ID string, e.g. 'claude-sonnet-4-5-20250929'
+   * @param model — Model ID string, e.g. 'claude-sonnet-4-6'
    */
   observeTokenUsage(inputTokens: number, outputTokens: number, model: string): void {
     this.llmInputTokens.inc({ model }, inputTokens);
@@ -297,7 +311,7 @@ class MetricsRegistry {
     if (claimCount > 0) this.llmCallsPerClaim.observe(llmCalls / claimCount);
   }
 
-  /** Record a timeout event. Stage examples: 'claim', 'sonnet', 'opus_fallback'. */
+  /** Record a timeout event. Stage examples: 'claim', 'primary', 'fallback'. */
   incTimeout(stage: string): void {
     this.timeouts.inc({ stage });
   }
@@ -335,44 +349,4 @@ class MetricsRegistry {
   decHttpInFlight(): void {
     this.httpInFlight.dec();
   }
-
-  // ============================================
-  // Prometheus exposition
-  // ============================================
-
-  /**
-   * Render all registered metrics in Prometheus text exposition format.
-   * Called by the MetricsController to serve GET /api/v1/metrics.
-   */
-  async renderPrometheus(): Promise<string> {
-    return this.registry.metrics();
-  }
-
-  /**
-   * Return the Content-Type header that matches the Prometheus exposition format.
-   * prom-client handles versioning and content negotiation.
-   */
-  getContentType(): string {
-    return this.registry.contentType;
-  }
 }
-
-// ============================================
-// Module-level singleton + exports
-// ============================================
-// Every file that needs to record metrics imports `getMetricsRegistry()`.
-// The singleton is created once at module load time and lives for the
-// entire process lifetime.
-
-const metrics = new MetricsRegistry();
-
-/** Get the shared MetricsRegistry singleton. */
-export const getMetricsRegistry = (): MetricsRegistry => metrics;
-
-/**
- * Render all Prometheus metrics as plain text. Convenience wrapper
- * used by the MetricsController.
- */
-export const renderPrometheusMetrics = async (): Promise<string> => {
-  return metrics.renderPrometheus();
-};

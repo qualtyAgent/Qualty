@@ -1,12 +1,12 @@
 /**
  * HTTP-level metrics facades and route normalization helpers.
  *
- * Thin wrappers around the shared `MetricsRegistry` singleton, plus pure
+ * Thin wrappers around the shared `MetricsRecorder` singleton, plus pure
  * functions that sanitize HTTP method/route/status labels to avoid
  * high-cardinality explosions in Prometheus.
  */
 
-import { getMetricsRegistry } from '../metrics/metrics-registry';
+import { MetricsRecorder } from '../metrics/metrics';
 
 /**
  * Normalize an HTTP method to an allow-listed uppercase string.
@@ -81,7 +81,7 @@ export const observeHttpRequestMetrics = (
   statusCode: number,
   durationMs: number,
 ): void => {
-  getMetricsRegistry().observeHttpRequest(
+  MetricsRecorder.getInstance().observeHttpRequest(
     normalizeHttpMethod(method),
     normalizeRoute(route),
     normalizeStatusCode(statusCode),
@@ -91,10 +91,10 @@ export const observeHttpRequestMetrics = (
 
 /** Increment the in-flight HTTP request gauge. */
 export const incHttpRequestsInFlight = (): void => {
-  getMetricsRegistry().incHttpInFlight();
+  MetricsRecorder.getInstance().incHttpInFlight();
 };
 
 /** Decrement the in-flight HTTP request gauge. */
 export const decHttpRequestsInFlight = (): void => {
-  getMetricsRegistry().decHttpInFlight();
+  MetricsRecorder.getInstance().decHttpInFlight();
 };

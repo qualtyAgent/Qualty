@@ -219,7 +219,7 @@ export const buildUserMessage = (bio: string | undefined, tweets: string[]): str
  * On failure (timeout, parse error, etc.), returns empty claims with
  * zero usage — the pipeline continues gracefully without claims.
  *
- * @param model       - LLM model ID to use (e.g. `"claude-sonnet-4-6"`).
+ * @param model       - LLM model ID to use (e.g. `"claude-sonnet-4-5-20250929"`).
  * @param userMessage - Formatted bio + tweets string from {@link buildUserMessage}.
  * @returns Validated claims and token usage counts.
  */
