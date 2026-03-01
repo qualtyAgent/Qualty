@@ -2,11 +2,18 @@ import { ClaimEntity } from '../../src/infrastructure/persistence/entities/claim
 import { ClaimVerdictEntity } from '../../src/infrastructure/persistence/entities/claim-verdict.entity';
 import { TokenEntity } from '../../src/infrastructure/persistence/entities/token.entity';
 import { VerificationEntity } from '../../src/infrastructure/persistence/entities/verification.entity';
+import { ClaimRepository } from '../../src/infrastructure/persistence/repositories/claim.repository';
+import { ClaimVerdictRepository } from '../../src/infrastructure/persistence/repositories/claim-verdict.repository';
+import { LearningRepository } from '../../src/infrastructure/persistence/repositories/learning.repository';
+import { TokenRepository } from '../../src/infrastructure/persistence/repositories/token.repository';
+import { VerificationRepository } from '../../src/infrastructure/persistence/repositories/verification.repository';
 import { ClaimService } from '../../src/services/claim.service';
+import { QueueTimeEstimatorService } from '../../src/services/queue-time-estimator.service';
 import { QueueService } from '../../src/services/queue.service';
 import { TokenMetadataService } from '../../src/services/token-metadata.service';
 import { TokenService } from '../../src/services/token.service';
 import { VerificationService } from '../../src/services/verification.service';
+import { TwitterAgentService } from '../../src/services/twitter-agent/twitter-agent.service';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -206,3 +213,60 @@ export const createMockQueueService = () =>
   ({
     enqueueVerification: jest.fn().mockResolvedValue({ jobId: 'job-uuid-123', created: true }),
   }) as unknown as jest.Mocked<QueueService>;
+
+// ====================================================================
+// Repository mock factories — jest.fn() stubs for repository dependencies.
+// Use these when constructing services manually in tests.
+// ====================================================================
+
+/** Stub for TokenRepository — all methods are jest.fn() with no default. */
+export const createMockTokenRepository = () =>
+  ({
+    findByAddress: jest.fn(),
+    saveToken: jest.fn(),
+    updateTwitterProfile: jest.fn(),
+  }) as unknown as jest.Mocked<TokenRepository>;
+
+/** Stub for VerificationRepository — all methods are jest.fn() with no default. */
+export const createMockVerificationRepository = () =>
+  ({
+    findLatestByAddress: jest.fn(),
+    createForToken: jest.fn(),
+    setJobId: jest.fn(),
+    deleteById: jest.fn(),
+    saveVerificationMetadata: jest.fn(),
+  }) as unknown as jest.Mocked<VerificationRepository>;
+
+/** Stub for ClaimRepository — all methods are jest.fn() with no default. */
+export const createMockClaimRepository = () =>
+  ({
+    findByTokenAddress: jest.fn().mockResolvedValue([]),
+    saveClaimsForToken: jest.fn(),
+  }) as unknown as jest.Mocked<ClaimRepository>;
+
+/** Stub for ClaimVerdictRepository — all methods are jest.fn() with no default. */
+export const createMockClaimVerdictRepository = () =>
+  ({
+    findAllForToken: jest.fn().mockResolvedValue([]),
+    saveVerdicts: jest.fn(),
+  }) as unknown as jest.Mocked<ClaimVerdictRepository>;
+
+/** Stub for LearningRepository — all methods are jest.fn() with no default. */
+export const createMockLearningRepository = () =>
+  ({
+    getAll: jest.fn().mockResolvedValue([]),
+  }) as unknown as jest.Mocked<LearningRepository>;
+
+/** Stub for QueueTimeEstimatorService — all methods return 0 by default. */
+export const createMockQueueTimeEstimatorService = () =>
+  ({
+    estimateRemainingForActiveJob: jest.fn().mockReturnValue(0),
+    estimateWaitByPosition: jest.fn().mockReturnValue(0),
+    estimateWaitForNewJob: jest.fn().mockReturnValue(0),
+  }) as unknown as jest.Mocked<QueueTimeEstimatorService>;
+
+/** Stub for TwitterAgentService — all methods are jest.fn() with no default. */
+export const createMockTwitterAgentService = () =>
+  ({
+    analyze: jest.fn(),
+  }) as unknown as jest.Mocked<TwitterAgentService>;

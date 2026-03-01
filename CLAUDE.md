@@ -68,9 +68,19 @@ npm run lint:fix         # Lint + auto-fix both
 npm run format           # Prettier format both
 npm run format:check     # Prettier check both (no write)
 
-# Tests (run from backend/)
-npm test                 # Run all backend tests (Jest 30 + ts-jest)
-npx jest tests/verification-pipeline/  # Run a specific test folder
+# Tests
+npm test                        # Run all tests (backend + frontend)
+npm run test:backend            # Backend only (Jest 30 + ts-jest)
+npm run test:frontend           # Frontend only (Vitest)
+
+# Tests — run specific subsets (from each package directory)
+npx jest tests/verification-pipeline/  # Backend: specific test folder
+npx vitest run tests/verification/     # Frontend: specific test folder
+
+# Coverage
+npm run test:coverage           # Run all tests with coverage (backend + frontend)
+npm run test:coverage:backend   # Backend coverage (Jest + V8 provider)
+npm run test:coverage:frontend  # Frontend coverage (Vitest + @vitest/coverage-v8)
 ```
 
 ESLint and Prettier are configured per service. Frontend uses React plugins + browser globals. Backend uses Node.js globals.
@@ -226,7 +236,7 @@ TypeORM with PostgreSQL. SnakeNamingStrategy converts camelCase properties to sn
 
 **Frontend (`frontend/src/`):**
 
-React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack Query (mutations + queries).
+React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack Query (mutations + queries) + Zustand (global state for verification lifecycle).
 
 - **Routing:** TanStack Router with file-based route generation. Routes live in `routes/`, auto-generated tree in `routeTree.gen.ts`. The Vite plugin (`@tanstack/router-plugin/vite`) regenerates the route tree on file changes.
   - `routes/__root.tsx` — Root route, renders `RootLayout`
@@ -241,17 +251,20 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `pages/VerificationDetailsPage.tsx` — Verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling). Includes export dialog that displays a server-generated PNG report card (preloaded before dialog opens), with copy-to-clipboard and blob-based download.
   - `pages/DocsPage.tsx` — Documentation viewer
 - **Features:** Feature-based organization under `features/`:
-  - `features/verification/` — Verification pipeline components and hooks:
+  - `features/verification/` — Verification pipeline components, hooks, and state:
+    - `store.ts` — Zustand global store for verification lifecycle state. The lifecycle hook syncs all computed state here via `sync()`; components read individual fields via selectors (`useVerificationStore(s => s.field)`) to avoid unnecessary re-renders. `reset()` clears state on address change.
+    - `hooks/useVerificationLifecycle.ts` — Orchestrates the full verification lifecycle. Wires status polling, SSE extraction, and job polling into one hook. Manages side effects (URL cleanup, SSE triggering, cache patching) and syncs all derived state to the Zustand store. Returns `void` — components read from the store.
     - `hooks/useExtractAndEnqueue.ts` — Runs stages 1+2 (SSE mutation), returns pipeline result with `jobId`
     - `hooks/useJobStatus.ts` — Polls a BullMQ job by ID until completion
     - `hooks/useVerificationStatus.ts` — Polls `GET /verifications/:address/status` for lifecycle state
-    - `components/VerificationForm.tsx` — Address input with force re-verify option
-    - `components/VerificationLogPanel.tsx` — Unified log panel for SSE progress
-    - `components/TokenCard.tsx`, `TwitterClaims.tsx`, `VerificationResultsPanel.tsx`, `DomainBadge.tsx`, `DrainerWarning.tsx`, `NoSocialsNotice.tsx`, `JobStatusCard.tsx`
+    - `components/VerificationForm.tsx` — Address input with force re-verify option. Reads `formPhase` and `handleVerify` from the store; accepts optional `onVerify` prop for pages without the lifecycle hook (e.g. `DashboardPage`).
+    - `components/VerificationStatusAlerts.tsx` — Contextual alert banners (loading, remote processing, SSE errors). Reads directly from the store.
+    - `components/JobStatusCard.tsx` — Queue job progress card. Reads `jobId`, `jobData`, `isQueued`, `isCompleted` from the store. Self-manages visibility.
+    - `components/TokenCard.tsx`, `TwitterClaims.tsx`, `VerificationResultsPanel.tsx`, `DomainBadge.tsx`, `DrainerWarning.tsx`, `NoSocialsNotice.tsx`
   - `features/queue/` — Queue status display:
     - `hooks/useQueueStatus.ts` — Polls `GET /api/v1/queue` every 5s
   - `features/dashboard/` — Dashboard page sections:
-    - `components/DashboardQueueSection.tsx`, `DashboardActivityPanel.tsx`, `DashboardSurface.tsx`
+    - `components/DashboardQueueSection.tsx`, `DashboardActivityPanel.tsx` (reads pipeline state from Zustand store), `DashboardSurface.tsx`
   - `features/landing/` — Landing page sections:
     - `components/CtaBanner.tsx`, `HowItWorks.tsx`, `LandingAddressInput.tsx`, `ProblemsSolved.tsx`
   - `features/docs/` — Documentation viewer:
@@ -317,10 +330,15 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 - Services should not skip layers (e.g. don't call repositories directly from the pipeline service).
 
 **Testing conventions:**
-- Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`.
+- **Backend:** Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`. Global setup in `backend/tests/setup.ts` silences NestJS Logger and dotenv notices.
+- **Coverage:** V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level, so TypeORM decorator arrow callbacks don't show up as uncovered lines. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, twitter-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (modules, controllers, validators), config, types.
+- **No dead branches:** Don't write defensive fallbacks that can never trigger (e.g. `?? defaultValue` when the left side is always defined, `Promise.allSettled` when the promises never reject). Dead code creates false confidence and noise in coverage reports.
 - Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for data objects (`mockToken`, `mockVerificationEntity`, etc.) and service stubs (`createMockTokenService`, `createMockVerificationService`, etc.).
-- For services with DI, construct manually with `jest.fn()` mocks — no NestJS testing module needed. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
+- For services with DI, construct with mocks directly (`new Service(mockRepo as any)`) — no NestJS testing module needed. NestJS parameter decorators (`@InjectRepository`, `@InjectQueue`) are just metadata and don't affect constructor behavior. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
 - Entity conversion methods are pure functions — test directly with `Object.assign(new Entity(), { ... })`.
+- **Timers in tests:** When a test calls `onModuleInit()` or anything that creates `setInterval`/`setTimeout`, clean up in `afterEach` (e.g. `service.onModuleDestroy()`). Use `jest.useFakeTimers()` for timer-dependent tests. Use `.unref()` on timers that would otherwise keep Node alive after the test.
+- **Frontend:** Vitest (same `describe`/`test`/`expect` API as Jest). Tests live in `frontend/tests/` with pattern `**/*.test.ts`. Config is in the `test` block of `vite.config.ts` with `globals: true`.
+- Zustand store tests use the vanilla API (`useStore.getState()`) — no React rendering or DOM needed. Reset the store in `beforeEach` to prevent state leaking between tests.
 - Zod schemas validate at external API boundaries (e.g. SocialData responses) — return `null` on validation failure.
 
 ## Key Details

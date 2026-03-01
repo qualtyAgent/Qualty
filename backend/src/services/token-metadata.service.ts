@@ -61,16 +61,9 @@ export class TokenMetadataService {
    * Returns null if neither source has data for this address.
    */
   async fetchToken(address: string): Promise<Token | null> {
-    // Fire both requests simultaneously — Promise.allSettled ensures
-    // one failing doesn't prevent us from using the other's result.
-    const [dexResult, pumpResult] = await Promise.allSettled([
-      this.fetchFromDexScreener(address),
-      this.fetchFromPumpFun(address),
-    ]);
-
-    // Extract the Token from each settled promise (null if rejected or returned null)
-    const dex = dexResult.status === 'fulfilled' ? dexResult.value : null;
-    const pump = pumpResult.status === 'fulfilled' ? pumpResult.value : null;
+    // Fire both requests simultaneously. Both methods handle their own errors
+    // internally (try/catch → null), so Promise.all never rejects here.
+    const [dex, pump] = await Promise.all([this.fetchFromDexScreener(address), this.fetchFromPumpFun(address)]);
 
     // Merge with DexScreener priority
     const merged = mergeTokenData(dex, pump);
@@ -144,10 +137,10 @@ export class TokenMetadataService {
    * Returns null on network errors, non-200 responses, or invalid data.
    */
   private async fetchFromPumpFun(address: string): Promise<Token | null> {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
 
+    try {
       const res = await fetch(`${PUMPFUN_API}/${encodeURIComponent(address)}`, {
         headers: {
           Accept: 'application/json',
@@ -157,7 +150,6 @@ export class TokenMetadataService {
         signal: controller.signal,
       });
 
-      clearTimeout(timeout);
       if (!res.ok) return null;
 
       // Validate the pump.fun response — returns null if the shape doesn't match
@@ -194,6 +186,10 @@ export class TokenMetadataService {
       const message = err instanceof Error ? err.message : String(err);
       console.error(`[API] pump.fun fetch failed for ${address}: ${message}`);
       return null;
+    } finally {
+      // Always clear the 5s abort timer — prevents handle leaks when fetch()
+      // resolves (or rejects) before the timeout fires.
+      clearTimeout(timeout);
     }
   }
 }

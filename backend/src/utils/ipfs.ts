@@ -39,7 +39,8 @@ export const extractIpfsPath = (url: string): string | null => {
     const pathMatch = parsed.pathname.match(/\/ipfs\/(.+)$/i);
     if (!pathMatch?.[1]) return null;
 
-    return `${pathMatch[1]}${parsed.search ?? ''}`;
+    // URL.search is always a string (empty string when no query params)
+    return `${pathMatch[1]}${parsed.search}`;
   } catch {
     return null;
   }

@@ -24,5 +24,5 @@ export const DashboardPage: React.FC = () => {
     });
   };
 
-  return <DashboardSurface inputPanel={<VerificationForm phase="idle" loading={false} onVerify={handleVerify} />} />;
+  return <DashboardSurface inputPanel={<VerificationForm onVerify={handleVerify} />} />;
 };

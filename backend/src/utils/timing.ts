@@ -8,7 +8,7 @@
  * `withTiming()` centralizes instrumentation into a single reusable wrapper.
  *
  * CRITICAL DESIGN DECISIONS:
- * - Uses `perf_hooks` `performance.now()` for monotonic high-resolution timing
+ * - Uses `performance.now()` for monotonic high-resolution timing
  *   (unaffected by system clock adjustments, microsecond precision)
  * - `AbortController`-based timeout cleanup prevents `Promise.race` memory leaks
  *   (INST-03 requirement — the losing branch is always aborted)
@@ -16,8 +16,6 @@
  *
  * @module
  */
-
-import { performance } from 'perf_hooks';
 
 /**
  * Options for the withTiming() wrapper.
@@ -43,7 +41,7 @@ export interface TimingOptions {
 /**
  * Wraps an async operation with high-resolution timing and optional timeout.
  *
- * TIMING: Uses performance.now() from perf_hooks for monotonic, sub-millisecond timing.
+ * TIMING: Uses performance.now() for monotonic, sub-millisecond timing.
  * LOGGING: Logs to console in format "[Timing] name: 420ms" (or "1.2s" for >=1s).
  *          If sendLog + label are provided, also sends "Label (420ms)" via the callback.
  * TIMEOUT: If timeoutMs is set, races the operation against a timeout promise.

@@ -9,16 +9,16 @@ import { ClaimRepository } from '../../src/infrastructure/persistence/repositori
 // what gets passed to find() and save().
 // ====================================================================
 
-// Creates a mock TypeORM Repository and injects it into a ClaimRepository
+// Creates a ClaimRepository with a mocked TypeORM Repository.
+// The @InjectRepository decorator is just NestJS metadata — passing
+// a mock directly to the constructor works the same as DI at runtime.
 const createMockRepository = () => {
   const mockRepo = {
     find: jest.fn().mockResolvedValue([]),
     save: jest.fn().mockImplementation((entities: ClaimEntity[]) => Promise.resolve(entities)),
   };
 
-  // Bypass DI — set the private `repository` field directly
-  const repo = Object.create(ClaimRepository.prototype) as ClaimRepository;
-  Object.assign(repo, { repository: mockRepo });
+  const repo = new ClaimRepository(mockRepo as any);
 
   return { repo, mockRepo };
 };
