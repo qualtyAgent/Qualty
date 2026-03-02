@@ -134,7 +134,9 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
   frontend           — Nginx SPA at /* (image from GHCR, port 80 internal)
   watchtower         — Auto-updates backend + frontend when new images are pushed
   prometheus         — Metrics collection (127.0.0.1:9090, SSH tunnel only)
-  grafana            — Dashboards (127.0.0.1:3001, SSH tunnel only)
+  grafana            — Dashboards + log exploration (127.0.0.1:3001, SSH tunnel only)
+  loki               — Log aggregation (127.0.0.1:3100, SSH tunnel only)
+  promtail           — Ships Docker container logs to Loki
   postgres-exporter  — Exports DB metrics to Prometheus
   langfuse-web       — LLM trace UI (127.0.0.1:3002, SSH tunnel only)
   langfuse-worker    — Background trace ingestion
@@ -146,7 +148,7 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
 
 Docker Compose files are modular using the `include` directive (v2.20+):
 - `docker-compose.prod.yml` — core services + includes the other two files
-- `docker-compose.observability.yml` — Prometheus + Grafana + postgres-exporter
+- `docker-compose.observability.yml` — Prometheus + Grafana + Loki + Promtail + postgres-exporter
 - `docker-compose.langfuse.yml` — Langfuse v3 stack (6 services)
 
 All included services share the same Docker network and `.env` file automatically.
@@ -157,20 +159,21 @@ All included services share the same Docker network and `.env` file automaticall
 - HTTP automatically redirects to HTTPS
 - TLS certificates are auto-provisioned via Let's Encrypt
 - Watchtower watches containers with the `com.centurylinklabs.watchtower.enable=true` label (backend + frontend)
-- Observability ports (Grafana, Prometheus, Langfuse) are bound to `127.0.0.1` — not publicly routable
+- Observability ports (Grafana, Prometheus, Loki, Langfuse) are bound to `127.0.0.1` — not publicly routable
 
 ## Accessing Observability Tools
 
 Grafana, Prometheus, and Langfuse are bound to `127.0.0.1` on the VPS (not publicly routable). Access them via SSH tunnel:
 
 ```bash
-ssh -L 3001:localhost:3001 -L 3002:localhost:3002 -L 9090:localhost:9090 user@your-vps
+ssh -L 3001:localhost:3001 -L 3002:localhost:3002 -L 3100:localhost:3100 -L 9090:localhost:9090 user@your-vps
 ```
 
 Then open locally:
 - **Grafana:** http://localhost:3001 (login with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`)
 - **Langfuse:** http://localhost:3002 (create account on first login, then generate API keys in Settings → API Keys)
 - **Prometheus:** http://localhost:9090
+- **Loki API:** http://localhost:3100 (direct API access; usually queried via Grafana instead)
 
 ### Local Dev → VPS Langfuse
 
