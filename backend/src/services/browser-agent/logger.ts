@@ -76,7 +76,16 @@ export class VerifyLogger implements VLog {
   private startTime: number;
   private transcriptPath: string | null = null;
 
-  constructor(url: string, runId?: string) {
+  /**
+   * BullMQ job ID, threaded from the queue processor for log correlation.
+   * When set, every log line is prefixed with `[job:<id>]` so concurrent
+   * jobs are distinguishable in stdout and Loki. Null for inline (non-queued)
+   * verification runs.
+   */
+  private jobId: string | null;
+
+  constructor(url: string, runId?: string, jobId?: string) {
+    this.jobId = jobId ?? null;
     this.startTime = Date.now();
     const startedIso = new Date().toISOString();
     const budgetLine =
@@ -129,7 +138,10 @@ export class VerifyLogger implements VLog {
 
   log(text: string): void {
     const elapsed = formatElapsed(this.startTime);
-    const line = `[${elapsed}s] ${text}`;
+    // Include [job:<id>] prefix when running inside a queue job so concurrent
+    // jobs are distinguishable in stdout and Loki queries.
+    const jobTag = this.jobId ? ` [job:${this.jobId}]` : '';
+    const line = `[${elapsed}s]${jobTag} ${text}`;
     this.writeTranscript(line);
     if (VERBOSE) {
       console.log(line);
@@ -142,7 +154,8 @@ export class VerifyLogger implements VLog {
 
   claimLog(claimIndex: number, text: string): void {
     const elapsed = formatElapsed(this.startTime);
-    const line = `[${elapsed}s] [C${claimIndex + 1}] ${text}`;
+    const jobTag = this.jobId ? ` [job:${this.jobId}]` : '';
+    const line = `[${elapsed}s]${jobTag} [C${claimIndex + 1}] ${text}`;
     this.writeTranscript(line);
     if (VERBOSE) {
       console.log(line);
@@ -175,7 +188,10 @@ export class VerifyLogger implements VLog {
   }
 
   logStructured(event: Record<string, unknown>): void {
-    this.log(`[JSON] ${JSON.stringify(event)}`);
+    // Automatically inject jobId into every structured event so Loki queries
+    // like `| json | jobId="<uuid>"` can correlate all events for a single job.
+    const enriched = this.jobId ? { ...event, jobId: this.jobId } : event;
+    this.log(`[JSON] ${JSON.stringify(enriched)}`);
   }
 
   /** No-op — file writes are append-only and synchronous. */

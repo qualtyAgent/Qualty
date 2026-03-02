@@ -7,7 +7,7 @@
  * and registered against the `registry` exported here.
  */
 
-import { Registry, collectDefaultMetrics } from 'prom-client';
+import { collectDefaultMetrics, Registry } from 'prom-client';
 
 /**
  * Custom prom-client registry — avoids polluting the global default registry.

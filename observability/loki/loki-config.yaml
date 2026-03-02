@@ -1,0 +1,68 @@
+# ============================================
+# loki-config.yaml — Loki single-binary configuration
+# ============================================
+# Runs Loki in monolithic (single-binary) mode with local filesystem storage.
+# Suitable for single-VPS deployments. For multi-node setups, switch to
+# object storage (S3/GCS) and distributed mode.
+#
+# Retention: 15 days (matches Prometheus). The compactor runs every 10 minutes
+# and deletes chunks older than the retention period.
+
+# Single-tenant mode — no auth headers required on API requests.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+# Shared settings for all components in single-binary mode.
+common:
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  # Single node — no replication needed.
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+# Schema defines how logs are indexed and stored.
+# tsdb is the current-generation index (replaced boltdb-shipper in Loki 3.x).
+schema_config:
+  configs:
+    - from: "2025-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+# Ingestion and retention limits.
+limits_config:
+  # Reject logs older than 7 days to prevent stale data from accumulating
+  # if a container ships old logs on restart.
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  # How long to keep logs before the compactor deletes them.
+  # 360h = 15 days, matching Prometheus retention.
+  retention_period: 360h
+
+# Compactor handles retention — deletes chunks older than 15 days (360h).
+# retention_delete_delay adds a grace period before physical deletion.
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+  delete_request_store: filesystem
+
+# In-memory chunk cache — speeds up recent log queries.
+# 100MB is plenty for a single-VPS setup with moderate log volume.
+chunk_store_config:
+  chunk_cache_config:
+    embedded_cache:
+      enabled: true
+      max_size_mb: 100

@@ -80,6 +80,9 @@ export class MetricsRecorder {
   /** Timeouts by stage (claim, primary, fallback). */
   private timeouts: client.Counter;
 
+  /** BullMQ job failures — `final=true` means all retries exhausted. */
+  private jobFailures: client.Counter;
+
   // ---- Verification pipeline histograms/summaries ----
 
   /**
@@ -167,6 +170,13 @@ export class MetricsRecorder {
       name: 'verify_timeouts_total',
       help: 'Timeouts by pipeline stage',
       labelNames: ['stage'],
+      registers: [registry],
+    });
+
+    this.jobFailures = new client.Counter({
+      name: 'verify_job_failures_total',
+      help: 'BullMQ verification job failures (final=true means all retries exhausted)',
+      labelNames: ['final'],
       registers: [registry],
     });
 
@@ -324,6 +334,14 @@ export class MetricsRecorder {
   /** Record that the investigator retried but found no new evidence. */
   incRetryNoNewEvidence(): void {
     this.retryNoDelta.inc();
+  }
+
+  /**
+   * Record a BullMQ job failure.
+   * @param isFinal - True when all retry attempts are exhausted (permanent failure)
+   */
+  incJobFailure(isFinal: boolean): void {
+    this.jobFailures.inc({ final: String(isFinal) });
   }
 
   // ============================================

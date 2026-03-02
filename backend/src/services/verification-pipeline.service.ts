@@ -101,10 +101,12 @@ export class VerificationPipelineService {
     const twitterProfile = await this.tokenService.getTwitterProfile(address);
     const twitterResult = twitterProfile ? { profile: twitterProfile, claims } : null;
 
-    // 4. Look up latest verification run
-    const latestVerification = await this.verificationService.findLatest(address);
+    // 4. Look up latest non-failed verification run.
+    //    Skips permanently failed runs so the user sees the last successful
+    //    (or in-progress) results instead of nothing.
+    const latestVerification = await this.verificationService.findLatestNonFailed(address);
 
-    // No verification run — claims exist but stage 3 never started
+    // No successful verification has ever run for this token
     if (!latestVerification) {
       return { status: 'not_found', tokenResult: token, domainCheckResult, twitterResult, claims };
     }
@@ -272,8 +274,9 @@ export class VerificationPipelineService {
         };
       }
 
-      // If there's an active job for this token, return its jobId
-      if (existingVerification?.jobId) {
+      // If there's an active job for this token, return its jobId.
+      // Skip failed verifications — they have a jobId but are permanently dead.
+      if (existingVerification?.jobId && !existingVerification.failedAt) {
         return {
           tokenResult: token,
           domainCheckResult,

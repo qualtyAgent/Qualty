@@ -1,0 +1,51 @@
+// ============================================
+// config.alloy — Grafana Alloy log collection
+// ============================================
+// Discovers Docker containers with the `loki.collect=true` label, tails
+// their logs, and pushes them to Loki. Only the backend container has
+// this label (set in docker-compose.prod.yml).
+//
+// High-cardinality values like jobId and runId are NOT extracted as labels
+// (that would explode Loki's index). Instead, query them at read time:
+//   {container="qualty-backend"} |= "job:abc123"
+//   {container="qualty-backend"} | json | runId="abc123"
+
+// Discover only containers with the `loki.collect=true` Docker label.
+// Currently just the backend — add the label to other services if needed.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["loki.collect=true"]
+  }
+}
+
+// Extract container name from Docker metadata.
+discovery.relabel "docker_labels" {
+  targets = []
+
+  // Strip the leading "/" from Docker container names
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+// Tail container logs via the Docker API and apply the relabel rules above.
+// Alloy reads logs directly from the Docker daemon (not from json-file on disk),
+// so `docker logs` continues to work normally.
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.docker_labels.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+// Push logs to Loki on the same Docker network.
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

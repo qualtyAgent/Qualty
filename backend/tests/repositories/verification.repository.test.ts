@@ -48,6 +48,28 @@ describe('VerificationRepository.findLatestByAddress()', () => {
 });
 
 // ====================================================================
+// findLatestNonFailed()
+// ====================================================================
+
+describe('VerificationRepository.findLatestNonFailed()', () => {
+  test('queries with failedAt IS NULL filter', async () => {
+    const { repo, mockRepo } = createMockRepository();
+    const fakeEntity = { id: 2 };
+    mockRepo.findOne.mockResolvedValue(fakeEntity);
+
+    const result = await repo.findLatestNonFailed('addr123');
+
+    expect(result).toBe(fakeEntity);
+    // Verify the where clause includes the IsNull() filter for failedAt
+    const callArgs = mockRepo.findOne.mock.calls[0][0];
+    expect(callArgs.where.token).toEqual({ address: 'addr123' });
+    expect(callArgs.where.failedAt).toBeDefined();
+    expect(callArgs.order).toEqual({ createdAt: 'DESC' });
+    expect(callArgs.relations).toEqual({ claimVerdicts: { claim: true } });
+  });
+});
+
+// ====================================================================
 // createForToken()
 // ====================================================================
 
@@ -105,6 +127,20 @@ describe('VerificationRepository.deleteById()', () => {
     await repo.deleteById(99);
 
     expect(mockRepo.delete).toHaveBeenCalledWith(99);
+  });
+});
+
+// ====================================================================
+// markFailed()
+// ====================================================================
+
+describe('VerificationRepository.markFailed()', () => {
+  test('calls update with verificationId and a failedAt timestamp', async () => {
+    const { repo, mockRepo } = createMockRepository();
+
+    await repo.markFailed(42);
+
+    expect(mockRepo.update).toHaveBeenCalledWith(42, { failedAt: expect.any(Date) });
   });
 });
 

@@ -14,9 +14,10 @@ export const JobStatusCard: React.FC = () => {
   const job = useVerificationStore((s) => s.jobData);
   const isQueued = useVerificationStore((s) => s.isQueued);
   const isCompleted = useVerificationStore((s) => s.isCompleted);
+  const isJobFailed = useVerificationStore((s) => s.isJobFailed);
 
-  // Only visible while stage 3 is queued/active and not yet completed
-  if (!isQueued || isCompleted || !jobId) return null;
+  // Only visible while stage 3 is queued/active — hide on completion or failure
+  if (!isQueued || isCompleted || isJobFailed || !jobId) return null;
 
   // Derive display values from job data
   const isActive = job?.status === "active";
