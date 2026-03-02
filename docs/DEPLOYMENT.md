@@ -104,7 +104,17 @@ This saves credentials to `~/.docker/config.json`, which Watchtower uses to auth
 
 The repo is cloned on the VPS — run `git pull` to get the latest compose files and config. Copy `.env` from your local machine (see `docs/vps-setup.md` for the `scp` command). Make sure it includes all the env vars from `.env.example` (wallet auth, Langfuse, Grafana).
 
-### 4. Start Everything
+### 4. Set Docker GID
+
+Prometheus needs read access to the Docker socket for auto-discovery (`docker_sd_configs`). The socket's group ID varies across machines, so it's read from `.env`:
+
+```bash
+echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env
+```
+
+This only needs to be done once per VPS. If `DOCKER_GID` is missing, `docker compose up` will fail with a clear error message.
+
+### 5. Start Everything
 
 ```bash
 cd /home/qualty/larpscan

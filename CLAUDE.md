@@ -144,6 +144,9 @@ The browser agent stores learnings (cross-claim knowledge) in AWS DynamoDB. Both
 **Twitter agent:**
 - `VERIFY_CLAIM_EXTRACTION_TEMPERATURE` (default: `0`) — LLM temperature for claim extraction, clamped to [0, 1]
 
+**Docker (VPS only):**
+- `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Set once: `echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env`
+
 ## Architecture
 
 Qualty is a Solana token larp detector. Users paste a Solana token contract address, the server fetches metadata from DexScreener (with pump.fun fallback), checks whether the linked website is a real domain or junk, analyzes the X/Twitter account with Claude Sonnet to extract claims, and verifies those claims with a browser agent.
