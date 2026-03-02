@@ -138,6 +138,7 @@ export const mockVerificationEntity = (
     allVerified?: boolean;
     metadata?: VerificationResult['metadata'] | null;
     jobId?: string | null;
+    failedAt?: Date | null;
   } = {},
 ): VerificationEntity => {
   // Build default claim verdicts when allVerified is true and no custom verdicts provided
@@ -163,6 +164,7 @@ export const mockVerificationEntity = (
     claimVerdicts,
     verificationMetadata: opts.metadata ?? (opts.allVerified ? mockVerificationResult().metadata : null),
     jobId: opts.jobId ?? null,
+    failedAt: opts.failedAt ?? null,
   });
 };
 
@@ -185,9 +187,11 @@ export const createMockTokenService = () =>
 export const createMockVerificationService = () =>
   ({
     findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
+    findLatestNonFailed: jest.fn<Promise<VerificationEntity | null>, [string]>(),
     createRun: jest.fn(),
     setJobId: jest.fn<Promise<void>, [number, string]>(),
     deleteRun: jest.fn<Promise<void>, [number]>(),
+    markFailed: jest.fn<Promise<void>, [number]>(),
     saveResults: jest.fn<Promise<void>, [number, string, unknown]>(),
     verify: jest.fn(),
   }) as unknown as jest.Mocked<VerificationService>;
@@ -231,9 +235,11 @@ export const createMockTokenRepository = () =>
 export const createMockVerificationRepository = () =>
   ({
     findLatestByAddress: jest.fn(),
+    findLatestNonFailed: jest.fn(),
     createForToken: jest.fn(),
     setJobId: jest.fn(),
     deleteById: jest.fn(),
+    markFailed: jest.fn(),
     saveVerificationMetadata: jest.fn(),
   }) as unknown as jest.Mocked<VerificationRepository>;
 

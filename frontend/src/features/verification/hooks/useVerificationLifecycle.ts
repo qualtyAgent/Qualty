@@ -122,16 +122,33 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
   // Overall page state flags
   const isProcessing = statusData?.status === "processing";
   const isExtracting = phase === "extracting";
-  const isQueued = phase === "queued" || statusData?.status === "queued";
-  const isCompleted = statusData?.status === "completed" || (phase === "completed" && verificationResult !== null);
-  const isJobDone = jobData?.status === "completed" || jobData?.status === "failed";
+  const isJobFailed = jobData?.status === "failed";
+
+  // A failed job is no longer "queued" — stop showing the processing UI
+  const isQueued = (phase === "queued" || statusData?.status === "queued") && !isJobFailed;
+
+  // A job that just failed in this session takes priority — don't let the
+  // status endpoint's cached old results override the failure state.
+  const isCompleted =
+    !isJobFailed && (statusData?.status === "completed" || (phase === "completed" && verificationResult !== null));
+
+  const isJobDone = jobData?.status === "completed" || isJobFailed;
+
   const showRemoteProcessingNotice = isProcessing && !hasTriggeredSse.current;
-  const formPhase: VerificationPhase =
-    isCompleted || isJobDone || Boolean(sseError)
-      ? "completed"
-      : isExtracting || isQueued || isProcessing
-        ? "queued"
-        : "idle";
+
+  // Derive the form phase — determines whether the verify button is
+  // active ("idle"), disabled ("queued"), or shows "Already Verified" ("completed").
+  let formPhase: VerificationPhase;
+  if (isJobFailed) {
+    // Job failure resets to idle so the user can retry
+    formPhase = "idle";
+  } else if (isCompleted || isJobDone || Boolean(sseError)) {
+    formPhase = "completed";
+  } else if (isExtracting || isQueued || isProcessing) {
+    formPhase = "queued";
+  } else {
+    formPhase = "idle";
+  }
 
   // --- Actions ---
 
@@ -184,6 +201,7 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
       isExtracting,
       isQueued,
       isCompleted,
+      isJobFailed,
       showRemoteProcessingNotice,
       formPhase,
 

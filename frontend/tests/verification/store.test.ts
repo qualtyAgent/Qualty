@@ -52,6 +52,7 @@ describe("initial state", () => {
     expect(state.isExtracting).toBe(false);
     expect(state.isQueued).toBe(false);
     expect(state.isCompleted).toBe(false);
+    expect(state.isJobFailed).toBe(false);
     expect(state.showRemoteProcessingNotice).toBe(false);
     expect(state.formPhase).toBe("idle");
   });

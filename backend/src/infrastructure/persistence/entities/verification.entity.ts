@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   OneToMany,
@@ -20,6 +21,9 @@ import { TokenEntity } from './token.entity';
  * Verdicts are stored in the related {@link ClaimVerdictEntity} rows.
  */
 @Entity({ name: 'verifications' })
+@Index('IDX_verifications_token_non_failed', ['token', 'createdAt'], {
+  where: '"failed_at" IS NULL',
+})
 export class VerificationEntity {
   @PrimaryGeneratedColumn()
   id!: number;
@@ -47,6 +51,14 @@ export class VerificationEntity {
   /** BullMQ job ID linking this verification run to a queue job. Null for legacy rows. */
   @Column({ type: 'varchar', length: 128, nullable: true })
   jobId?: string | null;
+
+  /**
+   * Set when the BullMQ job exhausts all retry attempts and permanently fails.
+   * Pipeline and status checks treat a verification with `failedAt` as dead —
+   * re-scans create a new verification run instead of returning the old job ID.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  failedAt?: Date | null;
 
   // ============================
   // Relations

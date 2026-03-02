@@ -136,7 +136,7 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
   prometheus         — Metrics collection (127.0.0.1:9090, SSH tunnel only)
   grafana            — Dashboards + log exploration (127.0.0.1:3001, SSH tunnel only)
   loki               — Log aggregation (127.0.0.1:3100, SSH tunnel only)
-  promtail           — Ships Docker container logs to Loki
+  alloy              — Ships Docker container logs to Loki (replaces Promtail)
   postgres-exporter  — Exports DB metrics to Prometheus
   langfuse-web       — LLM trace UI (127.0.0.1:3002, SSH tunnel only)
   langfuse-worker    — Background trace ingestion
@@ -148,7 +148,7 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
 
 Docker Compose files are modular using the `include` directive (v2.20+):
 - `docker-compose.prod.yml` — core services + includes the other two files
-- `docker-compose.observability.yml` — Prometheus + Grafana + Loki + Promtail + postgres-exporter
+- `docker-compose.observability.yml` — Prometheus + Grafana + Loki + Alloy + postgres-exporter
 - `docker-compose.langfuse.yml` — Langfuse v3 stack (6 services)
 
 All included services share the same Docker network and `.env` file automatically.

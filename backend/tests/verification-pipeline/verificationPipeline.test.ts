@@ -446,6 +446,35 @@ describe('VerificationPipelineService.run()', () => {
   });
 
   // ============================
+  // Failed verification recovery
+  // ============================
+
+  test('re-enqueues when latest verification has failedAt (not force)', async () => {
+    const token = mockToken();
+    // Latest verification permanently failed — has jobId + failedAt
+    const failedVerification = mockVerificationEntity({
+      id: 99,
+      jobId: 'dead-job-id',
+      failedAt: new Date('2026-01-01'),
+    });
+
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
+    ]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatest.mockResolvedValue(failedVerification);
+    verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 100 }));
+
+    const result = await runPipeline('failed-addr', false);
+
+    // Should ignore the dead job and create a new verification + enqueue
+    expect(result.jobId).toBe('job-uuid-123');
+    expect(queueService.enqueueVerification).toHaveBeenCalled();
+    expect(verificationService.createRun).toHaveBeenCalled();
+  });
+
+  // ============================
   // Singular claim message
   // ============================
 
@@ -526,7 +555,7 @@ describe('VerificationPipelineService.getStatus()', () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
-    verificationService.findLatest.mockResolvedValue(null);
+    verificationService.findLatestNonFailed.mockResolvedValue(null);
 
     const result = await pipeline.getStatus('no-verification-addr');
 
@@ -540,7 +569,7 @@ describe('VerificationPipelineService.getStatus()', () => {
     claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
     // Verification exists but has no jobId and is not complete
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ id: 5, jobId: null }));
+    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ id: 5, jobId: null }));
 
     // Suppress the warn log
     jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -550,11 +579,44 @@ describe('VerificationPipelineService.getStatus()', () => {
     expect(result.status).toBe('not_found');
   });
 
+  test('falls back to last successful verification when latest run failed', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    // findLatestNonFailed skips the failed run and returns the previous successful one
+    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+
+    const bestVerdicts = [{ claim: 'Test', status: 'verified' as const, evidence: 'Works' }];
+    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
+
+    const result = await pipeline.getStatus('failed-with-history-addr');
+
+    // User sees the last successful results, not "not_found"
+    expect(result.status).toBe('completed');
+    expect(result.verificationResult).not.toBeNull();
+    expect(result.cacheStatus).toBe('full_cache');
+  });
+
+  test('returns "not_found" when all verification runs have failed (no successful history)', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    // No non-failed verifications exist at all
+    verificationService.findLatestNonFailed.mockResolvedValue(null);
+
+    const result = await pipeline.getStatus('all-failed-addr');
+
+    expect(result.status).toBe('not_found');
+    expect(result.claims).toHaveLength(1);
+  });
+
   test('returns "queued" when verification has jobId but not all claims verified', async () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ id: 10, jobId: 'queue-job-id' }));
+    verificationService.findLatestNonFailed.mockResolvedValue(
+      mockVerificationEntity({ id: 10, jobId: 'queue-job-id' }),
+    );
 
     const result = await pipeline.getStatus('queued-addr');
 
@@ -566,7 +628,7 @@ describe('VerificationPipelineService.getStatus()', () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
 
     const bestVerdicts = [{ claim: 'Test', status: 'verified' as const, evidence: 'Works' }];
     claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
@@ -598,7 +660,7 @@ describe('VerificationPipelineService.getStatus()', () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
-    verificationService.findLatest.mockResolvedValue(null);
+    verificationService.findLatestNonFailed.mockResolvedValue(null);
 
     const result = await pipeline.getStatus('twitter-addr');
 
@@ -610,7 +672,7 @@ describe('VerificationPipelineService.getStatus()', () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     claimService.findByToken.mockResolvedValue([{ claim: 'Test', passCondition: 'Pass' }]);
     tokenService.getTwitterProfile.mockResolvedValue(null);
-    verificationService.findLatest.mockResolvedValue(null);
+    verificationService.findLatestNonFailed.mockResolvedValue(null);
 
     const result = await pipeline.getStatus('no-twitter-addr');
 

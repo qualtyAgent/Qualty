@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 
 import { CostBreakdown } from '../../../types/cost';
 import { VerificationMetadata } from '../../../types/verification';
@@ -50,6 +50,19 @@ export class VerificationRepository {
   }
 
   /**
+   * Like {@link findLatestByAddress} but skips permanently failed runs.
+   * Used by `getStatus()` so that cached page loads fall back to the last
+   * successful (or in-progress) verification instead of showing nothing.
+   */
+  async findLatestNonFailed(address: string): Promise<VerificationEntity | null> {
+    return this.repository.findOne({
+      where: { token: { address }, failedAt: IsNull() },
+      order: { createdAt: 'DESC' },
+      relations: { claimVerdicts: { claim: true } },
+    });
+  }
+
+  /**
    * Creates a new verification run for a token.
    * Verdicts are added later by the queue processor via ClaimVerdictRepository.
    */
@@ -77,6 +90,15 @@ export class VerificationRepository {
    */
   async deleteById(id: number): Promise<void> {
     await this.repository.delete(id);
+  }
+
+  /**
+   * Marks a verification run as permanently failed (all BullMQ retries exhausted).
+   * Sets `failedAt` so the pipeline and status endpoints skip this dead run
+   * and create a new one on the next scan.
+   */
+  async markFailed(verificationId: number): Promise<void> {
+    await this.repository.update(verificationId, { failedAt: new Date() });
   }
 
   /**
