@@ -39,7 +39,6 @@ describe("initial state", () => {
     expect(state.statusLoading).toBe(false);
     expect(state.statusData).toBeUndefined();
     expect(state.phase).toBe("idle");
-    expect(state.extractionLoading).toBe(false);
     expect(state.sseError).toBeNull();
     expect(state.logs).toEqual([]);
     expect(state.jobId).toBeNull();
@@ -73,12 +72,12 @@ describe("initial state", () => {
 
 describe("sync()", () => {
   test("updates only the fields provided, leaves others at defaults", () => {
-    getState().sync({ phase: "extracting", extractionLoading: true });
+    getState().sync({ phase: "extracting", isExtracting: true });
 
     const state = getState();
     // Updated fields
     expect(state.phase).toBe("extracting");
-    expect(state.extractionLoading).toBe(true);
+    expect(state.isExtracting).toBe(true);
     // Untouched fields stay at defaults
     expect(state.tokenResult).toBeUndefined();
     expect(state.isCompleted).toBe(false);
@@ -148,7 +147,6 @@ describe("reset()", () => {
         websites: [],
       } as VerificationState["tokenResult"],
       phase: "completed",
-      extractionLoading: true,
       sseError: "something broke",
       logs: ["log1", "log2"],
       jobId: "job-456",
@@ -167,7 +165,6 @@ describe("reset()", () => {
     const state = getState();
     expect(state.tokenResult).toBeUndefined();
     expect(state.phase).toBe("idle");
-    expect(state.extractionLoading).toBe(false);
     expect(state.sseError).toBeNull();
     expect(state.logs).toEqual([]);
     expect(state.jobId).toBeNull();

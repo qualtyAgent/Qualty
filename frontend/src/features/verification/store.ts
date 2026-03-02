@@ -41,8 +41,6 @@ export interface VerificationState {
   statusData: VerificationStatusResponse | undefined;
   /** Current pipeline phase (idle → extracting → queued → completed). */
   phase: VerificationPhase;
-  /** Whether the SSE extraction request is in flight. */
-  extractionLoading: boolean;
   /** Error message from the SSE extraction stream. */
   sseError: string | null;
   /** Live log lines streamed from the SSE extraction pipeline. */
@@ -92,7 +90,6 @@ const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
   statusLoading: false,
   statusData: undefined,
   phase: "idle",
-  extractionLoading: false,
   sseError: null,
   logs: [],
   jobId: null,

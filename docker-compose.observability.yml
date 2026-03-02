@@ -13,6 +13,11 @@ services:
     image: prom/prometheus:v3.7.3
     container_name: qualty-prometheus
     restart: unless-stopped
+    # Prometheus runs as `nobody` (uid 65534). The Docker socket is owned by
+    # the `docker` group (GID 988 on the host). Adding this group lets
+    # Prometheus read the socket for docker_sd_configs auto-discovery.
+    group_add:
+      - "988"
     # Make the default 15-day retention explicit so it's visible in config
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"

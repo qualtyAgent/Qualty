@@ -41,7 +41,6 @@ const BUTTON_LABELS: Record<VerificationPhase, string> = {
 export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddress, onVerify }) => {
   // Lifecycle state from the Zustand store
   const formPhase = useVerificationStore((s) => s.formPhase);
-  const extractionLoading = useVerificationStore((s) => s.extractionLoading);
   const storeVerify = useVerificationStore((s) => s.handleVerify);
 
   // Pages with a lifecycle hook (e.g. /dashboard/:address) rely on the store's handler.
@@ -57,6 +56,8 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
   // ignore the store phase and treat it as idle — this is a fresh verification.
   const isSameAddress = address.trim() === (initialAddress ?? "");
   const effectivePhase: VerificationPhase = isSameAddress ? formPhase : "idle";
+  // True while the pipeline is running (SSE extraction or queued for browser verification)
+  const isVerifying = effectivePhase === "extracting" || effectivePhase === "queued";
   const alreadyVerified = effectivePhase === "completed" && !forceRescan;
 
   // On submit, pass the current form values to the lifecycle action in the store
@@ -93,7 +94,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
 
         <Button
           type="submit"
-          disabled={extractionLoading || address.trim().length === 0 || alreadyVerified}
+          disabled={isVerifying || address.trim().length === 0 || alreadyVerified}
           className="site-header-font h-12 w-full cursor-pointer rounded-md border border-white/22 bg-white/3 px-6
             text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
             hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2
@@ -110,7 +111,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
           id="force-rescan"
           checked={forceRescan}
           onCheckedChange={(checked) => setForceRescan(checked === true)}
-          disabled={extractionLoading}
+          disabled={isVerifying}
           className="bg-surface-0 size-4 rounded-[3px] border-white/12 data-[state=checked]:border-white/22
             data-[state=checked]:bg-white/15"
         />
