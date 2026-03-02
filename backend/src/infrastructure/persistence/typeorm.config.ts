@@ -38,4 +38,11 @@ export const buildTypeOrmOptions = (overrides: TypeOrmOptionOverrides = {}): Dat
   };
 };
 
-export const buildTypeOrmModuleOptions = (): TypeOrmModuleOptions => buildTypeOrmOptions() as TypeOrmModuleOptions;
+export const buildTypeOrmModuleOptions = (): TypeOrmModuleOptions => ({
+  ...(buildTypeOrmOptions() as TypeOrmModuleOptions),
+  // Disable NestJS's default retry loop (10 attempts / 3s each). The DB is
+  // either up or it isn't — retrying just delays the inevitable crash and
+  // makes dev server startup confusing. Runtime reconnection is handled by
+  // the pg connection pool, not this setting.
+  retryAttempts: 0,
+});

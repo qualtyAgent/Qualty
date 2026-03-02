@@ -37,6 +37,20 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalInterceptors(new HttpMetricsInterceptor());
   app.enableShutdownHooks();
+
+  // Safety net: force-exit if graceful shutdown stalls. BullMQ's blocking
+  // connections (BZPOPMIN) can hang during quit(), and ioredis internals can
+  // leave timers alive. This guarantees the process dies within 5 seconds of
+  // a signal, preventing zombie processes in watch mode.
+  const forceExit = (signal: string): void => {
+    setTimeout(() => {
+      console.warn(`[Server] Graceful shutdown timed out after ${signal}, forcing exit`);
+      process.exit(1);
+    }, 5000).unref(); // .unref() so the timer alone doesn't keep the event loop alive
+  };
+  process.on('SIGTERM', () => forceExit('SIGTERM'));
+  process.on('SIGINT', () => forceExit('SIGINT'));
+
   await app.listen(PORT);
   console.log(`[Server] Running on http://localhost:${PORT}/${API_PREFIX}`);
 
