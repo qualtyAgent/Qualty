@@ -108,7 +108,7 @@ export const OPUS_OUTPUT_COST = 75;
 // Soft cap: disable expensive options (Opus escalation + optional retries).
 export const VERIFY_COST_SOFT_CAP_USD = 0.5;
 // Hard cap: stop remaining non-conclusive claims as untestable.
-export const VERIFY_COST_HARD_CAP_USD = 0.7;
+export const VERIFY_COST_HARD_CAP_USD = 1.0;
 
 // Create the Anthropic client (reads ANTHROPIC_API_KEY from env).
 export const anthropic = new Anthropic();

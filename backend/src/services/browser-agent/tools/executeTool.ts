@@ -30,6 +30,8 @@ import { executeScrollDown } from './scrollDown';
 import { executeSnapshotInteractive } from './snapshotInteractive';
 import { executeSwapTokens } from './swapTokens';
 import { executeTypeText } from './typeText';
+import { executeFillForm } from './fillForm';
+import { executeUploadFile } from './uploadFile';
 import { executeVerifyTransaction } from './verifyTransaction';
 
 // Tool result type — includes optional updatedSnapshot for snapshot_interactive.
@@ -620,6 +622,12 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
           return await executeTypeText(page, toolInput, refMap, vlog);
         }
 
+        case 'fill_form': {
+          const fields = (toolInput.fields as any[]) || [];
+          vlog.log(`  [fill_form] ${fields.length} field(s) to fill`);
+          return await executeFillForm(page, toolInput, refMap, vlog);
+        }
+
         case 'scroll_down':
           return await executeScrollDown(page);
 
@@ -747,6 +755,46 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
             },
             vlog,
           );
+        }
+
+
+        case 'upload_file': {
+          // Upload a generated test image to a file input element.
+          // Supports ref-based, selector-based, and auto-detect targeting.
+          const uploadRef = toolInput.ref as string | undefined;
+          const uploadSelector = toolInput.selector as string | undefined;
+          if (uploadRef) {
+            const entry = refMap.get(uploadRef);
+            if (entry) {
+              vlog.log('  [upload_file] ref ' + uploadRef + ' -> ' + entry.role + ' "' + entry.name + '" (nth=' + entry.nth + ')');
+            } else {
+              vlog.log('  [upload_file] ref ' + uploadRef + ' (NOT FOUND — will attempt stale-ref recovery)');
+            }
+          } else if (uploadSelector) {
+            vlog.log('  [upload_file] selector-based: "' + uploadSelector + '"');
+          } else {
+            vlog.log('  [upload_file] auto-detect mode (no ref or selector)');
+          }
+
+          const uploadResult = await executeUploadFile(page, toolInput, refMap, vlog);
+
+          // Auto-emit execution_attempted evidence when upload succeeds.
+          // A successful upload means the site accepted the file — strong signal
+          // that the upload workflow is real (not a larp).
+          if (uploadResult.text.startsWith('Uploaded')) {
+            const uploadTarget = uploadRef || uploadSelector || 'auto-detected file input';
+            pushEvidenceOnce(evidence, {
+              type: 'ui',
+              stage: 'execution_attempted',
+              claim_fragment: 'file upload',
+              location: page.url(),
+              payload: 'Image uploaded via ' + uploadTarget + ': ' + uploadResult.text,
+              strength: 'medium',
+            });
+            vlog.log('  [AUTO_EVIDENCE] upload_file -> execution_attempted');
+          }
+
+          return uploadResult;
         }
 
         default:

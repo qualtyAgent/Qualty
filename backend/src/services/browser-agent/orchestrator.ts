@@ -21,7 +21,7 @@ import { randomId } from '../../utils/random';
 // Used for: browser_context, preflight, wallet_funding, investigation, token_sellback, reclaim.
 import { withTiming } from '../../utils/timing';
 import { closePage, getContext } from '../browser/browser.runtime';
-import { pickAdapter } from './adapters';
+import { pickAdapterForClaim } from './adapters';
 import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
 import { classifyClaimTypes } from './claimClassifier';
 import {
@@ -108,6 +108,8 @@ interface VerifySingleClaimOptions {
   costGovernor: CostGovernor;
   adapterHints: string[];
   adapterProbeUrls: string[];
+  adapterDirective?: string | null; // Hard investigator directive from adapter (injected into system prompt)
+  adapterRequiredProof?: string[] | null; // Proof artifacts the Judge must see before returning "verified"
   tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
   claimIndex?: number; // 0-based claim index for Langfuse span naming
 }
@@ -351,6 +353,8 @@ async function verifySingleClaim(
   const costGovernor = options?.costGovernor;
   const adapterHints = options?.adapterHints ?? [];
   const adapterProbeUrls = options?.adapterProbeUrls ?? [];
+  const adapterDirective = options?.adapterDirective ?? null;
+  const adapterRequiredProof = options?.adapterRequiredProof ?? null;
 
   // ---- Langfuse claim span ----
   // Creates a span for this claim under the root trace. Ended in the finally block.
@@ -950,7 +954,7 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
         scheduler,
         claimTimeout,
         monitors,
-        { allowOpusFallback: !softCapReached() && !hardCapReached() },
+        { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
         walletContext, // Thread wallet context to executeTool for connect_wallet / get_wallet_balance
         tracer, // Langfuse tracer (null when disabled)
         claimSpan, // Langfuse claim span (undefined when disabled)
@@ -1044,7 +1048,7 @@ Continue your investigation following this guidance.`,
                 scheduler,
                 claimTimeout,
                 monitors,
-                { allowOpusFallback: !softCapReached() && !hardCapReached() },
+                { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
                 walletContext,
                 tracer, // Langfuse tracer
                 claimSpan, // Langfuse claim span
@@ -1435,6 +1439,7 @@ Continue your investigation following this guidance.`,
       apiCallCount,
       tracer,
       claimSpan,
+      adapterRequiredProof,
     );
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
@@ -1529,7 +1534,7 @@ Gather additional evidence addressing this feedback.`,
               scheduler,
               claimTimeout,
               monitors,
-              { allowOpusFallback: !softCapReached() && !hardCapReached() },
+              { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
               walletContext,
               tracer, // Langfuse tracer
               claimSpan, // Langfuse claim span
@@ -1630,7 +1635,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                       scheduler,
                       claimTimeout,
                       monitors,
-                      { allowOpusFallback: !softCapReached() && !hardCapReached() },
+                      { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
                       walletContext,
                       tracer, // Langfuse tracer
                       claimSpan, // Langfuse claim span
@@ -1692,6 +1697,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                 retryApiCallCount,
                 tracer,
                 claimSpan,
+                adapterRequiredProof,
               );
               sonnetInputTokens += retryJudgeResult.inputTokens;
               sonnetOutputTokens += retryJudgeResult.outputTokens;
@@ -2772,13 +2778,8 @@ export async function verifyClaims(
       };
     }
 
-    // ---- Optional domain adapter selection (generic-first hybrid mode) ----
-    const selectedAdapter = pickAdapter(parsed.href, cachedPreflight);
-    if (selectedAdapter) {
-      vlog.log(`[ADAPTER] selected "${selectedAdapter.id}" (confidence=${selectedAdapter.confidence.toFixed(2)})`);
-    } else {
-      vlog.log('[ADAPTER] no domain adapter selected — using generic lane plans only');
-    }
+    // Adapter selection happens per-claim inside the pool loop below.
+    // Each claim gets its own adapter (or none) based on claim text + pass condition.
 
     // ---- Create LLM scheduler for this run ----
     // All claim pipelines share this scheduler. It controls how many API calls
@@ -2840,14 +2841,25 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
 
         try {
           const claimTypes = initialClaimTypesByIndex[i];
-          const adapterHints = selectedAdapter ? selectedAdapter.claimHints(claim) : [];
+
+          // Per-claim adapter selection: match based on claim text + pass condition
+          const claimAdapter = pickAdapterForClaim(claim);
+          if (claimAdapter) {
+            cvlog.log(`[ADAPTER] selected "${claimAdapter.id}" (confidence=${claimAdapter.confidence.toFixed(2)})`);
+          } else {
+            cvlog.log('[ADAPTER] no adapter matched this claim');
+          }
+
+          const adapterHints = claimAdapter ? claimAdapter.claimHints(claim) : [];
           const adapterProbeUrls =
-            selectedAdapter && adapterHints.length > 0
-              ? selectedAdapter
+            claimAdapter && adapterHints.length > 0
+              ? claimAdapter
                   .deterministicProbes(parsed.href, claim)
                   .filter((p) => p.kind === 'http')
                   .map((p) => p.url)
               : [];
+          const adapterDirectiveValue = claimAdapter?.investigatorDirective(claim) ?? null;
+          const adapterRequiredProofValue = claimAdapter?.requiredProofArtifacts(claim) ?? null;
 
           // Each claim navigates to the base URL independently on its own page.
           // No same-site reuse optimization (each page starts fresh) — acceptable
@@ -2878,6 +2890,8 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                   costGovernor,
                   adapterHints,
                   adapterProbeUrls,
+                  adapterDirective: adapterDirectiveValue,
+                  adapterRequiredProof: adapterRequiredProofValue,
                   tracer, // Langfuse tracer — null when tracing is disabled
                   claimIndex: i, // 0-based claim index for Langfuse span naming
                 },

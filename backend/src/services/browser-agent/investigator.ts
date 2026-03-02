@@ -607,52 +607,19 @@ async function callOpusInputUnlock(
 }
 
 // ============================================
-// isEvidenceConclusive — Early exit when proof is sufficient
+// isEvidenceConclusive — Negative-only early exit
 // ============================================
-// Checks whether the gathered evidence is already conclusive enough to skip
-// remaining investigation steps and go straight to the Judge. This saves
-// expensive LLM calls + screenshots when the answer is already clear.
+// Checks whether evidence is conclusively negative — the feature is clearly
+// broken or missing — so we can skip remaining steps and go straight to the
+// Judge. This saves expensive LLM calls + screenshots when the answer is clear.
 //
-// Two exit paths:
-// 1. POSITIVE: Full activation pipeline reached + 2+ strong success items.
-//    Two independent confirmations (toast + API, clipboard + URL, etc.) is
-//    enough proof — no need to keep investigating.
-// 2. NEGATIVE: 3+ negative signals with zero success evidence. The feature
-//    is broken or missing — more steps won't change that.
+// Positive exits (feature works) are intentionally NOT handled here. The LLM's
+// stop_investigation tool is better suited for that — it sees full context,
+// adapter directives, and required proof artifacts, so it won't prematurely
+// terminate complex multi-step verifications (e.g., launchpad token launches).
 //
 // Returns false if evidence is ambiguous or insufficient (investigation continues).
 function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean {
-  // Use existing activation state calculator from types.ts
-  const activation = computeActivationState(evidence);
-
-  // --- Positive early exit: strong proof the feature works ---
-  // The full activation pipeline must be reached (capability + attempt + success).
-  // Then we need >= 2 strong evidence items at success/output stages.
-  //
-  // Why >= 2 (not 4):
-  //   Complex sites (livesuite.app) generate 5-9 strong items — 4+ worked there.
-  //   But simpler sites (tns.id, mogscan.dev) only generate 1-2 strong items total
-  //   and still get correctly verified. A threshold of 4 would NEVER trigger early
-  //   exit for simple-but-functional sites.
-  //
-  //   2 strong items = 2 independent confirmations the feature works. Examples:
-  //   - API 200 + success toast  (simple site)
-  //   - clipboard capture + opened URL loads  (widget site)
-  //   - 4xx "not found" + search input accepted  (backend validated input)
-  //
-  //   1 strong item alone could be ambiguous (a toast could be misleading),
-  //   so we require at least 2 corroborating signals.
-  if (activation.hasCapability && activation.hasAttempt && activation.hasSuccessOrRealOutput) {
-    const strongSuccess = evidence.filter(
-      (e) => e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
-    );
-
-    if (strongSuccess.length >= 2) {
-      vlog.log(`[EARLY_EXIT] Positive: ${strongSuccess.length} strong success items — skipping to Judge`);
-      return true;
-    }
-  }
-
   // --- Negative early exit: feature is clearly broken/missing ---
   // If we have no success evidence but medium+ negative signals (crash errors,
   // server 500s, dead buttons), the feature is broken or doesn't exist.
@@ -663,7 +630,7 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean
   const strongNegativeCount = evidence.filter(
     (e) => (e.type === 'negative' || e.stage === 'negative') && (e.strength === 'medium' || e.strength === 'strong'),
   ).length;
-  if (!activation.hasSuccessOrRealOutput && strongNegativeCount >= 2) {
+  if (!computeActivationState(evidence).hasSuccessOrRealOutput && strongNegativeCount >= 2) {
     vlog.log(`[EARLY_EXIT] Negative: ${strongNegativeCount} medium+ negative items, no success evidence`);
     return true;
   }
@@ -814,6 +781,7 @@ export async function runInvestigatorLoop(
   monitors?: PageMonitors, // Ambient console + network monitors (from orchestrator)
   options?: {
     allowOpusFallback?: boolean;
+    adapterDirective?: string | null; // Hard protocol from adapter — appended to system prompt
   },
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
   tracer?: VerifyTracer | null, // Langfuse tracer — null when tracing is disabled
@@ -989,6 +957,12 @@ export async function runInvestigatorLoop(
   const executionPriorityDirective = buildExecutionPriorityDirective(claim);
   const executionFirstClaim = claimTypes.includes('wallet-transact') || TRANSACTIONAL_CLAIM_PATTERN.test(claim.claim);
 
+  // Adapter directive: hard protocol block from the per-claim adapter (e.g. launchpad verification protocol).
+  // Appended after all other system prompt sections so it has final authority.
+  const adapterDirectiveBlock = options?.adapterDirective
+    ? `\n\nADAPTER DIRECTIVE:\n${options.adapterDirective}`
+    : '';
+
   // Build system message with strategy and pass condition
   const systemMessage = `\
 ${INVESTIGATOR_PROMPT}
@@ -1000,7 +974,7 @@ CLAIM TO INVESTIGATE: ${claim.claim}
 PASS CONDITION: ${claim.passCondition}
 Your investigation succeeds ONLY when you observe this condition. Do NOT report real_output_observed or \
 execution_succeeded until the pass condition is clearly met.
-${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}`;
+${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}${adapterDirectiveBlock}`;
   vlog.log(`[LLM_SYSTEM_PROMPT]\n${systemMessage}`);
 
   // Track whether the DOM snapshot hash changed this step — used by checkProgress()
@@ -1021,15 +995,14 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}`;
       break;
     }
 
-    // --- Early exit when evidence is already conclusive ---
-    // Skip expensive LLM call + screenshot if we have strong proof.
+    // --- Negative early exit: feature clearly broken/missing ---
     // Minimum 3 steps ensures the LLM gets a fair chance to investigate
     // before we short-circuit to the Judge. Without this minimum, the
     // fast path (which auto-generates evidence via postActionProbe and
     // monitors in step 3) could trigger exit before the LLM even sees
     // the post-action page state.
     if (step >= 3 && isEvidenceConclusive(evidence, vlog)) {
-      vlog.log(`[EARLY_EXIT] Evidence conclusive after ${step} steps — skipping to Judge`);
+      vlog.log(`[EARLY_EXIT] Negative evidence conclusive after ${step} steps — skipping to Judge`);
       stopReason = 'evidence_conclusive';
       stopDetail = `Conclusive evidence detected after ${step} completed steps.`;
       break;

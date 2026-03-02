@@ -291,9 +291,109 @@ EVIDENCE STAGE INTERPRETATION:
 - IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat \
 as medium. Stage overrides strength when they conflict.
 
-Output ONLY a JSON object:
-{"status":"verified|larp|retry","evidence":"1-2 sentence reasoning for the verdict","detail":"nuance description",\
-"feedback":"specific retry instructions if retry"}`;
+Return your verdict by calling the tool "return_verdict" exactly once.
+Do not output free-form text outside the tool call.`;
+
+// ============================================
+// Judge structured-output contract
+// ============================================
+// Root-cause fix for parse errors:
+// - Judge no longer returns plain text JSON in the assistant text channel.
+// - Judge MUST call this single tool with a strict schema.
+// - We read tool_use.input directly and validate it at runtime.
+const JUDGE_VERDICT_TOOL_NAME = 'return_verdict';
+const JUDGE_TOOLS: Anthropic.Messages.Tool[] = [
+  {
+    name: JUDGE_VERDICT_TOOL_NAME,
+    description: 'Return the final verdict payload for this claim.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        status: {
+          type: 'string',
+          enum: ['verified', 'larp', 'retry'],
+          description: 'Final status for this claim.',
+        },
+        evidence: {
+          type: 'string',
+          description: 'Concise evidence summary explaining the verdict.',
+        },
+        detail: {
+          type: 'string',
+          description: 'Nuance label such as "fully functional" or "exists but broken".',
+        },
+        feedback: {
+          type: 'string',
+          description: 'Specific retry guidance. Optional unless status is retry.',
+        },
+      },
+      required: ['status', 'evidence', 'detail'],
+    },
+  },
+];
+
+const JUDGE_STATUS_VALUES: JudgeVerdict['status'][] = ['verified', 'larp', 'retry'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isJudgeStatus(value: unknown): value is JudgeVerdict['status'] {
+  return typeof value === 'string' && JUDGE_STATUS_VALUES.includes(value as JudgeVerdict['status']);
+}
+
+// Parse and validate the Judge tool input into the runtime JudgeVerdict type.
+// This is intentionally strict: malformed outputs should fail fast rather than
+// being silently coerced into an incorrect verdict.
+export function parseJudgeVerdictFromToolInput(input: unknown): JudgeVerdict {
+  if (!isRecord(input)) {
+    throw new Error('Judge tool input must be an object.');
+  }
+
+  const status = input.status;
+  const evidence = input.evidence;
+  const detail = input.detail;
+  const feedback = input.feedback;
+
+  if (!isJudgeStatus(status)) {
+    throw new Error(`Judge status must be one of: ${JUDGE_STATUS_VALUES.join(', ')}`);
+  }
+  if (typeof evidence !== 'string' || evidence.trim().length === 0) {
+    throw new Error('Judge evidence must be a non-empty string.');
+  }
+  // Detail is cosmetic context (logged but never drives decisions).
+  // When the LLM sends empty detail, derive from status instead of crashing the verdict.
+  const detailValue =
+    typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : (status as string);
+  if (feedback !== undefined && typeof feedback !== 'string') {
+    throw new Error('Judge feedback must be a string when provided.');
+  }
+
+  return {
+    status,
+    evidence: evidence.trim(),
+    detail: detailValue,
+    ...(typeof feedback === 'string' && feedback.trim().length > 0 ? { feedback: feedback.trim() } : {}),
+  };
+}
+
+// Extract the Judge verdict from Anthropic content blocks.
+// We intentionally ignore plain text and require the explicit tool call so
+// parsing is deterministic and schema-bound.
+export function extractJudgeVerdictFromResponse(
+  content: Anthropic.Messages.ContentBlock[],
+): { verdict: JudgeVerdict; rawToolInput: unknown } {
+  for (const block of content) {
+    if (block.type !== 'tool_use') continue;
+    if (block.name !== JUDGE_VERDICT_TOOL_NAME) continue;
+    return {
+      verdict: parseJudgeVerdictFromToolInput(block.input),
+      rawToolInput: block.input,
+    };
+  }
+
+  throw new Error(`Judge did not call required tool "${JUDGE_VERDICT_TOOL_NAME}".`);
+}
 
 // Opus Advisor: creative problem-solving when stuck
 const OPUS_ADVISOR_PROMPT = `You are a senior verification strategist. A junior agent (Sonnet) is trying to verify a \
@@ -542,6 +642,7 @@ export async function callJudge(
   apiCallCount: number = -1, // Total API calls observed by NetworkMonitor (-1 = unknown)
   tracer?: VerifyTracer | null,
   claimSpan?: LangfuseSpanClient,
+  requiredProofArtifacts?: string[] | null, // Adapter-specified proof gate — blocks "verified" if missing
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
   vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
   vlog.humanSection(isRetry ? 'JUDGE (RETRY)' : 'JUDGE');
@@ -598,6 +699,18 @@ interactivity:\
 ⚠ STALE UI: zero inputs + zero API calls → page shows only static/hardcoded content. Verdict SHOULD be "larp" with \
 detail "stale ui only".`;
     }
+  }
+
+  // Adapter proof gate: if the adapter specifies required proof artifacts,
+  // check whether they are present in the evidence and warn the Judge accordingly.
+  // This is a deterministic gate — same pattern as the hasAttempt and outputExpected warnings.
+  if (requiredProofArtifacts && requiredProofArtifacts.length > 0) {
+    activationSummary += `\nREQUIRED PROOF (from domain adapter):`;
+    for (const artifact of requiredProofArtifacts) {
+      activationSummary += `\n  - ${artifact}`;
+    }
+    activationSummary +=
+      `\n⚠ If these proof artifacts are NOT present in the evidence, verdict MUST NOT be "verified".`;
   }
 
   // --- Evidence quality filter ---
@@ -725,6 +838,8 @@ ${dom}${retryNote}`;
       max_tokens: 300,
       temperature: SONNET_JUDGE_TEMPERATURE,
       system: JUDGE_PROMPT,
+      tools: JUDGE_TOOLS,
+      tool_choice: { type: 'tool', name: JUDGE_VERDICT_TOOL_NAME },
       messages: [
         {
           role: 'user',
@@ -745,17 +860,30 @@ ${dom}${retryNote}`;
   }
 
   const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const raw =
-    textBlock && textBlock.type === 'text'
-      ? textBlock.text
-      : '{"status":"larp","evidence":"No response from Judge","detail":"error"}';
+  const rawText = textBlock && textBlock.type === 'text' ? textBlock.text : '(no text block)';
+  const raw = JSON.stringify(response.content, null, 2);
 
   let verdict: JudgeVerdict;
+  let rawToolInput: unknown;
   try {
-    verdict = parseJSON<JudgeVerdict>(raw);
-  } catch {
-    // Failed to parse — default to larp
-    verdict = { status: 'larp', evidence: 'Judge response could not be parsed', detail: 'parse error' };
+    const extracted = extractJudgeVerdictFromResponse(response.content);
+    verdict = extracted.verdict;
+    rawToolInput = extracted.rawToolInput;
+  } catch (err: any) {
+    const contractError = err?.message || String(err);
+    judgeGeneration?.end({
+      output: {
+        rawResponse: raw,
+        rawText,
+        error: contractError,
+      },
+      usage: {
+        input: response.usage?.input_tokens || 0,
+        output: response.usage?.output_tokens || 0,
+      },
+      model: SONNET_MODEL,
+    });
+    throw new Error(`Judge contract violation: ${contractError}`);
   }
 
   vlog.human(`Claim: ${claim.claim}`);
@@ -828,6 +956,8 @@ ${dom}${retryNote}`;
   judgeGeneration?.end({
     output: {
       rawResponse: raw,
+      rawText,
+      rawToolInput,
       finalVerdict: verdict,
       overridesApplied,
     },
