@@ -60,6 +60,8 @@ export interface VerificationState {
   isQueued: boolean;
   /** True when all stages finished and results are available. */
   isCompleted: boolean;
+  /** True when the BullMQ job permanently failed (all retries exhausted). */
+  isJobFailed: boolean;
   /** True when another client is extracting and this client didn't start it. */
   showRemoteProcessingNotice: boolean;
   /** Phase to show in the verification form (simplified to idle/queued/completed). */
@@ -99,6 +101,7 @@ const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
   isExtracting: false,
   isQueued: false,
   isCompleted: false,
+  isJobFailed: false,
   showRemoteProcessingNotice: false,
   formPhase: "idle",
 

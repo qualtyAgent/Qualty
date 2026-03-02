@@ -2146,16 +2146,19 @@ async function runCleanup(
 //   standalone browser verification without a token scan), scannedTokenAddress is null.
 // @param onProgress — Optional progress callback. Called each time a claim finishes
 //   in the concurrent pool so the BullMQ processor can update job.progress().
+// @param jobId — Optional BullMQ job ID for log correlation. When provided, every
+//   log line is prefixed with [job:<id>] so concurrent jobs are distinguishable.
 export async function verifyClaims(
   claims: ExtractedClaim[],
   websiteUrl: string,
   learningRepo: LearningRepository,
   tokenAddress?: string,
   onProgress?: ProgressFn,
+  jobId?: string,
 ): Promise<VerificationResult> {
   const startTime = Date.now();
   const runId = randomId();
-  const vlog = new VerifyLogger(websiteUrl, runId);
+  const vlog = new VerifyLogger(websiteUrl, runId, jobId);
 
   const metrics = MetricsRecorder.getInstance();
   const costGovernor = new CostGovernor();

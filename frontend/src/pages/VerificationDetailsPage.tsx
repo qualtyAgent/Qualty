@@ -47,6 +47,7 @@ export const VerificationDetailsPage: React.FC = () => {
   const isProcessing = useVerificationStore((s) => s.isProcessing);
   const isQueued = useVerificationStore((s) => s.isQueued);
   const isCompleted = useVerificationStore((s) => s.isCompleted);
+  const isJobFailed = useVerificationStore((s) => s.isJobFailed);
 
   // Derived locally — only this page needs these
   const showProcessingResultsPlaceholder = !verificationResult && (isExtracting || isQueued || isProcessing);
@@ -139,7 +140,17 @@ export const VerificationDetailsPage: React.FC = () => {
                       </SectionPanel>
                     )}
 
-                    {!showProcessingResultsPlaceholder && !showFinalResults && (
+                    {isJobFailed && !showFinalResults && (
+                      <SectionPanel title="2. Verification Results" hasDivider className="h-full">
+                        <div className="rounded-md border border-amber-500/25 bg-amber-500/6 p-3">
+                          <p className="text-xs text-amber-200/80">
+                            Verification could not be completed. Please try again.
+                          </p>
+                        </div>
+                      </SectionPanel>
+                    )}
+
+                    {!showProcessingResultsPlaceholder && !isJobFailed && !showFinalResults && (
                       <SectionPanel title="2. Verification Results" hasDivider className="h-full">
                         <div className="bg-surface-1 rounded-md border border-white/12 p-3">
                           <p className="text-xs text-white/65">No verification report yet.</p>

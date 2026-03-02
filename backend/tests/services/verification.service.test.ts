@@ -98,6 +98,37 @@ describe('VerificationService', () => {
   });
 
   // ============================
+  // findLatestNonFailed()
+  // ============================
+
+  describe('findLatestNonFailed()', () => {
+    test('delegates to verificationRepository.findLatestNonFailed', async () => {
+      const { service, verificationRepository } = createService();
+      const entity = mockVerificationEntity();
+      verificationRepository.findLatestNonFailed.mockResolvedValue(entity);
+
+      const result = await service.findLatestNonFailed('addr123');
+
+      expect(result).toBe(entity);
+      expect(verificationRepository.findLatestNonFailed).toHaveBeenCalledWith('addr123');
+    });
+  });
+
+  // ============================
+  // markFailed()
+  // ============================
+
+  describe('markFailed()', () => {
+    test('delegates to verificationRepository.markFailed', async () => {
+      const { service, verificationRepository } = createService();
+
+      await service.markFailed(42);
+
+      expect(verificationRepository.markFailed).toHaveBeenCalledWith(42);
+    });
+  });
+
+  // ============================
   // saveResults()
   // ============================
 
@@ -129,7 +160,14 @@ describe('VerificationService', () => {
 
       // Verify the orchestrator was called with the correct arguments
       const { verifyClaims } = require('../../src/services/browser-agent/orchestrator');
-      expect(verifyClaims).toHaveBeenCalledWith(claims, 'https://example.com', learningsRepo, 'addr123', undefined);
+      expect(verifyClaims).toHaveBeenCalledWith(
+        claims,
+        'https://example.com',
+        learningsRepo,
+        'addr123',
+        undefined,
+        undefined,
+      );
     });
 
     test('logs "unknown" when tokenAddress is undefined', async () => {

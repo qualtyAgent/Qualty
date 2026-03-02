@@ -36,12 +36,21 @@ export class VerificationService {
   // ============================
 
   /**
-   * Finds the most recent verification for a token address.
-   * Returns the full entity with eager-loaded claim verdicts, or null
-   * if no verification has ever been run for this token.
+   * Finds the most recent verification for a token address (including failed runs).
+   * Used by `runPipeline()` where we need to see the true latest state
+   * to decide whether to re-enqueue after a failure.
    */
   async findLatest(address: string): Promise<VerificationEntity | null> {
     return this.verificationRepository.findLatestByAddress(address);
+  }
+
+  /**
+   * Finds the most recent non-failed verification for a token address.
+   * Used by `getStatus()` so cached page loads fall back to the last
+   * successful (or in-progress) run instead of showing nothing.
+   */
+  async findLatestNonFailed(address: string): Promise<VerificationEntity | null> {
+    return this.verificationRepository.findLatestNonFailed(address);
   }
 
   // ============================
@@ -73,6 +82,15 @@ export class VerificationService {
   }
 
   /**
+   * Marks a verification run as permanently failed after all BullMQ retries
+   * are exhausted. Sets `failedAt` so the pipeline skips this dead run
+   * and creates a new one on the next scan.
+   */
+  async markFailed(verificationId: number): Promise<void> {
+    await this.verificationRepository.markFailed(verificationId);
+  }
+
+  /**
    * Saves browser agent results onto an existing verification run.
    * Writes the run-level metadata (step count, timing, cost) and then
    * delegates verdict persistence to ClaimService.
@@ -95,14 +113,18 @@ export class VerificationService {
    * @param tokenAddress - Solana mint address (passed to wallet context)
    * @param onProgress - Optional callback fired each time a claim finishes,
    *                      so the BullMQ processor can report progress to the frontend
+   * @param jobId - BullMQ job ID for log correlation. When provided, all log lines
+   *                 from this verification run include `[job:<id>]` so concurrent jobs
+   *                 are distinguishable in stdout and Loki.
    */
   async verify(
     url: string,
     claims: ExtractedClaim[],
     tokenAddress?: string,
     onProgress?: ProgressFn,
+    jobId?: string,
   ): Promise<VerificationResult> {
-    this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url}`);
-    return verifyClaims(claims, url, this.learningsRepo, tokenAddress, onProgress);
+    this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url} [job:${jobId ?? 'inline'}]`);
+    return verifyClaims(claims, url, this.learningsRepo, tokenAddress, onProgress, jobId);
   }
 }
