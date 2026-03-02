@@ -11,6 +11,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { getBase58Decoder } from '@solana/kit';
 import { BrowserContext, Page } from 'playwright';
 
+import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
 import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';
 import { ProgressFn } from '../../types/common';
 import { getLangfuse } from '../../utils/langfuse';
@@ -55,7 +56,6 @@ import { findRelevantLearnings } from './learnings';
 // LLM scheduler — all API calls go through this for rate limiting
 import { createScheduler, LLMScheduler } from './llmScheduler';
 import { ClaimLogger, VerifyLogger, VLog } from './logger';
-import { getBrowserAgentMetrics, logStructured } from './metrics';
 // Pool for running claim pipelines concurrently
 import { PoolResult, runClaimPool } from './pool';
 import { evaluatePreconditions } from './preconditionEngine';
@@ -584,7 +584,7 @@ async function verifySingleClaim(
 
     if (!claimEndLogged) {
       claimEndLogged = true;
-      logStructured(vlog, {
+      vlog.logStructured({
         runId,
         stage: 'claim_end',
         claim: claim.claim,
@@ -667,7 +667,7 @@ async function verifySingleClaim(
     vlog.human(`Claim: ${claim.claim}`);
     vlog.human(`Pass condition: ${claim.passCondition}`);
     vlog.human(`Initial lanes: ${claimTypes.join(', ')}`);
-    logStructured(vlog, { runId, stage: 'claim_start', claim: claim.claim, claimTypes });
+    vlog.logStructured({ runId, stage: 'claim_start', claim: claim.claim, claimTypes });
     vlog.log(
       `[DATA_DEP] datasetDependency=${dataDependency.datasetDependency} ` +
         `ingressExpected=${dataDependency.ingressExpected} ` +
@@ -1287,7 +1287,7 @@ Continue your investigation following this guidance.`,
       if (lockedAtGate) return lockedAtGate;
 
       if (evidence.length === 0) {
-        getBrowserAgentMetrics().incZeroEvidenceJudge();
+        MetricsRecorder.getInstance().incZeroEvidenceJudge();
       }
 
       // Preconditions can become clearer after deterministic fallback artifacts.
@@ -1562,7 +1562,7 @@ Gather additional evidence addressing this feedback.`,
 
             const hasMeaningfulDelta = hasMediumOrStrongEvidenceDelta(evidenceBeforeRetry, evidence);
             if (!hasMeaningfulDelta) {
-              getBrowserAgentMetrics().incRetryNoNewEvidence();
+              MetricsRecorder.getInstance().incRetryNoNewEvidence();
               if (hasStrongNegativeProof(evidence) && !hasStrongPositiveProof(evidence)) {
                 forcedStatus = 'larp';
                 reasonCode = 'NEGATIVE_PROOF';
@@ -2151,7 +2151,7 @@ export async function verifyClaims(
   const runId = randomId();
   const vlog = new VerifyLogger(websiteUrl, runId);
 
-  const metrics = getBrowserAgentMetrics();
+  const metrics = MetricsRecorder.getInstance();
   const costGovernor = new CostGovernor();
 
   // Track how many claims have finished so onProgress reports cumulative count.
@@ -2168,7 +2168,7 @@ export async function verifyClaims(
   const initialClaimTypesByIndex = claims.map((claim) => classifyClaimTypes(claim));
   const finalClaimTypesByIndex = initialClaimTypesByIndex.map((types) => [...types]);
   initialClaimTypesByIndex.forEach((types, i) => vlog.log(`  [${i}] lanes: ${types.join(', ')}`));
-  logStructured(vlog, { runId, stage: 'run_start', websiteUrl, claimCount: claims.length });
+  vlog.logStructured({ runId, stage: 'run_start', websiteUrl, claimCount: claims.length });
 
   // Aggregate results — pre-allocate to maintain original claim order
   const results: ClaimVerdict[] = new Array(claims.length);
@@ -3218,7 +3218,7 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   metrics.observeCost(totalCost);
   const runStatus = results.some((r) => r.status === 'inconclusive') ? 'partial_error' : 'completed';
   metrics.recordRun(runStatus);
-  logStructured(vlog, {
+  vlog.logStructured({
     runId,
     stage: 'run_end',
     runStatus,

@@ -18,6 +18,7 @@ const resolveRouteLabel = (request: Request): string => {
 
   if (request.path) return request.path;
   if (request.url) return request.url;
+
   return 'unknown';
 };
 

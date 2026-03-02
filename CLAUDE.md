@@ -38,6 +38,8 @@ qualty/
         ├── validators/
         ├── services/
         ├── infrastructure/
+        │   ├── http/          # HTTP metrics interceptor + route normalization
+        │   ├── metrics/       # Prometheus registry + MetricsRecorder singleton
         │   ├── persistence/   # TypeORM entities, repos, migrations
         │   └── queue/         # BullMQ + Valkey queue infrastructure
         ├── types/
@@ -92,7 +94,7 @@ Put environment variables in `backend/.env`.
 
 **API keys:**
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
-- `ANTHROPIC_API_KEY` — Anthropic API key for Claude Sonnet analysis
+- `ANTHROPIC_API_KEY` — Anthropic API key for using their Claude models for analysis
 
 **Server:**
 - `PORT` — Server port (default: 3000)
@@ -185,7 +187,7 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `controllers/verification.controller.ts` — `POST /api/v1/verifications/:address?force=true` (SSE, runs stages 1+2 and enqueues stage 3), `GET /api/v1/verifications/:address/status` (JSON, polls verification lifecycle state), `GET /api/v1/verifications/:address/report-image` (PNG report card, rate-limited 10 req/min per IP via `@nestjs/throttler`).
 - `controllers/queue.controller.ts` — `GET /api/v1/queue` (all queue jobs), `GET /api/v1/queue/jobs/:jobId` (single job status).
 - `controllers/health.controller.ts` — `GET /api/v1/health` health check.
-- `controllers/metrics.controller.ts` — `GET /api/v1/metrics` Prometheus metrics.
+- `controllers/metrics.controller.ts` — `GET /api/v1/metrics` Prometheus metrics. Imports `registry` directly from `infrastructure/metrics/prometheus.ts` and calls `registry.metrics()` / `registry.contentType`.
 - `validators/verification-pipeline.dto.ts` — DTO for the `:address` route param (trim + non-empty).
 - `services/verification-pipeline.service.ts` — Cache-aware pipeline orchestrator. Checks DB at each stage, only runs what's missing. Enriches results with best historical verdicts. Coordinates TokenService, ClaimService, VerificationService.
 - `services/token.service.ts` — Token persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`.
@@ -200,6 +202,10 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, wallet integration, and learning persistence.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
 - `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium.
+- `infrastructure/metrics/prometheus.ts` — prom-client `Registry` singleton with `backend_` prefix for default Node.js process metrics. Exported `registry` is used by `MetricsRecorder` (to register domain metrics) and `MetricsController` (to render exposition text).
+- `infrastructure/metrics/metrics.ts` — `MetricsRecorder` singleton class (private constructor + `getInstance()`). Defines all domain metrics (verification runs, claims, LLM timing/tokens, HTTP requests) and exposes recording methods like `recordRun()`, `observeTokenUsage()`, `observeHttpRequest()`. Callers don't need to know about prom-client internals.
+- `infrastructure/http/http-metrics.ts` — HTTP metrics facades and route normalization. `normalizeRoute()` replaces dynamic segments (Solana base58, UUIDs, hex, numeric) with `:id` to prevent Prometheus cardinality explosions. Thin wrappers delegate to `MetricsRecorder`.
+- `infrastructure/http/http-metrics.interceptor.ts` — Global NestJS interceptor that measures request duration and records HTTP metrics via `http-metrics.ts`. Skips `/metrics` path.
 - `infrastructure/persistence/` — TypeORM entities, repositories, migrations, and DB config (see Database section below).
 - `infrastructure/queue/queue.module.ts` — NestJS module registering BullMQ queue + Valkey connection.
 - `infrastructure/queue/queue.types.ts` — Queue job data, progress, and response interfaces.

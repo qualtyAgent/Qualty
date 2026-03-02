@@ -1,9 +1,9 @@
-// ============================================
-// logger.ts — runtime logger for verification runs
-// ============================================
-// Supports:
-//   - optional file transcript logging (full per-run log file)
-//   - stdout logging when VERIFY_VERBOSE=true
+/**
+ * Runtime logger for verification runs.
+ *
+ * Supports optional file transcript logging (full per-run `.log` file)
+ * and stdout logging when `VERIFY_VERBOSE=true`.
+ */
 
 import fs from 'fs';
 import path from 'path';
@@ -18,27 +18,60 @@ import {
   VERIFY_SESSION_LOGS,
 } from './config';
 
-// ============================================
-// VLog — Common logging interface
-// ============================================
-// Both VerifyLogger (shared, no claim prefix) and ClaimLogger (per-claim,
-// auto-prefixed with [C1]/[C2]/etc.) implement this interface.
-// Downstream functions (investigator, agents, orchestrator helpers) accept
-// VLog so they work transparently with either logger type.
+/**
+ * Common logging interface implemented by both `VerifyLogger` (shared, no
+ * claim prefix) and `ClaimLogger` (per-claim, auto-prefixed with [C1]/[C2]).
+ *
+ * Downstream functions (investigator, agents, orchestrator helpers) accept
+ * `VLog` so they work transparently with either logger type.
+ */
 export interface VLog {
+  /** Write a timestamped line to the transcript and stdout (if verbose). */
   log(text: string): void;
+
+  /** Alias for `log()` — kept for compatibility with existing callsites. */
   human(text: string): void;
+
+  /** Write a timestamped line prefixed with `[CN]` for a specific claim. */
   claimLog(claimIndex: number, text: string): void;
+
+  /** Alias for `claimLog()` — kept for compatibility with existing callsites. */
   humanClaimLog(claimIndex: number, text: string): void;
+
+  /** Write a decorated section header, optionally prefixed with a claim index. */
   section(title: string, claimIndex?: number): void;
+
+  /** Alias for `section()` — kept for compatibility with existing callsites. */
   humanSection(title: string, claimIndex?: number): void;
+
+  /**
+   * Emit a JSON-formatted log line for machine-readable events.
+   *
+   * Used by the orchestrator to emit structured events (e.g. `run_end`) that
+   * log aggregators can parse alongside human-readable lines.
+   *
+   * @example
+   *   vlog.logStructured({ runId: 'abc', stage: 'run_end', totalMs: 12345 });
+   *   // → [12.3s] [JSON] {"runId":"abc","stage":"run_end","totalMs":12345}
+   */
+  logStructured(event: Record<string, unknown>): void;
+
+  /** Flush any buffered output. No-op for synchronous file writers. */
   flush(): void;
 }
 
-function formatElapsed(startTime: number): string {
+/** Format milliseconds elapsed since `startTime` as a decimal string like `"12.3"`. */
+const formatElapsed = (startTime: number): string => {
   return ((Date.now() - startTime) / 1000).toFixed(1);
-}
+};
 
+/**
+ * Shared run-level logger. Writes timestamped lines to an optional `.log`
+ * transcript file and to stdout when `VERIFY_VERBOSE=true`.
+ *
+ * One `VerifyLogger` is created per verification run. Individual claims get
+ * a `ClaimLogger` wrapper that auto-prefixes lines with `[CN]`.
+ */
 export class VerifyLogger implements VLog {
   private startTime: number;
   private transcriptPath: string | null = null;
@@ -70,10 +103,12 @@ export class VerifyLogger implements VLog {
     this.log('');
   }
 
+  /** Return the file path of the transcript log, or `null` if file logging is disabled. */
   getTranscriptPath(): string | null {
     return this.transcriptPath;
   }
 
+  /** Extract hostname from a URL, replacing unsafe characters with underscores. */
   private safeHost(url: string): string {
     try {
       return new URL(url).hostname.replace(/[^a-zA-Z0-9.-]/g, '_') || 'unknown-host';
@@ -82,6 +117,7 @@ export class VerifyLogger implements VLog {
     }
   }
 
+  /** Append a line to the transcript file. Best-effort — never throws. */
   private writeTranscript(line: string): void {
     if (!this.transcriptPath) return;
     try {
@@ -91,7 +127,6 @@ export class VerifyLogger implements VLog {
     }
   }
 
-  // Log a timestamped line
   log(text: string): void {
     const elapsed = formatElapsed(this.startTime);
     const line = `[${elapsed}s] ${text}`;
@@ -101,7 +136,6 @@ export class VerifyLogger implements VLog {
     }
   }
 
-  // Kept for compatibility with existing callsites.
   human(text: string): void {
     this.log(text);
   }
@@ -119,7 +153,6 @@ export class VerifyLogger implements VLog {
     this.claimLog(claimIndex, text);
   }
 
-  // Log a section header, optionally prefixed with a claim index
   section(title: string, claimIndex?: number): void {
     const prefix = claimIndex !== undefined ? `[C${claimIndex + 1}] ` : '';
     const elapsed = formatElapsed(this.startTime);
@@ -141,30 +174,33 @@ export class VerifyLogger implements VLog {
     this.section(title, claimIndex);
   }
 
-  // File writes are append-only and synchronous, so no flush work is required.
+  logStructured(event: Record<string, unknown>): void {
+    this.log(`[JSON] ${JSON.stringify(event)}`);
+  }
+
+  /** No-op — file writes are append-only and synchronous. */
   flush(): void {
     return;
   }
 }
 
-// ============================================
-// ClaimLogger — Per-claim logger with automatic [CN] prefix
-// ============================================
-// Wraps a shared VerifyLogger and automatically adds the claim index prefix
-// to all log() and section() calls. Used during parallel claim execution so
-// interleaved logs from different claims are distinguishable.
-//
-// Usage:
-//   const cvlog = new ClaimLogger(vlog, 0);  // Claim 1 (0-based index)
-//   cvlog.log('Navigating...');              // → [12.3s] [C1] Navigating...
-//   cvlog.section('INVESTIGATOR');           // → [C1] INVESTIGATOR section header
+/**
+ * Per-claim logger that wraps a shared `VerifyLogger` and automatically
+ * prefixes all lines with `[CN]`. Used during parallel claim execution so
+ * interleaved logs from different claims are distinguishable.
+ *
+ * @example
+ *   const cvlog = new ClaimLogger(vlog, 0);  // Claim 1 (0-based index)
+ *   cvlog.log('Navigating...');              // → [12.3s] [C1] Navigating...
+ *   cvlog.section('INVESTIGATOR');           // → [C1] INVESTIGATOR section header
+ */
 export class ClaimLogger implements VLog {
   constructor(
     private parent: VerifyLogger,
     private idx: number,
   ) {}
 
-  // Log with automatic [CN] prefix — delegates to parent.claimLog()
+  /** Delegates to `parent.claimLog()` with this logger's claim index. */
   log(text: string): void {
     this.parent.claimLog(this.idx, text);
   }
@@ -173,7 +209,7 @@ export class ClaimLogger implements VLog {
     this.parent.humanClaimLog(this.idx, text);
   }
 
-  // Claim-indexed log — delegates to parent (allows explicit index override)
+  /** Allows explicit index override — delegates directly to the parent. */
   claimLog(claimIndex: number, text: string): void {
     this.parent.claimLog(claimIndex, text);
   }
@@ -182,7 +218,7 @@ export class ClaimLogger implements VLog {
     this.parent.humanClaimLog(claimIndex, text);
   }
 
-  // Section header with automatic claim prefix — always uses this logger's index
+  /** Always uses this logger's claim index, ignoring the `claimIndex` parameter. */
   section(title: string, claimIndex?: number): void {
     void claimIndex;
     this.parent.section(title, this.idx);
@@ -193,7 +229,11 @@ export class ClaimLogger implements VLog {
     this.parent.humanSection(title, this.idx);
   }
 
-  // Flush — delegates to parent (only the parent owns the file handle)
+  logStructured(event: Record<string, unknown>): void {
+    this.parent.logStructured(event);
+  }
+
+  /** Delegates to parent — only the parent owns the file handle. */
   flush(): void {
     this.parent.flush();
   }

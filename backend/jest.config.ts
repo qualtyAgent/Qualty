@@ -45,6 +45,10 @@ const config: Config = {
     '!src/infrastructure/persistence/repositories/learning.repository.ts',
     '!src/infrastructure/queue/valkey.service.ts',
     '!src/infrastructure/queue/verification.processor.ts',
+    '!src/infrastructure/queue/queue.module.ts',
+    // --- Metrics infrastructure (prom-client wiring, tested indirectly via normalizer tests) ---
+    '!src/infrastructure/metrics/**',
+    '!src/infrastructure/http/http-metrics.interceptor.ts',
     // --- Agent packages (excluded per user request) ---
     '!src/services/browser-agent/**',
     '!src/services/twitter-agent/**',

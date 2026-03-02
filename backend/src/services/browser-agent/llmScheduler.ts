@@ -22,8 +22,8 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 
+import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
 import { anthropic, LLM_BASE_SPACING, LLM_MAX_INFLIGHT, LLM_MAX_JITTER, LLM_MAX_RETRIES } from './config';
-import { getBrowserAgentMetrics } from './metrics';
 
 // ============================================
 // Types
@@ -143,7 +143,11 @@ export class LLMScheduler {
         this.queueMsTotal += queueMs;
         this.apiMsTotal += apiMs;
         this.timingSamples += 1;
-        getBrowserAgentMetrics().observeLlmTiming(queueMs, apiMs, item.options.model);
+        const metrics = MetricsRecorder.getInstance();
+        metrics.observeLlmTiming(queueMs, apiMs, item.options.model);
+        // Record token usage for throughput monitoring (tokens/second in Grafana).
+        // result.usage is always present on Anthropic Message responses.
+        metrics.observeTokenUsage(result.usage.input_tokens, result.usage.output_tokens, item.options.model);
         // Log only non-trivial queue delay to keep logs readable.
         if (item.options.label && queueMs >= 1000) {
           console.log(`[LLM] ${item.options.label}: queued ${queueMs}ms, api ${apiMs}ms`);
