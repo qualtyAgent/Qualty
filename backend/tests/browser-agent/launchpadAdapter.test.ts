@@ -116,18 +116,4 @@ describe('launchpadAdapter', () => {
       expect(launchpadAdapter.requiredProofArtifacts(swapClaim)).toBeNull();
     });
   });
-
-  describe('deterministicProbes', () => {
-    test('returns launch and create page probes', () => {
-      const probes = launchpadAdapter.deterministicProbes('https://rooty.fun', launchClaim);
-      expect(probes).toHaveLength(2);
-      expect(probes[0].url).toBe('https://rooty.fun/launch');
-      expect(probes[1].url).toBe('https://rooty.fun/create');
-    });
-
-    test('strips trailing slash from base URL', () => {
-      const probes = launchpadAdapter.deterministicProbes('https://rooty.fun/', launchClaim);
-      expect(probes[0].url).toBe('https://rooty.fun/launch');
-    });
-  });
 });

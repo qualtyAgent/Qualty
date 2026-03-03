@@ -370,8 +370,7 @@ styled upload buttons that trigger a hidden file input via the filechooser event
       properties: {
         ref: {
           type: 'string',
-          description:
-            'Element ref from the snapshot (e.g., "@e5"). Can be a file input or a styled upload button.',
+          description: 'Element ref from the snapshot (e.g., "@e5"). Can be a file input or a styled upload button.',
         },
         selector: {
           type: 'string',

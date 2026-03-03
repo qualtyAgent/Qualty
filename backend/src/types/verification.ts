@@ -1,5 +1,12 @@
 /** All possible verdicts for a single claim after browser verification. */
-export const CLAIM_STATUSES = ['verified', 'broken', 'larp', 'untestable', 'site_not_functioning', 'inconclusive'] as const;
+export const CLAIM_STATUSES = [
+  'verified',
+  'broken',
+  'larp',
+  'untestable',
+  'site_not_functioning',
+  'inconclusive',
+] as const;
 
 /** Possible verdicts for a single claim after browser verification. */
 export type ClaimStatus = (typeof CLAIM_STATUSES)[number];

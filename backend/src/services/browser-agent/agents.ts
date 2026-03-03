@@ -259,9 +259,10 @@ HARD RULES:
 verification.
 - "verified" ONLY if at least one evidence artifact has stage execution_succeeded or real_output_observed with strong \
 strength
-- "broken" if the feature UI/infrastructure exists (real code deployed, API calls attempted) but it is non-functional — \
-e.g., loading spinners that never resolve, backend errors (HTTP 429/500), console errors, rate limiting, or \
-execution_attempted that failed. The key distinction: there IS real infrastructure, it just doesn't work right now.
+- "broken" if the feature UI/infrastructure exists (real code deployed, API calls attempted) but it is \
+non-functional — e.g., loading spinners that never resolve, backend errors (HTTP 429/500), console errors, rate \
+limiting, or execution_attempted that failed. The key distinction: there IS real infrastructure, it just doesn't work \
+right now.
 - "larp" if the feature doesn't exist, is a static placeholder/mockup with no backend, or is fundamentally different \
 from the claim. Use "larp" when there's no real infrastructure behind the UI (stale/hardcoded content, no API calls).
 - "larp" if only capability_detected evidence exists (UI pages found but never tested)
@@ -367,8 +368,7 @@ export function parseJudgeVerdictFromToolInput(input: unknown): JudgeVerdict {
   }
   // Detail is cosmetic context (logged but never drives decisions).
   // When the LLM sends empty detail, derive from status instead of crashing the verdict.
-  const detailValue =
-    typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : (status as string);
+  const detailValue = typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : (status as string);
   if (feedback !== undefined && typeof feedback !== 'string') {
     throw new Error('Judge feedback must be a string when provided.');
   }
@@ -384,9 +384,10 @@ export function parseJudgeVerdictFromToolInput(input: unknown): JudgeVerdict {
 // Extract the Judge verdict from Anthropic content blocks.
 // We intentionally ignore plain text and require the explicit tool call so
 // parsing is deterministic and schema-bound.
-export function extractJudgeVerdictFromResponse(
-  content: Anthropic.Messages.ContentBlock[],
-): { verdict: JudgeVerdict; rawToolInput: unknown } {
+export function extractJudgeVerdictFromResponse(content: Anthropic.Messages.ContentBlock[]): {
+  verdict: JudgeVerdict;
+  rawToolInput: unknown;
+} {
   for (const block of content) {
     if (block.type !== 'tool_use') continue;
     if (block.name !== JUDGE_VERDICT_TOOL_NAME) continue;
@@ -714,7 +715,7 @@ detail "stale ui only".`;
       activationSummary += `\n  - ${artifact}`;
     }
     activationSummary +=
-      `\n⚠ If these proof artifacts are NOT present in the evidence, verdict MUST NOT be "verified".`;
+      '\n⚠ If these proof artifacts are NOT present in the evidence, verdict MUST NOT be "verified".';
   }
 
   // --- Evidence quality filter ---
@@ -788,7 +789,8 @@ OPUS RECOMMENDATION:
 
   // On retry, the Judge MUST decide — no more "retry" allowed
   const retryNote = isRetry
-    ? "\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose 'verified', 'broken', or 'larp'. 'retry' is NOT allowed."
+    ? '\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose ' +
+      "'verified', 'broken', or 'larp'. 'retry' is NOT allowed."
     : '';
 
   // Prepend activation summary before evidence so the Judge sees it first
@@ -947,9 +949,7 @@ ${dom}${retryNote}`;
   // output wasn't captured → broken. No attempt → larp.
   if (verdict.status === 'verified' && outputExpected && !hasRealOutput) {
     if (activation.hasAttempt) {
-      vlog.log(
-        `[JUDGE_OVERRIDE] verdict "verified" overridden → "broken" (expected output not captured, has attempt)`,
-      );
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "broken" (expected output not captured, has attempt)`);
       verdict.status = 'broken';
       verdict.detail = 'overridden — execution attempted but expected output not captured';
     } else {

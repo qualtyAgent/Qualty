@@ -57,13 +57,16 @@ export const tokenAuthApiAdapter: ClaimAdapter = {
     return `\
 API VERIFICATION PROTOCOL:
 You MUST find and probe real API endpoints. Do NOT blindly guess URLs.
-1. First, look for API documentation: check for /docs, /api-docs, /swagger, /redoc, or a "Docs" / "API" link in the navigation
+1. First, look for API documentation: check for /docs, /api-docs, /swagger, /redoc, or a "Docs" / "API" link in the \
+navigation
 2. If docs are found, use the documented endpoints and parameters
 3. If no docs exist, THEN try common paths: /api, /api/v1, /api/v2, /graphql, or endpoints visible in network traffic
 4. Use http_request to make actual requests to discovered endpoints
-5. If the claim involves authentication, test with and without auth headers — a 401/403 with auth vs 200 without proves the auth system exists
+5. If the claim involves authentication, test with and without auth headers — a 401/403 with auth vs 200 without \
+proves the auth system exists
 6. Verify response bodies contain real structured data (JSON with meaningful fields), not just a status page or HTML
-7. Report evidence: real_output_observed (strong) ONLY if the endpoint returned real, structured data relevant to the claim
+7. Report evidence: real_output_observed (strong) ONLY if the endpoint returned real, structured data relevant to the \
+claim
 Do NOT report the API as working based on just an HTTP 200 status.
 An empty 200 or a generic welcome page is NOT a working API.`;
   },
