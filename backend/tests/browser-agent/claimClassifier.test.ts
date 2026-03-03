@@ -33,4 +33,48 @@ describe('classifyClaimTypes', () => {
     expect(types.includes('api')).toBe(false);
     expect(types.includes('ui')).toBe(true);
   });
+
+  test('"token" in crypto context does not trigger API lane', () => {
+    const types = classifyClaimTypes({
+      claim: 'Users can view token prices',
+      passCondition: 'Token price chart loads with data',
+    });
+    expect(types.includes('api')).toBe(false);
+    expect(types.includes('ui')).toBe(true);
+  });
+
+  test('"auth" in wallet context does not trigger API lane', () => {
+    const types = classifyClaimTypes({
+      claim: 'Auth required to access premium features',
+      passCondition: 'Dashboard loads after wallet authentication',
+    });
+    expect(types.includes('api')).toBe(false);
+  });
+
+  test('launchpad claim gets wallet-transact + wallet-connect', () => {
+    const types = classifyClaimTypes({
+      claim: 'Token launchpad with configurable creator fee split',
+      passCondition: 'User can launch a token with custom fee settings',
+    });
+    expect(types.includes('wallet-transact')).toBe(true);
+    expect(types.includes('wallet-connect')).toBe(true);
+  });
+
+  test('deploy token claim gets wallet-transact', () => {
+    const types = classifyClaimTypes({
+      claim: 'Deploy token feature',
+      passCondition: 'User can deploy token on-chain',
+    });
+    expect(types.includes('wallet-transact')).toBe(true);
+    expect(types.includes('wallet-connect')).toBe(true);
+  });
+
+  test('generic "create" does NOT trigger wallet-transact', () => {
+    const types = classifyClaimTypes({
+      claim: 'Create an account',
+      passCondition: 'Registration form works',
+    });
+    expect(types.includes('wallet-transact')).toBe(false);
+    expect(types.includes('ui')).toBe(true);
+  });
 });

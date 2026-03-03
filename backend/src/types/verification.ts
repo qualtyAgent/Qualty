@@ -1,5 +1,5 @@
 /** All possible verdicts for a single claim after browser verification. */
-export const CLAIM_STATUSES = ['verified', 'larp', 'untestable', 'site_not_functioning', 'inconclusive'] as const;
+export const CLAIM_STATUSES = ['verified', 'broken', 'larp', 'untestable', 'site_not_functioning', 'inconclusive'] as const;
 
 /** Possible verdicts for a single claim after browser verification. */
 export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
@@ -15,6 +15,7 @@ export const CLAIM_REASON_CODES = [
   'TIME_BUDGET_EXHAUSTED',
   'INSUFFICIENT_EVIDENCE',
   'WALLET_UNAVAILABLE', // Wallet funding failed — claim requires on-chain verification that is currently unavailable
+  'SITE_LOAD_STALLED', // SPA framework detected but page never rendered interactive content (stuck on loading spinner)
   'SYSTEM_ERROR',
 ] as const;
 

@@ -1,12 +1,5 @@
 import { ExtractedClaim } from '../types';
 
-export interface DeterministicProbe {
-  kind: 'http';
-  url: string;
-  method: 'GET' | 'HEAD';
-  note: string;
-}
-
 /**
  * Domain-specific adapter that activates per-claim based on claim text + pass condition.
  * Each claim is matched independently — a launchpad site can have one claim matched by
@@ -15,7 +8,7 @@ export interface DeterministicProbe {
  * All methods are required. Adapters return `[]` or `null` for methods that don't apply.
  */
 export interface ClaimAdapter {
-  /** Short identifier for logging (e.g. "launchpad", "git-style"). */
+  /** Short identifier for logging (e.g. "launchpad", "realtime-feed"). */
   id: string;
 
   /**
@@ -32,9 +25,6 @@ export interface ClaimAdapter {
 
   /** Advisory hints injected into the preflight context block for the investigator. */
   claimHints(claim: ExtractedClaim): string[];
-
-  /** Deterministic HTTP probe URLs for the evidence gate fallback. */
-  deterministicProbes(baseUrl: string, claim: ExtractedClaim): DeterministicProbe[];
 
   /**
    * Hard directive injected into the investigator's system prompt as an

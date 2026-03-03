@@ -62,17 +62,9 @@ export const OPUS_TIMEOUT = 60_000;
 // still has time left for tool execution and Judge evaluation.
 export const OPUS_FALLBACK_MIN_REMAINING_MS = OPUS_TIMEOUT + 15_000;
 
-// If evidence gate minimums are not met and we have at least this much time left,
-// run deterministic fallback macros before returning a terminal untestable verdict.
-export const EVIDENCE_GATE_MIN_REMAINING_MS = 20_000;
-
 // Realtime lane gate baseline: requires this observation window unless strong
 // realtime proof is already present.
 export const REALTIME_GATE_MIN_OBSERVATION_MS = 10_000;
-
-// Realtime fallback needs a bit more than the observation window to execute the
-// wait-and-observe macro and evaluate resulting evidence.
-export const REALTIME_EVIDENCE_GATE_MIN_REMAINING_MS = REALTIME_GATE_MIN_OBSERVATION_MS + 2_000;
 
 // Maximum number of characters for the aria snapshot YAML string.
 // Large pages (e.g. DeFi dashboards with hundreds of token rows) can produce

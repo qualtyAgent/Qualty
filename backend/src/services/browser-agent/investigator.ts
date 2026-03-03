@@ -64,7 +64,7 @@ import { takeScreenshot } from './utils/screenshot';
 import type { DrainReport } from './wallet';
 
 const TRANSACTIONAL_CLAIM_PATTERN =
-  /\b(buy|buying|purchase|purchasing|ticket|swap|stake|staking|mint|deposit|withdraw|trade|sell)\b/i;
+  /\b(buy|buying|purchase|purchasing|ticket|swap|stake|staking|mint|deposit|withdraw|trade|sell|launch|launchpad)\b/i;
 
 function clipText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;

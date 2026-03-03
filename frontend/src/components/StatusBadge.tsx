@@ -9,6 +9,8 @@ const VARIANT_CLASSES = {
   success: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
   /** Red — negative outcomes like "larp" or "failed". */
   danger: "border-red-500/35 bg-red-500/10 text-red-300",
+  /** Amber — features that exist but don't work ("broken"). */
+  warning: "border-amber-500/35 bg-amber-500/10 text-amber-300",
   /** Neutral gray — inconclusive states like "untestable". */
   muted: "border-white/20 bg-white/5 text-white/72",
   /** Purple — in-progress or waiting states. */
