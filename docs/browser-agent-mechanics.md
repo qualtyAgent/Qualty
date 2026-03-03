@@ -71,6 +71,14 @@ A minimum quality bar that must be met before the Judge AI can make a decision. 
 | **Wallet** | No gate (wallet lanes are not checked by the evidence gate) |
 
 > [!CAUTION]
+> **FIX NEEDED — Realtime evidence gate requires ALL three conditions (observation AND probe AND signal), should be OR.**
+> The realtime gate (`evidenceGate.ts:65-69`) fails when strong realtime proof is absent and ANY of three conditions is unmet: `realtimeObservationMs < 10s` OR `realtimeConnectionProbes < 1` OR no realtime signal in evidence. In practice, investigators that prove the feature works via API probing (e.g. hitting a live database endpoint that returns realtime status data) satisfy the claim but never run a WebSocket probe or timed observation — so the gate reports unmet even though the evidence is strong.
+>
+> **Observed in prod:** zauthx402.com C1 — "x402 endpoint verification database" had lanes `api, realtime, ui`. Investigator made 5 HTTP requests, got real JSON with live status fields (`WORKING`/`FAILING`, `lastTested`, `uptime`), but `realtimeObservationMs=0` and `realtimeConnectionProbes=0`. Gate reported unmet; bypassed only because strong positive evidence existed.
+>
+> **Fix:** Change the AND to OR in `evidenceGate.ts:67-69`. The gate should pass if the investigator did **any** of: (1) observed for >= 10s, (2) made >= 1 connection probe, (3) found a realtime signal in evidence. Meeting one of these is enough to show the investigator attempted realtime verification. Update the unmet rule text to match: "Realtime lane requires >=10s observation OR >=1 connection probe OR realtime signal in evidence".
+
+> [!CAUTION]
 > **FIX NEEDED — `connect_wallet` auto-evidence is too strong, causes false `verified` via success-lock.**
 > The `connect_wallet` tool (in `connectWallet.ts:435-446`) auto-generates `execution_succeeded` / `strong` evidence when the page changes after wallet connection. This is the **only** tool that auto-generates evidence strong enough to trigger success-lock on its own. All other auto-evidence paths cap at `medium` / `execution_attempted`.
 >
@@ -208,6 +216,16 @@ OVERRIDES (deterministic corrections to the verdict)
 **The Investigator** does the actual browser work — clicking, typing, making API calls — and reports evidence as it goes.
 
 > [!CAUTION]
+> **FIX NEEDED — Aria snapshot bloat from single-character `<mark>` elements wastes ~300 tokens per snapshot.**
+> Sites with letter-by-letter typing animations (typewriter effects) wrap each character in a `<mark>` tag. Playwright's `ariaSnapshot()` emits one YAML line per `<mark>`, so a single sentence like "zauth is building infrastructure for the autonomous economy" becomes ~250 individual `- mark: "z"` / `- mark: "a"` / `- mark: "u"` lines. On zauthx402.com the homepage snapshot was 4588 chars / 314 lines — most of it single-character mark garbage.
+>
+> **Impact:** The `full` snapshot is capped at 4500 chars (`MAX_ARIA_SNAPSHOT_CHARS`). Mark bloat fills the budget before real content (buttons, links, headings) is captured. Every step that sends the full snapshot wastes ~300 tokens on noise. Over a 3-claim parallel run (30 Sonnet calls, 366K input tokens, $1.18 total) this adds up — reducing input token waste directly reduces cost and leaves more room for actual page structure.
+>
+> **Why existing filters don't help:** `collapseRepetitiveGroups` only collapses **interactive** elements (lines with `[ref=@eN]`). `mark` is non-interactive, so each line passes through untouched. The `interactiveOnly` snapshot strips them (it only keeps interactive + status + structural roles), but the `full` snapshot — sent on first visit and content changes — includes everything.
+>
+> **Fix:** Add a post-processing pass in `extractDOM()` (in `domSummary.ts`) between the raw snapshot split and the annotation loop. Detect consecutive runs of single-character `mark` lines (regex: `/^\s*- mark: ".?"$/` or `/^\s*- mark$/`) and collapse them into a single line with the concatenated text. Example: 250 lines of `- mark: "z"` / `- mark: "a"` / ... → `- text: "zauth is building infrastructure for the autonomous economy."` This runs before `collapseRepetitiveGroups` and truncation, so the saved chars are available for real content. Non-single-character marks (e.g. `- mark: "important note"`) should be left alone — only collapse runs of marks where each has 0-1 characters.
+
+> [!CAUTION]
 > **FIX NEEDED — No `wait` tool, investigator can't wait for async content (streaming AI, delayed renders).**
 > The investigator has no way to pause and let async content finish rendering. When it triggers an action that produces a delayed response (e.g. typing a chat message that triggers a streaming AI reply), the only option is `snapshot_interactive` — which takes a snapshot immediately. If the content hasn't rendered yet, the hash is unchanged, and the no-progress detector kills the investigation after 3 identical snapshots.
 >
@@ -216,6 +234,28 @@ OVERRIDES (deterministic corrections to the verdict)
 > **Fix:** Add a `wait` tool — pauses for a specified duration (param: `ms`, capped at e.g. 10 seconds), then returns. No snapshot taken during the wait. The next step's automatic snapshot captures the final rendered state. The no-progress detector should exempt steps where the investigator explicitly waited (the wait itself is intentional progress). Tool definition: `wait({ ms: number })` — "Pause for a specified duration to let async content finish rendering (streaming responses, delayed API results, animations). Use after triggering an action that produces delayed output. Max 10 seconds."
 
 **The Evidence Gate** checks if enough work was done for the claim's lane(s). When the gate is not met, the system proceeds directly to verdict handling (strong positive lock, negative fast paths, or untestable finalization).
+
+> [!CAUTION]
+> **FIX NEEDED — Post-investigation console error summary doesn't filter by crash type, generic resource errors block success-lock.**
+> After investigation ends, the monitor dumps all console errors (>5 threshold) as a single `negative/medium` evidence artifact (`orchestrator.ts:1239-1256`). It counts every `error` or `pageerror` entry — including generic `net::ERR_FAILED` resource loading failures (blocked ads, analytics scripts, CORS assets). These are noise on virtually every web app.
+>
+> **Observed in prod:** On zauthx402.com, all 3 claims had 9-11 `ERR_FAILED` console errors. Each got a `negative/medium` evidence artifact, which blocked success-lock on every claim ("strong positive BUT competing negative evidence exists — deferring to Judge"). Three unnecessary Judge calls added ~$0.15-0.20 to run cost. The Judge correctly dismissed the errors every time ("console errors were observed but did not prevent the core functionality from working").
+>
+> **Root cause:** Two separate paths turn console errors into evidence. The **per-action path** (`executeTool.ts:358`) already uses `isCrashError()` to filter — only real JS crashes (TypeError, uncaught, etc.) become negative evidence. The **post-investigation summary** does NOT use `isCrashError()` — it includes everything that passed the noise filter.
+>
+> **Fix:** Apply `isCrashError()` in the post-investigation summary too. Replace the current filter (`e.type === 'error' || e.type === 'pageerror'`) with `(e.type === 'error' || e.type === 'pageerror') && isCrashError(e.text)`. Only real JS crash errors get `negative/medium`. Resource loading failures (`ERR_FAILED`, `ERR_BLOCKED_BY_CLIENT`, `Failed to load resource`) are dropped from the summary. This makes both paths consistent and stops resource noise from blocking success-lock. See `orchestrator.ts:1240-1242`.
+
+> [!CAUTION]
+> **FIX NEEDED — Remove post-investigation lane correction entirely (`laneCorrection.ts`).**
+> After investigation ends, `applyRuntimeLaneCorrection` (`orchestrator.ts:1269-1283`) expands the claim's lanes based on observed signals (API calls made, WebSocket detected, etc.). The corrected lanes then feed into the evidence gate — which now checks requirements the investigator was never told to cover. This creates a predictable failure: investigator told "lanes: ui" → does UI work → lane correction adds `api, realtime` → evidence gate fails for both new lanes → claim would be untestable.
+>
+> The only reason this doesn't break things is a safety net at `orchestrator.ts:1472-1477`: when strong positive evidence exists, the unmet gate is bypassed and the claim goes to Judge anyway. So the safety net exists solely to undo the damage lane correction causes.
+>
+> Lane correction also reclassifies `dataDependency` (line 1278) — adding `realtime` can flip `datasetDependency` from `optional` to `required`, which affects the post-Judge data-dependency downgrade (larp → untestable for data-dependent claims). But this reclassification is practically never relevant: if the investigator found enough realtime signals to trigger lane correction, the evidence is strong enough that the Judge won't say larp.
+>
+> **Observed in prod:** zauthx402.com C3 — "Multi-agent chat platform" started as `ui` only. Lane correction added `api, realtime` post-investigation. Evidence gate immediately failed for both new lanes (`API lane requires >=1 http_request attempt` / `Realtime lane requires >=10s observation`). Bypassed by the strong-positive safety net. Net effect: log noise, zero impact on verdict.
+>
+> **Fix:** Delete `laneCorrection.ts` and remove the call site at `orchestrator.ts:1266-1283`. The evidence gate should only evaluate lanes the investigator was actually given upfront. The initial `dataDependency` classification (computed from claim text + original lanes at line 431) is correct and sufficient — it doesn't need post-investigation reclassification. The strong-positive evidence gate bypass at line 1472 can also be removed once lane correction is gone, since the gate will only check lanes the investigator targeted.
 
 **The Judge** reviews all evidence and makes the call. But at multiple points before and after the Judge, **deterministic overrides** can bypass or correct the verdict based on hard rules.
 
