@@ -47,6 +47,36 @@ When a claim comes in (like "the site has a working swap feature"), the first th
 > 1. **`swap_tokens` on budget rejection** — auto-emit a `weak` / `negative` / `execution_attempted` evidence artifact with the budget context (e.g. "Token gate requires 50K VISION tokens. Wallet budget (0.1 SOL) insufficient to acquire required amount."). Weak negative because it's not proof the feature is fake — it's proof we can't afford to test it.
 > 2. **`finalizeClaim` text** — when the evidence array contains a budget-limit artifact, use it in the untestable text instead of the generic "required prerequisite(s) unavailable." The user should see something like: "Untestable: token gate requires holding tokens that cost more than Qualty is allowed to spend per run (0.1 SOL)."
 
+> [!CAUTION]
+> **FIX NEEDED — `swap_tokens` reports raw token units instead of human-readable amounts, LLM misinterprets by orders of magnitude.**
+> `swap_tokens` (`swapTokens.ts:165,175`) returns `result.outputAmount` which comes from `quoteData.outAmount` — the raw Jupiter quote amount in the token's smallest unit (no decimal adjustment). For a 6-decimal SPL token, Jupiter returns `608688431464` and swap_tokens tells the LLM "608688431464 tokens". The LLM interprets this as 608 billion tokens and writes it into evidence as such.
+>
+> Meanwhile, `get_wallet_balance` (line 120) correctly uses `uiAmountString` which is decimal-aware ("608688.43"), and `verify_transaction` (line 148) also uses `uiAmountString`. So the tools disagree on the same number by 6 orders of magnitude.
+>
+> **Observed in prod:** solsiege.com C3 — "Token withdrawal to wallet". Investigator swapped 0.09 SOL for $SIEGE tokens. `swap_tokens` reported "608,688,431,464 tokens" (raw units). The actual human-readable amount was ~608,688 tokens (~608K). The withdrawal threshold was 1,000,000 tokens. The Judge saw "swapped 608 billion tokens but button still locked" and called it `broken` — a site bug where tokens don't register. The reality was "swapped 608K tokens, need 1M" — an insufficient-budget situation, not a broken feature. Correct verdict should have been closer to `untestable` (can't afford enough tokens to test).
+>
+> **Fix:** In `swapTokens.ts`, fetch the output token's decimals from the Jupiter quote response (`quoteData.outputMint` metadata or a separate `getTokenInfo` call) and divide `outAmount` by `10^decimals` before returning. The result text should show the human-readable amount: "Swap succeeded: 0.0900 SOL -> 608,688.43 SIEGE tokens." This makes `swap_tokens` consistent with `get_wallet_balance` and `verify_transaction`, and prevents the LLM from writing evidence with wrong numbers.
+
+> [!CAUTION]
+> **FIX NEEDED — `sellBackTokens` and `get_wallet_balance` hardcode the standard Token Program, miss tokens on any other program (Token-2022, future programs).**
+>
+> Three places hardcode `TOKEN_PROGRAM_ADDRESS = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'` as the `programId` filter for `getTokenAccountsByOwner`. Any token on a different program (Token-2022, or any future standard) returns zero results:
+>
+> 1. **`sellBackTokens()`** (`wallet-swap.ts:64`) — returns 0 accounts → "No SPL token accounts found" → tokens stranded in ephemeral wallet
+> 2. **`get_wallet_balance`** (`getWalletBalance.ts:32`) — reports "0.00 (not held)" for tokens the wallet actually holds
+> 3. **Initial balance snapshot** (orchestrator) — shows `0 token accounts` even if non-standard-program accounts exist
+>
+> `verify_transaction` is NOT affected — it reads `preTokenBalances`/`postTokenBalances` from the transaction metadata, which includes all program types.
+>
+> **Observed in prod:** solsiege.com — `swap_tokens` swapped 0.09 SOL → 608K $SIEGE tokens (`JBxEqfH8...pump`) via Jupiter. Jupiter created the ATA under Token-2022. At cleanup, `sellBackTokens` queried with the standard program → 0 results → "No SPL token accounts found — nothing to sell back" → completed in 62ms (instant early return). SOL was reclaimed but $SIEGE tokens remain permanently stranded. Value at risk per run: the full swap amount (0.09 SOL here).
+>
+> **Fix — program-agnostic approach (no hardcoded program addresses):**
+>
+> `getTokenAccountsByOwner` accepts two filter types: `{ programId }` (all accounts under a program) or `{ mint }` (account for a specific mint, regardless of program). The `{ mint }` filter is fully universal — works with any token standard, present or future.
+>
+> - **`get_wallet_balance`:** Switch from `{ programId }` to `{ mint: address(scannedTokenAddress) }`. We already know the exact mint — this finds it regardless of which program owns it.
+> - **`sellBackTokens`:** The discovery problem — we don't know which mints the wallet holds, and there's no "give me everything" RPC option. Fix: **track acquired mints during the session.** `swap_tokens` already knows the `outputMint` for every successful swap. Add a `Set<string>` (e.g. `acquiredMints`) on `WalletSession`. Each successful `swap_tokens` call adds its `outputMint` to the set. At cleanup, iterate the set and query each mint with `{ mint }` filter, then sell back via Jupiter in parallel (same `Promise.allSettled` pattern). Works for 1 mint or 10 — fully program-agnostic, no hardcoded addresses. Tokens received outside `swap_tokens` (unsolicited airdrops, staking rewards) are intentionally ignored — same dust protection philosophy as `get_wallet_balance`.
+
 **Key rules:**
 - A claim can have **multiple lanes**. "Click the swap button to exchange tokens" gets both UI and wallet-transact.
 - If nothing matches, the claim defaults to **UI**.
