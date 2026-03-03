@@ -16,6 +16,8 @@ const PIPELINE_RUNNING_PREFIX = 'pipeline:running:';
 
 /** TTL for the pipeline tracking key (5 minutes safety net). */
 const PIPELINE_RUNNING_TTL_SECONDS = 300;
+/** Token that keeps "verified is sticky across runs" verdict enrichment behavior. */
+const STICKY_VERIFIED_TOKEN_ADDRESS = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
 
 /**
  * Cache-aware scan orchestrator.
@@ -147,13 +149,16 @@ export class VerificationPipelineService {
 
   /**
    * Swaps the verdicts in a {@link VerificationResult} with the best historical
-   * verdicts for the token. If any previous run returned `verified` for a claim,
-   * that verdict is used instead of the latest run's potentially flaky result.
+   * verdicts for the token. This "verified is sticky across runs" behavior is
+   * enabled only for {@link STICKY_VERIFIED_TOKEN_ADDRESS}; all other tokens
+   * return the latest run's verdicts unchanged.
    *
    * Only called when `allClaimsVerified` is true, so `result` is always non-null
    * (toVerificationResult() returns non-null for completed verifications).
    */
   private async enrichWithBestVerdicts(result: VerificationResult, address: string): Promise<VerificationResult> {
+    if (address !== STICKY_VERIFIED_TOKEN_ADDRESS) return result;
+
     const bestVerdicts = await this.claimService.findBestVerdicts(address);
     if (bestVerdicts.length > 0) {
       return { ...result, verdicts: bestVerdicts };
