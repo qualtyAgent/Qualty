@@ -87,6 +87,12 @@ const STATUS_STYLE: Record<ClaimStatus, StatusStyle> = {
     fill: 'rgba(16, 185, 129, 0.1)',
     text: 'rgb(110, 231, 183)',
   },
+  broken: {
+    label: 'Broken',
+    border: 'rgba(245, 158, 11, 0.35)',
+    fill: 'rgba(245, 158, 11, 0.1)',
+    text: 'rgb(252, 211, 77)',
+  },
   larp: {
     label: 'LARP',
     border: 'rgba(239, 68, 68, 0.35)',

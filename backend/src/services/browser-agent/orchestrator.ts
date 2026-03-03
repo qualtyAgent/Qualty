@@ -28,7 +28,6 @@ import {
   BASE_STEPS,
   CLAIM_STAGGER_MS,
   CLAIM_TIMEOUT,
-  EVIDENCE_GATE_MIN_REMAINING_MS,
   JUDGE_RETRY_STEPS,
   MAX_CLAIM_CONCURRENCY,
   OPUS_BONUS_STEPS,
@@ -36,7 +35,6 @@ import {
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
   PAGE_LOAD_TIMEOUT,
-  REALTIME_EVIDENCE_GATE_MIN_REMAINING_MS,
   SKIP_STRATEGIST,
   SONNET_INPUT_COST,
   SONNET_OUTPUT_COST,
@@ -48,7 +46,6 @@ import { CostGovernor } from './costGovernor';
 import { ClaimDataDependency, classifyClaimDataDependency } from './dataDependency';
 import { applyDependencyAwareVerdicts, ClaimDependencyContext } from './dependencyVerdict';
 import { evaluateEvidenceGate, hasMediumOrStrongEvidenceDelta } from './evidenceGate';
-import { runDeterministicFallbacks } from './fallbackPlans';
 import { evaluateIngressProof, IngressProofState, summarizeIngressProof } from './ingressProof';
 import { runInvestigatorLoop } from './investigator';
 import { applyRuntimeLaneCorrection } from './laneCorrection';
@@ -107,7 +104,6 @@ interface VerifySingleClaimOptions {
   runId: string;
   costGovernor: CostGovernor;
   adapterHints: string[];
-  adapterProbeUrls: string[];
   adapterDirective?: string | null; // Hard investigator directive from adapter (injected into system prompt)
   adapterRequiredProof?: string[] | null; // Proof artifacts the Judge must see before returning "verified"
   tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
@@ -150,6 +146,7 @@ function confidenceFromEvidence(status: ClaimStatus, evidence: EvidenceArtifact[
   const negativeStrong = evidence.filter((e) => e.type === 'negative' && e.strength === 'strong').length;
 
   if (status === 'verified') return clampConfidence(0.45 + strong * 0.12 + medium * 0.04);
+  if (status === 'broken') return clampConfidence(0.5 + medium * 0.06 + negativeStrong * 0.1);
   if (status === 'larp') return clampConfidence(0.4 + negativeStrong * 0.18 + medium * 0.03);
   if (status === 'untestable') return clampConfidence(0.35 + medium * 0.04);
   if (status === 'site_not_functioning') return clampConfidence(0.65 + medium * 0.03);
@@ -297,6 +294,99 @@ async function confirmPersistentUnreachable(
   }
 }
 
+// ============================================
+// Stuck-loading detection — catches SPAs that never finish rendering
+// ============================================
+// DOMContentLoaded fires for most SPAs (the HTML shell loads), but the JS app
+// may never hydrate — the page shows a loading spinner/bar indefinitely.
+// This pattern is invisible to isHardUnreachableSiteError (no network error)
+// and bypasses the stale UI check (tech signals ARE present).
+//
+// Detection heuristic (all three conditions must be true):
+//   1. SPA framework detected (React, Vue, Vite, etc.)
+//   2. Barely any interactive elements rendered (<=2 refs)
+//   3. Loading indicator text visible in the aria snapshot
+//
+// To avoid false positives on slow SPAs, we wait STUCK_LOADING_RECHECK_MS
+// and re-check. If the page is STILL in the same state, it's stuck.
+
+/** Text patterns that indicate a page is showing a loading indicator. */
+const LOADING_INDICATOR_PATTERN = /\b(loading|spinner|skeleton|please wait|initializing|connecting)\b/i;
+
+/** How long to wait before re-checking a suspected stuck page (ms). */
+const STUCK_LOADING_RECHECK_MS = 4000;
+
+/**
+ * Maximum interactive element count that still qualifies as "not rendered."
+ * A stuck page might have a logo link or a single nav button alongside the spinner.
+ * Fully rendered SPAs typically have 10+ interactive elements.
+ */
+const STUCK_LOADING_MAX_INTERACTIVE = 2;
+
+interface StuckLoadingCheck {
+  stuck: boolean;
+}
+
+/**
+ * Determines whether a page looks like a stuck-loading SPA based on
+ * preflight tech signals, interactivity counts, and snapshot text.
+ * Pure heuristic — no page interaction, just data inspection.
+ *
+ * @returns true when the page matches the stuck-loading pattern.
+ */
+export function isStuckLoadingCandidate(
+  techSignals: string[],
+  totalInteractive: number,
+  snapshotText: string,
+): boolean {
+  return (
+    techSignals.length > 0 &&
+    totalInteractive <= STUCK_LOADING_MAX_INTERACTIVE &&
+    LOADING_INDICATOR_PATTERN.test(snapshotText)
+  );
+}
+
+/**
+ * Async wrapper that runs the heuristic, waits, re-snapshots, and confirms.
+ * Called once per claim between consent-gate resolution and the stale UI check.
+ */
+async function detectStuckLoading(
+  preflight: PreflightReport,
+  interactivity: ReturnType<typeof analyzeInteractivity>,
+  snapshot: { full: string },
+  page: Page,
+  vlog: VLog,
+): Promise<StuckLoadingCheck> {
+  // First pass — quick check on existing data (no extra cost)
+  if (!isStuckLoadingCandidate(preflight.techSignals, interactivity.totalInteractive, snapshot.full)) {
+    return { stuck: false };
+  }
+
+  vlog.log(
+    `[STUCK_LOADING] candidate detected — tech=${preflight.techSignals.join(',')} ` +
+      `interactive=${interactivity.totalInteractive} — rechecking in ${STUCK_LOADING_RECHECK_MS}ms`,
+  );
+
+  // Wait and re-snapshot to avoid false-positiving on slow-but-functional SPAs
+  await page.waitForTimeout(STUCK_LOADING_RECHECK_MS);
+  const recheckSnapshot = await extractDOM(page);
+  const recheckInteractivity = analyzeInteractivity(recheckSnapshot.refs);
+
+  if (isStuckLoadingCandidate(preflight.techSignals, recheckInteractivity.totalInteractive, recheckSnapshot.full)) {
+    vlog.log(
+      `[STUCK_LOADING] confirmed — still stuck after recheck ` +
+        `(interactive=${recheckInteractivity.totalInteractive})`,
+    );
+    return { stuck: true };
+  }
+
+  vlog.log(
+    `[STUCK_LOADING] resolved after recheck — interactive=${recheckInteractivity.totalInteractive} ` +
+      `(was ${interactivity.totalInteractive})`,
+  );
+  return { stuck: false };
+}
+
 function resolveReasonCodeWithPrecedence(
   status: ClaimStatus,
   evidence: EvidenceArtifact[],
@@ -315,15 +405,6 @@ function resolveReasonCodeWithPrecedence(
   if (status === 'verified') return 'REAL_OUTPUT_OBSERVED';
   if (status === 'larp') return 'NEGATIVE_PROOF';
   return fallbackReason;
-}
-
-function getLaneFallbackMinRemainingMs(lane: ClaimType): number {
-  if (lane === 'realtime') return REALTIME_EVIDENCE_GATE_MIN_REMAINING_MS;
-  return EVIDENCE_GATE_MIN_REMAINING_MS;
-}
-
-function hasFallbackBudgetForAnyUnmetLane(unmetLanes: ClaimType[], remainingMs: number): boolean {
-  return unmetLanes.some((lane) => remainingMs >= getLaneFallbackMinRemainingMs(lane));
 }
 
 // ============================================
@@ -352,7 +433,6 @@ async function verifySingleClaim(
   const runId = options?.runId ?? 'unknown-run';
   const costGovernor = options?.costGovernor;
   const adapterHints = options?.adapterHints ?? [];
-  const adapterProbeUrls = options?.adapterProbeUrls ?? [];
   const adapterDirective = options?.adapterDirective ?? null;
   const adapterRequiredProof = options?.adapterRequiredProof ?? null;
 
@@ -571,7 +651,15 @@ async function verifySingleClaim(
 
     // Product policy: if prerequisites are missing, classify as untestable
     // and explain that the flow is unavailable in this beta environment.
-    if (missing.length > 0 && status !== 'verified') {
+    //
+    // Exception: when the Judge returned 'larp' or 'broken' AND the investigator
+    // gathered medium+ negative evidence (console errors, rate limits, broken UI),
+    // the verdict is well-supported by concrete signals — not just "missing data."
+    // In that case, preserve the Judge's verdict instead of downgrading to untestable.
+    // This mirrors the data-dependency downgrade exception (step 10 below).
+    const hasConcreteNegativeSignals = hasMediumOrStrongNegativeEvidence(evidence);
+    const isWellSupportedNegativeVerdict = (status === 'larp' || status === 'broken') && hasConcreteNegativeSignals;
+    if (missing.length > 0 && status !== 'verified' && !isWellSupportedNegativeVerdict) {
       normalizedStatus = 'untestable';
       if (
         normalizedCode === 'NEGATIVE_PROOF' ||
@@ -819,6 +907,37 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       vlog.log(`Relevant learnings: ${relevantLearnings.map((l) => l.site_pattern).join(', ')}`);
     }
 
+    // ---- 4a. Stuck-loading detection ----
+    // Catches SPAs where the HTML shell loaded (DOMContentLoaded fired, tech signals present)
+    // but the JS app never hydrated — the page is stuck on a loading spinner/bar.
+    // This runs BEFORE the stale UI check because stuck-loading pages have tech signals
+    // (which disqualify them from stale UI) but zero rendered interactive elements.
+    const preStuckInteractivity = analyzeInteractivity(initialSnapshot.refs);
+    const stuckLoading = await detectStuckLoading(preflight, preStuckInteractivity, initialSnapshot, page, vlog);
+    if (stuckLoading.stuck) {
+      vlog.section('STUCK LOADING SHORT-CIRCUIT');
+      vlog.log(
+        `SPA framework detected (${preflight.techSignals.join(', ')}) but page never rendered. ` +
+          `Interactive elements: ${preStuckInteractivity.totalInteractive}`,
+      );
+      vlog.human('Site appears stuck loading — SPA framework detected but page never rendered interactive content.');
+
+      evidence.push({
+        type: 'negative',
+        stage: 'negative',
+        claim_fragment: claim.claim,
+        location: page.url(),
+        payload:
+          'Site stuck on loading state: SPA framework detected but page never rendered interactive content. ' +
+          'Loading indicator persisted after extended wait.',
+        strength: 'strong',
+      });
+
+      reasonCode = 'SITE_LOAD_STALLED';
+      confidence = 0.75;
+      return finalizeClaim('broken', 'Site stuck loading — SPA never rendered', reasonCode, confidence);
+    }
+
     // ---- 4b. Stale UI short-circuit ----
     // This short-circuit should trigger only for truly barren pages.
     // Conservative policy: if there are meaningful actions/nav signals, auth hints,
@@ -907,13 +1026,9 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
           adapterHints.length > 0
             ? `ADAPTER HINTS:\n${adapterHints.map((h) => `- ${h}`).join('\n')}`
             : 'ADAPTER HINTS:\n- none';
-        const probeText =
-          adapterProbeUrls.length > 0
-            ? `ADAPTER PROBES:\n${adapterProbeUrls.map((u) => `- ${u}`).join('\n')}`
-            : 'ADAPTER PROBES:\n- none';
 
         strategy = `\
-PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneText}\n\n${adapterText}\n\n${probeText}`;
+PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneText}\n\n${adapterText}`;
         vlog.section('STRATEGIST (skipped — raw preflight)');
         vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
       } else {
@@ -935,8 +1050,7 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
 
         const laneText = `Claim lanes: ${claimTypes.join(', ')}`;
         const adapterText = adapterHints.length > 0 ? `Adapter hints: ${adapterHints.join(' | ')}` : '';
-        const probeText = adapterProbeUrls.length > 0 ? `Adapter probes: ${adapterProbeUrls.join(' | ')}` : '';
-        strategy = [strategistResult.strategy, laneText, adapterText, probeText].filter(Boolean).join('\n');
+        strategy = [strategistResult.strategy, laneText, adapterText].filter(Boolean).join('\n');
       }
 
       // ---- 6. Investigator loop (first run) ----
@@ -1193,43 +1307,9 @@ Continue your investigation following this guidance.`,
 
     const activation = computeActivationState(evidence);
 
-    let gate = evaluateEvidenceGate(claimTypes, evidence, stats);
+    const gate = evaluateEvidenceGate(claimTypes, evidence, stats);
     if (!gate.met) {
-      vlog.log(`[EVIDENCE_GATE] unmet: ${gate.unmetRules.join(' | ')}`);
-      const remainingMs = getClaimRemainingMs();
-      const fallbackEligibleLanes = gate.unmetLanes.filter(
-        (lane) => remainingMs >= getLaneFallbackMinRemainingMs(lane),
-      );
-      if (fallbackEligibleLanes.length > 0) {
-        const beforeFallbackEvidence = evidence.length;
-        await runDeterministicFallbacks(
-          {
-            page,
-            context,
-            claim,
-            claimTypes,
-            baseUrl,
-            preflight,
-            adapterProbeUrls,
-            dataDependency,
-            evidence,
-            stats,
-            vlog,
-            monitors,
-          },
-          fallbackEligibleLanes,
-        );
-        vlog.log(
-          `[EVIDENCE_GATE] deterministic fallback added ${evidence.length - beforeFallbackEvidence} artifact(s) ` +
-            `(lanes=${fallbackEligibleLanes.join(', ')})`,
-        );
-        gate = evaluateEvidenceGate(claimTypes, evidence, stats);
-      } else {
-        vlog.log(
-          `[EVIDENCE_GATE] skipping fallback — insufficient remaining time (${remainingMs}ms) ` +
-            `for unmet lanes: ${gate.unmetLanes.join(', ')}`,
-        );
-      }
+      vlog.log(`[EVIDENCE_GATE] unmet: ${gate.unmetRules.join(' | ')} — proceeding to verdict handling`);
     }
 
     ingressProofState = evaluateIngressProof({
@@ -1240,7 +1320,7 @@ Continue your investigation following this guidance.`,
       preflight,
       stats,
     });
-    vlog.log(`[INGRESS_PROOF] post-fallback ${summarizeIngressProof(ingressProofState)}`);
+    vlog.log(`[INGRESS_PROOF] ${summarizeIngressProof(ingressProofState)}`);
     const allowNegativeProofFastPath = shouldAllowNegativeProofForDependency(dataDependency, ingressProofState);
 
     // Strong-negative fast path: if we already have decisive negative proof and
@@ -1318,12 +1398,8 @@ Continue your investigation following this guidance.`,
         preconditionsMissing = [...new Set([...preconditionsMissing, ...refreshedPreconditions.missing])];
       }
 
-      const remainingMs = getClaimRemainingMs();
       const postReason = refreshedPreconditions.reasonCode ?? postPreconditions.reasonCode;
-      const hasLaneBudget = hasFallbackBudgetForAnyUnmetLane(gate.unmetLanes, remainingMs);
-      const fallbackReason = !hasLaneBudget
-        ? ('TIME_BUDGET_EXHAUSTED' as ClaimReasonCode)
-        : ((gate.reasonCode || 'INSUFFICIENT_EVIDENCE') as ClaimReasonCode);
+      const gateReason = (gate.reasonCode || 'INSUFFICIENT_EVIDENCE') as ClaimReasonCode;
       const allowNegativeProofReason = shouldAllowNegativeProofForDependency(dataDependency, refreshedIngressProof);
       if (
         dataDependency.datasetDependency === 'required' &&
@@ -1349,13 +1425,10 @@ Continue your investigation following this guidance.`,
         'untestable',
         evidence,
         postReason,
-        fallbackReason,
+        gateReason,
         allowNegativeProofReason,
       );
       confidence = confidenceFromEvidence('untestable', evidence);
-      const uiNoActionSignal = evidence.find((e) =>
-        /UI fallback could not find a safe input\+action pair/i.test(e.payload),
-      );
       const emptyStateSignal = evidence.find((e) => EMPTY_UI_STATE_HINT.test(`${e.location} ${e.payload}`));
       const apiFailureSignal = evidence.find((e) => API_FAILURE_HINT.test(`${e.location} ${e.payload}`));
       const hasApiIntent =
@@ -1385,8 +1458,6 @@ Continue your investigation following this guidance.`,
       }
       if (emptyStateSignal) {
         detailParts.push(`Empty-state observed: ${emptyStateSignal.payload.slice(0, 140)}`);
-      } else if (uiNoActionSignal) {
-        detailParts.push(uiNoActionSignal.payload);
       }
       if (apiFailureSignal) {
         detailParts.push(`Backend/API check signal: ${apiFailureSignal.payload.slice(0, 140)}`);
@@ -1762,15 +1833,17 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
     const defaultFallbackReason: ClaimReasonCode =
       terminalStatus === 'verified'
         ? 'REAL_OUTPUT_OBSERVED'
-        : terminalStatus === 'larp'
+        : terminalStatus === 'broken'
           ? 'NEGATIVE_PROOF'
-          : terminalStatus === 'untestable'
-            ? preconditionsMissing.length > 0
-              ? 'MISSING_PRECONDITION'
-              : 'INSUFFICIENT_EVIDENCE'
-            : terminalStatus === 'site_not_functioning'
-              ? 'ACCESS_BLOCKED'
-              : 'SYSTEM_ERROR';
+          : terminalStatus === 'larp'
+            ? 'NEGATIVE_PROOF'
+            : terminalStatus === 'untestable'
+              ? preconditionsMissing.length > 0
+                ? 'MISSING_PRECONDITION'
+                : 'INSUFFICIENT_EVIDENCE'
+              : terminalStatus === 'site_not_functioning'
+                ? 'ACCESS_BLOCKED'
+                : 'SYSTEM_ERROR';
     const fallbackReason = reasonCode === 'SYSTEM_ERROR' ? defaultFallbackReason : reasonCode;
     reasonCode = resolveReasonCodeWithPrecedence(
       terminalStatus,
@@ -2854,13 +2927,6 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
           }
 
           const adapterHints = claimAdapter ? claimAdapter.claimHints(claim) : [];
-          const adapterProbeUrls =
-            claimAdapter && adapterHints.length > 0
-              ? claimAdapter
-                  .deterministicProbes(parsed.href, claim)
-                  .filter((p) => p.kind === 'http')
-                  .map((p) => p.url)
-              : [];
           const adapterDirectiveValue = claimAdapter?.investigatorDirective(claim) ?? null;
           const adapterRequiredProofValue = claimAdapter?.requiredProofArtifacts(claim) ?? null;
 
@@ -2892,7 +2958,6 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                   runId,
                   costGovernor,
                   adapterHints,
-                  adapterProbeUrls,
                   adapterDirective: adapterDirectiveValue,
                   adapterRequiredProof: adapterRequiredProofValue,
                   tracer, // Langfuse tracer — null when tracing is disabled

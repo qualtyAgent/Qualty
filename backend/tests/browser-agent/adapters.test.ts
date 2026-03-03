@@ -1,5 +1,4 @@
 import { pickAdapterForClaim } from '../../src/services/browser-agent/adapters';
-import { gitStyleAdapter } from '../../src/services/browser-agent/adapters/gitStyleAdapter';
 import { launchpadAdapter } from '../../src/services/browser-agent/adapters/launchpadAdapter';
 import { realtimeFeedAdapter } from '../../src/services/browser-agent/adapters/realtimeFeedAdapter';
 import { tokenAuthApiAdapter } from '../../src/services/browser-agent/adapters/tokenAuthApiAdapter';
@@ -10,11 +9,6 @@ import { ExtractedClaim } from '../../src/services/browser-agent/types';
 const launchClaim: ExtractedClaim = {
   claim: 'Pumpfun token launchpad with creator fee sharing',
   passCondition: 'Pass if deployed token appears on pumpfun with configurable creator fee split',
-};
-
-const gitClaim: ExtractedClaim = {
-  claim: 'Open-source with public repository and commit history',
-  passCondition: 'Pass if the repository has recent commits',
 };
 
 const realtimeClaim: ExtractedClaim = {
@@ -42,12 +36,6 @@ describe('pickAdapterForClaim', () => {
     const adapter = pickAdapterForClaim(launchClaim);
     expect(adapter).not.toBeNull();
     expect(adapter!.id).toBe('launchpad');
-  });
-
-  test('selects git-style adapter for repository claims', () => {
-    const adapter = pickAdapterForClaim(gitClaim);
-    expect(adapter).not.toBeNull();
-    expect(adapter!.id).toBe('git-style');
   });
 
   test('selects realtime-feed adapter for live feed claims', () => {
@@ -88,14 +76,6 @@ describe('pickAdapterForClaim', () => {
 });
 
 describe('adapter matchesClaim consistency', () => {
-  test('gitStyleAdapter matches repo keywords in passCondition', () => {
-    const claim: ExtractedClaim = {
-      claim: 'Active development on the project',
-      passCondition: 'Pass if the public repository has recent commits',
-    };
-    expect(gitStyleAdapter.matchesClaim(claim)).toBe(true);
-  });
-
   test('realtimeFeedAdapter matches stream keywords', () => {
     const claim: ExtractedClaim = {
       claim: 'Users can watch live stream of transactions',
@@ -118,5 +98,53 @@ describe('adapter matchesClaim consistency', () => {
       passCondition: 'Token is live after launch',
     };
     expect(launchpadAdapter.matchesClaim(claim)).toBe(true);
+  });
+
+  test('realtimeFeedAdapter does NOT match "live" + API/database context', () => {
+    // "Live x402 endpoint verification database" — "live" means "operational,"
+    // not "streaming data." The token-auth API adapter should handle this.
+    const claim: ExtractedClaim = {
+      claim: 'Live x402 endpoint verification database',
+      passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
+    };
+    expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(false);
+  });
+
+  test('tokenAuthApiAdapter matches endpoint/database keywords', () => {
+    const claim: ExtractedClaim = {
+      claim: 'Live x402 endpoint verification database',
+      passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
+    };
+    expect(tokenAuthApiAdapter.matchesClaim(claim)).toBe(true);
+  });
+
+  test('pickAdapterForClaim selects token-auth-api for "live endpoint database"', () => {
+    const claim: ExtractedClaim = {
+      claim: 'Live x402 endpoint verification database',
+      passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
+    };
+    const adapter = pickAdapterForClaim(claim);
+    expect(adapter).not.toBeNull();
+    expect(adapter!.id).toBe('token-auth-api');
+  });
+
+  test('realtimeFeedAdapter still matches "live" + non-API context', () => {
+    // "Live trading feed" has "live" + "feed" — "feed" is a standalone realtime
+    // keyword, so the adapter should still match even with the API exclusion.
+    const claim: ExtractedClaim = {
+      claim: 'Live trading feed',
+      passCondition: 'Pass if the feed updates with new trades',
+    };
+    expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(true);
+  });
+
+  test('realtimeFeedAdapter matches "live" alone when no API context', () => {
+    // "Live price ticker" — "live" is the only realtime keyword and there are
+    // no API/database signals, so it should still match.
+    const claim: ExtractedClaim = {
+      claim: 'Live price ticker on homepage',
+      passCondition: 'Pass if ticker shows updating prices',
+    };
+    expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(true);
   });
 });

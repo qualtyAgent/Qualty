@@ -1,12 +1,11 @@
 import { ExtractedClaim } from '../types';
-import { gitStyleAdapter } from './gitStyleAdapter';
 import { launchpadAdapter } from './launchpadAdapter';
 import { realtimeFeedAdapter } from './realtimeFeedAdapter';
 import { tokenAuthApiAdapter } from './tokenAuthApiAdapter';
 import { ClaimAdapter } from './types';
 
 // All registered adapters. Order doesn't matter — selection is by confidence score.
-const ADAPTERS: ClaimAdapter[] = [launchpadAdapter, gitStyleAdapter, realtimeFeedAdapter, tokenAuthApiAdapter];
+const ADAPTERS: ClaimAdapter[] = [launchpadAdapter, realtimeFeedAdapter, tokenAuthApiAdapter];
 
 /**
  * Select the best adapter for a single claim based on claim text + pass condition.

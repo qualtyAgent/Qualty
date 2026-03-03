@@ -20,7 +20,21 @@ describe('judge structured-output contract', () => {
     });
   });
 
-  test('throws on invalid status enum', () => {
+  test('parses valid broken verdict', () => {
+    const verdict = parseJudgeVerdictFromToolInput({
+      status: 'broken',
+      evidence: 'Token launch form submitted but transaction failed with RPC error.',
+      detail: 'execution failed',
+    });
+
+    expect(verdict).toEqual({
+      status: 'broken',
+      evidence: 'Token launch form submitted but transaction failed with RPC error.',
+      detail: 'execution failed',
+    });
+  });
+
+    test('throws on invalid status enum', () => {
     expect(() =>
       parseJudgeVerdictFromToolInput({
         status: 'unknown',

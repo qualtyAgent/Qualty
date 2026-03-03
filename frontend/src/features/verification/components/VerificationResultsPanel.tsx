@@ -18,6 +18,7 @@ interface VerificationResultsPanelProps {
 /** Maps claim verdict statuses to badge color variants and display labels. */
 const STATUS_CONFIG: Record<ClaimStatus, { variant: StatusBadgeVariant; label: string }> = {
   verified: { variant: "success", label: "Verified" },
+  broken: { variant: "warning", label: "Broken" },
   larp: { variant: "danger", label: "LARP" },
   untestable: { variant: "muted", label: "Untestable" },
   site_not_functioning: { variant: "muted", label: "Site Not Functioning" },

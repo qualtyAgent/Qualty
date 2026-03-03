@@ -44,28 +44,6 @@ export const launchpadAdapter: ClaimAdapter = {
   },
 
   /**
-   * Deterministic probe URLs for the evidence gate fallback.
-   * Low value for launchpads (a 200 on /launch just means the page loads,
-   * not that launching works), but kept for consistency with other adapters.
-   */
-  deterministicProbes(baseUrl) {
-    return [
-      {
-        kind: 'http' as const,
-        method: 'GET' as const,
-        url: `${baseUrl.replace(/\/+$/, '')}/launch`,
-        note: 'Launch page',
-      },
-      {
-        kind: 'http' as const,
-        method: 'GET' as const,
-        url: `${baseUrl.replace(/\/+$/, '')}/create`,
-        note: 'Create token page',
-      },
-    ];
-  },
-
-  /**
    * Hard directive injected into the investigator's system prompt.
    * Unlike claimHints (advisory), this is a mandatory protocol block labeled
    * "ADAPTER DIRECTIVE" that the investigator treats as a hard rule.
