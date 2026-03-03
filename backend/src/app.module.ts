@@ -11,12 +11,13 @@ import { VerificationProcessor } from './infrastructure/queue/verification.proce
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
 import { ClaimService } from './services/claim.service';
 import { LangfuseLifecycleService } from './services/langfuse-lifecycle.service';
+import { LlmModule } from './services/llm';
 import { QueueService } from './services/queue.service';
 import { QueueTimeEstimatorService } from './services/queue-time-estimator.service';
 import { ReportImageService } from './services/report-image.service';
 import { TokenService } from './services/token.service';
 import { TokenMetadataService } from './services/token-metadata.service';
-import { TwitterAgentService } from './services/twitter-agent/twitter-agent.service';
+import { TwitterAgentModule } from './services/twitter-agent';
 import { VerificationService } from './services/verification.service';
 import { VerificationPipelineService } from './services/verification-pipeline.service';
 
@@ -24,6 +25,8 @@ import { VerificationPipelineService } from './services/verification-pipeline.se
   imports: [
     PersistenceModule,
     QueueModule,
+    LlmModule,
+    TwitterAgentModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints
     // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
@@ -33,7 +36,6 @@ import { VerificationPipelineService } from './services/verification-pipeline.se
     TokenService,
     TokenMetadataService,
     ClaimService,
-    TwitterAgentService,
     VerificationService,
     VerificationPipelineService,
     ReportImageService,

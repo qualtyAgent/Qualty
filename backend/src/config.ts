@@ -78,6 +78,22 @@ export interface TwitterConfig {
   socialDataApiKey: string | undefined;
   /** LLM temperature for claim extraction (0 = deterministic, clamped to [0, 1]). */
   claimExtractionTemperature: number;
+  /** Anthropic model ID for claim extraction (e.g. `"claude-sonnet-4-5-20250929"`). */
+  claimExtractionModel: string;
+  /** SocialData.tools API base URL. */
+  socialDataApiUrl: string;
+  /** SocialData charges this amount (USD) per item returned (each tweet or profile = 1 item). */
+  socialDataCostPerItem: number;
+  /** Number of parallel date-range chunks for tweet fetching (splits account history). */
+  parallelChunks: number;
+  /** Cursor-paginated pages to fetch per chunk (~20 tweets per page). */
+  pagesPerChunk: number;
+  /** Max pages for the fallback sequential timeline fetch (shadow-banned accounts). */
+  fallbackMaxPages: number;
+  /** Timeout (ms) for SocialData API calls (profile fetch, tweet search). */
+  fetchTimeoutMs: number;
+  /** Timeout (ms) for the LLM claim extraction call. */
+  llmTimeoutMs: number;
 }
 
 export interface LangfuseConfig {
@@ -150,7 +166,15 @@ export const CONFIG: Config = {
   },
 
   twitter: {
+    socialDataApiUrl: 'https://api.socialdata.tools',
     socialDataApiKey: process.env.SOCIALDATA_API_KEY,
+    socialDataCostPerItem: 0.0002,
+    parallelChunks: 4,
+    pagesPerChunk: 3,
+    fallbackMaxPages: 15,
+    fetchTimeoutMs: 10_000,
+    llmTimeoutMs: 30_000,
+    claimExtractionModel: process.env.VERIFY_CLAIM_EXTRACTION_MODEL ?? 'claude-sonnet-4-5-20250929',
     claimExtractionTemperature: readBoundedFloatEnv('VERIFY_CLAIM_EXTRACTION_TEMPERATURE', 0),
   },
 

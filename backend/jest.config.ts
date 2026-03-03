@@ -49,10 +49,17 @@ const config: Config = {
     // --- Metrics infrastructure (prom-client wiring, tested indirectly via normalizer tests) ---
     '!src/infrastructure/metrics/**',
     '!src/infrastructure/http/http-metrics.interceptor.ts',
-    // --- Agent packages (excluded per user request) ---
+    // --- Agent packages (browser-agent excluded — has its own complex scheduler) ---
     '!src/services/browser-agent/**',
-    '!src/services/twitter-agent/**',
     '!src/services/browser/**',
+    // twitter-agent prompt file (static string, no logic to test)
+    '!src/services/twitter-agent/claim-extraction.prompt.ts',
+    // NestJS module wiring (decorators only, no logic)
+    '!src/services/twitter-agent/twitter-agent.module.ts',
+    '!src/services/llm/llm.module.ts',
+    // Barrel re-exports (no logic)
+    '!src/services/twitter-agent/index.ts',
+    '!src/services/llm/index.ts',
     // --- Other infra ---
     '!src/utils/load-env.ts',
     '!src/utils/langfuse.ts',

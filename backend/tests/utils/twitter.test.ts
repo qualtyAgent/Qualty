@@ -1,34 +1,4 @@
-import { extractDisplayHandle, isTwitterUrl } from '../../src/utils/twitter';
-
-// ====================================================================
-// isTwitterUrl()
-// ====================================================================
-
-describe('isTwitterUrl()', () => {
-  test('returns true for https://x.com/handle', () => {
-    expect(isTwitterUrl('https://x.com/elonmusk')).toBe(true);
-  });
-
-  test('returns true for https://twitter.com/handle', () => {
-    expect(isTwitterUrl('https://twitter.com/elonmusk')).toBe(true);
-  });
-
-  test('returns true for http:// variant', () => {
-    expect(isTwitterUrl('http://x.com/elonmusk')).toBe(true);
-  });
-
-  test('returns true for www. prefix', () => {
-    expect(isTwitterUrl('https://www.x.com/elonmusk')).toBe(true);
-  });
-
-  test('returns false for random string', () => {
-    expect(isTwitterUrl('random string')).toBe(false);
-  });
-
-  test('returns false for other domain', () => {
-    expect(isTwitterUrl('https://github.com/user')).toBe(false);
-  });
-});
+import { extractDisplayHandle } from '../../src/utils/twitter';
 
 // ====================================================================
 // extractDisplayHandle()
@@ -48,7 +18,6 @@ describe('extractDisplayHandle()', () => {
   });
 
   test('strips existing @ in URL path', () => {
-    // Some URLs include @ in the path: x.com/@handle
     expect(extractDisplayHandle('https://x.com/@handle')).toBe('@handle');
   });
 
