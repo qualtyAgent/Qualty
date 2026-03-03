@@ -13,7 +13,8 @@ import { QueueService } from '../../src/services/queue.service';
 import { TokenMetadataService } from '../../src/services/token-metadata.service';
 import { TokenService } from '../../src/services/token.service';
 import { VerificationService } from '../../src/services/verification.service';
-import { TwitterAgentService } from '../../src/services/twitter-agent/twitter-agent.service';
+import { LlmService } from '../../src/services/llm';
+import { TwitterAgentService, SocialDataService } from '../../src/services/twitter-agent';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -276,3 +277,23 @@ export const createMockTwitterAgentService = () =>
   ({
     analyze: jest.fn(),
   }) as unknown as jest.Mocked<TwitterAgentService>;
+
+/**
+ * Stub for SocialDataService — profile and tweet fetching.
+ * All methods are jest.fn() with no default implementation so each
+ * test can configure the exact return values it needs.
+ */
+export const createMockSocialDataService = () =>
+  ({
+    fetchProfile: jest.fn(),
+    fetchAllTweets: jest.fn(),
+  }) as unknown as jest.Mocked<SocialDataService>;
+
+/**
+ * Stub for LlmService — structured LLM calls.
+ * Cost is included in the callStructured result (no separate computeCost).
+ */
+export const createMockLlmService = () =>
+  ({
+    callStructured: jest.fn(),
+  }) as unknown as jest.Mocked<LlmService>;

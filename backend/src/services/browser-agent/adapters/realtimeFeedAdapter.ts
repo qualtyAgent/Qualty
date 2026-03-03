@@ -62,7 +62,9 @@ export const realtimeFeedAdapter: ClaimAdapter = {
       'This is a realtime/live data claim. Navigate to the feed or activity page.',
       'Take note of the current content (timestamps, entry count, values), then wait at least 10 seconds.',
       'After waiting, check if new entries appeared, timestamps updated, or values changed.',
-      'Use run_javascript to check for active WebSocket connections: new Promise(r => r(performance.getEntriesByType("resource").filter(e => e.name.startsWith("wss://") || e.name.startsWith("ws://")).length))',
+      'Use run_javascript to check for active WebSocket connections: ' +
+        'new Promise(r => r(performance.getEntriesByType("resource")' +
+        '.filter(e => e.name.startsWith("wss://") || e.name.startsWith("ws://")).length))',
       'A single static screenshot is NOT enough — you must prove data changes over time.',
     ];
   },

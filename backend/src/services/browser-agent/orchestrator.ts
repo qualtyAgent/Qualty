@@ -658,8 +658,7 @@ async function verifySingleClaim(
     // In that case, preserve the Judge's verdict instead of downgrading to untestable.
     // This mirrors the data-dependency downgrade exception (step 10 below).
     const hasConcreteNegativeSignals = hasMediumOrStrongNegativeEvidence(evidence);
-    const isWellSupportedNegativeVerdict =
-      (status === 'larp' || status === 'broken') && hasConcreteNegativeSignals;
+    const isWellSupportedNegativeVerdict = (status === 'larp' || status === 'broken') && hasConcreteNegativeSignals;
     if (missing.length > 0 && status !== 'verified' && !isWellSupportedNegativeVerdict) {
       normalizedStatus = 'untestable';
       if (

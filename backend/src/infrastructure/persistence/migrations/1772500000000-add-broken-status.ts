@@ -11,21 +11,13 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * rolled back), so the down() migration recreates the enum without 'broken'
  * and migrates any 'broken' rows to 'larp' as a safe fallback.
  */
-export class AddBrokenStatus1740927600000 implements MigrationInterface {
-  name = 'AddBrokenStatus1740927600000';
+export class AddBrokenStatus1772500000000 implements MigrationInterface {
+  name = 'AddBrokenStatus1772500000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    // On a fresh DB the enum won't exist yet — TypeORM synchronize creates it
-    // with the full CLAIM_STATUSES array (which already includes 'broken').
-    // Only alter the enum if it already exists (i.e. existing DB from before this change).
-    const enumExists = await queryRunner.query(
-      `SELECT 1 FROM pg_type WHERE typname = 'claim_verdicts_status_enum' LIMIT 1`,
+    await queryRunner.query(
+      `ALTER TYPE "public"."claim_verdicts_status_enum" ADD VALUE IF NOT EXISTS 'broken'`,
     );
-    if (enumExists.length > 0) {
-      await queryRunner.query(
-        `ALTER TYPE "public"."claim_verdicts_status_enum" ADD VALUE IF NOT EXISTS 'broken' BEFORE 'larp'`,
-      );
-    }
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

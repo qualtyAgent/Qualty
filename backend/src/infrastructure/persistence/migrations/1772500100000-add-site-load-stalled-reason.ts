@@ -11,18 +11,13 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * rolled back), so the down() migration recreates the enum without
  * 'SITE_LOAD_STALLED' and migrates affected rows to 'SYSTEM_ERROR'.
  */
-export class AddSiteLoadStalledReason1740927700000 implements MigrationInterface {
-  name = 'AddSiteLoadStalledReason1740927700000';
+export class AddSiteLoadStalledReason1772500100000 implements MigrationInterface {
+  name = 'AddSiteLoadStalledReason1772500100000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    const enumExists = await queryRunner.query(
-      `SELECT 1 FROM pg_type WHERE typname = 'claim_verdicts_reason_code_enum' LIMIT 1`,
+    await queryRunner.query(
+      `ALTER TYPE "public"."claim_verdicts_reason_code_enum" ADD VALUE IF NOT EXISTS 'SITE_LOAD_STALLED'`,
     );
-    if (enumExists.length > 0) {
-      await queryRunner.query(
-        `ALTER TYPE "public"."claim_verdicts_reason_code_enum" ADD VALUE IF NOT EXISTS 'SITE_LOAD_STALLED' BEFORE 'SYSTEM_ERROR'`,
-      );
-    }
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

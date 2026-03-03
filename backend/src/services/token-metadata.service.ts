@@ -186,6 +186,7 @@ export class TokenMetadataService {
       const message = err instanceof Error ? err.message : String(err);
       console.error(`[API] pump.fun fetch failed for ${address}: ${message}`);
       return null;
+      /* v8 ignore next 4 -- V8 tracks finally as a separate branch for exception vs normal entry */
     } finally {
       // Always clear the 5s abort timer — prevents handle leaks when fetch()
       // resolves (or rejects) before the timeout fires.

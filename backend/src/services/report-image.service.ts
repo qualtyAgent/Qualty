@@ -667,6 +667,7 @@ export class ReportImageService {
       return `data:${mimeType};base64,${buffer.toString('base64')}`;
     } catch {
       return null;
+      /* v8 ignore next 3 -- V8 tracks finally as a separate branch for exception vs normal entry */
     } finally {
       clearTimeout(timeout);
     }
