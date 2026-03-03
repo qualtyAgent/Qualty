@@ -118,6 +118,60 @@ A minimum quality bar that must be met before the Judge AI can make a decision. 
 >
 > **Fix:** Downgrade `connect_wallet` auto-evidence to `medium` / `interaction_possible`. Connecting a wallet is a prerequisite step (like navigating to a page), not proof that any feature works. This prevents success-lock from firing on wallet connection alone and forces the claim through the Judge, who can evaluate the full evidence including the investigator's actual feature-testing work. The `wallet-connect` lane itself is fine — it correctly skips funding and enables auth gate bypass.
 
+> [!CAUTION]
+> **FIX NEEDED — `connect_wallet` fails on sites using the standard Solana wallet-adapter modal.**
+>
+> The `connect_wallet` tool (`connectWallet.ts`) has three bugs that prevent it from connecting on sites using `@solana/wallet-adapter` — the standard wallet connection library used by most Solana dApps. The tool either fails silently or connects at the provider level without the app knowing, leaving the UI still gated.
+>
+> **Bug 1: Connect button regex too narrow (line 305-309)**
+> The regex matches `connect wallet`, `^connect$`, `connect with phantom`, `sign in with phantom`. Real sites use variations it misses:
+> - "◎ Connect" (solrefund.fun) — emoji prefix breaks `^connect$`
+> - "Select Wallet" (molt.id) — completely different text, common wallet-adapter default
+> - Other prefixed/decorated button labels
+>
+> **Bug 2: Wallet option click uses Playwright locators on bare DOM elements (line 318-322)**
+> This is the **core bug**. The flow is split across two systems:
+> 1. `FIND_WALLET_OPTION_JS` runs in-browser JS → correctly finds "Phantom Detected" via DOM query ✅
+> 2. `clickByPattern()` tries to click it via Playwright locators (`getByRole('button')`, `getByRole('link')`, `getByText()`) ❌
+>
+> Wallet-adapter modal options are typically `<li>` or `<div>` elements, not buttons or links. Playwright's role-based locators can't target them. `getByText` fails because the text is split across child elements (icon + "Phantom" + "Detected" badge). The find succeeds but the click fails every time.
+>
+> **Bug 3: JS fallback bypasses wallet-adapter's React state (line 337-348)**
+> When the UI click path fails, the tool falls back to calling `window.solana.connect()` directly. This works at the provider level — our mock reports `isConnected=true`. But the wallet-adapter library (`@solana/wallet-adapter-react`) manages its own state via React context. It never sees the connection happen, so the app UI still shows "Connect Wallet" / "Select Wallet". The event rebroadcast (line 351) tries to fix this by emitting `connect`/`accountChanged` events, but wallet-adapter doesn't listen to raw provider events after initialization — it manages state internally.
+>
+> **Observed in prod:**
+> - **solrefund.fun** — "◎ Connect" button not matched by regex. Wallet-adapter modal opened but Phantom option click failed via Playwright locators. JS fallback connected provider but app stayed gated. Both claims → `broken`.
+> - **molt.id** — "Select Wallet" button not matched by regex. Same modal click failure. Same JS fallback bypass. All 3 claims burned ~40-60s each (out of 120s budget) fighting wallet connection. The LLM investigator eventually figured out the manual path (click "Select Wallet" → click "Phantom Detected") but only after ~15 failed `connect_wallet` calls across all claims. Opus Input Unlock was escalated 7 times ($1.06 / 46% of total run cost) partly due to wallet connection failures.
+>
+> **Fix (all in `connectWallet.ts`):**
+>
+> 1. **Broaden connect button regex** — add `select\s*wallet` and handle emoji/symbol prefixes. Also update `FIND_CONNECT_BUTTON_JS` (line 86-106) to match:
+>    ```
+>    select\s*wallet|◎\s*connect
+>    ```
+>
+> 2. **Find AND click wallet option in a single `page.evaluate()`** — replace the split find-then-clickByPattern flow (lines 317-327) with one JS snippet that does both:
+>    ```js
+>    const CLICK_WALLET_OPTION_JS = `
+>    (() => {
+>      const re = /phantom|browser\\s*wallet|injected|detected/i;
+>      const els = document.querySelectorAll(
+>        'button, [role="button"], li, div, span, [data-testid*="wallet"], [class*="wallet"]'
+>      );
+>      for (const el of els) {
+>        const text = (el.textContent || '').trim();
+>        if (text && re.test(text)) {
+>          el.click();
+>          return { clicked: true, text: text.slice(0, 80) };
+>        }
+>      }
+>      return { clicked: false, text: null };
+>    })()`;
+>    ```
+>    This bypasses Playwright's locator system entirely — the browser clicks the DOM element directly regardless of its tag or ARIA role.
+>
+> 3. **Don't fall back to direct `window.solana.connect()` when the adapter modal is open** — if `FIND_WALLET_OPTION_JS` found wallet options, the adapter modal is showing. Use the JS click approach (fix #2) instead of the direct provider connect. Let the adapter handle the connection through its own flow: adapter detects Phantom → calls our mock's `connect()` internally → adapter updates React state → site UI reflects connected. Only use the direct JS connect as a last resort when no adapter modal is detected at all.
+
 If a claim has multiple lanes (say API + UI), **both** gates must be met. The idea is: don't let the Judge decide if we didn't even try the right kind of investigation.
 
 **Exception:** If the Investigator already found strong negative proof ("this is definitely fake"), the gate is automatically satisfied — we already know enough.
@@ -210,6 +264,34 @@ When the Investigator uses tools, the system automatically records what happened
 | File upload succeeds | "Upload workflow works" evidence |
 | HTTP 429 (rate limited) | "Backend reachable but throttled" evidence |
 | HTTP 5xx (server error) | Negative evidence (server is broken) |
+
+> [!CAUTION]
+> **FIX NEEDED — New tool: `declare_untestable` for claims that live on external platforms (off-web).**
+>
+> The browser agent is a web verification tool. When a claim describes functionality on an external platform — a Minecraft game server, a Discord bot, a Telegram bot, a mobile app — the investigator has no way to say "I can't test this, it's not on the web." Instead it wastes steps probing irrelevant web endpoints on marketing pages, gets 404s, and the auto-evidence pipeline treats those as real negative evidence → early exit → false `larp`.
+>
+> **Observed in prod:** solsmp.game — a Minecraft SMP with SOL integration. C2 "1v1 duel wager system" (in-game `/battle` command) → investigator probed `/api/battle` on the marketing page → 404 → early exit → Judge → `larp`. False verdict — the Minecraft server is confirmed live with real players (C3 proved it via third-party mcsrvstat.us API). The `/battle` command is an in-game feature, not a web endpoint. C1 "SOL deposit and withdrawal" (in-game `/deposit`, `/withdraw` commands) → probed `/api/deposit` → 404 → evidence gate → generic `untestable` (INSUFFICIENT_EVIDENCE). Both claims wasted steps and produced wrong or unhelpful verdicts.
+>
+> **Fix — add `declare_untestable` tool to `tools/registry.ts`:**
+>
+> ```
+> declare_untestable(
+>   platform: string,   // "Minecraft game server", "Discord bot", "Telegram bot", "mobile app", etc.
+>   reason: string      // Investigator's actual reasoning — why it can't test this claim
+> )
+> ```
+>
+> The `reason` is free-text — the investigator explains what it found and why web-based verification is impossible:
+> - *"The deposit/withdrawal feature uses in-game /deposit and /withdraw commands on the Minecraft server solsmp.mc.gg. I can only interact with websites through a browser — I cannot connect to Minecraft game servers or execute in-game commands. The marketing website has no web-based deposit or withdrawal interface."*
+> - *"The /battle command is described as a Minecraft server command executed in-game chat. There is no web UI, API endpoint, or browser-accessible interface for this feature. I have no way to join the game server and test it."*
+>
+> **Behavior when called:**
+> 1. Immediately ends investigation for this claim — no more steps
+> 2. Verdict → `untestable`, reason code → `EXTERNAL_PLATFORM`
+> 3. Skips evidence gate and Judge entirely
+> 4. `platform` and `reason` stored in claim evidence/detail for the user
+>
+> **Investigator prompt guidance:** When the site is a marketing/landing page and the claimed feature is an in-game command, bot command, or app-only feature, the investigator should first check if indirect web evidence exists (third-party APIs like mcsrvstat.us for game servers, public dashboards, status pages). If indirect verification IS possible, use it (like C3 did). `declare_untestable` is the fallback when no indirect path exists.
 
 ### Deduplication
 
