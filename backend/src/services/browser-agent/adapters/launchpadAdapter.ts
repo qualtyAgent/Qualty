@@ -50,8 +50,18 @@ export const launchpadAdapter: ClaimAdapter = {
    */
   deterministicProbes(baseUrl) {
     return [
-      { kind: 'http' as const, method: 'GET' as const, url: `${baseUrl.replace(/\/+$/, '')}/launch`, note: 'Launch page' },
-      { kind: 'http' as const, method: 'GET' as const, url: `${baseUrl.replace(/\/+$/, '')}/create`, note: 'Create token page' },
+      {
+        kind: 'http' as const,
+        method: 'GET' as const,
+        url: `${baseUrl.replace(/\/+$/, '')}/launch`,
+        note: 'Launch page',
+      },
+      {
+        kind: 'http' as const,
+        method: 'GET' as const,
+        url: `${baseUrl.replace(/\/+$/, '')}/create`,
+        note: 'Create token page',
+      },
     ];
   },
 

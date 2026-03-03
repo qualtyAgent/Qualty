@@ -5,7 +5,7 @@ import { ClaimVerdictRepository } from '../infrastructure/persistence/repositori
 import { ExtractedClaim } from '../types/claim';
 import { TwitterAnalysisResult } from '../types/twitter';
 import { ClaimVerdict } from '../types/verification';
-import { TwitterAgentService } from './twitter-agent/twitter-agent.service';
+import { TwitterAgentService } from './twitter-agent';
 
 /**
  * Claim extraction and verdict persistence.

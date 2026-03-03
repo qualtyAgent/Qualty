@@ -8,6 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import path from 'path';
 
 import { readBoundedFloatEnv, readPositiveIntEnv } from '../../utils/parsing';
+import { MODEL_PRICING } from '../llm';
 
 // --- Step budgets ---
 // Base steps every claim gets. The Investigator starts with this many turns.
@@ -98,11 +99,13 @@ export const OPUS_ADVISOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_ADVISOR
 export const OPUS_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INVESTIGATOR_TEMPERATURE', 0.2);
 export const OPUS_INPUT_UNLOCK_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INPUT_UNLOCK_TEMPERATURE', 0);
 
-// --- Pricing ($ per million tokens) ---
-export const SONNET_INPUT_COST = 3;
-export const SONNET_OUTPUT_COST = 15;
-export const OPUS_INPUT_COST = 15;
-export const OPUS_OUTPUT_COST = 75;
+// --- Pricing ($ per million tokens, from shared registry) ---
+// Imported from the centralized model pricing registry to avoid duplication.
+// Note: Opus 4.6 pricing is $5/$25, NOT the $15/$75 from older Opus 4.1.
+export const SONNET_INPUT_COST = MODEL_PRICING[SONNET_MODEL].inputCostPerMillion;
+export const SONNET_OUTPUT_COST = MODEL_PRICING[SONNET_MODEL].outputCostPerMillion;
+export const OPUS_INPUT_COST = MODEL_PRICING[OPUS_MODEL].inputCostPerMillion;
+export const OPUS_OUTPUT_COST = MODEL_PRICING[OPUS_MODEL].outputCostPerMillion;
 
 // --- Cost governance ---
 // Soft cap: disable expensive options (Opus escalation + optional retries).

@@ -36,11 +36,7 @@ export interface FillFormResult {
  * Tries ref-based resolution first (most precise), then falls back to
  * label/placeholder text matching — same cascade as type_text.
  */
-const resolveFieldLocator = async (
-  page: Page,
-  entry: FieldEntry,
-  refMap: Map<string, RefEntry>,
-) => {
+const resolveFieldLocator = async (page: Page, entry: FieldEntry, refMap: Map<string, RefEntry>) => {
   // Strategy 1: ref-based — "@e4" -> getByRole(role, { name }).nth(nth)
   if (entry.ref && refMap.has(entry.ref)) {
     const refEntry = refMap.get(entry.ref)!;

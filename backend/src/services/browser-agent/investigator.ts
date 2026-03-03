@@ -959,9 +959,7 @@ export async function runInvestigatorLoop(
 
   // Adapter directive: hard protocol block from the per-claim adapter (e.g. launchpad verification protocol).
   // Appended after all other system prompt sections so it has final authority.
-  const adapterDirectiveBlock = options?.adapterDirective
-    ? `\n\nADAPTER DIRECTIVE:\n${options.adapterDirective}`
-    : '';
+  const adapterDirectiveBlock = options?.adapterDirective ? `\n\nADAPTER DIRECTIVE:\n${options.adapterDirective}` : '';
 
   // Build system message with strategy and pass condition
   const systemMessage = `\

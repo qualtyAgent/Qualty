@@ -1,13 +1,11 @@
 /**
  * Local type definitions for the Twitter agent.
  *
- * Interfaces for SocialData API responses, internal data structures,
- * and the LogFn callback type used across all twitter agent files.
+ * Interfaces for SocialData API responses and the claim extraction
+ * Zod schema used by the LLM service for structured output.
  */
 
 import { z } from 'zod';
-
-import { ExtractedClaim } from '../../types/claim';
 
 // ── SocialData API response types ────────────────────────────────────
 
@@ -89,15 +87,3 @@ export const ClaimExtractionResponseSchema = z.object({
     }),
   ),
 });
-
-/**
- * Result of running the LLM claim extraction.
- * Includes the validated claims plus token usage for cost tracking.
- */
-export interface ClaimExtractionResult {
-  claims: ExtractedClaim[];
-  /** Number of input tokens consumed by the LLM call. */
-  inputTokens: number;
-  /** Number of output tokens produced by the LLM call. */
-  outputTokens: number;
-}

@@ -17,6 +17,7 @@ import { injectClipboardHook, isCopyAction, readCapturedClipboard } from './clip
 import { executeConnectWallet } from './connectWallet';
 import { executeDismissOverlay } from './dismissOverlay';
 import { executeFetchTokenAddress } from './fetchTokenAddress';
+import { executeFillForm } from './fillForm';
 import { executeGetWalletBalance } from './getWalletBalance';
 import { executeGotoUrl } from './gotoUrl';
 import { executeHttpRequest } from './httpRequest';
@@ -30,7 +31,6 @@ import { executeScrollDown } from './scrollDown';
 import { executeSnapshotInteractive } from './snapshotInteractive';
 import { executeSwapTokens } from './swapTokens';
 import { executeTypeText } from './typeText';
-import { executeFillForm } from './fillForm';
 import { executeUploadFile } from './uploadFile';
 import { executeVerifyTransaction } from './verifyTransaction';
 
@@ -757,7 +757,6 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
           );
         }
 
-
         case 'upload_file': {
           // Upload a generated test image to a file input element.
           // Supports ref-based, selector-based, and auto-detect targeting.
@@ -766,7 +765,17 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
           if (uploadRef) {
             const entry = refMap.get(uploadRef);
             if (entry) {
-              vlog.log('  [upload_file] ref ' + uploadRef + ' -> ' + entry.role + ' "' + entry.name + '" (nth=' + entry.nth + ')');
+              vlog.log(
+                '  [upload_file] ref ' +
+                  uploadRef +
+                  ' -> ' +
+                  entry.role +
+                  ' "' +
+                  entry.name +
+                  '" (nth=' +
+                  entry.nth +
+                  ')',
+              );
             } else {
               vlog.log('  [upload_file] ref ' + uploadRef + ' (NOT FOUND — will attempt stale-ref recovery)');
             }

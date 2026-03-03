@@ -363,8 +363,7 @@ export function parseJudgeVerdictFromToolInput(input: unknown): JudgeVerdict {
   }
   // Detail is cosmetic context (logged but never drives decisions).
   // When the LLM sends empty detail, derive from status instead of crashing the verdict.
-  const detailValue =
-    typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : (status as string);
+  const detailValue = typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : (status as string);
   if (feedback !== undefined && typeof feedback !== 'string') {
     throw new Error('Judge feedback must be a string when provided.');
   }
@@ -380,9 +379,10 @@ export function parseJudgeVerdictFromToolInput(input: unknown): JudgeVerdict {
 // Extract the Judge verdict from Anthropic content blocks.
 // We intentionally ignore plain text and require the explicit tool call so
 // parsing is deterministic and schema-bound.
-export function extractJudgeVerdictFromResponse(
-  content: Anthropic.Messages.ContentBlock[],
-): { verdict: JudgeVerdict; rawToolInput: unknown } {
+export function extractJudgeVerdictFromResponse(content: Anthropic.Messages.ContentBlock[]): {
+  verdict: JudgeVerdict;
+  rawToolInput: unknown;
+} {
   for (const block of content) {
     if (block.type !== 'tool_use') continue;
     if (block.name !== JUDGE_VERDICT_TOOL_NAME) continue;
@@ -710,7 +710,7 @@ detail "stale ui only".`;
       activationSummary += `\n  - ${artifact}`;
     }
     activationSummary +=
-      `\n⚠ If these proof artifacts are NOT present in the evidence, verdict MUST NOT be "verified".`;
+      '\n⚠ If these proof artifacts are NOT present in the evidence, verdict MUST NOT be "verified".';
   }
 
   // --- Evidence quality filter ---

@@ -1,23 +1,16 @@
 /**
- * LLM claim extraction via LLM.
+ * Claim extraction system prompt.
  *
- * Contains the system prompt for extracting structured utility claims,
- * the message builder, and the function that calls Claude and parses
- * the response into validated ExtractedClaim objects.
+ * Instructs Claude to extract ONLY live, usable features from a crypto
+ * project's X/Twitter bio and recent tweets. Returns structured JSON with
+ * claim text and a pass condition for browser verification.
+ *
+ * Lives next to the twitter agent because it's specific to claim extraction —
+ * the LLM service is a generic wrapper and shouldn't know about prompts.
  */
 
-import Anthropic from '@anthropic-ai/sdk';
-
-import { CLAIM_EXTRACTION_TEMPERATURE, LLM_TIMEOUT } from './config';
-import { ClaimExtractionResponseSchema, ClaimExtractionResult } from './types';
-import { withRetry } from './utils';
-
 /**
- * System prompt for Claude claim extraction.
- *
- * Tells Claude to extract ONLY live, usable features from a crypto project's
- * tweets. Returns structured JSON with claim text and a pass condition for
- * browser verification.
+ * System prompt sent to Claude for claim extraction.
  *
  * Key rules:
  * - Only LIVE features (skip "coming soon", "roadmap", "planned")
@@ -25,7 +18,7 @@ import { withRetry } from './utils';
  * - Max 3 claims — only core product features, ranked by importance
  * - Pass conditions start with "Pass if ..." and describe an observable outcome
  */
-const SYSTEM_PROMPT = `\
+export const CLAIM_EXTRACTION_SYSTEM_PROMPT = `\
 You extract concrete, already-live utility features from a crypto project's X/Twitter bio and recent tweets.
 
 Respond with JSON only. No markdown. No explanations.
@@ -193,7 +186,10 @@ Return:
  *
  * @param bio    - Twitter account bio (may be undefined).
  * @param tweets - Array of tweet text strings to include.
- * @returns Formatted string ready to send as the user message.
+ *
+ * @example
+ * buildUserMessage('DeFi protocol', ['Tweet 1 text', 'Tweet 2 text'])
+ * // → "Bio: DeFi protocol\n\nRecent tweets:\nTweet 1: Tweet 1 text\n\nTweet 2: Tweet 2 text"
  */
 export const buildUserMessage = (bio: string | undefined, tweets: string[]): string => {
   const parts: string[] = [];
@@ -207,86 +203,4 @@ export const buildUserMessage = (bio: string | undefined, tweets: string[]): str
   if (tweetBlock) parts.push(`Recent tweets:\n${tweetBlock}`);
 
   return parts.join('\n\n');
-};
-
-/**
- * Calls LLM to extract structured claims from a user message.
- *
- * Sends the user message with the claim extraction system prompt, parses
- * the JSON response, validates each claim object, and returns the validated
- * claims plus token usage for cost tracking.
- *
- * On failure (timeout, parse error, etc.), returns empty claims with
- * zero usage — the pipeline continues gracefully without claims.
- *
- * @param model       - LLM model ID to use (e.g. `"claude-sonnet-4-5-20250929"`).
- * @param userMessage - Formatted bio + tweets string from {@link buildUserMessage}.
- * @returns Validated claims and token usage counts.
- */
-export const extractClaimsWithModel = async (model: string, userMessage: string): Promise<ClaimExtractionResult> => {
-  // Hoisted so the catch block can report token usage when the API call
-  // succeeded but downstream parsing (JSON.parse, Zod) blew up.
-  let inputTokens = 0;
-  let outputTokens = 0;
-
-  try {
-    const anthropicClient = new Anthropic();
-
-    const response = await withRetry(async () => {
-      // Set up a timeout — if LLM takes longer than LLM_TIMEOUT,
-      // we reject the promise rather than waiting indefinitely.
-      let timer: ReturnType<typeof setTimeout>;
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(`${model} timed out after ${LLM_TIMEOUT}ms`)), LLM_TIMEOUT);
-      });
-
-      try {
-        return await Promise.race([
-          anthropicClient.messages.create({
-            model,
-            max_tokens: 2048,
-            temperature: CLAIM_EXTRACTION_TEMPERATURE,
-            system: SYSTEM_PROMPT,
-            messages: [{ role: 'user', content: userMessage }],
-          }),
-          timeoutPromise,
-        ]);
-      } finally {
-        clearTimeout(timer!);
-      }
-    }, `${model} extraction`);
-
-    // Capture token usage as soon as we have a response — if anything
-    // below throws, the catch block still reports the real cost.
-    inputTokens = response.usage.input_tokens;
-    outputTokens = response.usage.output_tokens;
-
-    // Extract the text content from the response
-    let text = response.content[0].type === 'text' ? response.content[0].text : '';
-
-    // Strip markdown code fences if the LLM wraps its JSON in ```json ... ```
-    text = text
-      .replace(/^```(?:json)?\s*\n?/i, '')
-      .replace(/\n?```\s*$/i, '')
-      .trim();
-
-    // Parse the JSON and validate with Zod. safeParse returns a discriminated
-    // union — on failure we log the issue and return empty claims rather than
-    // crashing, since malformed LLM output is a recoverable situation.
-    const result = ClaimExtractionResponseSchema.safeParse(JSON.parse(text));
-
-    if (!result.success) {
-      console.error(`[X] ${model} returned invalid JSON structure:`, result.error.message);
-      return { claims: [], inputTokens, outputTokens };
-    }
-
-    // Return validated claims plus actual token counts from the API response
-    return { claims: result.data.claims, inputTokens, outputTokens };
-  } catch (err: any) {
-    console.error(`[X] ${model} analysis failed:`, err.message);
-    // inputTokens/outputTokens stay 0 if the API call itself failed (timeout,
-    // network error), but reflect the real cost if parsing failed after a
-    // successful response.
-    return { claims: [], inputTokens, outputTokens };
-  }
 };
