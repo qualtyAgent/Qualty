@@ -18,6 +18,8 @@ import {
   mockVerificationEntity,
 } from '../mocks/factories';
 
+const STICKY_VERIFIED_TOKEN_ADDRESS = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
+
 // Defined here instead of in factories.ts because ValkeyService is only
 // used by the pipeline test and needs test-specific defaults (mockResolvedValue).
 const createMockValkeyService = () =>
@@ -399,7 +401,7 @@ describe('VerificationPipelineService.run()', () => {
   // enrichWithBestVerdicts coverage
   // ============================
 
-  test('uses best historical verdicts when findBestVerdicts returns non-empty', async () => {
+  test('uses best historical verdicts for the sticky token when findBestVerdicts returns non-empty', async () => {
     const token = mockToken();
     const cachedVerification = mockVerificationEntity({ allVerified: true });
 
@@ -414,10 +416,52 @@ describe('VerificationPipelineService.run()', () => {
     const bestVerdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Works from a prior run' }];
     claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
 
-    const result = await runPipeline('best-verdicts-addr', false);
+    const result = await runPipeline(STICKY_VERIFIED_TOKEN_ADDRESS, false);
 
     // The result should use the best historical verdicts, not the raw ones
     expect(result.verificationResult!.verdicts).toBe(bestVerdicts);
+    expect(claimService.findBestVerdicts).toHaveBeenCalledWith(STICKY_VERIFIED_TOKEN_ADDRESS);
+  });
+
+  test('keeps latest run verdicts for non-sticky tokens', async () => {
+    const token = mockToken();
+    const cachedVerification = mockVerificationEntity({ allVerified: true });
+    const sameRunVerdicts = cachedVerification.toVerificationResult()!.verdicts;
+
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
+    ]);
+    verificationService.findLatest.mockResolvedValue(cachedVerification);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+
+    const bestVerdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Older run result' }];
+    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
+
+    const result = await runPipeline('non-sticky-token-addr', false);
+
+    expect(result.verificationResult!.verdicts).toEqual(sameRunVerdicts);
+    expect(result.verificationResult!.verdicts).not.toBe(bestVerdicts);
+    expect(claimService.findBestVerdicts).not.toHaveBeenCalled();
+  });
+
+  test('keeps latest run verdicts for sticky token when no historical best verdicts exist', async () => {
+    const token = mockToken();
+    const cachedVerification = mockVerificationEntity({ allVerified: true });
+    const sameRunVerdicts = cachedVerification.toVerificationResult()!.verdicts;
+
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
+    ]);
+    verificationService.findLatest.mockResolvedValue(cachedVerification);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    claimService.findBestVerdicts.mockResolvedValue([]);
+
+    const result = await runPipeline(STICKY_VERIFIED_TOKEN_ADDRESS, false);
+
+    expect(result.verificationResult!.verdicts).toEqual(sameRunVerdicts);
+    expect(claimService.findBestVerdicts).toHaveBeenCalledWith(STICKY_VERIFIED_TOKEN_ADDRESS);
   });
 
   // ============================
