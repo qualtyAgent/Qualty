@@ -27,6 +27,26 @@ When a claim comes in (like "the site has a working swap feature"), the first th
 | **Wallet-connect** | "wallet," "portfolio," "sign message," "token balance" | Needs a crypto wallet connected (read-only) |
 | **Wallet-transact** | "swap," "stake," "mint," "deposit," "withdraw," "liquidity," "launch," "launchpad," "deploy token," "create token" | Needs an actual on-chain transaction (costs money) |
 
+> [!CAUTION]
+> **FIX NEEDED — `wallet-transact` keywords miss token-gated claims that require token acquisition.**
+> Claims like "Token-gated AI briefing chat interface" (pass condition: "wallet holding 50K+ VISION tokens unlocks AI chat") get classified as `wallet-connect` only — none of the `wallet-transact` keywords appear. But testing this claim requires swapping SOL for tokens, which is an on-chain transaction needing a funded wallet. The classifier can't infer the chain: token-gated → need tokens → need to swap → need SOL.
+>
+> **Fix:** Add patterns to `wallet-transact` triggers for token-gating language: "token-gated", "holding.*tokens", "need.*tokens", "unlock" (in wallet context). See `claimClassifier.ts`. This ensures the wallet gets funded upfront for claims that will need token acquisition.
+
+> [!CAUTION]
+> **FIX NEEDED — `swap_tokens` doesn't call `fundOnDemand`, so swaps fail silently on unfunded wallets.**
+> The `fundOnDemand` callback exists in `WalletToolContext` and is wired up in the orchestrator (line 2745), but `swap_tokens` (`swapTokens.ts`) never calls it. When a connect-only session (unfunded) tries to swap, it passes the `!walletContext.session` guard (session exists, just unfunded), goes straight to Jupiter with 0 SOL, and Jupiter's simulation fails: "Simulation failed: [object Object]".
+>
+> **Fix:** `swap_tokens` should call `await walletContext.fundOnDemand?.(vlog)` before attempting the Jupiter swap when `!walletContext.session.funded`. Safety limits are already in place: funding is capped at 0.1 SOL (`FUNDING_AMOUNT_LAMPORTS`), spending budget enforced server-side and browser-side, single-execution guard prevents double-funding. This is the runtime safety net for edge cases where the classifier misses a transact-lane claim — the investigator discovers it needs funds mid-scan and can self-fund.
+
+> [!CAUTION]
+> **FIX NEEDED — Budget-rejected swaps produce generic untestable text, losing all investigation context.**
+> When a token-gated feature requires more tokens than the 0.1 SOL session budget can buy, `swap_tokens` returns "Swap rejected: would exceed session spending budget" — but this is just a tool result text, not evidence. The investigator runs out of steps or gets stopped by no-progress, the claim falls through to `finalizeClaim`, and the final verdict is untestable with generic text: "Untestable in beta environment: required prerequisite(s) unavailable." The user has no idea a real token gate exists or why we couldn't test it.
+>
+> **Fix (two parts):**
+> 1. **`swap_tokens` on budget rejection** — auto-emit a `weak` / `negative` / `execution_attempted` evidence artifact with the budget context (e.g. "Token gate requires 50K VISION tokens. Wallet budget (0.1 SOL) insufficient to acquire required amount."). Weak negative because it's not proof the feature is fake — it's proof we can't afford to test it.
+> 2. **`finalizeClaim` text** — when the evidence array contains a budget-limit artifact, use it in the untestable text instead of the generic "required prerequisite(s) unavailable." The user should see something like: "Untestable: token gate requires holding tokens that cost more than Qualty is allowed to spend per run (0.1 SOL)."
+
 **Key rules:**
 - A claim can have **multiple lanes**. "Click the swap button to exchange tokens" gets both UI and wallet-transact.
 - If nothing matches, the claim defaults to **UI**.
@@ -49,6 +69,16 @@ A minimum quality bar that must be met before the Judge AI can make a decision. 
 | **UI** | At least 1 UI interaction was attempted (click, type) AND at least 1 execution-related artifact exists |
 | **Realtime** | At least 10 seconds of observation time AND at least 1 WebSocket/connection probe AND a realtime signal in the evidence |
 | **Wallet** | No gate (wallet lanes are not checked by the evidence gate) |
+
+> [!CAUTION]
+> **FIX NEEDED — `connect_wallet` auto-evidence is too strong, causes false `verified` via success-lock.**
+> The `connect_wallet` tool (in `connectWallet.ts:435-446`) auto-generates `execution_succeeded` / `strong` evidence when the page changes after wallet connection. This is the **only** tool that auto-generates evidence strong enough to trigger success-lock on its own. All other auto-evidence paths cap at `medium` / `execution_attempted`.
+>
+> Combined with the wallet lane having **no evidence gate**, this means: connect wallet → page changes → success-lock fires → claim auto-verified → Judge skipped. The actual feature behind the gate (e.g. an AI chat requiring 50K tokens) is never tested.
+>
+> **Observed in prod:** Claim "Token-gated AI briefing chat interface" (pass condition: wallet holding 50K+ VISION tokens unlocks AI chat). The investigator connected a wallet with 0 tokens, opened the chat, typed a question, saw the AI typing... but success-lock had already fired from the wallet connection alone. Final evidence summary: "Wallet connected successfully. Page content changed after connection." — ignoring all the deeper investigation.
+>
+> **Fix:** Downgrade `connect_wallet` auto-evidence to `medium` / `interaction_possible`. Connecting a wallet is a prerequisite step (like navigating to a page), not proof that any feature works. This prevents success-lock from firing on wallet connection alone and forces the claim through the Judge, who can evaluate the full evidence including the investigator's actual feature-testing work. The `wallet-connect` lane itself is fine — it correctly skips funding and enables auth gate bypass.
 
 If a claim has multiple lanes (say API + UI), **both** gates must be met. The idea is: don't let the Judge decide if we didn't even try the right kind of investigation.
 
@@ -77,6 +107,16 @@ Adapters are like cheat sheets for common patterns. When a claim matches an adap
 - **Triggers on:** "live," "stream," "feed," "activity," "timeline," "realtime"
 - **What it does:** Forces the Investigator to observe the feed over time — take two snapshots separated by a wait period and confirm data actually changed. Also checks for active WebSocket connections. Tells the Judge: "don't say verified unless you see evidence of data changing over time."
 - **Why it exists:** Static data styled to look like a live feed is a common larp pattern. A single screenshot can't distinguish real-time data from a fake list.
+
+> [!CAUTION]
+> **FIX NEEDED — Realtime adapter too strict on change detection.**
+> The adapter currently requires visible data changes between two snapshots to consider a feed "live." But a legitimate low-activity feed may not produce new data during a short observation window — resulting in `untestable` for a real feature.
+>
+> **Fix:** Don't force change detection as the only path. Use a two-tier approach:
+> 1. **Snapshot diff** — if data visibly changed between snapshots → verified (strong proof, current behavior)
+> 2. **WS/SSE fallback** — if no diff detected, check whether WebSocket or SSE connections are actively receiving frames/messages. Active frames mean the server is pushing data and the feed is real, just quiet. → verified (sufficient proof)
+>
+> Only fail if neither tier passes (no diff AND no active WS/SSE frames).
 
 **Token-auth API adapter** (confidence: 0.70 — lowest priority)
 - **Triggers on:** "API," "oauth," "auth," "bearer," "key"
@@ -167,6 +207,14 @@ OVERRIDES (deterministic corrections to the verdict)
 
 **The Investigator** does the actual browser work — clicking, typing, making API calls — and reports evidence as it goes.
 
+> [!CAUTION]
+> **FIX NEEDED — No `wait` tool, investigator can't wait for async content (streaming AI, delayed renders).**
+> The investigator has no way to pause and let async content finish rendering. When it triggers an action that produces a delayed response (e.g. typing a chat message that triggers a streaming AI reply), the only option is `snapshot_interactive` — which takes a snapshot immediately. If the content hasn't rendered yet, the hash is unchanged, and the no-progress detector kills the investigation after 3 identical snapshots.
+>
+> **Observed in prod:** Investigator typed a question in an AI chat, saw "..." typing indicator and disabled textbox (proof the AI was processing), but couldn't wait for the response. Spammed `snapshot_interactive` 3 times, same hash each time, no-progress killed it.
+>
+> **Fix:** Add a `wait` tool — pauses for a specified duration (param: `ms`, capped at e.g. 10 seconds), then returns. No snapshot taken during the wait. The next step's automatic snapshot captures the final rendered state. The no-progress detector should exempt steps where the investigator explicitly waited (the wait itself is intentional progress). Tool definition: `wait({ ms: number })` — "Pause for a specified duration to let async content finish rendering (streaming responses, delayed API results, animations). Use after triggering an action that produces delayed output. Max 10 seconds."
+
 **The Evidence Gate** checks if enough work was done for the claim's lane(s). When the gate is not met, the system proceeds directly to verdict handling (strong positive lock, negative fast paths, or untestable finalization).
 
 **The Judge** reviews all evidence and makes the call. But at multiple points before and after the Judge, **deterministic overrides** can bypass or correct the verdict based on hard rules.
@@ -186,6 +234,14 @@ These fire during investigation, before the Judge ever sees the evidence. Each o
 | Override | When it fires | Result | Logic |
 |----------|--------------|--------|-------|
 | **Cloudflare block** | Site shows a "Just a moment" challenge page | All claims → **untestable** | We can't even load the site. No point investigating. |
+| **Hard-unreachable site** | Initial navigation fails with a hard network error (DNS not resolved, connection refused, address unreachable, internet disconnected). The system retries once after a 1.5s backoff with a 12s timeout. If the retry also fails, the site is considered persistently unreachable. | All claims → **site_not_functioning** (confidence 0.85 if persistent, 0.65 if transient) | The site doesn't exist or is completely down. Detection lives in `isHardUnreachableSiteError()` in `orchestrator.ts`. |
+
+> [!CAUTION]
+> **FIX NEEDED — Navigation timeout not treated as unreachable.**
+> A `page.goto` timeout (e.g. `Timeout 15000ms exceeded`) is NOT matched by `isHardUnreachableSiteError()` — that function only checks for DNS, connection-refused, and address-unreachable patterns. When a site hangs and times out on initial navigation, the error falls through to the generic handler which assigns **inconclusive** (confidence 0.15) instead of **site_not_functioning**. A site that can't load within 15 seconds on initial navigation is effectively down.
+>
+> **Fix:** Add a `/timeout.*exceeded/` pattern to `isHardUnreachableSiteError()`. This would route timeouts through the same retry-then-verdict path as DNS failures. See `orchestrator.ts:247-255`.
+
 | **Wallet funding failed** | Couldn't fund the test wallet and all remaining claims need a wallet | Wallet-only claims → **inconclusive** | Can't test wallet features without money. |
 | **Stuck-loading short-circuit** | SPA framework detected (React, Vue, etc.) but page never rendered interactive content — a loading spinner/skeleton persists after a 4-second recheck | Claim → **broken** (reason: `SITE_LOAD_STALLED`) | The site's code exists but the app never hydrated. No point running the Investigator on a loading spinner. |
 | **Stale UI short-circuit** | Page has zero inputs, zero buttons, zero API calls, zero endpoints, no tech signals, no WebSocket, no navigation | Strong negative evidence injected, skip to verdict | The page is basically dead. Nothing to test. |
