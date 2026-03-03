@@ -77,11 +77,15 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
 
   // Route/input change: reset the store to defaults and clear SSE state so old
   // reports/logs never bleed into the next token verification.
+  // Also reset forceConsumed — without this, navigating away from a
+  // force-reverify while it's processing would carry the stale `true` into the
+  // next token's lifecycle and immediately re-verify it.
   useEffect(() => {
     hasTriggeredSse.current = false;
+    forceConsumed.current = forceFromUrl === true;
     resetExtractionState();
     reset();
-  }, [address, resetExtractionState, reset]);
+  }, [address, forceFromUrl, resetExtractionState, reset]);
 
   // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
   // `not_found` = no data exists yet; `forceConsumed` = user navigated here with "Force Reverify" checked.

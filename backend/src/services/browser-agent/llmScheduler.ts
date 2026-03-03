@@ -38,6 +38,9 @@ export interface LLMCallOptions {
   system: string | Anthropic.Messages.TextBlockParam[];
   messages: Anthropic.Messages.MessageParam[];
   tools?: Anthropic.Messages.Tool[];
+  // Optional tool-choice contract for structured-output calls.
+  // Example: force the Judge to call a single verdict tool.
+  tool_choice?: Anthropic.Messages.ToolChoice;
   // Optional API timeout in milliseconds.
   // IMPORTANT: this timeout starts only when the request is DISPATCHED to Anthropic,
   // not while waiting in the scheduler queue. This avoids false "model timeout"
@@ -186,6 +189,7 @@ export class LLMScheduler {
         system: options.system,
         messages: options.messages,
         ...(options.tools ? { tools: options.tools } : {}),
+        ...(options.tool_choice ? { tool_choice: options.tool_choice } : {}),
       });
 
       // Queue-aware timeout: timer starts at DISPATCH time (here), not enqueue time.

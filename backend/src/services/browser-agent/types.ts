@@ -287,8 +287,11 @@ export interface OpusResponse {
 
 /** Output from the Judge agent. */
 export interface JudgeVerdict {
-  /** The verdict: verified, larp, or retry (send back to Investigator). */
-  status: 'verified' | 'larp' | 'retry';
+  /**
+   * The verdict from the LLM: verified, broken, larp, or retry.
+   * Programmatic overrides in callJudge() may also set 'untestable' (e.g., auth-gated features).
+   */
+  status: 'verified' | 'broken' | 'larp' | 'retry' | 'untestable';
   /** Concise evidence summary (under 150 chars). */
   evidence: string;
   /** Nuance: "fully functional", "exists but broken", etc. */

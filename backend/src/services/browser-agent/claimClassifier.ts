@@ -2,7 +2,7 @@
 // claimClassifier.ts — Deterministic claim lane classification
 // ============================================
 // Classifies each claim into one or more execution lanes before investigation:
-//   - api: endpoint/HTTP/token/header/JSON behaviors
+//   - api: endpoint/HTTP/bearer/header/JSON behaviors
 //   - realtime: live/feed/stream/ws/sse behaviors
 //   - ui: interactive workflow claims
 //   - wallet-connect: wallet connection, message signing, portfolio views (read-only)
@@ -40,8 +40,9 @@ const API_HINT_WORDS = [
   'header',
   'headers',
   'bearer',
-  'token',
-  'auth',
+  // "token" omitted — in crypto context it almost always means "crypto token," not "API auth token."
+  // "auth" omitted — in crypto context it usually means "wallet authentication," not "API auth headers."
+  // Unambiguous API-auth terms (bearer, oauth) are kept.
   'oauth',
   'json',
   'response',
@@ -99,6 +100,11 @@ const UI_HINT_WORDS = [
 // WHY THESE KEYWORDS: They cover the common DeFi transaction vocabulary — swap,
 // stake, bridge, airdrop, deposit, withdraw, etc. "holder" keywords are included
 // because holder-gated content typically requires token ownership (a transact operation).
+// Launchpad keywords (launch, launchpad, deploy token, create token) are included
+// because token creation flows always involve on-chain transactions. "launch" alone
+// is safe — in crypto context it almost always means token launch, not "launch an app."
+// "deploy" and "create" are kept compound (deploy\s*token, create\s*token) to avoid
+// false positives on generic uses like "deploy a server" or "create an account."
 const WALLET_TRANSACT_HINT_WORDS = [
   'swap',
   'buy',
@@ -135,6 +141,10 @@ const WALLET_TRANSACT_HINT_WORDS = [
   'holders\\s*only',
   'hold\\s*token',
   'for\\s*holders',
+  'launch',
+  'launchpad',
+  'deploy\\s*token',
+  'create\\s*token',
 ];
 
 // Keywords that indicate a claim requires wallet CONNECTION (read-only).

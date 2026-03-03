@@ -259,7 +259,12 @@ HARD RULES:
 verification.
 - "verified" ONLY if at least one evidence artifact has stage execution_succeeded or real_output_observed with strong \
 strength
-- "larp" if the feature doesn't exist, is placeholder, broken, or fundamentally different from the claim
+- "broken" if the feature UI/infrastructure exists (real code deployed, API calls attempted) but it is \
+non-functional — e.g., loading spinners that never resolve, backend errors (HTTP 429/500), console errors, rate \
+limiting, or execution_attempted that failed. The key distinction: there IS real infrastructure, it just doesn't work \
+right now.
+- "larp" if the feature doesn't exist, is a static placeholder/mockup with no backend, or is fundamentally different \
+from the claim. Use "larp" when there's no real infrastructure behind the UI (stale/hardcoded content, no API calls).
 - "larp" if only capability_detected evidence exists (UI pages found but never tested)
 - "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide \
 SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and \
@@ -291,9 +296,109 @@ EVIDENCE STAGE INTERPRETATION:
 - IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat \
 as medium. Stage overrides strength when they conflict.
 
-Output ONLY a JSON object:
-{"status":"verified|larp|retry","evidence":"1-2 sentence reasoning for the verdict","detail":"nuance description",\
-"feedback":"specific retry instructions if retry"}`;
+Return your verdict by calling the tool "return_verdict" exactly once.
+Do not output free-form text outside the tool call.`;
+
+// ============================================
+// Judge structured-output contract
+// ============================================
+// Root-cause fix for parse errors:
+// - Judge no longer returns plain text JSON in the assistant text channel.
+// - Judge MUST call this single tool with a strict schema.
+// - We read tool_use.input directly and validate it at runtime.
+const JUDGE_VERDICT_TOOL_NAME = 'return_verdict';
+const JUDGE_TOOLS: Anthropic.Messages.Tool[] = [
+  {
+    name: JUDGE_VERDICT_TOOL_NAME,
+    description: 'Return the final verdict payload for this claim.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        status: {
+          type: 'string',
+          enum: ['verified', 'broken', 'larp', 'retry'],
+          description: 'Final status for this claim.',
+        },
+        evidence: {
+          type: 'string',
+          description: 'Concise evidence summary explaining the verdict.',
+        },
+        detail: {
+          type: 'string',
+          description: 'Nuance label such as "fully functional" or "exists but broken".',
+        },
+        feedback: {
+          type: 'string',
+          description: 'Specific retry guidance. Optional unless status is retry.',
+        },
+      },
+      required: ['status', 'evidence', 'detail'],
+    },
+  },
+];
+
+const JUDGE_STATUS_VALUES: JudgeVerdict['status'][] = ['verified', 'broken', 'larp', 'retry'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isJudgeStatus(value: unknown): value is JudgeVerdict['status'] {
+  return typeof value === 'string' && JUDGE_STATUS_VALUES.includes(value as JudgeVerdict['status']);
+}
+
+// Parse and validate the Judge tool input into the runtime JudgeVerdict type.
+// This is intentionally strict: malformed outputs should fail fast rather than
+// being silently coerced into an incorrect verdict.
+export function parseJudgeVerdictFromToolInput(input: unknown): JudgeVerdict {
+  if (!isRecord(input)) {
+    throw new Error('Judge tool input must be an object.');
+  }
+
+  const status = input.status;
+  const evidence = input.evidence;
+  const detail = input.detail;
+  const feedback = input.feedback;
+
+  if (!isJudgeStatus(status)) {
+    throw new Error(`Judge status must be one of: ${JUDGE_STATUS_VALUES.join(', ')}`);
+  }
+  if (typeof evidence !== 'string' || evidence.trim().length === 0) {
+    throw new Error('Judge evidence must be a non-empty string.');
+  }
+  // Detail is cosmetic context (logged but never drives decisions).
+  // When the LLM sends empty detail, derive from status instead of crashing the verdict.
+  const detailValue = typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : (status as string);
+  if (feedback !== undefined && typeof feedback !== 'string') {
+    throw new Error('Judge feedback must be a string when provided.');
+  }
+
+  return {
+    status,
+    evidence: evidence.trim(),
+    detail: detailValue,
+    ...(typeof feedback === 'string' && feedback.trim().length > 0 ? { feedback: feedback.trim() } : {}),
+  };
+}
+
+// Extract the Judge verdict from Anthropic content blocks.
+// We intentionally ignore plain text and require the explicit tool call so
+// parsing is deterministic and schema-bound.
+export function extractJudgeVerdictFromResponse(content: Anthropic.Messages.ContentBlock[]): {
+  verdict: JudgeVerdict;
+  rawToolInput: unknown;
+} {
+  for (const block of content) {
+    if (block.type !== 'tool_use') continue;
+    if (block.name !== JUDGE_VERDICT_TOOL_NAME) continue;
+    return {
+      verdict: parseJudgeVerdictFromToolInput(block.input),
+      rawToolInput: block.input,
+    };
+  }
+
+  throw new Error(`Judge did not call required tool "${JUDGE_VERDICT_TOOL_NAME}".`);
+}
 
 // Opus Advisor: creative problem-solving when stuck
 const OPUS_ADVISOR_PROMPT = `You are a senior verification strategist. A junior agent (Sonnet) is trying to verify a \
@@ -542,6 +647,7 @@ export async function callJudge(
   apiCallCount: number = -1, // Total API calls observed by NetworkMonitor (-1 = unknown)
   tracer?: VerifyTracer | null,
   claimSpan?: LangfuseSpanClient,
+  requiredProofArtifacts?: string[] | null, // Adapter-specified proof gate — blocks "verified" if missing
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
   vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
   vlog.humanSection(isRetry ? 'JUDGE (RETRY)' : 'JUDGE');
@@ -598,6 +704,18 @@ interactivity:\
 ⚠ STALE UI: zero inputs + zero API calls → page shows only static/hardcoded content. Verdict SHOULD be "larp" with \
 detail "stale ui only".`;
     }
+  }
+
+  // Adapter proof gate: if the adapter specifies required proof artifacts,
+  // check whether they are present in the evidence and warn the Judge accordingly.
+  // This is a deterministic gate — same pattern as the hasAttempt and outputExpected warnings.
+  if (requiredProofArtifacts && requiredProofArtifacts.length > 0) {
+    activationSummary += `\nREQUIRED PROOF (from domain adapter):`;
+    for (const artifact of requiredProofArtifacts) {
+      activationSummary += `\n  - ${artifact}`;
+    }
+    activationSummary +=
+      '\n⚠ If these proof artifacts are NOT present in the evidence, verdict MUST NOT be "verified".';
   }
 
   // --- Evidence quality filter ---
@@ -671,7 +789,8 @@ OPUS RECOMMENDATION:
 
   // On retry, the Judge MUST decide — no more "retry" allowed
   const retryNote = isRetry
-    ? "\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose 'verified' or 'larp'. 'retry' is NOT allowed."
+    ? '\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose ' +
+      "'verified', 'broken', or 'larp'. 'retry' is NOT allowed."
     : '';
 
   // Prepend activation summary before evidence so the Judge sees it first
@@ -725,6 +844,8 @@ ${dom}${retryNote}`;
       max_tokens: 300,
       temperature: SONNET_JUDGE_TEMPERATURE,
       system: JUDGE_PROMPT,
+      tools: JUDGE_TOOLS,
+      tool_choice: { type: 'tool', name: JUDGE_VERDICT_TOOL_NAME },
       messages: [
         {
           role: 'user',
@@ -745,17 +866,30 @@ ${dom}${retryNote}`;
   }
 
   const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const raw =
-    textBlock && textBlock.type === 'text'
-      ? textBlock.text
-      : '{"status":"larp","evidence":"No response from Judge","detail":"error"}';
+  const rawText = textBlock && textBlock.type === 'text' ? textBlock.text : '(no text block)';
+  const raw = JSON.stringify(response.content, null, 2);
 
   let verdict: JudgeVerdict;
+  let rawToolInput: unknown;
   try {
-    verdict = parseJSON<JudgeVerdict>(raw);
-  } catch {
-    // Failed to parse — default to larp
-    verdict = { status: 'larp', evidence: 'Judge response could not be parsed', detail: 'parse error' };
+    const extracted = extractJudgeVerdictFromResponse(response.content);
+    verdict = extracted.verdict;
+    rawToolInput = extracted.rawToolInput;
+  } catch (err: any) {
+    const contractError = err?.message || String(err);
+    judgeGeneration?.end({
+      output: {
+        rawResponse: raw,
+        rawText,
+        error: contractError,
+      },
+      usage: {
+        input: response.usage?.input_tokens || 0,
+        output: response.usage?.output_tokens || 0,
+      },
+      model: SONNET_MODEL,
+    });
+    throw new Error(`Judge contract violation: ${contractError}`);
   }
 
   vlog.human(`Claim: ${claim.claim}`);
@@ -765,11 +899,19 @@ ${dom}${retryNote}`;
   vlog.human(raw);
   vlog.human('```');
 
-  // On retry, force a decision if Judge still tries to say "retry"
+  // On retry, force a decision if Judge still tries to say "retry".
+  // If the investigator at least attempted execution, the feature exists but couldn't
+  // be proven working — that's "broken", not "larp". Pure UI-only → stays "larp".
   if (isRetry && verdict.status === 'retry') {
-    vlog.log("Judge tried 'retry' on second evaluation — forcing 'larp'");
-    verdict.status = 'larp';
-    verdict.detail = 'insufficient evidence after retry';
+    if (activation.hasAttempt) {
+      vlog.log("Judge tried 'retry' on second evaluation — forcing 'broken' (has execution attempt)");
+      verdict.status = 'broken';
+      verdict.detail = 'insufficient evidence after retry — execution attempted but inconclusive';
+    } else {
+      vlog.log("Judge tried 'retry' on second evaluation — forcing 'larp' (no execution attempt)");
+      verdict.status = 'larp';
+      verdict.detail = 'insufficient evidence after retry';
+    }
   }
 
   const overridesApplied: string[] = [];
@@ -778,8 +920,7 @@ ${dom}${retryNote}`;
   // These are safety nets that catch false positives the LLM Judge might produce.
   // They enforce the activation model deterministically — no "verified" without proof.
 
-  // Override 1: No execution attempt → cannot be verified
-  // Catches: Judge says "verified" based on UI presence alone (e.g., homepage text, nav links).
+  // Override 1: No execution attempt → cannot be verified → larp (pure UI presence)
   if (verdict.status === 'verified' && !activation.hasAttempt) {
     vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (no execution attempt in evidence)`);
     verdict.status = 'larp';
@@ -787,30 +928,40 @@ ${dom}${retryNote}`;
     overridesApplied.push('no_execution_attempt');
   }
 
-  // Override 2: Auth-gated feature without execution evidence → cannot be verified
-  // Catches: Judge says "verified" for a feature behind a login/wallet wall.
+  // Override 2: Auth-gated feature without success evidence → cannot be verified.
+  // If execution was attempted (agent interacted with the workflow before hitting auth),
+  // the feature exists but we can't prove it works → untestable. No attempt → larp.
   if (verdict.status === 'verified' && authBlocked && !activation.hasSuccessOrRealOutput) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (auth-gated without execution)`);
-    verdict.status = 'larp';
-    verdict.detail = 'overridden — auth-gated without execution';
+    if (activation.hasAttempt) {
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (auth-gated with attempt)`);
+      verdict.status = 'untestable';
+      verdict.detail = 'overridden — auth-gated, execution attempted but could not complete';
+    } else {
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (auth-gated without execution)`);
+      verdict.status = 'larp';
+      verdict.detail = 'overridden — auth-gated without execution';
+    }
     overridesApplied.push('auth_gated_without_execution');
   }
 
-  // Override 3: Expected output artifact not captured → cannot be verified
-  // Catches: Claim says "Copy URL" / "generate" / "export" but no real_output_observed evidence.
+  // Override 3: Expected output artifact not captured → cannot be verified.
+  // If execution was attempted (agent tried the workflow), the feature exists but
+  // output wasn't captured → broken. No attempt → larp.
   if (verdict.status === 'verified' && outputExpected && !hasRealOutput) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (expected output not captured)`);
-    verdict.status = 'larp';
-    verdict.detail = 'overridden — expected output not captured';
+    if (activation.hasAttempt) {
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "broken" (expected output not captured, has attempt)`);
+      verdict.status = 'broken';
+      verdict.detail = 'overridden — execution attempted but expected output not captured';
+    } else {
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (expected output not captured)`);
+      verdict.status = 'larp';
+      verdict.detail = 'overridden — expected output not captured';
+    }
     overridesApplied.push('expected_output_missing');
   }
 
-  // Override 4: Stale UI — zero inputs + zero API calls = static display page
-  // Catches: Judge says "verified" for a page that only shows hardcoded HTML content.
-  // A site with no inputs to fill AND no API calls during the entire investigation
-  // has no backend functionality — any "real_output_observed" evidence was just reading
-  // pre-existing text, not observing a system response. Buttons like "Mute Music"
-  // don't count — if they make no API calls, they're cosmetic.
+  // Override 4: Stale UI — zero inputs + zero API calls = static display page → larp.
+  // A page with no interactive inputs AND no backend communication is pure fabrication.
   if (verdict.status === 'verified' && interactivity && interactivity.inputCount === 0 && apiCallCount === 0) {
     vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (stale UI — zero inputs, zero API calls)`);
     verdict.status = 'larp';
@@ -828,6 +979,8 @@ ${dom}${retryNote}`;
   judgeGeneration?.end({
     output: {
       rawResponse: raw,
+      rawText,
+      rawToolInput,
       finalVerdict: verdict,
       overridesApplied,
     },

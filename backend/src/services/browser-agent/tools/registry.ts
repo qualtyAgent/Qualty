@@ -1,7 +1,7 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 17 tools — 13 general-purpose + 4 wallet tools (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction).
+// 19 tools — 15 general-purpose + 4 wallet tools (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction).
 // The Investigator figures out what to do on its own.
 // Tools support ref-based element targeting via @eN IDs from the snapshot.
 
@@ -354,6 +354,68 @@ sol_increase_token_decrease = sellback/unstake. token_transfer = token moved. cu
         },
       },
       required: ['signature'],
+    },
+  },
+  // 18. upload_file — upload a test image to a file input element
+  {
+    name: 'upload_file',
+    description: `\
+Upload a generated test image (200x200px) to a file input on the page. Use when a form requires an image \
+upload (token launches, profile pictures, NFT minting). The image is generated in memory — no file needed. \
+PREFERRED: use "ref" from the aria snapshot to target the upload element. Alternatively, provide a CSS \
+"selector". If neither is given, auto-detects the first <input type="file"> on the page. Also handles \
+styled upload buttons that trigger a hidden file input via the filechooser event.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        ref: {
+          type: 'string',
+          description: 'Element ref from the snapshot (e.g., "@e5"). Can be a file input or a styled upload button.',
+        },
+        selector: {
+          type: 'string',
+          description: 'CSS selector for the file input or upload button (e.g., "input[type=file]", ".upload-btn").',
+        },
+        file_type: {
+          type: 'string',
+          enum: ['png', 'jpeg'],
+          description: 'Image format to upload. Default: "png". Use "jpeg" if the site only accepts JPEG.',
+        },
+      },
+      required: [],
+    },
+  },
+  // 19. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
+  {
+    name: 'fill_form',
+    description: `\
+Fill multiple input fields in a single step. Use when a form has 2+ visible inputs (e.g., name + symbol + \
+description). Each entry targets a field by ref (preferred) or label/placeholder text. Saves LLM calls \
+compared to calling type_text once per field. Fields are filled sequentially; partial success is reported.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        fields: {
+          type: 'array',
+          description: 'Array of fields to fill. Each entry needs a value and a way to target the input.',
+          items: {
+            type: 'object',
+            properties: {
+              ref: {
+                type: 'string',
+                description: 'Element ref from the snapshot (e.g., "@e4"). Preferred — most precise.',
+              },
+              label: {
+                type: 'string',
+                description: 'Accessible name, placeholder, or label text (fallback when ref is unavailable).',
+              },
+              value: { type: 'string', description: 'The text to type into this field.' },
+            },
+            required: ['value'],
+          },
+        },
+      },
+      required: ['fields'],
     },
   },
 ];
