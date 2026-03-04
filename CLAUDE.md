@@ -29,22 +29,32 @@ qualty/
     ├── eslint.config.mjs
     └── src/
         ├── main.ts
-        ├── app.module.ts
+        ├── app.module.ts      # Slim root — imports feature modules only
         ├── config.ts          # Centralized typed config (reads all env vars)
         ├── assets/            # Static files copied to dist/ by nest build
         │   ├── fonts/         # TTF fonts for report image generation (JetBrains Mono, Sora)
         │   └── images/        # Background images (report_card.png)
-        ├── controllers/
-        ├── validators/
+        │
+        │── token/             # Token metadata fetching + persistence
+        │── claim/             # Claim extraction, verdicts, best-verdict aggregation
+        │── verification/      # Verification run lifecycle + BullMQ processor
+        │── verification-pipeline/  # Pipeline orchestrator + HTTP controller + report image
+        │── queue/             # BullMQ queue operations + controller + time estimator
+        │── llm/               # Provider-agnostic LLM service (abstract + Anthropic impl)
+        │── twitter-agent/     # NestJS module: SocialData + LLM claim extraction
+        │── learning/          # Browser agent learnings (DynamoDB-backed)
+        │
+        │
         ├── services/
-        │   ├── llm/           # Provider-agnostic LLM service (abstract + Anthropic impl)
-        │   ├── twitter-agent/ # NestJS module: SocialData + LLM claim extraction
-        │   └── browser-agent/ # Browser verification (Playwright + Claude)
+        │   ├── browser-agent/ # Browser verification (Playwright + Claude)
+        │   └── browser/       # Playwright browser singleton + lifecycle
         ├── infrastructure/
-        │   ├── http/          # HTTP metrics interceptor + route normalization
+        │   ├── controllers/   # Health + metrics controllers (non-domain)
+        │   ├── dynamodb/      # DynamoDB client lifecycle + table abstraction
+        │   ├── valkey/        # ValkeyModule — shared Redis client for cache ops
+        │   ├── http/          # Exception filter, validation pipe, metrics interceptor
         │   ├── metrics/       # Prometheus registry + MetricsRecorder singleton
-        │   ├── persistence/   # TypeORM entities, repos, migrations
-        │   └── queue/         # BullMQ + Valkey queue infrastructure
+        │   └── persistence/   # TypeORM connection config + migrations
         ├── types/
         └── utils/
 ```
@@ -186,67 +196,73 @@ The frontend `sseRequest<T>()` helper (in `api/sse.ts`) parses these events, for
 
 **Backend (`backend/src/`):**
 
-NestJS with dependency injection. Feature packages are organized as NestJS modules (`LlmModule`, `TwitterAgentModule`, `QueueModule`, `PersistenceModule`) that encapsulate their providers and exports. Standalone services are registered directly in `app.module.ts`. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
+NestJS with dependency injection. The backend uses a **feature module** architecture — each domain concept (token, claim, verification, queue, etc.) has its own top-level folder containing its module, services, entities, repositories, and controller. `AppModule` is a slim root that imports feature modules. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
 
 - `main.ts` — Nest bootstrap, CORS config, global prefix (`api/v1`), global pipes and filters.
-- `app.module.ts` — Nest wiring for controllers and providers.
+- `app.module.ts` — Slim root module that imports all feature modules. No loose providers or controllers beyond `HealthController`, `MetricsController`, `BrowserLifecycleService`, and `LangfuseLifecycleService`.
 - `config.ts` — Centralized typed config object (`CONFIG`). Imports `load-env.ts`, then reads all env vars once at module load time. Typed interfaces per section (`AppConfig`, `DbConfig`, `ValkeyConfig`, `QueueConfig`, etc.). Services import `CONFIG` instead of reading `process.env` directly. Also exports `requireEnv()` for vars that must be set.
-- `controllers/verification.controller.ts` — `POST /api/v1/verifications/:address?force=true` (SSE, runs stages 1+2 and enqueues stage 3), `GET /api/v1/verifications/:address/status` (JSON, polls verification lifecycle state), `GET /api/v1/verifications/:address/report-image` (PNG report card, rate-limited 10 req/min per IP via `@nestjs/throttler`).
-- `controllers/queue.controller.ts` — `GET /api/v1/queue` (all queue jobs), `GET /api/v1/queue/jobs/:jobId` (single job status).
-- `controllers/health.controller.ts` — `GET /api/v1/health` health check.
-- `controllers/metrics.controller.ts` — `GET /api/v1/metrics` Prometheus metrics. Imports `registry` directly from `infrastructure/metrics/prometheus.ts` and calls `registry.metrics()` / `registry.contentType`.
-- `validators/verification-pipeline.dto.ts` — DTO for the `:address` route param (trim + non-empty).
-- `services/verification-pipeline.service.ts` — Cache-aware pipeline orchestrator. Checks DB at each stage, only runs what's missing. Enriches results with best historical verdicts. Coordinates TokenService, ClaimService, VerificationService.
-- `services/token.service.ts` — Token persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`.
-- `services/token-metadata.service.ts` — DexScreener + pump.fun fetch logic (external API calls).
-- `services/claim.service.ts` — Claim extraction (`extractClaims()`), verdict persistence (`saveVerdicts()`), and best-verdict aggregation (`findBestVerdicts()`).
-- `services/verification.service.ts` — Verification run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support).
-- `services/queue.service.ts` — BullMQ queue operations: enqueue (with deduplication by token address), queue status, single job status.
-- `services/report-image.service.ts` — Server-side PNG report card generator. Builds an SVG from token + verification data, fetches token images server-side (with IPFS gateway fallbacks), and renders to PNG via `@resvg/resvg-js`. Bundled TTF fonts in `assets/fonts/` are loaded by resvg for text rendering.
-- `services/queue-time-estimator.service.ts` — Estimates wait times for queued and active jobs.
-- `services/langfuse-lifecycle.service.ts` — Langfuse observability initialization and graceful shutdown.
-- `services/llm/` — Provider-agnostic LLM service layer. `types.ts` defines the abstract `LlmService` class (doubles as a NestJS DI token), `TokenUsage`, `LlmStructuredCallOptions`, and `LlmStructuredResult` interfaces. `llm.module.ts` maps `LlmService` → `AnthropicLlmService` (swap `useClass` to switch providers). `anthropic/anthropic-llm.service.ts` implements structured output via `messages.parse()` + `zodOutputFormat()`, with SDK-level retry and timeout. `anthropic/pricing.ts` has a model pricing registry (`MODEL_PRICING`) and `computeCost()` for USD cost computation from raw API usage (handles cache write/read tokens). Barrel export via `index.ts`.
-- `services/twitter-agent/` — NestJS module (`TwitterAgentModule`) for the claim extraction pipeline. Imports `LlmModule` for the LLM dependency. `twitter-agent.service.ts` orchestrates: extract handle → `SocialDataService.fetchProfile()` → `SocialDataService.fetchAllTweets()` → `LlmService.callStructured()` with `ClaimExtractionResponseSchema`. `social-data.service.ts` is an injectable service wrapping the SocialData.tools API using axios + axios-retry (replaces raw fetch + custom retry). `claim-extraction.prompt.ts` exports the system prompt and `buildUserMessage()` (prompt-only, no LLM call logic). `utils.ts` has pure helpers: `extractHandle()` and `deduplicateTweets()` (returns `{ texts, droppedDuplicates }`). `types.ts` defines SocialData response types and the `ClaimExtractionResponseSchema` Zod schema. Barrel export via `index.ts`.
+
+**Feature modules (top-level folders, each with barrel `index.ts`):**
+
+- `token/` — Token metadata fetching + persistence. `token.module.ts` registers `TokenEntity` with `TypeORM.forFeature()`, provides `TokenRepository`, `TokenService`, `TokenMetadataService`, exports `TokenService` and `TokenMetadataService`. `token.service.ts` is the persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`. `token-metadata.service.ts` handles DexScreener + pump.fun fetch logic (external API calls). `token.entity.ts` defines the `tokens` table. `token.repository.ts` wraps TypeORM operations.
+- `claim/` — Claim extraction, verdicts, and best-verdict aggregation. `claim.module.ts` registers `ClaimEntity` and `ClaimVerdictEntity`, imports `TwitterAgentModule`, provides repositories + `ClaimService`, exports `ClaimService`. `claim.service.ts` handles claim extraction (`extractClaims()`), verdict persistence (`saveVerdicts()`), and best-verdict aggregation (`findBestVerdicts()`). `claim.entity.ts` and `claim-verdict.entity.ts` define the DB tables.
+- `verification/` — Verification run lifecycle + BullMQ processor. `verification.module.ts` registers `VerificationEntity`, imports `ClaimModule` + `LearningModule`, provides `VerificationRepository`, `VerificationService`, `VerificationProcessor`, exports `VerificationService`. `verification.service.ts` manages run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support). `verification.processor.ts` is the BullMQ worker for stage 3 jobs (lives here instead of `queue/` to avoid circular deps).
+- `verification-pipeline/` — Pipeline orchestrator + HTTP controller + report image. `verification-pipeline.module.ts` imports `TokenModule`, `ClaimModule`, `VerificationModule`, `QueueModule`, `ThrottlerModule`. `verification-pipeline.service.ts` is the cache-aware orchestrator that checks DB at each stage, only runs what's missing, and enriches results with best historical verdicts. `verification.controller.ts` handles `POST /api/v1/verifications/:address` (SSE), `GET .../status`, `GET .../report-image`. `report-image.service.ts` generates server-side PNG report cards via `@resvg/resvg-js`. `verification-pipeline.dto.ts` is the `:address` route param DTO.
+- `queue/` — BullMQ queue operations + controller + time estimator. `queue.module.ts` registers `BullModule.forRoot()` + `BullModule.registerQueue()`, imports `TokenModule`, provides `QueueService`, `QueueTimeEstimatorService`, `QueueController`, exports `BullModule` + `QueueService`. `queue.service.ts` handles enqueue (with deduplication), queue status, job status. `queue.controller.ts` handles `GET /api/v1/queue` and `GET .../jobs/:jobId`. `queue.types.ts` defines job data, progress, and response interfaces.
+- `llm/` — Provider-agnostic LLM service layer. `types.ts` defines the abstract `LlmService` class (doubles as a NestJS DI token), `TokenUsage`, `LlmStructuredCallOptions`, and `LlmStructuredResult` interfaces. `llm.module.ts` maps `LlmService` → `AnthropicLlmService` (swap `useClass` to switch providers). `anthropic/anthropic-llm.service.ts` implements structured output via `messages.parse()` + `zodOutputFormat()`, with SDK-level retry and timeout. `anthropic/pricing.ts` has a model pricing registry (`MODEL_PRICING`) and `computeCost()` for USD cost computation from raw API usage (handles cache write/read tokens). Barrel export via `index.ts`.
+- `twitter-agent/` — NestJS module for the claim extraction pipeline. Imports `LlmModule` for the LLM dependency. `twitter-agent.service.ts` orchestrates: extract handle → `SocialDataService.fetchProfile()` → `SocialDataService.fetchAllTweets()` → `LlmService.callStructured()` with `ClaimExtractionResponseSchema`. `social-data.service.ts` wraps the SocialData.tools API using axios + axios-retry. `claim-extraction.prompt.ts` exports the system prompt and `buildUserMessage()`. `utils.ts` has pure helpers: `extractHandle()` and `deduplicateTweets()`. `types.ts` defines SocialData response types and the `ClaimExtractionResponseSchema` Zod schema.
+- `learning/` — Browser agent learnings (DynamoDB-backed). `learning.module.ts` imports `DynamoDBModule.forFeature()`, provides `LearningService`, exports `LearningService`. `learning.service.ts` wraps DynamoDB CRUD operations for cross-claim knowledge.
+
+**Non-module services (still in `services/`):**
+
 - `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, wallet integration, and learning persistence. Logger (`logger.ts`) provides `VLog` interface with `log()`, `section()`, `logStructured()` methods — `VerifyLogger` for run-level logging, `ClaimLogger` for per-claim `[CN]`-prefixed logging. When running inside a queue job, `VerifyLogger` receives a `jobId` and prefixes all lines with `[job:<id>]` for log correlation across concurrent jobs.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
-- `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium.
-- `infrastructure/metrics/prometheus.ts` — prom-client `Registry` singleton with `backend_` prefix for default Node.js process metrics. Exported `registry` is used by `MetricsRecorder` (to register domain metrics) and `MetricsController` (to render exposition text).
-- `infrastructure/metrics/metrics.ts` — `MetricsRecorder` singleton class (private constructor + `getInstance()`). Defines all domain metrics (verification runs, claims, LLM timing/tokens, HTTP requests) and exposes recording methods like `recordRun()`, `observeTokenUsage()`, `observeHttpRequest()`. Callers don't need to know about prom-client internals.
-- `infrastructure/http/http-metrics.ts` — HTTP metrics facades and route normalization. `normalizeRoute()` replaces dynamic segments (Solana base58, UUIDs, hex, numeric) with `:id` to prevent Prometheus cardinality explosions. Thin wrappers delegate to `MetricsRecorder`.
-- `infrastructure/http/http-metrics.interceptor.ts` — Global NestJS interceptor that measures request duration and records HTTP metrics via `http-metrics.ts`. Skips `/metrics` path.
-- `infrastructure/persistence/` — TypeORM entities, repositories, migrations, and DB config (see Database section below).
-- `infrastructure/queue/queue.module.ts` — NestJS module registering BullMQ queue + Valkey connection.
-- `infrastructure/queue/queue.types.ts` — Queue job data, progress, and response interfaces.
-- `infrastructure/queue/valkey.service.ts` — Valkey (Redis) client lifecycle management.
-- `infrastructure/queue/verification.processor.ts` — BullMQ worker that processes stage 3 verification jobs.
-- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`.
+- `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium + wallet recovery.
+- `services/langfuse-lifecycle.service.ts` — Langfuse observability initialization and graceful shutdown.
+
+**Infrastructure controllers (in `infrastructure/controllers/`):**
+
+- `infrastructure/controllers/health.controller.ts` — `GET /api/v1/health` health check.
+- `infrastructure/controllers/metrics.controller.ts` — `GET /api/v1/metrics` Prometheus metrics.
+
+**Infrastructure (`infrastructure/`):**
+
+- `controllers/` — Infrastructure controllers registered directly in `AppModule`: `health.controller.ts` (health check), `metrics.controller.ts` (Prometheus metrics).
+- `dynamodb/` — DynamoDB client lifecycle (`dynamodb-client.service.ts`), generic table abstraction (`dynamodb-table.ts`), and `DynamoDBModule` with `forRoot()` / `forFeature()` static methods. `dynamodb.tokens.ts` defines injection tokens.
+- `valkey/` — `ValkeyModule` provides `ValkeyService` for app-level cache operations (pipeline locks, future caching). Separate from BullMQ's internal connections. `valkey.service.ts` manages the ioredis client lifecycle.
+- `persistence/` — TypeORM connection config only (no entities or repositories). `typeorm.config.ts` has DB connection config, `data-source.ts` is for CLI migrations, `persistence.module.ts` registers `TypeORM.forRoot()`. Entity imports in `typeorm.config.ts` point to feature module locations. `migrations/` has auto-generated + hand-written migrations.
+- `metrics/prometheus.ts` — prom-client `Registry` singleton with `backend_` prefix. `metrics/metrics.ts` — `MetricsRecorder` singleton with domain metrics.
+- `http/http-metrics.ts` — HTTP metrics facades and route normalization. `http/http-metrics.interceptor.ts` — global request duration interceptor. `http/global-exception.filter.ts` — global exception filter for non-SSE routes. `http/api-validation.pipe.ts` — global DTO validation.
+
+**Shared code:**
+
+- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`, `dexscreener.ts`, `pumpfun.ts`.
 - `utils/domain.ts` — Domain classification helper (`runDomainCheck`).
 - `utils/ipfs.ts` — IPFS URL parsing and gateway rewriting (`extractIpfsPath`, `rewriteIpfsUrl`, `IPFS_GATEWAYS`). Used by both `TokenMetadataService` and `ReportImageService`.
 - `utils/parsing.ts` — Typed parsing helpers (`parseInt`, `parseClampedFloat`, `readPositiveIntEnv`, `readBoundedFloatEnv`).
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper for automatic error handling.
-- `utils/global-exception.filter.ts` — Global exception filter for non-SSE routes.
-- `utils/api-validation.pipe.ts` — Global DTO validation + error formatting.
 - `utils/twitter.ts` — Shared twitter handle display helper (`toDisplayHandle`).
 - `utils/load-env.ts` — Dotenv loading (imported as side-effect by `config.ts`).
 - `utils/langfuse.ts` — Langfuse client singleton and helper functions.
 
-**Database (`backend/src/infrastructure/persistence/`):**
+**Database:**
 
 TypeORM with PostgreSQL. SnakeNamingStrategy converts camelCase properties to snake_case columns.
 
-- `typeorm.config.ts` — DB connection config from env vars (see Environment Variables).
+Entities and repositories live in their feature modules (not in `infrastructure/persistence/`):
+- `token/token.entity.ts` — `tokens` table: address (PK), symbol, name, image, marketCap, liquidity, dexUrl, telegram, websites (jsonb), website, twitterUrl, twitterHandle, twitterBio, twitterFollowers. One-to-many with verifications. Has `toToken()` and `toTwitterProfile()` conversion methods.
+- `verification/verification.entity.ts` — `verifications` table: id (PK auto), tweetsUsed (jsonb), cost (jsonb), verificationMetadata (jsonb). Many-to-one FK to tokens, one-to-many with claims. Has `allClaimsVerified` getter and `toVerificationResult()` conversion method.
+- `claim/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, status, evidence, reasonCode, confidence. Many-to-one FK to verifications. Has `toClaimVerdict()` conversion method.
+- `token/token.repository.ts` — `saveToken()`, `findByAddress()`, `updateTwitterProfile()`.
+- `verification/verification.repository.ts` — `findLatestByAddress()`, `createForToken()`, `saveVerificationMetadata()`.
+- `claim/claim.repository.ts` — `updateClaimVerdicts()`.
+- `claim/claim-verdict.repository.ts` — `findAllForToken()` (used by best-verdict aggregation).
+
+Connection config remains in `infrastructure/persistence/`:
+- `typeorm.config.ts` — DB connection config. Entity imports point to feature module paths (`../../token/token.entity`, etc.).
 - `data-source.ts` — DataSource for CLI-based migrations.
-- `persistence.module.ts` — NestJS module registering TypeORM + entities + repositories.
-- `entities/token.entity.ts` — `tokens` table: address (PK), symbol, name, image, marketCap, liquidity, dexUrl, telegram, websites (jsonb), website, twitterUrl, twitterHandle, twitterBio, twitterFollowers. One-to-many with verifications. Has `toToken()` and `toTwitterProfile()` conversion methods.
-- `entities/verification.entity.ts` — `verifications` table: id (PK auto), tweetsUsed (jsonb), cost (jsonb), verificationMetadata (jsonb). Many-to-one FK to tokens, one-to-many with claims. Has `allClaimsVerified` getter and `toVerificationResult()` conversion method.
-- `entities/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, status, evidence, reasonCode, confidence. Many-to-one FK to verifications. Has `toClaimVerdict()` conversion method.
-- `repositories/token.repository.ts` — `saveToken()`, `findByAddress()`, `updateTwitterProfile()`.
-- `repositories/verification.repository.ts` — `findLatestByAddress()`, `createForToken()`, `saveVerificationMetadata()`.
-- `repositories/claim.repository.ts` — `updateClaimVerdicts()`.
-- `repositories/claim-verdict.repository.ts` — `findAllForToken()` (used by best-verdict aggregation).
-- `dynamodb.service.ts` — DynamoDB client lifecycle + convenience methods (scan, get, put, delete, update).
-- `repositories/learning.repository.ts` — Browser agent learning CRUD (uses `DynamoDBService`).
-- `migrations/` — TypeORM auto-generated migrations.
+- `persistence.module.ts` — Registers `TypeORM.forRoot()` only (no entities or repositories — those are registered via `TypeORM.forFeature()` in each feature module).
+- `migrations/` — TypeORM auto-generated + hand-written migrations.
 
 **Frontend (`frontend/src/`):**
 
@@ -333,7 +349,7 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 
 **Database conventions:**
 - TypeORM with PostgreSQL. SnakeNamingStrategy auto-converts camelCase to snake_case.
-- Entities live in `infrastructure/persistence/entities/`, repositories in `repositories/`.
+- Entities and repositories live in their feature module folders (e.g. `token/token.entity.ts`, `claim/claim.repository.ts`). Each feature module registers its entities via `TypeORM.forFeature([Entity])`. `PersistenceModule` only handles `TypeORM.forRoot()`.
 - Generate migrations with `npm run migration:generate`, run with `npm run migration:run`. **Exception: enum value additions.** TypeORM's auto-generator produces destructive drop+recreate SQL for enum changes. Hand-write these migrations using `ALTER TYPE ... ADD VALUE IF NOT EXISTS` instead — it's non-destructive and idempotent. See `1772500000000-add-broken-status.ts` for the pattern.
 - Migration timestamps must reflect actual execution order. A migration that adds an enum value must have a timestamp *after* the migration that creates that enum.
 - All new nullable columns should use `nullable: true` in the `@Column` decorator and `?: T | null` in TypeScript.
@@ -345,14 +361,39 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 - Services should not skip layers (e.g. don't call repositories directly from the pipeline service).
 
 **NestJS module pattern:**
-- Feature packages that have internal dependencies (e.g. twitter-agent depends on LLM) are organized as NestJS modules, not loose providers. Each module encapsulates its providers and explicitly exports what consumers need.
+- Every domain concept is a NestJS feature module in its own top-level folder (e.g. `token/`, `claim/`, `verification/`). Each module registers its entities via `TypeORM.forFeature()`, encapsulates its providers (services, repositories), and explicitly exports what consumers need. Domain controllers live in their module folder (e.g. `verification-pipeline/verification.controller.ts`, `queue/queue.controller.ts`), not in a shared `controllers/` folder.
+- `AppModule` is a slim root that only imports feature modules + `ThrottlerModule`. No loose providers beyond lifecycle services (`BrowserLifecycleService`, `LangfuseLifecycleService`) and infrastructure controllers (`HealthController`, `MetricsController` from `infrastructure/controllers/`).
+- Each feature module has a barrel `index.ts` that re-exports the module class and any types needed by consumers.
 - The `LlmService` abstract class doubles as a NestJS DI token — consumers inject `LlmService`, the module maps it to the concrete provider (`AnthropicLlmService`). Swapping providers is a one-line `useClass` change in `LlmModule`.
 - Modules import other modules (e.g. `TwitterAgentModule` imports `LlmModule`), not individual services. This keeps the dependency graph clean.
 - External API services (e.g. `SocialDataService`) use axios + axios-retry for automatic retry with exponential backoff, instead of custom retry wrappers.
 
+**Module dependency graph (no circular deps — all arrows point one direction):**
+```
+AppModule
+├── PersistenceModule (TypeORM.forRoot only)
+├── DynamoDBModule.forRoot()
+├── LlmModule
+├── LearningModule → DynamoDBModule.forFeature()
+├── TwitterAgentModule → LlmModule
+├── TokenModule → TypeORM.forFeature([TokenEntity])
+├── ClaimModule → TwitterAgentModule, TypeORM.forFeature([ClaimEntity, ClaimVerdictEntity])
+├── QueueModule → TokenModule
+├── VerificationModule → ClaimModule, LearningModule
+├── ValkeyModule
+├── VerificationPipelineModule → TokenModule, ClaimModule, VerificationModule, QueueModule, ValkeyModule
+└── ThrottlerModule
+```
+
+**Logging:**
+- Always use NestJS `Logger` instead of `console.log`/`console.warn`/`console.error`. The test setup silences Logger via `Logger.overrideLogger(false)`, but raw `console.*` calls leak into test output.
+- Injectable services use an instance logger: `private readonly logger = new Logger(MyService.name)`.
+- Standalone modules (non-class files like `browser.runtime.ts`, `langfuse.ts`, `sse.ts`) use a module-scope logger: `const logger = new Logger('ModuleName')`.
+- The only exception is `main.ts`, which runs before the NestJS context exists and uses `console.log` directly.
+
 **Testing conventions:**
-- **Backend:** Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`. Global setup in `backend/tests/setup.ts` silences NestJS Logger and dotenv notices.
-- **Coverage:** V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level, so TypeORM decorator arrow callbacks don't show up as uncovered lines. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (modules, controllers, validators), config, types.
+- **Backend:** Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`, structured to mirror source modules (`tests/token/`, `tests/claim/`, `tests/verification/`, `tests/queue/`, `tests/llm/`, `tests/twitter-agent/`, `tests/learning/`, `tests/verification-pipeline/`, `tests/browser-agent/`, `tests/utils/`, `tests/http-metrics/`). Global setup in `backend/tests/setup.ts` silences NestJS Logger and dotenv notices.
+- **Coverage:** V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level, so TypeORM decorator arrow callbacks don't show up as uncovered lines. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (module files, controllers, DTOs, barrel index files), config, types.
 - **No dead branches:** Don't write defensive fallbacks that can never trigger (e.g. `?? defaultValue` when the left side is always defined, `Promise.allSettled` when the promises never reject). Dead code creates false confidence and noise in coverage reports.
 - Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for data objects (`mockToken`, `mockVerificationEntity`, etc.) and service stubs (`createMockTokenService`, `createMockVerificationService`, etc.).
 - For services with DI, construct with mocks directly (`new Service(mockRepo as any)`) — no NestJS testing module needed. NestJS parameter decorators (`@InjectRepository`, `@InjectQueue`) are just metadata and don't affect constructor behavior. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
@@ -366,7 +407,7 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 
 - DexScreener API: `https://api.dexscreener.com/tokens/v1/{chain}/{address}` — returns array of pairs, we pick highest liquidity
 - SocialData API: `https://api.socialdata.tools/twitter/user/{handle}` for profile, `/twitter/user/{id}/tweets` for tweets
-- LLM: Provider-agnostic `LlmService` with Anthropic implementation. Uses `messages.parse()` + `zodOutputFormat()` for structured output (Zod schema validation built into the API call). Default model: `claude-sonnet-4-5-20250929` (configurable via `CLAIM_EXTRACTION_MODEL`). Cost computed from `MODEL_PRICING` registry in `services/llm/anthropic/pricing.ts`.
+- LLM: Provider-agnostic `LlmService` with Anthropic implementation. Uses `messages.parse()` + `zodOutputFormat()` for structured output (Zod schema validation built into the API call). Default model: `claude-sonnet-4-5-20250929` (configurable via `CLAIM_EXTRACTION_MODEL`). Cost computed from `MODEL_PRICING` registry in `llm/anthropic/pricing.ts`.
 - Solana-only — every address is treated as a Solana token (no chain detection)
 - Domain blocklists in `utils/domain.ts` are core business logic — social domains, aggregator domains, free builder suffixes, and developer platform suffixes
 - TypeScript strict mode enabled in both packages; backend targets ES2022 (CommonJS), frontend targets ES2020 (ESNext/bundler)

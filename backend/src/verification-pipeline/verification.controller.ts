@@ -1,0 +1,89 @@
+import { Controller, Get, NotFoundException, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Response } from 'express';
+
+import { VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
+import { withSse } from '../utils/sse';
+import { ReportImageService } from './report-image.service';
+import { VerificationPipelineParamsDto } from './verification-pipeline.dto';
+import { VerificationPipelineService } from './verification-pipeline.service';
+
+// SSE result type — either the pipeline result or an error
+type VerificationSseResult = VerificationPipelineResult | { error: string };
+
+/** Cache the generated report PNG for 5 minutes in the browser. */
+const REPORT_IMAGE_CACHE_SECONDS = 300;
+
+/**
+ * REST + SSE endpoints for the verification pipeline.
+ *
+ * - `POST :address` — SSE endpoint, runs stages 1+2 and enqueues stage 3
+ * - `GET :address/status` — polling endpoint for the verify page lifecycle
+ * - `GET :address/report-image` — on-demand PNG report card for sharing
+ */
+@Controller('verifications')
+export class VerificationController {
+  constructor(
+    private readonly pipelineService: VerificationPipelineService,
+    private readonly reportImageService: ReportImageService,
+  ) {}
+
+  /**
+   * `POST /api/v1/verifications/:address?force=true`
+   *
+   * Runs stages 1+2 of the verification pipeline (token metadata + claim
+   * extraction), then enqueues stage 3 (browser verification) as a BullMQ job.
+   * Streams progress logs via SSE and sends the final result at the end.
+   *
+   * The `force` query param skips the "already verified" cache check and
+   * re-enqueues stage 3. Stages 1+2 always serve from cache when available.
+   */
+  @Post(':address')
+  async runPipeline(
+    @Param() params: VerificationPipelineParamsDto,
+    @Query('force') force: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    // Query params come as strings — treat "true" as force rescan
+    const forceRescan = force === 'true';
+
+    await withSse<VerificationSseResult>(res, async ({ sendResult }) => {
+      const result = await this.pipelineService.run(params.address, forceRescan);
+      sendResult(result);
+    });
+  }
+
+  /**
+   * `GET /api/v1/verifications/:address/status`
+   *
+   * Returns the current verification lifecycle state for a token.
+   * The frontend polls this to decide what to render on `/verify/:address`.
+   */
+  @Get(':address/status')
+  async getStatus(@Param() params: VerificationPipelineParamsDto): Promise<VerificationStatusResponse> {
+    return this.pipelineService.getStatus(params.address);
+  }
+
+  /**
+   * `GET /api/v1/verifications/:address/report-image`
+   *
+   * Generates a PNG verification report card for the given token.
+   * Returns 404 if the token or a completed verification doesn't exist.
+   * Rate-limited to 10 requests per minute per IP.
+   */
+  @Get(':address/report-image')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async getReportImage(@Param() params: VerificationPipelineParamsDto, @Res() res: Response): Promise<void> {
+    const result = await this.reportImageService.generateReport(params.address);
+
+    if (!result) throw new NotFoundException('No completed verification found for this token');
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Length', result.buffer.byteLength);
+    res.setHeader('Content-Disposition', `inline; filename="${result.filename}"`);
+    res.setHeader('Cache-Control', `public, max-age=${REPORT_IMAGE_CACHE_SECONDS}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(result.buffer);
+  }
+}

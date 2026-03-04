@@ -1,5 +1,5 @@
-import { ClaimEntity } from '../../src/infrastructure/persistence/entities/claim.entity';
-import { ClaimVerdictEntity } from '../../src/infrastructure/persistence/entities/claim-verdict.entity';
+import { ClaimEntity } from '../../src/claim/claim.entity';
+import { ClaimVerdictEntity } from '../../src/claim/claim-verdict.entity';
 import { mockClaimVerdictEntity, mockTokenEntity, mockVerificationEntity } from '../mocks/factories';
 
 // ====================================================================

@@ -1,4 +1,4 @@
-import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 
 import { CONFIG } from '../../config';
 import { recoverOrphanedWallets, validateFunderWallet } from '../browser-agent/wallet';
@@ -21,6 +21,7 @@ import { closeBrowser } from './browser.runtime';
  */
 @Injectable()
 export class BrowserLifecycleService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(BrowserLifecycleService.name);
   /**
    * Validate wallet config and recover orphaned wallets before accepting requests.
    *
@@ -35,7 +36,7 @@ export class BrowserLifecycleService implements OnModuleInit, OnApplicationShutd
 
     // Neither env var set — wallet disabled (development mode).
     if (!hasHeliusUrl && !hasFunderKey) {
-      console.log('[Wallet] Wallet infrastructure disabled — HELIUS_RPC_URL and FUNDER_PRIVATE_KEY not configured');
+      this.logger.log('Wallet infrastructure disabled — HELIUS_RPC_URL and FUNDER_PRIVATE_KEY not configured');
       return;
     }
 
@@ -57,7 +58,7 @@ export class BrowserLifecycleService implements OnModuleInit, OnApplicationShutd
     // Never throws — failed recoveries stay in the file for next startup.
     await recoverOrphanedWallets();
 
-    console.log('[Wallet] Wallet infrastructure ready');
+    this.logger.log('Wallet infrastructure ready');
   }
 
   /**
@@ -67,7 +68,7 @@ export class BrowserLifecycleService implements OnModuleInit, OnApplicationShutd
    * closes the shared Playwright Chromium instance.
    */
   async onApplicationShutdown(): Promise<void> {
-    console.log('[Server] Shutting down...');
+    this.logger.log('Shutting down...');
 
     // Belt-and-suspenders: recover wallets that were mid-flight at shutdown.
     try {

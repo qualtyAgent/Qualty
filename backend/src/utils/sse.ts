@@ -1,4 +1,4 @@
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import { Response } from 'express';
 
 import { LogFn } from '../types/common';
@@ -24,6 +24,8 @@ export interface SseStream<TResult> {
   sendLog: LogFn;
   sendResult: (data: TResult) => void;
 }
+
+const logger = new Logger('SSE');
 
 /** Serialize an SSE event and write it to the response in `data:` format. */
 const writeEvent = <TResult>(res: Response, event: SseEvent<TResult>): void => {
@@ -84,7 +86,7 @@ export const withSse = async <TResult>(
     // --- Known errors (HttpException) → clean message, warn-level log ---
     if (err instanceof HttpException) {
       const message = err.message;
-      console.warn(`[SSE] Expected error: ${message}`);
+      logger.warn(`Expected error: ${message}`);
       stream.sendLog(`Error: ${message}`);
       stream.sendResult({ error: message } as TResult);
       return;
@@ -92,7 +94,7 @@ export const withSse = async <TResult>(
 
     // --- Unexpected errors → full stack in logs, message sent to client ---
     const message = err instanceof Error ? err.message : String(err);
-    console.error(`[SSE] Unexpected error:`, err);
+    logger.error('Unexpected error:', err);
     stream.sendLog(`Error: ${message}`);
     stream.sendResult({ error: message } as TResult);
   }

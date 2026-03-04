@@ -12,7 +12,7 @@ import { getBase58Decoder } from '@solana/kit';
 import { BrowserContext, Page } from 'playwright';
 
 import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
-import { LearningRepository } from '../../infrastructure/persistence/repositories/learning.repository';
+import { LearningService } from '../../learning';
 import { ProgressFn } from '../../types/common';
 import { getLangfuse } from '../../utils/langfuse';
 import { randomId } from '../../utils/random';
@@ -2224,7 +2224,7 @@ async function runCleanup(
 export async function verifyClaims(
   claims: ExtractedClaim[],
   websiteUrl: string,
-  learningRepo: LearningRepository,
+  learningService: LearningService,
   tokenAddress?: string,
   onProgress?: ProgressFn,
   jobId?: string,
@@ -2297,7 +2297,7 @@ export async function verifyClaims(
   let fundingMode: 'upfront' | 'skipped' | 'on-demand' = 'skipped';
 
   // Load learnings from DynamoDB (read-only during parallel execution — saves happen after)
-  const learnings = await learningRepo.findAll();
+  const learnings = await learningService.findAll();
   vlog.log(`Loaded ${learnings.length} learnings from past runs`);
 
   // Browser management — context-level (pages created per-claim)
@@ -3053,7 +3053,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
       // Update learning scores for used learnings
       const success = claimResult.result.status === 'verified';
       for (const learningId of claimResult.usedLearningIds) {
-        await learningRepo.updateScore(learningId, success);
+        await learningService.updateScore(learningId, success);
       }
 
       // Save new learning if Opus helped — deferred to here (post-pool)
@@ -3087,7 +3087,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
           times_succeeded: 0,
         };
 
-        await learningRepo.save(newLearning);
+        await learningService.save(newLearning);
         vlog.log(`Saved new learning: "${newLearning.site_pattern}"`);
       }
     }
