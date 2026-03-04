@@ -13,9 +13,12 @@
  * @module
  */
 
+import { Logger } from '@nestjs/common';
 import { Langfuse } from 'langfuse';
 
 import { CONFIG } from '../config';
+
+const logger = new Logger('Langfuse');
 
 /** Regex matching env var key names that contain secrets (api_key, password, private_key, etc.). */
 const SENSITIVE_KEY_PATTERN =
@@ -129,10 +132,9 @@ export const getLangfuse = (): Langfuse | null => {
     ...(sampleRate !== undefined ? { sampleRate } : {}),
   });
 
-  console.log(
-    '[Langfuse] Tracing enabled — traces will appear at',
-    baseUrl,
-    `(env=${environment}, release=${release}${sampleRate !== undefined ? `, sampleRate=${sampleRate}` : ''})`,
+  const sampleRateInfo = sampleRate !== undefined ? `, sampleRate=${sampleRate}` : '';
+  logger.log(
+    `Tracing enabled — traces will appear at ${baseUrl} (env=${environment}, release=${release}${sampleRateInfo})`,
   );
 
   return instance;
@@ -146,6 +148,6 @@ export const getLangfuse = (): Langfuse | null => {
 export const shutdownLangfuse = async (): Promise<void> => {
   if (instance) {
     await instance.shutdownAsync();
-    console.log('[Langfuse] Shutdown complete — all events flushed');
+    logger.log('Shutdown complete — all events flushed');
   }
 };

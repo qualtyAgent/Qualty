@@ -1,49 +1,37 @@
 import { Module } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 
-import { HealthController } from './controllers/health.controller';
-import { MetricsController } from './controllers/metrics.controller';
-import { QueueController } from './controllers/queue.controller';
-import { VerificationController } from './controllers/verification.controller';
+import { ClaimModule } from './claim';
+import { HealthController, MetricsController } from './infrastructure/controllers';
+import { DynamoDBModule } from './infrastructure/dynamodb';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
-import { QueueModule } from './infrastructure/queue/queue.module';
-import { VerificationProcessor } from './infrastructure/queue/verification.processor';
+import { LearningModule } from './learning';
+import { LlmModule } from './llm';
+import { QueueModule } from './queue/queue.module';
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
-import { ClaimService } from './services/claim.service';
 import { LangfuseLifecycleService } from './services/langfuse-lifecycle.service';
-import { LlmModule } from './services/llm';
-import { QueueService } from './services/queue.service';
-import { QueueTimeEstimatorService } from './services/queue-time-estimator.service';
-import { ReportImageService } from './services/report-image.service';
-import { TokenService } from './services/token.service';
-import { TokenMetadataService } from './services/token-metadata.service';
-import { TwitterAgentModule } from './services/twitter-agent';
-import { VerificationService } from './services/verification.service';
-import { VerificationPipelineService } from './services/verification-pipeline.service';
+import { TokenModule } from './token';
+import { TwitterAgentModule } from './twitter-agent';
+import { VerificationModule } from './verification';
+import { VerificationPipelineModule } from './verification-pipeline';
 
 @Module({
   imports: [
+    DynamoDBModule.forRoot(),
     PersistenceModule,
     QueueModule,
     LlmModule,
+    LearningModule,
     TwitterAgentModule,
+    TokenModule,
+    ClaimModule,
+    VerificationModule,
+    VerificationPipelineModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints
     // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
   ],
-  controllers: [HealthController, MetricsController, QueueController, VerificationController],
-  providers: [
-    TokenService,
-    TokenMetadataService,
-    ClaimService,
-    VerificationService,
-    VerificationPipelineService,
-    ReportImageService,
-    QueueService,
-    QueueTimeEstimatorService,
-    VerificationProcessor,
-    BrowserLifecycleService,
-    LangfuseLifecycleService,
-  ],
+  controllers: [HealthController, MetricsController],
+  providers: [BrowserLifecycleService, LangfuseLifecycleService],
 })
 export class AppModule {}

@@ -1,20 +1,20 @@
-import { ClaimEntity } from '../../src/infrastructure/persistence/entities/claim.entity';
-import { ClaimVerdictEntity } from '../../src/infrastructure/persistence/entities/claim-verdict.entity';
-import { TokenEntity } from '../../src/infrastructure/persistence/entities/token.entity';
-import { VerificationEntity } from '../../src/infrastructure/persistence/entities/verification.entity';
-import { ClaimRepository } from '../../src/infrastructure/persistence/repositories/claim.repository';
-import { ClaimVerdictRepository } from '../../src/infrastructure/persistence/repositories/claim-verdict.repository';
-import { LearningRepository } from '../../src/infrastructure/persistence/repositories/learning.repository';
-import { TokenRepository } from '../../src/infrastructure/persistence/repositories/token.repository';
-import { VerificationRepository } from '../../src/infrastructure/persistence/repositories/verification.repository';
-import { ClaimService } from '../../src/services/claim.service';
-import { QueueTimeEstimatorService } from '../../src/services/queue-time-estimator.service';
-import { QueueService } from '../../src/services/queue.service';
-import { TokenMetadataService } from '../../src/services/token-metadata.service';
-import { TokenService } from '../../src/services/token.service';
-import { VerificationService } from '../../src/services/verification.service';
-import { LlmService } from '../../src/services/llm';
-import { TwitterAgentService, SocialDataService } from '../../src/services/twitter-agent';
+import { ClaimEntity } from '../../src/claim/claim.entity';
+import { ClaimVerdictEntity } from '../../src/claim/claim-verdict.entity';
+import { TokenEntity } from '../../src/token/token.entity';
+import { VerificationEntity } from '../../src/verification/verification.entity';
+import { ClaimRepository } from '../../src/claim/claim.repository';
+import { ClaimVerdictRepository } from '../../src/claim/claim-verdict.repository';
+import { TokenRepository } from '../../src/token/token.repository';
+import { VerificationRepository } from '../../src/verification/verification.repository';
+import { LearningService } from '../../src/learning';
+import { ClaimService } from '../../src/claim/claim.service';
+import { QueueTimeEstimatorService } from '../../src/queue/queue-time-estimator.service';
+import { QueueService } from '../../src/queue/queue.service';
+import { TokenMetadataService } from '../../src/token/token-metadata.service';
+import { TokenService } from '../../src/token/token.service';
+import { VerificationService } from '../../src/verification/verification.service';
+import { LlmService } from '../../src/llm';
+import { TwitterAgentService, SocialDataService } from '../../src/twitter-agent';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -258,11 +258,11 @@ export const createMockClaimVerdictRepository = () =>
     saveVerdicts: jest.fn(),
   }) as unknown as jest.Mocked<ClaimVerdictRepository>;
 
-/** Stub for LearningRepository — all methods are jest.fn() with no default. */
-export const createMockLearningRepository = () =>
+/** Stub for LearningService — all methods are jest.fn() with no default. */
+export const createMockLearningService = () =>
   ({
-    getAll: jest.fn().mockResolvedValue([]),
-  }) as unknown as jest.Mocked<LearningRepository>;
+    findAll: jest.fn().mockResolvedValue([]),
+  }) as unknown as jest.Mocked<LearningService>;
 
 /** Stub for QueueTimeEstimatorService — all methods return 0 by default. */
 export const createMockQueueTimeEstimatorService = () =>

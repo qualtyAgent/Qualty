@@ -1,7 +1,7 @@
 // ============================================
 // learnings.ts — Pure utility functions for the learning system
 // ============================================
-// DB storage is handled by LearningRepository (infrastructure layer).
+// DB storage is handled by LearningService (src/learning/).
 // This file only contains the pure keyword-matching function with no I/O.
 
 import { Learning } from './types';

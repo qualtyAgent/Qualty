@@ -7,8 +7,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import path from 'path';
 
+import { MODEL_PRICING } from '../../llm';
 import { readBoundedFloatEnv, readPositiveIntEnv } from '../../utils/parsing';
-import { MODEL_PRICING } from '../llm';
 
 // --- Step budgets ---
 // Base steps every claim gets. The Investigator starts with this many turns.

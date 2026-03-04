@@ -1,4 +1,4 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { Response } from 'express';
 
 /**
@@ -14,6 +14,8 @@ import { Response } from 'express';
  */
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(GlobalExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
@@ -21,13 +23,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     // Known NestJS errors (400, 404, etc.) → forward as-is.
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
-      console.warn(`[HTTP ${status}] ${exception.message}`);
+      this.logger.warn(`HTTP ${status}: ${exception.message}`);
       response.status(status).json({ error: exception.message });
       return;
     }
 
     // Unexpected errors → log full details, return generic 500.
-    console.error('[HTTP 500] Unexpected error:', exception);
+    this.logger.error('HTTP 500: Unexpected error', exception);
     response.status(500).json({ error: 'Internal server error' });
   }
 }

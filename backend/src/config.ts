@@ -71,6 +71,8 @@ export interface ValkeyConfig {
 export interface QueueConfig {
   /** BullMQ worker concurrency for browser verification jobs. */
   workerConcurrency: number;
+  /** Max attempts per job (includes retries). Stalled jobs from deploys consume one attempt each. */
+  jobAttempts: number;
 }
 
 export interface TwitterConfig {
@@ -163,6 +165,7 @@ export const CONFIG: Config = {
 
   queue: {
     workerConcurrency: parseInt(process.env.VERIFY_WORKER_CONCURRENCY, 5) || 5,
+    jobAttempts: parseInt(process.env.VERIFY_JOB_ATTEMPTS, 3) || 3,
   },
 
   twitter: {
@@ -174,8 +177,8 @@ export const CONFIG: Config = {
     fallbackMaxPages: 15,
     fetchTimeoutMs: 10_000,
     llmTimeoutMs: 30_000,
-    claimExtractionModel: process.env.VERIFY_CLAIM_EXTRACTION_MODEL ?? 'claude-sonnet-4-5-20250929',
-    claimExtractionTemperature: readBoundedFloatEnv('VERIFY_CLAIM_EXTRACTION_TEMPERATURE', 0),
+    claimExtractionModel: process.env.CLAIM_EXTRACTION_MODEL ?? 'claude-sonnet-4-5-20250929',
+    claimExtractionTemperature: readBoundedFloatEnv('CLAIM_EXTRACTION_TEMPERATURE', 0),
   },
 
   langfuse: {
