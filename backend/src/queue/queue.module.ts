@@ -5,8 +5,8 @@ import { CONFIG } from '../config';
 import { TokenModule } from '../token';
 import { QueueController } from './queue.controller';
 import { QueueService } from './queue.service';
-import { QueueTimeEstimatorService } from './queue-time-estimator.service';
 import { VERIFICATION_QUEUE } from './queue.types';
+import { QueueTimeEstimatorService } from './queue-time-estimator.service';
 
 /**
  * @module queue/queue.module
