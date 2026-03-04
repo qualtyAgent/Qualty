@@ -51,25 +51,27 @@ Watchtower picks up new images within 30 seconds automatically.
 docker logs -f watchtower
 ```
 
-You should see something like:
+You should see something like (with `--rolling-restart`, replicas restart one at a time):
 
 ```
 level=info msg="Found new ghcr.io/qualtyagent/larpscan/qualty-backend:prod image"
-level=info msg="Stopping /qualty-backend ..."
-level=info msg="Creating /qualty-backend"
+level=info msg="Stopping /qualty-backend-1 ..."
+level=info msg="Creating /qualty-backend-1"
+level=info msg="Stopping /qualty-backend-2 ..."
+level=info msg="Creating /qualty-backend-2"
 ```
 
 ### 2. Check Containers (on VPS)
 
 ```bash
-# Verify containers are running
+# Verify containers are running (2 replicas each for backend + frontend)
 docker ps --filter name=qualty
 
-# Check backend logs for startup errors
-docker logs qualty-backend --tail 30
+# Check backend logs for startup errors (pick a replica)
+docker logs qualty-backend-1 --tail 30
 
 # Check frontend logs
-docker logs qualty-frontend --tail 30
+docker logs qualty-frontend-1 --tail 30
 ```
 
 ### 3. Hit the Endpoints
@@ -130,9 +132,9 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
 
   traefik            — Reverse proxy, handles HTTPS via Let's Encrypt
   db                 — PostgreSQL 17 (data persisted in pgdata volume)
-  backend            — NestJS API at /api/v1/* (image from GHCR, port 3000 internal)
-  frontend           — Nginx SPA at /* (image from GHCR, port 80 internal)
-  watchtower         — Auto-updates backend + frontend when new images are pushed
+  backend (x2)       — NestJS API at /api/v1/* (image from GHCR, port 3000 internal, 2 replicas)
+  frontend (x2)      — Nginx SPA at /* (image from GHCR, port 80 internal, 2 replicas)
+  watchtower         — Auto-updates backend + frontend with rolling restart
   prometheus         — Metrics collection (127.0.0.1:9090, SSH tunnel only)
   grafana            — Dashboards + log exploration (127.0.0.1:3001, SSH tunnel only)
   loki               — Log aggregation (127.0.0.1:3100, SSH tunnel only)
@@ -158,6 +160,8 @@ All included services share the same Docker network and `.env` file automaticall
 - Traefik routes `qualty.io/*` → frontend:80 (Host match, lower priority)
 - HTTP automatically redirects to HTTPS
 - TLS certificates are auto-provisioned via Let's Encrypt
+- Backend and frontend each run 2 replicas behind Traefik's load balancer
+- Watchtower uses `--rolling-restart` to restart replicas one at a time (zero-downtime deploys)
 - Watchtower watches containers with the `com.centurylinklabs.watchtower.enable=true` label (backend + frontend)
 - Observability ports (Grafana, Prometheus, Loki, Langfuse) are bound to `127.0.0.1` — not publicly routable
 
@@ -199,11 +203,11 @@ If you see `client version 1.25 is too old`, add `DOCKER_API_VERSION=1.44` to th
 ### Backend won't start
 
 ```bash
-# Check logs for errors
-docker logs qualty-backend --tail 50
+# Check logs for errors (pick a replica)
+docker logs qualty-backend-1 --tail 50
 
 # Verify env vars are loaded
-docker exec qualty-backend env | grep DB_
+docker exec qualty-backend-1 env | grep DB_
 ```
 
 ### Database connection issues

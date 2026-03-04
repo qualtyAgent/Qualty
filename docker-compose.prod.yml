@@ -76,8 +76,10 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     image: ghcr.io/qualtyagent/larpscan/qualty-backend:prod
-    container_name: qualty-backend
+    # No container_name — required for deploy.replicas to create multiple instances.
     restart: always
+    deploy:
+      replicas: 2
     expose:
       - "3000"
     env_file:
@@ -130,8 +132,10 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     image: ghcr.io/qualtyagent/larpscan/qualty-frontend:prod
-    container_name: qualty-frontend
+    # No container_name — required for deploy.replicas to create multiple instances.
     restart: always
+    deploy:
+      replicas: 2
     expose:
       - "80"
     depends_on:
@@ -155,6 +159,9 @@ services:
       - "--interval"
       - "30"
       - "--cleanup"
+      # Restart replicas one at a time so at least one instance stays up during deploys.
+      # Combined with deploy.replicas: 2, this gives zero-downtime API + reduces queue job interruption.
+      - "--rolling-restart"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ~/.docker/config.json:/config.json:ro
