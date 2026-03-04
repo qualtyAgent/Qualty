@@ -1,0 +1,67 @@
+import { executeDeclareUntestable } from '../../src/services/browser-agent/tools/declareUntestable';
+import { EvidenceArtifact } from '../../src/services/browser-agent/types';
+
+// Minimal VLog mock — only the methods used by declareUntestable
+const mockVlog = { log: jest.fn(), human: jest.fn(), humanSection: jest.fn(), section: jest.fn() } as any;
+
+describe('executeDeclareUntestable', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('blocks when no evidence artifacts exist (premature exit guard)', () => {
+    const evidence: EvidenceArtifact[] = [];
+    const result = executeDeclareUntestable({ platform: 'Discord bot', reason: 'Cannot test' }, evidence, mockVlog);
+
+    // Should NOT stop investigation — agent needs to investigate more first
+    expect(result.stopRequested).toBeUndefined();
+    expect(result.text).toContain('Cannot declare untestable yet');
+    // Should NOT push evidence (guard blocked it)
+    expect(evidence.length).toBe(0);
+  });
+
+  test('allows call when at least 1 evidence artifact exists', () => {
+    const evidence: EvidenceArtifact[] = [
+      {
+        type: 'ui',
+        stage: 'capability_detected',
+        claim_fragment: 'marketing page',
+        location: 'https://example.com',
+        payload: 'Found a marketing page describing the feature',
+        strength: 'weak',
+      },
+    ];
+    const result = executeDeclareUntestable(
+      { platform: 'Minecraft game server', reason: 'Feature is an in-game /battle command' },
+      evidence,
+      mockVlog,
+    );
+
+    // Should stop investigation immediately
+    expect(result.stopRequested).toBe(true);
+    expect(result.text).toContain('Claim declared untestable');
+    // Should push a weak negative evidence artifact
+    expect(evidence.length).toBe(2); // original + new
+    expect(evidence[1].type).toBe('negative');
+    expect(evidence[1].strength).toBe('weak');
+    expect(evidence[1].claim_fragment).toBe('external platform: Minecraft game server');
+    expect(evidence[1].payload).toContain('Minecraft game server');
+    expect(evidence[1].payload).toContain('in-game /battle command');
+  });
+
+  test('uses default values when platform/reason are missing', () => {
+    const evidence: EvidenceArtifact[] = [
+      {
+        type: 'ui',
+        stage: 'capability_detected',
+        claim_fragment: 'test',
+        location: 'https://example.com',
+        payload: 'test',
+        strength: 'weak',
+      },
+    ];
+    const result = executeDeclareUntestable({}, evidence, mockVlog);
+
+    expect(result.stopRequested).toBe(true);
+    expect(evidence[1].claim_fragment).toBe('external platform: unknown platform');
+    expect(evidence[1].payload).toContain('No reason provided');
+  });
+});

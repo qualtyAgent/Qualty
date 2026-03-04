@@ -385,7 +385,58 @@ styled upload buttons that trigger a hidden file input via the filechooser event
       required: [],
     },
   },
-  // 19. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
+  // 19. declare_untestable — explicitly mark a claim as untestable because it requires
+  // interaction with an external platform (Minecraft, Discord, Telegram, mobile app)
+  // that the browser agent cannot access. Includes a premature-exit guard.
+  {
+    name: 'declare_untestable',
+    description: `\
+Declare this claim untestable because the claimed feature lives on an external platform \
+(e.g., Minecraft game server, Discord bot, Telegram bot, mobile app) that cannot be \
+accessed through a web browser. Use ONLY after investigating — check for indirect web \
+evidence first (third-party APIs, public dashboards, status pages). If indirect \
+verification IS possible, use it instead. This tool immediately ends investigation for \
+this claim. Requires at least 1 evidence artifact before use.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        platform: {
+          type: 'string',
+          description:
+            'The external platform where the feature lives ' +
+            '(e.g., "Minecraft game server", "Discord bot", "Telegram bot", "mobile app").',
+        },
+        reason: {
+          type: 'string',
+          description:
+            'Your reasoning — explain what you found and why web-based verification is impossible for this claim.',
+        },
+      },
+      required: ['platform', 'reason'],
+    },
+  },
+
+  // 20. wait — pause investigation to let async content finish rendering
+  {
+    name: 'wait',
+    description: `\
+Pause for a specified duration to let async content finish rendering (streaming AI \
+responses, delayed API results, animations, lazy-loaded components). Use after triggering \
+an action that produces delayed output. Max 10 seconds per call, 25 seconds cumulative \
+per claim. Take a snapshot after waiting to see the updated page state.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        ms: {
+          type: 'number',
+          description: 'Duration to wait in milliseconds. Max 10000 (10 seconds).',
+        },
+      },
+      required: ['ms'],
+    },
+  },
+
+  // 21. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
   {
     name: 'fill_form',
     description: `\

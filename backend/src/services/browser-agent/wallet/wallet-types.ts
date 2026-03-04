@@ -60,6 +60,15 @@ export interface WalletSession {
   // Starts as false. Set to true after fundSessionWallet() succeeds.
   // If false after fund attempt, the scan proceeds without wallet capabilities.
   funded: boolean;
+
+  // Set of SPL token mint addresses acquired during this scan via swap_tokens.
+  // Populated by swapTokens.ts after each successful Jupiter swap.
+  // Used by sellBackTokens() for program-agnostic token recovery (Fix #5):
+  // instead of querying getTokenAccountsByOwner with a specific programId
+  // (which only finds Token Program tokens), we iterate this set and query
+  // each mint individually with { mint } filter — works for both Token Program
+  // and Token-2022 tokens.
+  acquiredMints: Set<string>;
 }
 
 // ============================================

@@ -79,6 +79,7 @@ describe('evaluateEvidenceGate', () => {
   });
 
   test('fails realtime lane when only medium realtime signal exists without observation coverage', () => {
+    // Medium evidence with a realtime keyword in a non-success stage doesn't meet any tier
     const evidence: EvidenceArtifact[] = [
       {
         type: 'api',
@@ -86,7 +87,53 @@ describe('evaluateEvidenceGate', () => {
         location: 'https://example.com/live',
         payload: 'stream event detected once',
         strength: 'medium',
+        stage: 'interaction_possible',
+      },
+    ];
+    const result = evaluateEvidenceGate(['realtime'], evidence, { ...baseStats });
+    expect(result.met).toBe(false);
+    expect(result.unmetLanes.includes('realtime')).toBe(true);
+  });
+
+  test('passes realtime lane on sufficient observation time + connection probe (OR logic)', () => {
+    // No realtime evidence artifacts at all, but observation + probe thresholds met
+    const stats: InvestigationStats = {
+      ...baseStats,
+      realtimeObservationMs: 31_000, // > 30s default threshold
+      realtimeConnectionProbes: 1,
+    };
+    const result = evaluateEvidenceGate(['realtime'], [], stats);
+    expect(result.met).toBe(true);
+  });
+
+  test('passes realtime lane on medium realtime signal alone (OR logic)', () => {
+    // No observation time, no probes — but a realtime signal exists in evidence.
+    // This covers investigators that prove the feature via API probing (e.g. hitting
+    // a live database endpoint that returns realtime status data).
+    const evidence: EvidenceArtifact[] = [
+      {
+        type: 'api',
+        claim_fragment: 'realtime status',
+        location: 'https://example.com/api/status',
+        payload: 'Endpoint returns live data with websocket subscription URL',
+        strength: 'medium',
         stage: 'execution_succeeded',
+      },
+    ];
+    const result = evaluateEvidenceGate(['realtime'], evidence, { ...baseStats });
+    expect(result.met).toBe(true);
+  });
+
+  test('fails realtime lane when no condition is met', () => {
+    // No strong proof, no observation+probes, no realtime signal
+    const evidence: EvidenceArtifact[] = [
+      {
+        type: 'ui',
+        claim_fragment: 'live feed',
+        location: 'https://example.com',
+        payload: 'Found a "Live" label on the page',
+        strength: 'weak',
+        stage: 'capability_detected',
       },
     ];
     const result = evaluateEvidenceGate(['realtime'], evidence, { ...baseStats });

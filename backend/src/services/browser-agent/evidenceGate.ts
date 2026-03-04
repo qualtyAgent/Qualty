@@ -49,6 +49,7 @@ export function evaluateEvidenceGate(
   }
 
   if (claimTypes.includes('realtime')) {
+    // Strong realtime proof: strong evidence from a successful execution with a realtime keyword
     const hasStrongRealtimeProof = evidence.some(
       (e) =>
         e.type !== 'negative' &&
@@ -56,22 +57,28 @@ export function evaluateEvidenceGate(
         (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') &&
         /websocket|eventsource|sse|stream|subscribe|poll/i.test(e.payload),
     );
+    // Weaker realtime signal: any non-negative evidence mentioning realtime keywords
     const hasRealtimeSignal = evidence.some(
       (e) =>
         e.type !== 'negative' &&
         (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') &&
         /websocket|eventsource|sse|stream|subscribe|poll/i.test(e.payload),
     );
-    if (
-      !hasStrongRealtimeProof &&
-      (stats.realtimeObservationMs < REALTIME_GATE_MIN_OBSERVATION_MS ||
-        stats.realtimeConnectionProbes < 1 ||
-        !hasRealtimeSignal)
-    ) {
+    // Sufficient observation: enough time spent AND at least one connection probe
+    const hasSufficientObservation =
+      stats.realtimeObservationMs >= REALTIME_GATE_MIN_OBSERVATION_MS && stats.realtimeConnectionProbes >= 1;
+
+    // Gate passes if ANY of these conditions is met (OR logic).
+    // Previously required ALL conditions (AND logic), which was too strict —
+    // investigators that proved the feature via API probing would fail the gate
+    // because they never ran a WebSocket probe or timed observation.
+    const passesRealtimeGate = hasStrongRealtimeProof || hasSufficientObservation || hasRealtimeSignal;
+
+    if (!passesRealtimeGate) {
       unmetLanes.push('realtime');
       unmetRules.push(
-        `Realtime lane requires >=${Math.round(REALTIME_GATE_MIN_OBSERVATION_MS / 1000)}s observation and ` +
-          '>=1 connection probe',
+        `Realtime lane requires >=${Math.round(REALTIME_GATE_MIN_OBSERVATION_MS / 1000)}s observation ` +
+          'OR >=1 connection probe OR realtime signal in evidence',
       );
     }
   }

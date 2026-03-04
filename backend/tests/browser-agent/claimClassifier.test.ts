@@ -77,4 +77,21 @@ describe('classifyClaimTypes', () => {
     expect(types.includes('wallet-transact')).toBe(false);
     expect(types.includes('ui')).toBe(true);
   });
+
+  test('token-gated claim gets wallet-transact (Fix #1)', () => {
+    const types = classifyClaimTypes({
+      claim: 'Token-gated AI briefing chat interface',
+      passCondition: 'Wallet holding 50K+ VISION tokens unlocks AI chat',
+    });
+    expect(types.includes('wallet-transact')).toBe(true);
+    expect(types.includes('wallet-connect')).toBe(true);
+  });
+
+  test('"unlock" in wallet context triggers wallet-transact (Fix #1)', () => {
+    const types = classifyClaimTypes({
+      claim: 'Premium dashboard unlock',
+      passCondition: 'Holding tokens unlocks premium features',
+    });
+    expect(types.includes('wallet-transact')).toBe(true);
+  });
 });

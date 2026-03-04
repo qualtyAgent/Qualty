@@ -145,6 +145,15 @@ const WALLET_TRANSACT_HINT_WORDS = [
   'launchpad',
   'deploy\\s*token',
   'create\\s*token',
+  // Fix #1: Token-gating patterns — claims like "token-gated chat" or "holding 50K
+  // tokens unlocks..." require the agent to acquire tokens via swap, which needs
+  // a funded wallet. Without these, token-gated claims get classified as wallet-connect
+  // only (read-only), and the wallet isn't funded upfront.
+  'token[\\s-]*gated',
+  'holding.*tokens',
+  'need.*tokens',
+  'require.*tokens',
+  'unlock',
 ];
 
 // Keywords that indicate a claim requires wallet CONNECTION (read-only).

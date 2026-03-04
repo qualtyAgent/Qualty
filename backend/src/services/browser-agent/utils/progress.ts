@@ -13,6 +13,8 @@ export const NON_VISUAL_TOOLS = new Set([
   'http_request',
   'run_javascript',
   'fetch_token_address',
+  'wait', // Pause to let async content render — no visual change until next snapshot
+  'declare_untestable', // Claim lives on external platform — immediately ends investigation
 ]);
 
 // Error prefixes that indicate a tool call FAILED (not real progress).

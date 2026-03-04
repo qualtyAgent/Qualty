@@ -920,10 +920,13 @@ ${dom}${retryNote}`;
   // These are safety nets that catch false positives the LLM Judge might produce.
   // They enforce the activation model deterministically — no "verified" without proof.
 
-  // Override 1: No execution attempt → cannot be verified → larp (pure UI presence)
+  // Override 1: No execution attempt → cannot be verified → untestable (no evidence either way).
+  // "larp" means "we have evidence this is fake." No execution attempt means zero evidence —
+  // that's untestable ("couldn't verify because no execution was attempted"), not a fraud signal.
+  // The stale UI case (truly dead page with nothing to click) is caught by its own separate override → larp.
   if (verdict.status === 'verified' && !activation.hasAttempt) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (no execution attempt in evidence)`);
-    verdict.status = 'larp';
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (no execution attempt in evidence)`);
+    verdict.status = 'untestable';
     verdict.detail = 'overridden — no execution attempt in evidence';
     overridesApplied.push('no_execution_attempt');
   }
@@ -953,9 +956,14 @@ ${dom}${retryNote}`;
       verdict.status = 'broken';
       verdict.detail = 'overridden — execution attempted but expected output not captured';
     } else {
-      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (expected output not captured)`);
-      verdict.status = 'larp';
-      verdict.detail = 'overridden — expected output not captured';
+      // No attempt + no output doesn't mean fake — it means we never tried.
+      // The missing output is expected because we never executed the feature.
+      // The stale UI override already catches dead pages → larp.
+      vlog.log(
+        `[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (expected output not captured, no attempt)`,
+      );
+      verdict.status = 'untestable';
+      verdict.detail = 'overridden — expected output not captured, no execution attempt';
     }
     overridesApplied.push('expected_output_missing');
   }

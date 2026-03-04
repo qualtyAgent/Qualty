@@ -48,7 +48,6 @@ import { applyDependencyAwareVerdicts, ClaimDependencyContext } from './dependen
 import { evaluateEvidenceGate, hasMediumOrStrongEvidenceDelta } from './evidenceGate';
 import { evaluateIngressProof, IngressProofState, summarizeIngressProof } from './ingressProof';
 import { runInvestigatorLoop } from './investigator';
-import { applyRuntimeLaneCorrection } from './laneCorrection';
 import { findRelevantLearnings } from './learnings';
 // LLM scheduler — all API calls go through this for rate limiting
 import { createScheduler, LLMScheduler } from './llmScheduler';
@@ -79,7 +78,7 @@ import {
 } from './types';
 import { detectConsentGate, resolveConsentGatePreflight } from './utils/consentGate';
 import { extractDOM } from './utils/domSummary';
-import { ConsoleMonitor, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
+import { ConsoleMonitor, isCrashError, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
 import { ensureHttps } from './utils/safeUrl';
 import { takeScreenshot } from './utils/screenshot';
 // Wallet lifecycle functions — ephemeral wallet generation, funding, reclaim, and cleanup.
@@ -254,6 +253,15 @@ function isHardUnreachableSiteError(err: unknown): boolean {
   );
 }
 
+// Detect Playwright navigation timeouts (e.g., "Timeout 15000ms exceeded").
+// Kept separate from isHardUnreachableSiteError because timeouts should only
+// be treated as "unreachable" during initial navigation — not mid-investigation.
+// See Fix #17 docs for why this is NOT added to the shared helper.
+function isTimeoutError(err: unknown): boolean {
+  const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return /timeout.*exceeded/i.test(message);
+}
+
 interface UnreachableRetryCheck {
   persisted: boolean;
   retryError?: string;
@@ -264,8 +272,13 @@ async function confirmPersistentUnreachable(
   baseUrl: string,
   initialError: unknown,
   vlog: VLog,
+  treatTimeoutAsHard = false,
 ): Promise<UnreachableRetryCheck> {
-  if (!isHardUnreachableSiteError(initialError)) return { persisted: false };
+  // Check if the initial error qualifies as "hard unreachable".
+  // When treatTimeoutAsHard is true, navigation timeouts also qualify
+  // (used by the initial page.goto caller — Fix #17).
+  const isHard = isHardUnreachableSiteError(initialError) || (treatTimeoutAsHard && isTimeoutError(initialError));
+  if (!isHard) return { persisted: false };
 
   vlog.log(
     `[UNREACHABLE_RETRY] hard-unreachable error detected — retrying after ${UNREACHABLE_RETRY_BACKOFF_MS}ms backoff`,
@@ -285,7 +298,9 @@ async function confirmPersistentUnreachable(
     return { persisted: false };
   } catch (retryError: any) {
     const retryMessage = retryError?.message || String(retryError);
-    const persisted = isHardUnreachableSiteError(retryError);
+    // On retry, also consider timeouts as "persistent" when the caller opted in.
+    // This ensures a site that times out twice is classified as unreachable.
+    const persisted = isHardUnreachableSiteError(retryError) || (treatTimeoutAsHard && isTimeoutError(retryError));
     vlog.log(
       `[UNREACHABLE_RETRY] retry failed: ${retryMessage} ` +
         `(persistent-hard-unreachable=${persisted ? 'yes' : 'no'})`,
@@ -427,8 +442,8 @@ async function verifySingleClaim(
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
 ): Promise<SingleClaimResult> {
   const startedAt = Date.now();
-  let claimTypes = options?.claimTypes ?? ['ui'];
-  let dataDependency = classifyClaimDataDependency(claim, claimTypes);
+  const claimTypes = options?.claimTypes ?? ['ui'];
+  const dataDependency = classifyClaimDataDependency(claim, claimTypes);
   let ingressProofState: IngressProofState | null = null;
   const runId = options?.runId ?? 'unknown-run';
   const costGovernor = options?.costGovernor;
@@ -788,7 +803,43 @@ async function verifySingleClaim(
       vlog.log(`Same-site reuse: already at ${parsed.href} — skipping navigation`);
     } else {
       vlog.log(`Navigating to base URL: ${baseUrl}`);
-      await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+
+      // Fix #17: Wrap initial navigation in a try/catch that detects timeout errors.
+      // A site that can't load within PAGE_LOAD_TIMEOUT on initial navigation is
+      // effectively down. Route it through confirmPersistentUnreachable with
+      // treatTimeoutAsHard=true so it gets retry logic + site_not_functioning verdict.
+      // Mid-investigation timeouts (from goto_url tool) are handled separately by
+      // gotoUrl.ts and do NOT flow through this path.
+      try {
+        await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+      } catch (navError: any) {
+        if (isTimeoutError(navError) || isHardUnreachableSiteError(navError)) {
+          const retryCheck = await confirmPersistentUnreachable(
+            page,
+            baseUrl,
+            navError,
+            vlog,
+            isTimeoutError(navError), // treatTimeoutAsHard — only when the initial error was a timeout
+          );
+          if (retryCheck.persisted) {
+            reasonCode = 'ACCESS_BLOCKED';
+            confidence = 0.85;
+            return finalizeClaim(
+              'site_not_functioning',
+              `Website unreachable on initial navigation (persisted after retry): ` +
+                `${retryCheck.retryError || navError.message}`,
+              reasonCode,
+              confidence,
+              preconditionsMissing,
+            );
+          }
+          // Retry succeeded — site was slow but loaded. Continue investigation.
+          vlog.log(`[NAV_TIMEOUT] Initial navigation failed but retry succeeded — continuing`);
+        } else {
+          // Non-timeout, non-hard-unreachable error — re-throw to the outer catch
+          throw navError;
+        }
+      }
     }
 
     // Freeze animations for stable screenshots.
@@ -1235,10 +1286,15 @@ Continue your investigation following this guidance.`,
               `${isRealtimeLane ? 'strong (realtime lane)' : 'medium (non-realtime lane)'}`,
           );
         }
-        // Only flag excessive errors (>5) — a few console warnings are normal
+        // Only flag excessive JS crash errors (>5) — a few console warnings are normal.
+        // Filter with isCrashError() to match the per-action filter in executeTool.ts:
+        // only real JS crashes (TypeError, uncaught, etc.) become negative evidence.
+        // Generic resource errors (ERR_FAILED, ERR_BLOCKED_BY_CLIENT) are noise on
+        // virtually every web app and should not block success-lock.
         const totalConsoleErrors = monitors.console
           .getErrors()
-          .filter((e) => e.type === 'error' || e.type === 'pageerror');
+          .filter((e) => e.type === 'error' || e.type === 'pageerror')
+          .filter((e) => isCrashError(e.text));
         if (totalConsoleErrors.length > 5) {
           evidence.push({
             type: 'negative',
@@ -1262,22 +1318,26 @@ Continue your investigation following this guidance.`,
     const lockedAfterInvestigation = tryFinalizeStrongPositiveLock('post-investigation');
     if (lockedAfterInvestigation) return lockedAfterInvestigation;
 
-    // Runtime lane correction from observed evidence/stats.
-    // This expands lanes conservatively when real signals disagree with
-    // initial text-only classification.
-    const laneCorrection = applyRuntimeLaneCorrection(claimTypes, evidence, stats, monitors, {
-      remainingMs: getClaimRemainingMs(),
-    });
-    if (laneCorrection.added.length > 0) {
-      claimTypes = laneCorrection.lanes;
-      vlog.log(
-        `[LANE_CORRECTION] added lanes: ${laneCorrection.added.join(', ')} ` +
-          `(${laneCorrection.signals.join(' | ')}) -> ${claimTypes.join(', ')}`,
-      );
-      dataDependency = classifyClaimDataDependency(claim, claimTypes);
-      vlog.log(
-        `[DATA_DEP] reclassified after lane correction: ${dataDependency.datasetDependency} ` +
-          `(hints=${dataDependency.ingressKindHints.join(',')})`,
+    // Lane correction was removed — the evidence gate now only evaluates lanes
+    // the investigator was given upfront (from initial text-based classification).
+    // Post-investigation lane expansion caused spurious evidence gate failures
+    // because the investigator was never told to cover the newly-added lanes.
+
+    // ---- 7b2. External platform declaration check ----
+    // If the investigator called declare_untestable, the evidence contains an artifact
+    // with claim_fragment starting with "external platform:". Short-circuit to untestable
+    // and skip the evidence gate, Judge, and all downstream processing.
+    const externalPlatformEvidence = evidence.find(
+      (e) => typeof e.claim_fragment === 'string' && e.claim_fragment.startsWith('external platform:'),
+    );
+    if (externalPlatformEvidence) {
+      vlog.log(`[EXTERNAL_PLATFORM] Claim declared untestable — ${externalPlatformEvidence.payload}`);
+      return finalizeClaim(
+        'untestable',
+        externalPlatformEvidence.payload,
+        'EXTERNAL_PLATFORM',
+        0.9,
+        preconditionsMissing,
       );
     }
 

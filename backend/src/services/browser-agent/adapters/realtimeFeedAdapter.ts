@@ -73,30 +73,53 @@ export const realtimeFeedAdapter: ClaimAdapter = {
    * Hard directive injected into the investigator's system prompt.
    * Unlike claimHints (advisory), this is a mandatory protocol block labeled
    * "ADAPTER DIRECTIVE" that the investigator treats as a hard rule.
+   *
+   * Fix #13: Two-tier approach — snapshot diff is the gold standard, but active
+   * WS/SSE connections count as sufficient proof of a live feed. A low-activity
+   * feed may not produce new data during a short observation window, but active
+   * WebSocket frames prove the server IS pushing data.
    */
   investigatorDirective(claim) {
     if (!REALTIME_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
     return `\
 REALTIME FEED VERIFICATION PROTOCOL:
 You MUST observe the feed over time. A single snapshot is NOT sufficient.
+
+TIER 1 — Snapshot diff (strongest proof):
 1. Navigate to the live feed / activity / timeline page
 2. Record the current state: note timestamps, number of entries, or specific data values visible
-3. Wait at least 10 seconds (use run_javascript with a setTimeout or just continue observing)
+3. Wait at least 10 seconds (use the wait tool or continue observing)
 4. Take a fresh snapshot and compare: did new entries appear? Did timestamps change? Did values update?
-5. Use run_javascript to check for WebSocket connections (ws:// or wss:// in network resources)
-6. Report evidence: real_output_observed (strong) ONLY if you confirmed data changed between observations
-7. If nothing changed after waiting, that is strong negative evidence — the feed is static/fake
+5. If data changed → report_evidence with real_output_observed (strong)
+
+TIER 2 — Active WS/SSE connections (sufficient proof if no diff observed):
+6. Use run_javascript to check for WebSocket connections:
+   performance.getEntriesByType("resource").filter(e => e.name.startsWith("wss://") || e.name.startsWith("ws://"))
+7. If active WebSocket/SSE connections exist AND the feed displays plausible data (timestamps, entries),
+   this is sufficient proof the feed is live — the server IS pushing data, even if nothing changed
+   during your short observation window.
+8. Report evidence: capability_detected (medium) for active WS/SSE connections.
+
+FAIL — Only if NEITHER tier passes:
+9. No data changes AND no active WS/SSE connections → strong negative evidence (static/fake feed).
+
 Do NOT report the feed as real based on seeing data at a single point in time.
 Static data styled to look live is a common larp pattern.`;
   },
 
   /**
    * Proof artifacts the Judge must see before returning "verified".
-   * Without evidence of data changing over time, the Judge cannot call
-   * a realtime feed claim verified — static data is the #1 larp pattern for feeds.
+   *
+   * Fix #13: Two-tier — the Judge can verify a realtime claim if EITHER:
+   * (1) data visibly changed between snapshots, OR
+   * (2) active WebSocket/SSE connections were detected with plausible feed data.
+   * Only fail if neither tier passes (no diff AND no active connections).
    */
   requiredProofArtifacts(claim) {
     if (!REALTIME_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
-    return ['Observed data change over time (new entries appeared or content updated during observation period)'];
+    return [
+      'Observed data change over time (entries/timestamps updated) ' +
+        'OR active WebSocket/SSE connections detected with plausible feed content',
+    ];
   },
 };

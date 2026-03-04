@@ -23,6 +23,8 @@ export const CLAIM_REASON_CODES = [
   'INSUFFICIENT_EVIDENCE',
   'WALLET_UNAVAILABLE', // Wallet funding failed — claim requires on-chain verification that is currently unavailable
   'SITE_LOAD_STALLED', // SPA framework detected but page never rendered interactive content (stuck on loading spinner)
+  // Feature lives on an external platform (Minecraft, Discord, Telegram) the browser agent can't access
+  'EXTERNAL_PLATFORM',
   'SYSTEM_ERROR',
 ] as const;
 

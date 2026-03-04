@@ -95,9 +95,41 @@ export interface SwapResult {
   // The actual amount received may differ slightly due to slippage.
   outputAmount?: string;
 
+  // Human-readable output amount with decimals applied (Fix #4).
+  // Example: "1234.567890" for a 6-decimal token with raw amount "1234567890".
+  // Only present when the output token's decimals could be resolved from the quote.
+  // Falls back to raw units with a "(raw units, decimals unknown)" label when absent.
+  outputHumanReadable?: string;
+
   // Human-readable error message on failure.
   // Examples: "No route found", "Quote failed: HTTP 429", "Simulation failed: ..."
   error?: string;
+}
+
+// ============================================
+// fetchTokenDecimals — Resolve a mint's decimal places via RPC
+// ============================================
+// Queries getAccountInfo with 'jsonParsed' encoding on the output mint.
+// Works for both Token Program and Token-2022 mints because the RPC
+// parser handles both program types transparently.
+// Returns undefined if the lookup fails (non-fatal — caller falls back to raw units).
+async function fetchTokenDecimals(mintAddress: string): Promise<number | undefined> {
+  try {
+    const rpc = getSolanaRpc();
+    const { value: accountInfo } = await rpc.getAccountInfo(address(mintAddress), { encoding: 'jsonParsed' }).send();
+
+    // Extract decimals from the parsed mint data.
+    // The parsed structure for a mint account is:
+    //   { parsed: { info: { decimals: number, ... }, type: "mint" }, ... }
+    const parsed = (accountInfo as any)?.data?.parsed;
+    if (parsed?.type === 'mint' && typeof parsed?.info?.decimals === 'number') {
+      return parsed.info.decimals;
+    }
+    return undefined;
+  } catch {
+    // Non-fatal — caller uses raw units with a disclaimer
+    return undefined;
+  }
 }
 
 // ============================================
@@ -363,12 +395,35 @@ export async function executeJupiterSwap(
       console.log(`[Wallet] Swap verification timed out after ${verifyDurationMs}ms — returning success (tx was sent)`);
     }
 
+    // ============================================
+    // Step 7: Resolve human-readable output amount (Fix #4)
+    // ============================================
+    // Fetch the output token's decimal places from the mint account so we can
+    // display "1234.56" instead of "1234560000" (raw units). Non-fatal — if the
+    // lookup fails, the caller falls back to raw units with a disclaimer.
+    let outputHumanReadable: string | undefined;
+    if (quoteData.outAmount) {
+      const decimals = await fetchTokenDecimals(outputMint);
+      if (decimals !== undefined) {
+        // Convert raw amount string to decimal: divide by 10^decimals.
+        // Use string manipulation to avoid floating point precision loss:
+        // pad the string with leading zeros if shorter than decimals, then
+        // insert the decimal point at the right position.
+        const raw = quoteData.outAmount as string;
+        const padded = raw.padStart(decimals + 1, '0');
+        const intPart = padded.slice(0, padded.length - decimals);
+        const fracPart = padded.slice(padded.length - decimals);
+        outputHumanReadable = `${intPart}.${fracPart}`;
+      }
+    }
+
     // Return success with all the details the caller needs
     return {
       success: true,
       signature: signature as string,
       inputAmount: quoteData.inAmount,
       outputAmount: quoteData.outAmount,
+      outputHumanReadable,
     };
   } catch (err: any) {
     // ---- Catch-all for unexpected errors ----
@@ -411,39 +466,63 @@ export async function sellBackTokens(session: WalletSession): Promise<void> {
   console.log(`[Wallet] Attempting token sellback for session ${session.sessionAddress}...`);
 
   try {
-    // ---- Query all SPL token accounts for the session wallet ----
-    // getTokenAccountsByOwner() returns every SPL token account owned by this address.
-    // We use the Token Program ID to filter to standard SPL tokens (not Token-2022).
-    // The 'jsonParsed' encoding gives us pre-decoded data: mint, amount, decimals.
+    // ---- Query token accounts for acquired mints (Fix #5: program-agnostic) ----
+    // Instead of querying with { programId } (which only finds Token Program tokens),
+    // we iterate the acquiredMints set and query each with { mint } filter.
+    // This works for BOTH Token Program and Token-2022 tokens because { mint }
+    // searches across all token programs transparently.
+    // If acquiredMints is empty (no swaps happened), fall back to the old
+    // programId-based query for backwards compatibility.
     const rpc = getSolanaRpc();
-    const { value: tokenAccounts } = await rpc
-      .getTokenAccountsByOwner(
-        address(session.sessionAddress),
-        { programId: address(TOKEN_PROGRAM_ADDRESS) },
-        { encoding: 'jsonParsed' },
-      )
-      .send();
+    const tokensToSell: { mint: string; rawAmount: string }[] = [];
 
-    // Check if there are any token accounts at all
-    if (!tokenAccounts || tokenAccounts.length === 0) {
-      console.log('[Wallet] No SPL token accounts found — nothing to sell back');
-      return;
+    if (session.acquiredMints && session.acquiredMints.size > 0) {
+      // Query each acquired mint individually — program-agnostic
+      for (const mint of session.acquiredMints) {
+        try {
+          const { value: accounts } = await rpc
+            .getTokenAccountsByOwner(
+              address(session.sessionAddress),
+              { mint: address(mint) },
+              { encoding: 'jsonParsed' },
+            )
+            .send();
+
+          for (const acct of accounts) {
+            const parsed = (acct as any).account?.data?.parsed;
+            const rawAmount = parsed?.info?.tokenAmount?.amount as string | undefined;
+            if (rawAmount && rawAmount !== '0') {
+              tokensToSell.push({ mint, rawAmount });
+            }
+          }
+        } catch (err: any) {
+          // Per-mint query failure is non-fatal — skip this mint, try the rest
+          console.warn(`[Wallet] Failed to query mint ${mint.slice(0, 8)}...: ${err.message}`);
+        }
+      }
+    } else {
+      // Fallback: no acquiredMints tracked — query all Token Program accounts
+      const { value: tokenAccounts } = await rpc
+        .getTokenAccountsByOwner(
+          address(session.sessionAddress),
+          { programId: address(TOKEN_PROGRAM_ADDRESS) },
+          { encoding: 'jsonParsed' },
+        )
+        .send();
+
+      if (tokenAccounts) {
+        for (const acct of tokenAccounts) {
+          const parsed = (acct as any).account?.data?.parsed;
+          const mint = parsed?.info?.mint as string | undefined;
+          const rawAmount = parsed?.info?.tokenAmount?.amount as string | undefined;
+          if (mint && rawAmount && rawAmount !== '0') {
+            tokensToSell.push({ mint, rawAmount });
+          }
+        }
+      }
     }
 
-    // ---- Build list of tokens with non-zero balances ----
-    // Extract mint + rawAmount from each token account's parsed data.
-    // Filter out accounts with missing data or zero balance — nothing to sell.
-    const tokensToSell = tokenAccounts
-      .map((acct) => {
-        const parsed = (acct as any).account?.data?.parsed;
-        return {
-          mint: parsed?.info?.mint as string | undefined,
-          rawAmount: parsed?.info?.tokenAmount?.amount as string | undefined,
-        };
-      })
-      .filter((t): t is { mint: string; rawAmount: string } => Boolean(t.mint && t.rawAmount && t.rawAmount !== '0'));
-
-    // Early return if no tokens have non-zero balances (all accounts are empty)
+    // Early return if no tokens have non-zero balances
     if (tokensToSell.length === 0) {
       console.log('[Wallet] No non-zero token balances to sell back');
       return;

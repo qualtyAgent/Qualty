@@ -235,6 +235,61 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
     };
   }
 
+  // --- 2b. Collapse single-character mark bloat (Fix #16) ---
+  // Sites with typewriter animations wrap each character in a <mark> tag.
+  // Playwright's ariaSnapshot emits one YAML line per <mark>, turning a single
+  // sentence into ~250 lines of `- mark: "z"` / `- mark: "a"` / etc.
+  // This wastes ~300 tokens per snapshot and fills the 4500-char budget before
+  // real content (buttons, links, headings) is captured.
+  //
+  // Detect consecutive runs of single-char mark lines and collapse them into
+  // one `- text: "concatenated content"` line. Non-single-char marks (like
+  // `- mark: "important note"`) are left alone.
+  const rawLines = rawSnapshot.split('\n');
+  const markCollapsedLines: string[] = [];
+
+  // Regex matching single-char mark lines: `  - mark: "x"` or `  - mark` (empty)
+  const singleCharMarkRegex = /^(\s*)- mark(?:: "(.?)")?$/;
+  let i = 0;
+
+  while (i < rawLines.length) {
+    const firstMatch = rawLines[i].match(singleCharMarkRegex);
+    if (!firstMatch) {
+      // Not a single-char mark — pass through unchanged
+      markCollapsedLines.push(rawLines[i]);
+      i++;
+      continue;
+    }
+
+    // Start of a potential run of single-char marks. Collect them all.
+    const indent = firstMatch[1]; // Preserve indentation of the first mark
+    const chars: string[] = [];
+    chars.push(firstMatch[2] ?? ''); // First character (empty string if no content)
+
+    let j = i + 1;
+    while (j < rawLines.length) {
+      const nextMatch = rawLines[j].match(singleCharMarkRegex);
+      if (!nextMatch) break;
+      chars.push(nextMatch[2] ?? '');
+      j++;
+    }
+
+    // Only collapse if the run has 3+ marks (otherwise not worth it)
+    if (j - i >= 3) {
+      const collapsed = chars.join('').trim();
+      if (collapsed.length > 0) {
+        markCollapsedLines.push(`${indent}- text: "${collapsed}"`);
+      }
+      // else: all empty marks — just drop them
+    } else {
+      // Short run (1-2 marks) — keep original lines
+      for (let k = i; k < j; k++) {
+        markCollapsedLines.push(rawLines[k]);
+      }
+    }
+    i = j;
+  }
+
   // --- 3. Scan lines and annotate interactive elements with refs ---
   // Playwright's ariaSnapshot YAML has consistent line patterns like:
   //   - button "Connect Wallet"
@@ -264,8 +319,8 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   // Compact JSON array — lightweight element list for lean context steps
   const compactJSON: { ref: string; role: string; name: string }[] = [];
 
-  // Process each line of the YAML snapshot
-  const lines = rawSnapshot.split('\n');
+  // Process each line of the mark-collapsed YAML snapshot
+  const lines = markCollapsedLines;
   const annotatedLines: string[] = [];
 
   for (const line of lines) {

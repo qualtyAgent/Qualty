@@ -56,6 +56,8 @@ When a claim comes in (like "the site has a working swap feature"), the first th
 > **Observed in prod:** solsiege.com C3 — "Token withdrawal to wallet". Investigator swapped 0.09 SOL for $SIEGE tokens. `swap_tokens` reported "608,688,431,464 tokens" (raw units). The actual human-readable amount was ~608,688 tokens (~608K). The withdrawal threshold was 1,000,000 tokens. The Judge saw "swapped 608 billion tokens but button still locked" and called it `broken` — a site bug where tokens don't register. The reality was "swapped 608K tokens, need 1M" — an insufficient-budget situation, not a broken feature. Correct verdict should have been closer to `untestable` (can't afford enough tokens to test).
 >
 > **Fix:** In `swapTokens.ts`, fetch the output token's decimals from the Jupiter quote response (`quoteData.outputMint` metadata or a separate `getTokenInfo` call) and divide `outAmount` by `10^decimals` before returning. The result text should show the human-readable amount: "Swap succeeded: 0.0900 SOL -> 608,688.43 SIEGE tokens." This makes `swap_tokens` consistent with `get_wallet_balance` and `verify_transaction`, and prevents the LLM from writing evidence with wrong numbers.
+>
+> **Edge case — decimals lookup failure:** If the RPC call to fetch token decimals fails (network error, unknown mint), fall back to returning the raw amount with an explicit "(raw units, decimals unknown)" label rather than crashing. The LLM can still reason about the number knowing it's raw, instead of silently misinterpreting it as a human-readable amount.
 
 > [!CAUTION]
 > **FIX NEEDED — `sellBackTokens` and `get_wallet_balance` hardcode the standard Token Program, miss tokens on any other program (Token-2022, future programs).**
@@ -74,8 +76,39 @@ When a claim comes in (like "the site has a working swap feature"), the first th
 >
 > `getTokenAccountsByOwner` accepts two filter types: `{ programId }` (all accounts under a program) or `{ mint }` (account for a specific mint, regardless of program). The `{ mint }` filter is fully universal — works with any token standard, present or future.
 >
-> - **`get_wallet_balance`:** Switch from `{ programId }` to `{ mint: address(scannedTokenAddress) }`. We already know the exact mint — this finds it regardless of which program owns it.
+> - **`get_wallet_balance`:** Switch from `{ programId }` to `{ mint: address(scannedTokenAddress) }` for the scanned token specifically. For showing all holdings (e.g. after multiple swaps for different tokens), also iterate the `acquiredMints` set and query each mint — same approach as `sellBackTokens`. This covers both "check the specific token I care about" and "show me everything I hold."
 > - **`sellBackTokens`:** The discovery problem — we don't know which mints the wallet holds, and there's no "give me everything" RPC option. Fix: **track acquired mints during the session.** `swap_tokens` already knows the `outputMint` for every successful swap. Add a `Set<string>` (e.g. `acquiredMints`) on `WalletSession`. Each successful `swap_tokens` call adds its `outputMint` to the set. At cleanup, iterate the set and query each mint with `{ mint }` filter, then sell back via Jupiter in parallel (same `Promise.allSettled` pattern). Works for 1 mint or 10 — fully program-agnostic, no hardcoded addresses. Tokens received outside `swap_tokens` (unsolicited airdrops, staking rewards) are intentionally ignored — same dust protection philosophy as `get_wallet_balance`.
+
+> [!CAUTION]
+> **FIX NEEDED — Parallel claims can double-spend the wallet budget due to check-then-spend race.**
+>
+> `walletContext` is a single shared object (`orchestrator.ts:2658`) passed to ALL concurrent claims via the pool (`orchestrator.ts:2967`). The `backendSpentLamports` field is a plain mutable number on this shared object. In `swap_tokens` (`swapTokens.ts:112-161`), the budget flow is:
+>
+> ```
+> 1. READ   backendSpentLamports              (line 113)
+> 2. CHECK  backendSpentLamports + amount > budget?  (line 113)
+> 3. AWAIT  executeJupiterSwap()              (line 139 — yields to event loop)
+> 4. WRITE  backendSpentLamports += amount     (line 161)
+> ```
+>
+> The `await` at step 3 yields control. Between the budget check (step 2) and the spend update (step 4), another concurrent claim's `swap_tokens` call can execute its own check against the same stale `backendSpentLamports` value. Both pass the check, both execute the swap, and the total spend exceeds the budget by up to 2x the swap amount.
+>
+> **Example:** Budget = 0.1 SOL, `backendSpentLamports = 0`. Claim A checks: `0 + 0.09 SOL ≤ 0.1 SOL` ✅ → starts Jupiter swap. While Claim A's swap is in flight (~2-5s), Claim B checks: `0 + 0.09 SOL ≤ 0.1 SOL` ✅ (still reading 0 because A hasn't written yet) → starts its own swap. Both succeed. Total spent: 0.18 SOL on a 0.1 SOL budget.
+>
+> **Fix — optimistic reservation (no mutex needed):**
+>
+> Move the `backendSpentLamports` increment BEFORE the `await executeJupiterSwap()` call — reserve the budget optimistically, then release on failure:
+>
+> ```
+> 1. READ+CHECK  backendSpentLamports + amount > budget?
+> 2. RESERVE     backendSpentLamports += amount          (synchronous — no yield between check and write)
+> 3. AWAIT       executeJupiterSwap()
+> 4. ON FAILURE  backendSpentLamports -= amount          (release reservation)
+> ```
+>
+> Because steps 1-2 are synchronous (no `await` between them), the JavaScript event loop cannot interleave another claim's budget check between the read and the write. The second claim reads the already-reserved value and correctly fails the budget check. On swap failure, the reservation is released so the budget isn't permanently consumed.
+>
+> This is simpler than a mutex and leverages Node.js's single-threaded execution guarantee: synchronous code between two `await` points is atomic. The key insight is that the race condition only exists because the current code puts an `await` between the check and the write.
 
 **Key rules:**
 - A claim can have **multiple lanes**. "Click the swap button to exchange tokens" gets both UI and wallet-transact.
@@ -169,6 +202,8 @@ A minimum quality bar that must be met before the Judge AI can make a decision. 
 >    })()`;
 >    ```
 >    This bypasses Playwright's locator system entirely — the browser clicks the DOM element directly regardless of its tag or ARIA role.
+>
+>    **Edge case — wallet option priority:** The snippet clicks the first matching element. If the modal lists Solflare above Phantom, we'd click Solflare → try to connect a real extension (not our mock) → fail. The regex should prioritize Phantom specifically: first pass matches `/phantom|detected/i`, second pass falls back to the broader `/browser\s*wallet|injected|solflare/i`. This ensures we always click our mock's wallet option first.
 >
 > 3. **Don't fall back to direct `window.solana.connect()` when the adapter modal is open** — if `FIND_WALLET_OPTION_JS` found wallet options, the adapter modal is showing. Use the JS click approach (fix #2) instead of the direct provider connect. Let the adapter handle the connection through its own flow: adapter detects Phantom → calls our mock's `connect()` internally → adapter updates React state → site UI reflects connected. Only use the direct JS connect as a last resort when no adapter modal is detected at all.
 
@@ -292,6 +327,8 @@ When the Investigator uses tools, the system automatically records what happened
 > 4. `platform` and `reason` stored in claim evidence/detail for the user
 >
 > **Investigator prompt guidance:** When the site is a marketing/landing page and the claimed feature is an in-game command, bot command, or app-only feature, the investigator should first check if indirect web evidence exists (third-party APIs like mcsrvstat.us for game servers, public dashboards, status pages). If indirect verification IS possible, use it (like C3 did). `declare_untestable` is the fallback when no indirect path exists.
+>
+> **Edge case — premature exit guard:** The tool immediately ends investigation. Without a guard, the LLM could call it on step 1 to skip difficult claims. Some claims are partially web-testable — "Discord bot that posts portfolio updates" has a web-visible portfolio the investigator should test first. **Require at least 2 investigation steps (or 1 evidence artifact) before allowing `declare_untestable`.** If called too early, return an error: "Investigate further before declaring untestable — check for indirect web evidence first." This forces the investigator to attempt at least some web-based verification before giving up.
 
 ### Deduplication
 
@@ -344,6 +381,8 @@ OVERRIDES (deterministic corrections to the verdict)
 > **Observed in prod:** Investigator typed a question in an AI chat, saw "..." typing indicator and disabled textbox (proof the AI was processing), but couldn't wait for the response. Spammed `snapshot_interactive` 3 times, same hash each time, no-progress killed it.
 >
 > **Fix:** Add a `wait` tool — pauses for a specified duration (param: `ms`, capped at e.g. 10 seconds), then returns. No snapshot taken during the wait. The next step's automatic snapshot captures the final rendered state. The no-progress detector should exempt steps where the investigator explicitly waited (the wait itself is intentional progress). Tool definition: `wait({ ms: number })` — "Pause for a specified duration to let async content finish rendering (streaming responses, delayed API results, animations). Use after triggering an action that produces delayed output. Max 10 seconds."
+>
+> **Edge case — abuse guard:** Without a limit, the LLM could call `wait(10000)` repeatedly while the no-progress detector is exempted, burning the entire 120s claim budget on waiting. Cap total wait time per claim at 20-30 seconds. After the cap is hit, further `wait` calls return immediately with a message ("Wait budget exhausted — proceed with investigation"). The per-call cap (10s) limits individual waits; the per-claim cap limits cumulative waiting.
 
 **The Evidence Gate** checks if enough work was done for the claim's lane(s). When the gate is not met, the system proceeds directly to verdict handling (strong positive lock, negative fast paths, or untestable finalization).
 
@@ -392,7 +431,17 @@ These fire during investigation, before the Judge ever sees the evidence. Each o
 > **FIX NEEDED — Navigation timeout not treated as unreachable.**
 > A `page.goto` timeout (e.g. `Timeout 15000ms exceeded`) is NOT matched by `isHardUnreachableSiteError()` — that function only checks for DNS, connection-refused, and address-unreachable patterns. When a site hangs and times out on initial navigation, the error falls through to the generic handler which assigns **inconclusive** (confidence 0.15) instead of **site_not_functioning**. A site that can't load within 15 seconds on initial navigation is effectively down.
 >
-> **Fix:** Add a `/timeout.*exceeded/` pattern to `isHardUnreachableSiteError()`. This would route timeouts through the same retry-then-verdict path as DNS failures. See `orchestrator.ts:247-255`.
+> **Fix:** Wrap the initial `page.goto` (orchestrator.ts:792) in its own try/catch that detects timeout errors and routes them into the same retry-then-verdict path as DNS failures. Do NOT add `/timeout.*exceeded/` to the shared `isHardUnreachableSiteError()` function — that function is called at 5+ sites throughout the codebase (lines 268, 288, 1863, 3010, 3158), and adding timeout patterns globally would misclassify mid-investigation timeouts as "site not functioning."
+>
+> **Implementation approach — local try/catch, not global pattern:**
+>
+> 1. **Wrap the initial `page.goto` at line 792 in a dedicated try/catch** that matches `/timeout.*exceeded/i` on the error message. When matched, call `confirmPersistentUnreachable()` with the same retry logic as DNS failures. If the retry also times out → `site_not_functioning` (0.85). If the retry succeeds → continue investigation (the site was just slow on first load).
+>
+> 2. **Update `confirmPersistentUnreachable()` to accept an optional `treatTimeoutAsHard` flag.** Currently the retry at line 288 checks `isHardUnreachableSiteError(retryError)` — which wouldn't match a timeout on the retry either. When the flag is set, the retry path should also accept timeout errors as "persistent unreachable" confirmation. This keeps the shared utility unchanged while allowing the initial-navigation caller to opt in to timeout handling.
+>
+> 3. **Leave all other call sites untouched.** Mid-investigation timeouts from `goto_url` are already caught internally (`gotoUrl.ts:26-28`) and returned as tool result text — they never reach `isHardUnreachableSiteError`. Pool-level and top-level error handlers (lines 3010, 3158) continue using the original function, so mid-investigation Playwright timeouts that somehow bubble up are still classified as `inconclusive` (correct — the site loaded initially, something broke mid-investigation).
+>
+> **Why not modify `isHardUnreachableSiteError` globally:** The function is the system's answer to "is this site fundamentally unreachable?" A site that loaded fine for 3 claims and then timed out on a subpage during claim 4 is NOT fundamentally unreachable — it's having a transient issue. Only the initial navigation timeout carries the semantic weight of "this site can't load at all."
 
 | **Wallet funding failed** | Couldn't fund the test wallet and all remaining claims need a wallet | Wallet-only claims → **inconclusive** | Can't test wallet features without money. |
 | **Stuck-loading short-circuit** | SPA framework detected (React, Vue, etc.) but page never rendered interactive content — a loading spinner/skeleton persists after a 4-second recheck | Claim → **broken** (reason: `SITE_LOAD_STALLED`) | The site's code exists but the app never hydrated. No point running the Investigator on a loading spinner. |
@@ -427,10 +476,24 @@ These fire inside the Judge function itself, right after the LLM returns a verdi
 | Override | When it fires | What happens | Why |
 |----------|--------------|-------------|-----|
 | **Verified + no execution attempt** | Judge says "verified" but the Investigator never attempted to execute the feature (no click, no form submit, no API call) | Overridden to **larp** | You can't verify something you didn't try. The AI hallucinated success. |
+
+> [!CAUTION]
+> **FIX NEEDED — "Verified + no execution attempt" should override to `untestable`, not `larp`.**
+>
+> No execution attempt means we have no evidence either way — the investigator never tried the feature. This could happen because it ran out of steps, spent budget fighting wallet connection, got stuck on auth, or simply didn't reach the feature. None of these prove the feature is fake.
+>
+> `larp` means "we have evidence this is fraudulent." No execution attempt means zero evidence — that's `untestable` ("couldn't verify because no execution was attempted"), not a fraud signal. The stale UI case (truly dead page with nothing to click) is already caught by its own separate override → `larp`, so genuine dead pages are still handled correctly.
+>
+> **Fix:** In the post-Judge verdict correction logic, change the "Verified + no execution attempt" override from `larp` to `untestable`. Keep the stale UI override as `larp` (a page with zero inputs and zero API calls genuinely can't have working features).
 | **Verified + auth blocked (with attempt)** | Judge says "verified" but the site required login/wallet, we tried to interact but couldn't get past the auth wall | Overridden to **untestable** | We tried but got locked out. The feature might exist behind auth, but we can't confirm it. |
 | **Verified + auth blocked (no attempt)** | Judge says "verified" but the site required login/wallet and we didn't even attempt to interact | Overridden to **larp** | We were locked out and didn't even try. The Judge saw nothing real. |
 | **Verified + expected output not captured (with attempt)** | The claim expects observable output ("copy URL," "generate report") and execution was attempted, but no real output was observed | Overridden to **broken** | We tried the feature but the output step didn't work. Feature exists but is broken. |
 | **Verified + expected output not captured (no attempt)** | Same as above but execution was never even attempted | Overridden to **larp** | Didn't try and didn't see output. The AI hallucinated. |
+
+> [!CAUTION]
+> **FIX NEEDED — "Verified + expected output not captured (no attempt)" should also be `untestable`, not `larp`.**
+>
+> Same reasoning as the "Verified + no execution attempt" fix above. "No attempt + no output" doesn't mean fake — it means we never tried. The missing output is expected because we never executed the feature. The stale UI override already catches dead pages. Change this override from `larp` to `untestable`.
 | **Verified + stale UI** | The page had zero inputs AND zero API calls, yet the Judge says verified | Overridden to **larp** | A dead page can't have working features. |
 
 ### Category 4: Post-Judge Data-Dependency Downgrade

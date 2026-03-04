@@ -846,6 +846,9 @@ export async function runInvestigatorLoop(
   let lastEvidenceCount = evidence.length;
   let lastUrl = page.url();
   let stepsUsed = 0;
+  // Cumulative wait time (ms) for the `wait` tool's per-claim budget cap.
+  // Tracked here because executeTool is stateless per call.
+  let cumulativeWaitMs = 0;
   const stats = {
     httpRequestAttempts: 0,
     uiExecutionAttempts: 0,
@@ -1407,6 +1410,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     const evidenceBeforeTools = evidence.length;
     let drainAborted = false; // Set when a drain is detected during tool execution
     let stopRequested = false; // Set when the agent calls stop_investigation
+    let waitUsedThisStep = false; // Set when the agent calls the wait tool (exempt from no-progress)
 
     for (const toolUse of toolUses) {
       vlog.human(`Planned tool: ${toolUse.name}`);
@@ -1436,8 +1440,17 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         vlog,
         monitors,
         walletContext, // Thread wallet context for connect_wallet / get_wallet_balance
+        cumulativeWaitMs, // Per-claim cumulative wait budget for the wait tool
       );
       vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
+
+      // Update cumulative wait tracker if the wait tool was used.
+      // The wait tool attaches _waitedMs to the result so we can track it here.
+      const waitedMs = (result as { _waitedMs?: number })._waitedMs;
+      if (waitedMs) {
+        cumulativeWaitMs += waitedMs;
+        waitUsedThisStep = true; // Exempt this step from no-progress detection
+      }
       toolSpan?.end({ output: { text: result.text, guidanceRequested: result.guidanceRequested } });
 
       toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
@@ -1624,6 +1637,11 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         bonusGranted = Math.min(bonusGranted + BONUS_BATCH, MAX_BONUS);
         vlog.log(`Progress detected — bonus steps granted (total budget now: ${maxSteps + bonusGranted})`);
       }
+    } else if (waitUsedThisStep) {
+      // The wait tool was used this step — the investigator intentionally paused to let
+      // async content render. This is not "no progress" — it's a deliberate delay.
+      // Don't increment noProgressCount so the agent isn't killed for waiting.
+      vlog.log(`Wait used this step — exempting from no-progress detection`);
     } else {
       noProgressCount++;
       if (noProgressCount >= NO_PROGRESS_LIMIT) {
