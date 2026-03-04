@@ -37,6 +37,9 @@ qualty/
         ├── controllers/
         ├── validators/
         ├── services/
+        │   ├── llm/           # Provider-agnostic LLM service (abstract + Anthropic impl)
+        │   ├── twitter-agent/ # NestJS module: SocialData + LLM claim extraction
+        │   └── browser-agent/ # Browser verification (Playwright + Claude)
         ├── infrastructure/
         │   ├── http/          # HTTP metrics interceptor + route normalization
         │   ├── metrics/       # Prometheus registry + MetricsRecorder singleton
@@ -142,7 +145,8 @@ The browser agent stores learnings (cross-claim knowledge) in AWS DynamoDB. Both
 - `LANGFUSE_ENVIRONMENT` (default: `NODE_ENV` or `development`)
 
 **Twitter agent:**
-- `VERIFY_CLAIM_EXTRACTION_TEMPERATURE` (default: `0`) — LLM temperature for claim extraction, clamped to [0, 1]
+- `CLAIM_EXTRACTION_MODEL` (default: `claude-sonnet-4-5-20250929`) — Anthropic model ID for claim extraction
+- `CLAIM_EXTRACTION_TEMPERATURE` (default: `0`) — LLM temperature for claim extraction, clamped to [0, 1]
 
 **Docker (VPS only):**
 - `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Set once: `echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env`
@@ -182,7 +186,7 @@ The frontend `sseRequest<T>()` helper (in `api/sse.ts`) parses these events, for
 
 **Backend (`backend/src/`):**
 
-NestJS with dependency injection. All services are registered as providers in `app.module.ts`. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
+NestJS with dependency injection. Feature packages are organized as NestJS modules (`LlmModule`, `TwitterAgentModule`, `QueueModule`, `PersistenceModule`) that encapsulate their providers and exports. Standalone services are registered directly in `app.module.ts`. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
 
 - `main.ts` — Nest bootstrap, CORS config, global prefix (`api/v1`), global pipes and filters.
 - `app.module.ts` — Nest wiring for controllers and providers.
@@ -201,7 +205,8 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `services/report-image.service.ts` — Server-side PNG report card generator. Builds an SVG from token + verification data, fetches token images server-side (with IPFS gateway fallbacks), and renders to PNG via `@resvg/resvg-js`. Bundled TTF fonts in `assets/fonts/` are loaded by resvg for text rendering.
 - `services/queue-time-estimator.service.ts` — Estimates wait times for queued and active jobs.
 - `services/langfuse-lifecycle.service.ts` — Langfuse observability initialization and graceful shutdown.
-- `services/twitter-agent/` — Twitter agent package (SocialData + Claude claim extraction). Entry: `twitter-agent.service.ts`. Uses Zod validation (`SocialDataRawTwitterProfileSchema`) on SocialData API responses.
+- `services/llm/` — Provider-agnostic LLM service layer. `types.ts` defines the abstract `LlmService` class (doubles as a NestJS DI token), `TokenUsage`, `LlmStructuredCallOptions`, and `LlmStructuredResult` interfaces. `llm.module.ts` maps `LlmService` → `AnthropicLlmService` (swap `useClass` to switch providers). `anthropic/anthropic-llm.service.ts` implements structured output via `messages.parse()` + `zodOutputFormat()`, with SDK-level retry and timeout. `anthropic/pricing.ts` has a model pricing registry (`MODEL_PRICING`) and `computeCost()` for USD cost computation from raw API usage (handles cache write/read tokens). Barrel export via `index.ts`.
+- `services/twitter-agent/` — NestJS module (`TwitterAgentModule`) for the claim extraction pipeline. Imports `LlmModule` for the LLM dependency. `twitter-agent.service.ts` orchestrates: extract handle → `SocialDataService.fetchProfile()` → `SocialDataService.fetchAllTweets()` → `LlmService.callStructured()` with `ClaimExtractionResponseSchema`. `social-data.service.ts` is an injectable service wrapping the SocialData.tools API using axios + axios-retry (replaces raw fetch + custom retry). `claim-extraction.prompt.ts` exports the system prompt and `buildUserMessage()` (prompt-only, no LLM call logic). `utils.ts` has pure helpers: `extractHandle()` and `deduplicateTweets()` (returns `{ texts, droppedDuplicates }`). `types.ts` defines SocialData response types and the `ClaimExtractionResponseSchema` Zod schema. Barrel export via `index.ts`.
 - `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, wallet integration, and learning persistence. Logger (`logger.ts`) provides `VLog` interface with `log()`, `section()`, `logStructured()` methods — `VerifyLogger` for run-level logging, `ClaimLogger` for per-claim `[CN]`-prefixed logging. When running inside a queue job, `VerifyLogger` receives a `jobId` and prefixes all lines with `[job:<id>]` for log correlation across concurrent jobs.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
 - `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium.
@@ -221,7 +226,7 @@ NestJS with dependency injection. All services are registered as providers in `a
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper for automatic error handling.
 - `utils/global-exception.filter.ts` — Global exception filter for non-SSE routes.
 - `utils/api-validation.pipe.ts` — Global DTO validation + error formatting.
-- `utils/twitter.ts` — Shared twitter URL and handle helpers.
+- `utils/twitter.ts` — Shared twitter handle display helper (`toDisplayHandle`).
 - `utils/load-env.ts` — Dotenv loading (imported as side-effect by `config.ts`).
 - `utils/langfuse.ts` — Langfuse client singleton and helper functions.
 
@@ -339,9 +344,15 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 - `TokenMetadataService` is for external API fetching only (DexScreener, pump.fun). `TokenService` handles DB persistence.
 - Services should not skip layers (e.g. don't call repositories directly from the pipeline service).
 
+**NestJS module pattern:**
+- Feature packages that have internal dependencies (e.g. twitter-agent depends on LLM) are organized as NestJS modules, not loose providers. Each module encapsulates its providers and explicitly exports what consumers need.
+- The `LlmService` abstract class doubles as a NestJS DI token — consumers inject `LlmService`, the module maps it to the concrete provider (`AnthropicLlmService`). Swapping providers is a one-line `useClass` change in `LlmModule`.
+- Modules import other modules (e.g. `TwitterAgentModule` imports `LlmModule`), not individual services. This keeps the dependency graph clean.
+- External API services (e.g. `SocialDataService`) use axios + axios-retry for automatic retry with exponential backoff, instead of custom retry wrappers.
+
 **Testing conventions:**
 - **Backend:** Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`. Global setup in `backend/tests/setup.ts` silences NestJS Logger and dotenv notices.
-- **Coverage:** V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level, so TypeORM decorator arrow callbacks don't show up as uncovered lines. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, twitter-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (modules, controllers, validators), config, types.
+- **Coverage:** V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level, so TypeORM decorator arrow callbacks don't show up as uncovered lines. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (modules, controllers, validators), config, types.
 - **No dead branches:** Don't write defensive fallbacks that can never trigger (e.g. `?? defaultValue` when the left side is always defined, `Promise.allSettled` when the promises never reject). Dead code creates false confidence and noise in coverage reports.
 - Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for data objects (`mockToken`, `mockVerificationEntity`, etc.) and service stubs (`createMockTokenService`, `createMockVerificationService`, etc.).
 - For services with DI, construct with mocks directly (`new Service(mockRepo as any)`) — no NestJS testing module needed. NestJS parameter decorators (`@InjectRepository`, `@InjectQueue`) are just metadata and don't affect constructor behavior. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
@@ -355,7 +366,7 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 
 - DexScreener API: `https://api.dexscreener.com/tokens/v1/{chain}/{address}` — returns array of pairs, we pick highest liquidity
 - SocialData API: `https://api.socialdata.tools/twitter/user/{handle}` for profile, `/twitter/user/{id}/tweets` for tweets
-- LLM: Claude Sonnet (`claude-sonnet-4-5-20250929`) with structured JSON prompt, strips markdown fences before parsing
+- LLM: Provider-agnostic `LlmService` with Anthropic implementation. Uses `messages.parse()` + `zodOutputFormat()` for structured output (Zod schema validation built into the API call). Default model: `claude-sonnet-4-5-20250929` (configurable via `CLAIM_EXTRACTION_MODEL`). Cost computed from `MODEL_PRICING` registry in `services/llm/anthropic/pricing.ts`.
 - Solana-only — every address is treated as a Solana token (no chain detection)
 - Domain blocklists in `utils/domain.ts` are core business logic — social domains, aggregator domains, free builder suffixes, and developer platform suffixes
 - TypeScript strict mode enabled in both packages; backend targets ES2022 (CommonJS), frontend targets ES2020 (ESNext/bundler)

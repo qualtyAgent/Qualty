@@ -174,8 +174,8 @@ export const CONFIG: Config = {
     fallbackMaxPages: 15,
     fetchTimeoutMs: 10_000,
     llmTimeoutMs: 30_000,
-    claimExtractionModel: process.env.VERIFY_CLAIM_EXTRACTION_MODEL ?? 'claude-sonnet-4-5-20250929',
-    claimExtractionTemperature: readBoundedFloatEnv('VERIFY_CLAIM_EXTRACTION_TEMPERATURE', 0),
+    claimExtractionModel: process.env.CLAIM_EXTRACTION_MODEL ?? 'claude-sonnet-4-5-20250929',
+    claimExtractionTemperature: readBoundedFloatEnv('CLAIM_EXTRACTION_TEMPERATURE', 0),
   },
 
   langfuse: {
