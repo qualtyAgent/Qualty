@@ -1,0 +1,104 @@
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
+import { Logger } from '@nestjs/common';
+import { Job } from 'bullmq';
+
+import { CONFIG } from '../config';
+import { MetricsRecorder } from '../infrastructure/metrics/metrics';
+import { VERIFICATION_QUEUE, VerificationJobData, VerificationJobProgress } from '../queue/queue.types';
+import { formatDurationMs } from '../utils/format';
+import { VerificationService } from './verification.service';
+
+/**
+ * BullMQ worker that processes browser verification jobs.
+ *
+ * Runs in the same NestJS process (not a separate worker). Picks up jobs
+ * from the `verification` queue, calls the browser agent via
+ * {@link VerificationService.verify}, and persists results on completion.
+ *
+ * Progress is reported via `job.updateProgress()` so the frontend can
+ * poll for per-claim completion status.
+ */
+@Processor(VERIFICATION_QUEUE, {
+  concurrency: CONFIG.queue.workerConcurrency,
+})
+export class VerificationProcessor extends WorkerHost {
+  private readonly logger = new Logger(VerificationProcessor.name);
+
+  constructor(private readonly verificationService: VerificationService) {
+    super();
+  }
+
+  /**
+   * Main job handler — called by BullMQ when a job is picked up.
+   * Runs the browser agent against the token's website and saves results.
+   */
+  async process(job: Job<VerificationJobData>): Promise<void> {
+    const { verificationId, tokenAddress, websiteUrl, claims } = job.data;
+    this.logger.log(`Processing job ${job.id} for ${tokenAddress} (${claims.length} claims)`);
+
+    // Progress callback — the browser agent calls this each time a claim
+    // finishes (success or failure). We forward it to BullMQ's updateProgress
+    // so the frontend can poll for "2/5 claims verified".
+    const onProgress = (completed: number, total: number): void => {
+      void job.updateProgress({ completedClaims: completed, totalClaims: total } satisfies VerificationJobProgress);
+    };
+
+    const result = await this.verificationService.verify(websiteUrl, claims, tokenAddress, onProgress, job.id);
+
+    // Persist browser agent results (metadata + per-claim verdicts)
+    await this.verificationService.saveResults(verificationId, tokenAddress, result);
+
+    // Final progress update marking all claims as done
+    await job.updateProgress({
+      completedClaims: claims.length,
+      totalClaims: claims.length,
+    } satisfies VerificationJobProgress);
+
+    this.logger.log(
+      `Completed job ${job.id} for ${tokenAddress}: ` +
+        `${result.verdicts.length} verdicts in ${formatDurationMs(result.metadata.totalTimeMs)}`,
+    );
+  }
+
+  @OnWorkerEvent('failed')
+  onFailed(job: Job<VerificationJobData>, error: Error): void {
+    const progress = job.progress as VerificationJobProgress | undefined;
+    const isFinalAttempt = job.attemptsMade >= (job.opts.attempts ?? 1);
+
+    // Track every failure in Prometheus (final=true means all retries exhausted)
+    MetricsRecorder.getInstance().incJobFailure(isFinalAttempt);
+
+    // On final failure, mark the verification row in Postgres so the pipeline
+    // knows this run is dead and creates a fresh one on the next scan.
+    if (isFinalAttempt) {
+      this.verificationService.markFailed(job.data.verificationId).catch((markErr) => {
+        this.logger.error(`Failed to mark verification ${job.data.verificationId} as failed: ${markErr.message}`);
+      });
+    }
+
+    // Log everything BullMQ knows about the failure in one structured block
+    // so a single grep for the job ID or token address gives the full picture.
+    this.logger.error(
+      `Job ${job.id} failed for ${job.data.tokenAddress}: ${error.message}\n` +
+        JSON.stringify(
+          {
+            jobId: job.id,
+            tokenAddress: job.data.tokenAddress,
+            verificationId: job.data.verificationId,
+            websiteUrl: job.data.websiteUrl,
+            claimCount: job.data.claims.length,
+            attempt: `${job.attemptsMade}/${job.opts.attempts ?? '?'}`,
+            isFinalAttempt,
+            progressAtFailure: progress ? `${progress.completedClaims}/${progress.totalClaims} claims` : 'none',
+            createdAt: new Date(job.timestamp).toISOString(),
+            processedAt: job.processedOn ? new Date(job.processedOn).toISOString() : null,
+            failedAt: job.finishedOn ? new Date(job.finishedOn).toISOString() : null,
+            error: error.message,
+          },
+          null,
+          2,
+        ),
+      error.stack,
+    );
+  }
+}

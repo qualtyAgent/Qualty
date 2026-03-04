@@ -42,9 +42,12 @@ const config: Config = {
     '!src/infrastructure/persistence/persistence.module.ts',
     // --- External service lifecycle (DynamoDB, Valkey, Langfuse, browser) ---
     '!src/infrastructure/dynamodb/**',
-    '!src/infrastructure/queue/valkey.service.ts',
-    '!src/infrastructure/queue/verification.processor.ts',
-    '!src/infrastructure/queue/queue.module.ts',
+    '!src/infrastructure/valkey/**',
+    // Queue module wiring + controller (decorators only)
+    '!src/queue/queue.module.ts',
+    '!src/queue/queue.controller.ts',
+    // Queue types (interfaces only)
+    '!src/queue/queue.types.ts',
     // --- Metrics infrastructure (prom-client wiring, tested indirectly via normalizer tests) ---
     '!src/infrastructure/metrics/**',
     '!src/infrastructure/http/http-metrics.interceptor.ts',
@@ -52,15 +55,30 @@ const config: Config = {
     '!src/services/browser-agent/**',
     '!src/services/browser/**',
     // twitter-agent prompt file (static string, no logic to test)
-    '!src/services/twitter-agent/claim-extraction.prompt.ts',
+    '!src/twitter-agent/claim-extraction.prompt.ts',
     // NestJS module wiring (decorators only, no logic)
-    '!src/services/twitter-agent/twitter-agent.module.ts',
-    '!src/services/llm/llm.module.ts',
+    '!src/twitter-agent/twitter-agent.module.ts',
+    '!src/llm/llm.module.ts',
     '!src/learning/learning.module.ts',
     // Barrel re-exports (no logic)
-    '!src/services/twitter-agent/index.ts',
-    '!src/services/llm/index.ts',
+    '!src/twitter-agent/index.ts',
+    '!src/llm/index.ts',
     '!src/learning/index.ts',
+    '!src/token/index.ts',
+    '!src/claim/index.ts',
+    '!src/verification/index.ts',
+    // NestJS module wiring
+    '!src/token/token.module.ts',
+    '!src/claim/claim.module.ts',
+    '!src/verification/verification.module.ts',
+    '!src/verification-pipeline/index.ts',
+    // BullMQ processor (infrastructure glue, tested via integration)
+    '!src/verification/verification.processor.ts',
+    // NestJS module wiring + controller (decorators only)
+    '!src/verification-pipeline/verification-pipeline.module.ts',
+    '!src/verification-pipeline/verification.controller.ts',
+    // DTO (decorators only)
+    '!src/verification-pipeline/verification-pipeline.dto.ts',
     // --- Other infra ---
     '!src/utils/load-env.ts',
     '!src/utils/langfuse.ts',

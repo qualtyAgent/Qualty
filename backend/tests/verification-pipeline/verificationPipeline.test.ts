@@ -1,10 +1,10 @@
-import { ValkeyService } from '../../src/infrastructure/queue/valkey.service';
-import { ClaimService } from '../../src/services/claim.service';
-import { QueueService } from '../../src/services/queue.service';
-import { TokenMetadataService } from '../../src/services/token-metadata.service';
-import { TokenService } from '../../src/services/token.service';
-import { VerificationPipelineService } from '../../src/services/verification-pipeline.service';
-import { VerificationService } from '../../src/services/verification.service';
+import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
+import { ClaimService } from '../../src/claim/claim.service';
+import { QueueService } from '../../src/queue/queue.service';
+import { TokenMetadataService } from '../../src/token/token-metadata.service';
+import { TokenService } from '../../src/token/token.service';
+import { VerificationPipelineService } from '../../src/verification-pipeline/verification-pipeline.service';
+import { VerificationService } from '../../src/verification/verification.service';
 import { SseContext } from '../../src/utils/sse-context';
 import {
   createMockClaimService,

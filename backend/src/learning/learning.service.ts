@@ -6,7 +6,7 @@
  * boosting/decay, and pruning of low-quality learnings.
  */
 
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as crypto from 'crypto';
 
 import { CONFIG } from '../config';
@@ -35,6 +35,8 @@ const FAILURE_DECAY = 0.3;
  */
 @Injectable()
 export class LearningService implements OnModuleInit {
+  private readonly logger = new Logger(LearningService.name);
+
   constructor(
     @InjectDynamoTable(CONFIG.aws.dynamoLearningsTable)
     private readonly table: DynamoDBTable,
@@ -46,7 +48,7 @@ export class LearningService implements OnModuleInit {
    */
   async onModuleInit(): Promise<void> {
     await this.table.scan(1);
-    console.log('[LearningService] DynamoDB table verified');
+    this.logger.log('DynamoDB table verified');
   }
 
   /**

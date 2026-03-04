@@ -4,11 +4,11 @@ import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { DataSourceOptions } from 'typeorm';
 import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
 
+import { ClaimEntity } from '../../claim/claim.entity';
+import { ClaimVerdictEntity } from '../../claim/claim-verdict.entity';
 import { CONFIG } from '../../config';
-import { ClaimEntity } from './entities/claim.entity';
-import { ClaimVerdictEntity } from './entities/claim-verdict.entity';
-import { TokenEntity } from './entities/token.entity';
-import { VerificationEntity } from './entities/verification.entity';
+import { TokenEntity } from '../../token/token.entity';
+import { VerificationEntity } from '../../verification/verification.entity';
 
 interface TypeOrmOptionOverrides {
   migrationsRun?: boolean;

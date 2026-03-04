@@ -8,7 +8,7 @@
 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
 import { CONFIG } from '../../config';
 
@@ -22,6 +22,7 @@ import { CONFIG } from '../../config';
  */
 @Injectable()
 export class DynamoDBClientService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(DynamoDBClientService.name);
   private client!: DynamoDBClient;
   private docClient!: DynamoDBDocumentClient;
 
@@ -47,7 +48,7 @@ export class DynamoDBClientService implements OnModuleInit, OnModuleDestroy {
       marshallOptions: { removeUndefinedValues: true },
     });
 
-    console.log('[DynamoDB] Client initialized');
+    this.logger.log('Client initialized');
   }
 
   /** Destroys the DynamoDB client on application shutdown. */
