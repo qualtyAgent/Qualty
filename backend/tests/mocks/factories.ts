@@ -4,9 +4,9 @@ import { TokenEntity } from '../../src/infrastructure/persistence/entities/token
 import { VerificationEntity } from '../../src/infrastructure/persistence/entities/verification.entity';
 import { ClaimRepository } from '../../src/infrastructure/persistence/repositories/claim.repository';
 import { ClaimVerdictRepository } from '../../src/infrastructure/persistence/repositories/claim-verdict.repository';
-import { LearningRepository } from '../../src/infrastructure/persistence/repositories/learning.repository';
 import { TokenRepository } from '../../src/infrastructure/persistence/repositories/token.repository';
 import { VerificationRepository } from '../../src/infrastructure/persistence/repositories/verification.repository';
+import { LearningService } from '../../src/learning';
 import { ClaimService } from '../../src/services/claim.service';
 import { QueueTimeEstimatorService } from '../../src/services/queue-time-estimator.service';
 import { QueueService } from '../../src/services/queue.service';
@@ -258,11 +258,11 @@ export const createMockClaimVerdictRepository = () =>
     saveVerdicts: jest.fn(),
   }) as unknown as jest.Mocked<ClaimVerdictRepository>;
 
-/** Stub for LearningRepository — all methods are jest.fn() with no default. */
-export const createMockLearningRepository = () =>
+/** Stub for LearningService — all methods are jest.fn() with no default. */
+export const createMockLearningService = () =>
   ({
-    getAll: jest.fn().mockResolvedValue([]),
-  }) as unknown as jest.Mocked<LearningRepository>;
+    findAll: jest.fn().mockResolvedValue([]),
+  }) as unknown as jest.Mocked<LearningService>;
 
 /** Stub for QueueTimeEstimatorService — all methods return 0 by default. */
 export const createMockQueueTimeEstimatorService = () =>

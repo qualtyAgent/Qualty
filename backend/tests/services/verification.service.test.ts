@@ -1,7 +1,7 @@
 import { VerificationService } from '../../src/services/verification.service';
 import {
   createMockClaimService,
-  createMockLearningRepository,
+  createMockLearningService,
   createMockVerificationRepository,
   mockVerificationEntity,
   mockVerificationResult,
@@ -19,11 +19,11 @@ describe('VerificationService', () => {
   const createService = () => {
     const verificationRepository = createMockVerificationRepository();
     const claimService = createMockClaimService();
-    const learningsRepo = createMockLearningRepository();
+    const learningService = createMockLearningService();
 
-    const service = new VerificationService(verificationRepository, claimService, learningsRepo);
+    const service = new VerificationService(verificationRepository, claimService, learningService);
 
-    return { service, verificationRepository, claimService, learningsRepo };
+    return { service, verificationRepository, claimService, learningService };
   };
 
   // Suppress logger output during tests
@@ -150,7 +150,7 @@ describe('VerificationService', () => {
 
   describe('verify()', () => {
     test('delegates to browser-agent verifyClaims orchestrator', async () => {
-      const { service, learningsRepo } = createService();
+      const { service, learningService } = createService();
       const claims = [{ claim: 'Test claim', passCondition: 'Pass if it works' }];
 
       const result = await service.verify('https://example.com', claims, 'addr123');
@@ -163,7 +163,7 @@ describe('VerificationService', () => {
       expect(verifyClaims).toHaveBeenCalledWith(
         claims,
         'https://example.com',
-        learningsRepo,
+        learningService,
         'addr123',
         undefined,
         undefined,

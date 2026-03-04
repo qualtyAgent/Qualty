@@ -1,16 +1,17 @@
-import { Injectable } from '@nestjs/common';
+/**
+ * @module Browser agent learning persistence and scoring.
+ *
+ * Manages learnings stored in DynamoDB — cross-claim knowledge that the
+ * browser agent accumulates over time. Handles capacity limits, score
+ * boosting/decay, and pruning of low-quality learnings.
+ */
+
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import * as crypto from 'crypto';
 
-import { Learning } from '../../../services/browser-agent/types';
-import { DynamoDBService } from '../dynamodb.service';
-
-/**
- * DynamoDB-backed learning storage for the browser agent.
- *
- * Both dev and prod access the same DynamoDB table using AWS credentials.
- * Items are stored with snake_case field names matching the Learning interface
- * directly — no camelCase↔snake_case mapping needed.
- */
+import { CONFIG } from '../config';
+import { DynamoDBTable, InjectDynamoTable } from '../infrastructure/dynamodb';
+import { Learning } from '../services/browser-agent/types';
 
 // Maximum number of learnings stored. When full, lowest-scored is replaced.
 const MAX_LEARNINGS = 50;
@@ -22,9 +23,31 @@ const MIN_SCORE = 0.2;
 const SUCCESS_BOOST = 0.2;
 const FAILURE_DECAY = 0.3;
 
+/**
+ * DynamoDB-backed learning storage for the browser agent.
+ *
+ * Both dev and prod access the same DynamoDB table using AWS credentials.
+ * Items are stored with snake_case field names matching the Learning interface
+ * directly — no camelCase↔snake_case mapping needed.
+ *
+ * Verifies table connectivity on startup — the app won't start if DynamoDB
+ * is unreachable.
+ */
 @Injectable()
-export class LearningRepository {
-  constructor(private readonly dynamo: DynamoDBService) {}
+export class LearningService implements OnModuleInit {
+  constructor(
+    @InjectDynamoTable(CONFIG.aws.dynamoLearningsTable)
+    private readonly table: DynamoDBTable,
+  ) {}
+
+  /**
+   * Verifies the DynamoDB table is reachable by scanning 1 item.
+   * If this fails, the error propagates and crashes the app on startup.
+   */
+  async onModuleInit(): Promise<void> {
+    await this.table.scan(1);
+    console.log('[LearningService] DynamoDB table verified');
+  }
 
   /**
    * Loads all learnings from DynamoDB, sorted by score descending.
@@ -32,7 +55,7 @@ export class LearningRepository {
    */
   async findAll(): Promise<Learning[]> {
     // Scan the entire table — with MAX_LEARNINGS=50 and ~1.3KB each, this is ~65KB.
-    const items = await this.dynamo.scan<Learning>();
+    const items = await this.table.scan<Learning>();
 
     // Sort by score descending (highest quality learnings first).
     items.sort((a, b) => b.score - a.score);
@@ -51,13 +74,13 @@ export class LearningRepository {
       // findAll() returns sorted by score DESC, so the last item is the lowest.
       const lowest = all[all.length - 1];
       if (lowest) {
-        await this.dynamo.delete(lowest.id);
+        await this.table.delete(lowest.id);
       }
     }
 
     // Insert the new learning with a fresh UUID.
     // Store fields matching the Learning interface directly (snake_case).
-    await this.dynamo.put({
+    await this.table.put({
       id: crypto.randomUUID(),
       created: new Date().toISOString(),
       score: learning.score,
@@ -78,7 +101,7 @@ export class LearningRepository {
    */
   async updateScore(id: string, success: boolean): Promise<void> {
     // Fetch the current item to read its score.
-    const item = await this.dynamo.get<Learning>(id);
+    const item = await this.table.get<Learning>(id);
     if (!item) return;
 
     // Calculate the new score.
@@ -86,7 +109,7 @@ export class LearningRepository {
 
     // Prune if score dropped too low.
     if (newScore < MIN_SCORE) {
-      await this.dynamo.delete(id);
+      await this.table.delete(id);
       return;
     }
 
@@ -96,7 +119,7 @@ export class LearningRepository {
       ? 'SET score = :newScore, times_used = times_used + :one, times_succeeded = times_succeeded + :one'
       : 'SET score = :newScore, times_used = times_used + :one';
 
-    await this.dynamo.update(id, updateExpr, {
+    await this.table.update(id, updateExpr, {
       ':newScore': newScore,
       ':one': 1,
     });

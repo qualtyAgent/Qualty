@@ -5,9 +5,11 @@ import { HealthController } from './controllers/health.controller';
 import { MetricsController } from './controllers/metrics.controller';
 import { QueueController } from './controllers/queue.controller';
 import { VerificationController } from './controllers/verification.controller';
+import { DynamoDBModule } from './infrastructure/dynamodb';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { VerificationProcessor } from './infrastructure/queue/verification.processor';
+import { LearningModule } from './learning';
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
 import { ClaimService } from './services/claim.service';
 import { LangfuseLifecycleService } from './services/langfuse-lifecycle.service';
@@ -23,9 +25,11 @@ import { VerificationPipelineService } from './services/verification-pipeline.se
 
 @Module({
   imports: [
+    DynamoDBModule.forRoot(),
     PersistenceModule,
     QueueModule,
     LlmModule,
+    LearningModule,
     TwitterAgentModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints
     // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).

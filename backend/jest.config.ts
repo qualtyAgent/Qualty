@@ -41,8 +41,7 @@ const config: Config = {
     '!src/infrastructure/persistence/typeorm.config.ts',
     '!src/infrastructure/persistence/persistence.module.ts',
     // --- External service lifecycle (DynamoDB, Valkey, Langfuse, browser) ---
-    '!src/infrastructure/persistence/dynamodb.service.ts',
-    '!src/infrastructure/persistence/repositories/learning.repository.ts',
+    '!src/infrastructure/dynamodb/**',
     '!src/infrastructure/queue/valkey.service.ts',
     '!src/infrastructure/queue/verification.processor.ts',
     '!src/infrastructure/queue/queue.module.ts',
@@ -57,9 +56,11 @@ const config: Config = {
     // NestJS module wiring (decorators only, no logic)
     '!src/services/twitter-agent/twitter-agent.module.ts',
     '!src/services/llm/llm.module.ts',
+    '!src/learning/learning.module.ts',
     // Barrel re-exports (no logic)
     '!src/services/twitter-agent/index.ts',
     '!src/services/llm/index.ts',
+    '!src/learning/index.ts',
     // --- Other infra ---
     '!src/utils/load-env.ts',
     '!src/utils/langfuse.ts',
