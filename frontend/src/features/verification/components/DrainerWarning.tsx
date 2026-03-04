@@ -53,8 +53,7 @@ export const DrainerWarning: React.FC<DrainerWarningProps> = ({ drainReport }) =
 
       {drainReport.tokensDrained && (
         <div
-          className="mb-2.5 rounded-md border border-red-500/20 bg-red-950/15 px-2.5 py-1.5 text-[10px]
-            text-red-300/80"
+          className="mb-2.5 rounded-md border border-red-500/20 bg-red-950/15 px-2.5 py-1.5 text-[10px] text-red-300/80"
         >
           SPL tokens were also drained from the investigation wallet.
         </div>

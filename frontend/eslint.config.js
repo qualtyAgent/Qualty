@@ -10,6 +10,7 @@ import { fixupConfigRules, fixupPluginRules } from "@eslint/compat";
 import typescriptEslintPlugin from "@typescript-eslint/eslint-plugin";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
+import simpleImportSort from "eslint-plugin-simple-import-sort";
 import globals from "globals";
 import tsParser from "@typescript-eslint/parser";
 import path from "node:path";
@@ -46,6 +47,7 @@ export default defineConfig([
       "@typescript-eslint": fixupPluginRules(typescriptEslintPlugin),
       "react-hooks": reactHooks,
       "react-refresh": reactRefresh,
+      "simple-import-sort": simpleImportSort,
     },
 
     // Only lint TypeScript and TSX files
@@ -71,6 +73,8 @@ export default defineConfig([
       "max-len": ["error", { code: 120 }],
       // Allow `any` — used in several places for API responses
       "@typescript-eslint/no-explicit-any": "off",
+      // Auto-sort import statements for consistent ordering
+      "simple-import-sort/imports": "error",
       // Run Prettier as an ESLint rule — lint:fix also formats
       "prettier/prettier": ["error", { endOfLine: "auto" }],
     },

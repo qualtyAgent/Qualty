@@ -14,7 +14,7 @@ export const SocialIconLink: React.FC<SocialIconLinkProps> = ({ href, label, ico
     aria-label={label}
     className={cn(
       "group inline-flex items-center justify-center rounded-sm p-2 transition-opacity duration-200",
-      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35",
+      "focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:outline-none",
       "focus-visible:ring-offset-2 focus-visible:ring-offset-black",
       className,
     )}
