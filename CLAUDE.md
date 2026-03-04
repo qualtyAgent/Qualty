@@ -329,7 +329,8 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 **Database conventions:**
 - TypeORM with PostgreSQL. SnakeNamingStrategy auto-converts camelCase to snake_case.
 - Entities live in `infrastructure/persistence/entities/`, repositories in `repositories/`.
-- Generate migrations with `npm run migration:generate`, run with `npm run migration:run`.
+- Generate migrations with `npm run migration:generate`, run with `npm run migration:run`. **Exception: enum value additions.** TypeORM's auto-generator produces destructive drop+recreate SQL for enum changes. Hand-write these migrations using `ALTER TYPE ... ADD VALUE IF NOT EXISTS` instead — it's non-destructive and idempotent. See `1772500000000-add-broken-status.ts` for the pattern.
+- Migration timestamps must reflect actual execution order. A migration that adds an enum value must have a timestamp *after* the migration that creates that enum.
 - All new nullable columns should use `nullable: true` in the `@Column` decorator and `?: T | null` in TypeScript.
 - Entities have conversion methods (`toToken()`, `toTwitterProfile()`, `toClaimVerdict()`, `toVerificationResult()`) to map nullable DB columns to clean optional interfaces. Use `?? undefined` for nullable → optional, `?? []` for nullable arrays.
 
