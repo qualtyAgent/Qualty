@@ -34,8 +34,12 @@ export default defineConfig([
   globalIgnores(["**/node_modules", "**/dist", "eslint.config.js"]),
 
   {
-    // Bridge the legacy @typescript-eslint/recommended config into flat config
-    extends: fixupConfigRules(compat.extends("plugin:@typescript-eslint/recommended")),
+    // Bridge legacy plugin configs into flat config format.
+    // prettier/recommended disables ESLint rules that conflict with Prettier,
+    // then runs Prettier as an ESLint rule so lint:fix also formats.
+    extends: fixupConfigRules(
+      compat.extends("plugin:@typescript-eslint/recommended", "plugin:prettier/recommended"),
+    ),
 
     // Register plugins so their rules are available
     plugins: {
@@ -67,6 +71,8 @@ export default defineConfig([
       "max-len": ["error", { code: 120 }],
       // Allow `any` — used in several places for API responses
       "@typescript-eslint/no-explicit-any": "off",
+      // Run Prettier as an ESLint rule — lint:fix also formats
+      "prettier/prettier": ["error", { endOfLine: "auto" }],
     },
   },
 ]);

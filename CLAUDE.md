@@ -313,6 +313,10 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
 **Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. Both run via `concurrently`. Local services (Postgres, Valkey) run via `docker-compose.yml`.
 **Prod setup:** Both services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Env vars are SCP'd from `backend/.env` to the VPS (note: `backend/.env.local` is local-only and not deployed — used for local Langfuse keys that differ from prod).
 
+## Lint Rules
+
+**Never add `eslint-disable` comments to fix lint errors.** Always fix the underlying code issue instead. The only exception is when the user explicitly asks for a disable comment. When a pre-commit hook fails due to lint errors, fix the actual code and re-commit — don't suppress warnings.
+
 ## Code Style
 
 **All code must be thoroughly commented.** The project owner is learning to code, so every piece of new or modified code should include beginner-friendly comments explaining:

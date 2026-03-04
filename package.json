@@ -39,10 +39,13 @@
     "tunnel:grafana": "bash scripts/tunnel.sh grafana",
     "deploy": "bash scripts/deploy.sh",
     "deploy:backend": "bash scripts/deploy-backend.sh",
-    "deploy:frontend": "bash scripts/deploy-frontend.sh"
+    "deploy:frontend": "bash scripts/deploy-frontend.sh",
+    "prepare": "husky"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.3.2",
     "prettier": "^3.8.1",
     "prettier-plugin-sh": "^0.18.0",
     "shadcn": "^3.8.5"
