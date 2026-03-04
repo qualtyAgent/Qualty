@@ -141,6 +141,7 @@ The browser agent stores learnings (cross-claim knowledge) in AWS DynamoDB. Both
 **Queue:**
 - `VERIFY_USE_QUEUE` (default: `false`, set `true` for queue-based verification)
 - `VERIFY_WORKER_CONCURRENCY` (default: `5`) — BullMQ worker concurrency
+- `VERIFY_JOB_ATTEMPTS` (default: `3`) — Max attempts per job (includes retries from stalled deploys)
 
 **Browser agent:**
 - `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium with slowMo)

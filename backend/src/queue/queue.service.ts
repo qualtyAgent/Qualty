@@ -4,6 +4,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { Job, Queue } from 'bullmq';
 
+import { CONFIG } from '../config';
 import { TokenService } from '../token/token.service';
 import { extractDisplayHandle } from '../utils/twitter';
 import {
@@ -24,7 +25,8 @@ const COMPLETED_JOBS_LIMIT = 20;
 
 /** Default job options for verification jobs. */
 const JOB_OPTIONS = {
-  attempts: 2,
+  /** Configurable via VERIFY_JOB_ATTEMPTS. Default 3 to absorb stalled jobs from deploys. */
+  attempts: CONFIG.queue.jobAttempts,
   backoff: { type: 'exponential' as const, delay: 5000 },
   // Keep completed/failed jobs in Valkey for 24h so the queue page shows recent history
   removeOnComplete: { age: 86400 },
