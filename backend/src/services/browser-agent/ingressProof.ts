@@ -174,9 +174,7 @@ export function evaluateIngressProof(input: EvaluateIngressProofInput): IngressP
         producerPathBroken = true;
         brokenSignals.push(summarizeArtifact(doc404Artifact));
         if (docsCoupledToApiIngress && !docsRequiredByClaim) {
-          brokenSignals.push(
-            "The advertised documentation page doesn't exist, and no alternative was found.",
-          );
+          brokenSignals.push("The advertised documentation page doesn't exist, and no alternative was found.");
         }
       }
     }

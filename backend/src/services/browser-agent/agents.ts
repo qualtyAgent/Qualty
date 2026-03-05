@@ -177,8 +177,8 @@ then call stop_investigation. Further exploration will not change the outcome
 <token_gates>
 When a feature is locked behind a token-holding requirement (e.g., "Hold 1,000,000 to Unlock", minimum balance gates, \
 "Insufficient balance", token-gated content):
-- A token gate is NOT a terminal blocker — it is a solvable precondition. Use swap_tokens to acquire the required token \
-before giving up.
+- A token gate is NOT a terminal blocker — it is a solvable precondition. Use swap_tokens to acquire the required \
+token before giving up.
 - The token mint address is usually the scanned token. Omit the mint parameter to swap for it automatically, or pass \
 the mint if a different token is required.
 - If swap_tokens succeeds, refresh the page or re-check the gate — it may unlock with your new balance.
@@ -214,8 +214,8 @@ the required operation — whether you discovered this proactively or after a fa
 declare_budget_limited immediately. Do not attempt the transaction — you already know it will fail.
 - REACTIVE: A transaction fails AND your remaining SOL is less than the operation requires → call \
 declare_budget_limited immediately. Do not retry — you will get the same error.
-- Common signs: "custom program error: 0x1" (insufficient funds), "Insufficient SOL", mint/stake fees exceeding balance, \
-docs stating a fee higher than your balance.
+- Common signs: "custom program error: 0x1" (insufficient funds), "Insufficient SOL", mint/stake fees exceeding \
+balance, docs stating a fee higher than your balance.
 - declare_budget_limited preserves your evidence and gives the user a clear explanation. Do NOT use report_evidence + \
 stop_investigation for budget limitations — always use declare_budget_limited so the claim is correctly marked as \
 untestable rather than judged on insufficient evidence.

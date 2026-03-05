@@ -1,7 +1,8 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 20 tools — 15 general-purpose + 4 wallet tools (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction) + 1 budget declaration.
+// 20 tools — 15 general-purpose + 4 wallet tools
+// (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction) + 1 budget declaration.
 // The Investigator figures out what to do on its own.
 // Tools support ref-based element targeting via @eN IDs from the snapshot.
 

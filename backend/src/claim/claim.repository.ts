@@ -30,8 +30,7 @@ export class ClaimRepository {
    */
   async saveClaimsForToken(address: string, claims: ExtractedClaim[]): Promise<ClaimEntity[]> {
     const entities = claims.map((c, position) => {
-      // Pass platform (may be undefined for old callers — constructor handles it)
-      const entity = new ClaimEntity(position, c.claim, c.passCondition, c.platform ?? null);
+      const entity = new ClaimEntity(position, c.claim, c.passCondition, c.platform);
       // Set the token relation so TypeORM links the FK correctly
       entity.token = { address } as TokenEntity;
       return entity;

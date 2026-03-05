@@ -109,7 +109,9 @@ export function evaluatePreconditions(input: PreconditionInput): PreconditionSta
         (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
     );
     if (!hasStrongSuccess) {
-      missing.push(`This feature requires a login that Qualty can't provide${input.authType ? ` (${input.authType})` : ''}`);
+      missing.push(
+        `This feature requires a login that Qualty can't provide${input.authType ? ` (${input.authType})` : ''}`,
+      );
       return { missing, reasonCode: 'AUTH_REQUIRED' };
     }
   }
@@ -125,7 +127,9 @@ export function evaluatePreconditions(input: PreconditionInput): PreconditionSta
   }
 
   if (isMissingDatasetPrecondition(input)) {
-    missing.push("This feature needs live data (active sessions, events, or content) that wasn't available during the scan");
+    missing.push(
+      "This feature needs live data (active sessions, events, or content) that wasn't available during the scan",
+    );
     return { missing, reasonCode: 'MISSING_PRECONDITION' };
   }
 

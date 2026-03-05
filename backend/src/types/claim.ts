@@ -1,42 +1,38 @@
+import { z } from 'zod';
+
 /**
- * Where the claimed feature lives — classified by the extraction LLM.
- * The LLM has full project context (bio + tweets) so it can correctly
- * classify features like "1v1 duel arena" as `game_server` when the
- * project is a Minecraft server, even if the claim text doesn't mention Minecraft.
- *
- * Default is `web` — used unless the feature clearly lives on another platform.
+ * Where a claimed feature lives — classified by the extraction LLM.
+ * Default is `Web` — used unless the feature clearly lives on another platform.
  */
-export type ClaimPlatform =
-  | 'web'
-  | 'game_server'
-  | 'discord_bot'
-  | 'telegram_bot'
-  | 'telegram_mini_app'
-  | 'mobile_app'
-  | 'desktop_app';
+export enum ClaimPlatform {
+  Web = 'web',
+  GameServer = 'game_server',
+  DiscordBot = 'discord_bot',
+  TelegramBot = 'telegram_bot',
+  TelegramMiniApp = 'telegram_mini_app',
+  MobileApp = 'mobile_app',
+  DesktopApp = 'desktop_app',
+}
+
+/**
+ * Zod schema for a single extracted claim — the single source of truth.
+ * The TypeScript type `ExtractedClaim` is derived from this via `z.infer`.
+ * Also used by `ClaimExtractionResponseSchema` in the twitter agent.
+ */
+export const ExtractedClaimSchema = z.object({
+  /** @example "Integrates with Raydium for token swaps" */
+  claim: z.string(),
+  /** @example "Pass if the site shows a working swap interface connected to Raydium" */
+  passCondition: z.string(),
+  /** Where the feature lives — classified by the extraction LLM at claim creation time. */
+  platform: z.enum(ClaimPlatform),
+});
 
 /**
  * A single claim extracted by the LLM from a project's tweets.
  * Pairs a short display label with a pass condition that tells the
  * browser agent exactly what to look for when verifying.
+ *
+ * Derived from {@link ExtractedClaimSchema} — edit the schema to change this type.
  */
-export interface ExtractedClaim {
-  /**
-   * Factual assertion extracted by the LLM from the project's tweets.
-   *
-   * @example "Integrates with Raydium for token swaps"
-   */
-  claim: string;
-  /**
-   * Acceptance criteria for the browser agent — the observable
-   * outcome that proves the claim true.
-   *
-   * @example "Pass if the site shows a working swap interface connected to Raydium"
-   */
-  passCondition: string;
-  /**
-   * Where the feature lives — classified by the extraction LLM at claim creation time.
-   * Absent for claims extracted before this field existed (keyword heuristics are used instead).
-   */
-  platform?: ClaimPlatform;
-}
+export type ExtractedClaim = z.infer<typeof ExtractedClaimSchema>;

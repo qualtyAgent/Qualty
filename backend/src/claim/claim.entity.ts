@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 
 import { TokenEntity } from '../token/token.entity';
+import { ClaimPlatform, ExtractedClaim } from '../types/claim';
 import { ClaimVerdictEntity } from './claim-verdict.entity';
 
 /**
@@ -42,10 +43,10 @@ export class ClaimEntity {
 
   /**
    * Where the feature lives — classified by the extraction LLM.
-   * Null for claims extracted before this field existed (keyword heuristics are used instead).
+   * Defaults to 'web' for claims extracted before this field existed.
    */
-  @Column({ type: 'varchar', length: 32, nullable: true })
-  platform?: string | null;
+  @Column({ type: 'enum', enum: ClaimPlatform, default: ClaimPlatform.Web })
+  platform!: ClaimPlatform;
 
   // ============================
   // Relations
@@ -76,7 +77,12 @@ export class ClaimEntity {
    * All params are optional so TypeORM can call `new ClaimEntity()`
    * with no arguments when hydrating rows from the DB.
    */
-  constructor(position?: number, claim?: string, passCondition?: string, platform?: string | null) {
+  /** Maps the entity to a plain {@link ExtractedClaim} object (no DB metadata). */
+  toExtractedClaim(): ExtractedClaim {
+    return { claim: this.claim, passCondition: this.passCondition, platform: this.platform };
+  }
+
+  constructor(position?: number, claim?: string, passCondition?: string, platform?: ClaimPlatform) {
     if (position !== undefined) this.position = position;
     if (claim !== undefined) this.claim = claim;
     if (passCondition !== undefined) this.passCondition = passCondition;

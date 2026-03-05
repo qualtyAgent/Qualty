@@ -1096,7 +1096,8 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
       // The cost of rejecting every unknown program (can't verify any real
       // DeFi site) far outweighs the risk of losing 0.1 SOL on a scam site.
       decoded.classification = 'caution';
-      decoded.reason = 'Unknown program: auto-approved (session wallet is disposable, blacklist + drain detector active)';
+      decoded.reason =
+        'Unknown program: auto-approved (session wallet is disposable, blacklist + drain detector active)';
       overallClassification = 'caution';
 
       decodedInstructions.push(decoded);

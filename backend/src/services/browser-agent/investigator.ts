@@ -1482,7 +1482,11 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       // active investigation steps (acquiring tokens, checking balances, connecting wallet)
       // that don't produce execution_attempted evidence. Without this flag, the activation
       // stall detector falsely counts these steps as "stuck" and escalates to Opus.
-      if (toolUse.name === 'swap_tokens' || toolUse.name === 'get_wallet_balance' || toolUse.name === 'connect_wallet') {
+      if (
+        toolUse.name === 'swap_tokens' ||
+        toolUse.name === 'get_wallet_balance' ||
+        toolUse.name === 'connect_wallet'
+      ) {
         walletToolUsedThisStep = true;
       }
 
@@ -1961,13 +1965,15 @@ Feature UI exists but requires authentication.`,
 
                 vlog.log('[CONSENT_GATE] Playwright checkbox click succeeded');
                 await page.evaluate(
-                  `document.querySelector('[data-consent-gate-checkbox]')?.removeAttribute('data-consent-gate-checkbox')`,
+                  `document.querySelector('[data-consent-gate-checkbox]')` +
+                    `?.removeAttribute('data-consent-gate-checkbox')`,
                 );
               } catch {
                 vlog.log('[CONSENT_GATE] Playwright checkbox click failed');
                 await page
                   .evaluate(
-                    `document.querySelector('[data-consent-gate-checkbox]')?.removeAttribute('data-consent-gate-checkbox')`,
+                    `document.querySelector('[data-consent-gate-checkbox]')` +
+                      `?.removeAttribute('data-consent-gate-checkbox')`,
                   )
                   .catch(() => {});
               }

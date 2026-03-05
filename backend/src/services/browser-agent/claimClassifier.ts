@@ -18,6 +18,7 @@
 //   (Plan 02's degraded mode). Keyword detection is imperfect but good enough for
 //   pre-classification — the investigation itself determines the actual behavior.
 
+import { ClaimPlatform } from '../../types/claim';
 import { ClaimType, ExtractedClaim } from './types';
 
 // ============================================
@@ -243,13 +244,13 @@ const PLATFORM_NAMES: { pattern: RegExp; name: string }[] = [
 // Maps ClaimPlatform values to human-readable names for safety net messages.
 // Used when the claim has a platform field but its text doesn't match any
 // keyword patterns (e.g., "1v1 duel arena" with platform: "game_server").
-const PLATFORM_VALUE_NAMES: Record<string, string> = {
-  game_server: 'a game server',
-  discord_bot: 'a Discord bot',
-  telegram_bot: 'a Telegram bot',
-  telegram_mini_app: 'a Telegram Mini App',
-  mobile_app: 'a mobile app',
-  desktop_app: 'a desktop app',
+const PLATFORM_VALUE_NAMES: Partial<Record<ClaimPlatform, string>> = {
+  [ClaimPlatform.GameServer]: 'a game server',
+  [ClaimPlatform.DiscordBot]: 'a Discord bot',
+  [ClaimPlatform.TelegramBot]: 'a Telegram bot',
+  [ClaimPlatform.TelegramMiniApp]: 'a Telegram Mini App',
+  [ClaimPlatform.MobileApp]: 'a mobile app',
+  [ClaimPlatform.DesktopApp]: 'a desktop app',
 };
 
 export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
@@ -263,7 +264,7 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // When present, this is more accurate because the LLM had full project context
   // (bio + tweets) during extraction — it can tell that "1v1 duel arena" is a
   // Minecraft feature even though the claim text doesn't mention Minecraft.
-  if (claim.platform && claim.platform !== 'web') {
+  if (claim.platform !== ClaimPlatform.Web) {
     lanes.add('external-platform');
   }
 
@@ -334,9 +335,6 @@ export function detectPlatformName(claim: ExtractedClaim, allClaims?: ExtractedC
   }
 
   // 3. Fall back to the LLM-provided platform value
-  if (claim.platform && PLATFORM_VALUE_NAMES[claim.platform]) {
-    return PLATFORM_VALUE_NAMES[claim.platform];
-  }
-
-  return 'an external platform';
+  const platformName = PLATFORM_VALUE_NAMES[claim.platform];
+  return platformName ?? 'an external platform';
 }

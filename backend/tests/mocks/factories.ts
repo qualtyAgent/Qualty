@@ -15,6 +15,7 @@ import { TokenService } from '../../src/token/token.service';
 import { VerificationService } from '../../src/verification/verification.service';
 import { LlmService } from '../../src/llm';
 import { TwitterAgentService, SocialDataService } from '../../src/twitter-agent';
+import { ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -50,8 +51,8 @@ export const mockTwitterProfile = (overrides: Partial<TwitterProfile> = {}): Twi
 export const mockTwitterResult = (overrides: Record<string, unknown> = {}) => ({
   profile: mockTwitterProfile(),
   claims: [
-    { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
-    { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed' },
+    { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
+    { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed', platform: ClaimPlatform.Web },
   ],
   tweetsUsed: ['tweet1', 'tweet2'],
   cost: { socialData: 0.01, llm: 0.02, total: 0.03 },

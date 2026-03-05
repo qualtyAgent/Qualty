@@ -1,5 +1,6 @@
 import { ClaimEntity } from '../../src/claim/claim.entity';
 import { ClaimRepository } from '../../src/claim/claim.repository';
+import { ClaimPlatform } from '../../src/types/claim';
 
 // ====================================================================
 // ClaimRepository — claim persistence on token.
@@ -70,8 +71,8 @@ describe('ClaimRepository.saveClaimsForToken()', () => {
     const { repo, mockRepo } = createMockRepository();
 
     await repo.saveClaimsForToken('So1anaAddr3ss', [
-      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
-      { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed' },
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
+      { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed', platform: ClaimPlatform.Web },
     ]);
 
     expect(mockRepo.save).toHaveBeenCalledTimes(1);
@@ -93,7 +94,7 @@ describe('ClaimRepository.saveClaimsForToken()', () => {
     const { repo, mockRepo } = createMockRepository();
 
     await repo.saveClaimsForToken('So1anaAddr3ss', [
-      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
     ]);
 
     const saved: ClaimEntity[] = mockRepo.save.mock.calls[0][0];

@@ -111,9 +111,7 @@ describe('LearningService', () => {
     it('should evict the lowest-scored learning when at max capacity (50)', async () => {
       const { service, table } = createService();
       // Build 50 learnings — sorted desc by findAll(), so last is lowest.
-      const learnings = Array.from({ length: 50 }, (_, i) =>
-        mockLearning({ id: `learn-${i}`, score: 1.0 - i * 0.01 }),
-      );
+      const learnings = Array.from({ length: 50 }, (_, i) => mockLearning({ id: `learn-${i}`, score: 1.0 - i * 0.01 }));
       table.scan.mockResolvedValue(learnings);
 
       await service.save(mockLearning({ id: 'new-one' }));

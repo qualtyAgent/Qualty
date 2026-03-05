@@ -19,11 +19,7 @@ const makeClaimEntity = (id: number, claim: string): ClaimEntity => {
 };
 
 // Helper — creates a ClaimVerdictEntity with a linked ClaimEntity
-const makeVerdictEntity = (
-  id: number,
-  claimEntity: ClaimEntity,
-  verdict: Partial<ClaimVerdict>,
-): ClaimVerdictEntity =>
+const makeVerdictEntity = (id: number, claimEntity: ClaimEntity, verdict: Partial<ClaimVerdict>): ClaimVerdictEntity =>
   Object.assign(new ClaimVerdictEntity(), {
     id,
     status: verdict.status ?? 'inconclusive',

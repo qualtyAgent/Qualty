@@ -1,4 +1,5 @@
 import { classifyClaimTypes, detectPlatformName } from '../../src/services/browser-agent/claimClassifier';
+import { ClaimPlatform } from '../../src/types/claim';
 
 describe('classifyClaimTypes', () => {
   // ---- LLM-provided platform classification ----
@@ -7,7 +8,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: '1v1 duel arena with SOL wager system',
       passCondition: 'Pass if duel arena loads and wager system works',
-      platform: 'game_server',
+      platform: ClaimPlatform.GameServer,
     });
     expect(types.includes('external-platform')).toBe(true);
   });
@@ -16,7 +17,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Price alert notifications',
       passCondition: 'Pass if bot sends alerts',
-      platform: 'discord_bot',
+      platform: ClaimPlatform.DiscordBot,
     });
     expect(types.includes('external-platform')).toBe(true);
   });
@@ -25,7 +26,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Token swap interface',
       passCondition: 'Pass if swap form returns a price quote',
-      platform: 'web',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('external-platform')).toBe(false);
   });
@@ -35,13 +36,15 @@ describe('classifyClaimTypes', () => {
     const withKeyword = classifyClaimTypes({
       claim: 'Minecraft server deposit command',
       passCondition: 'Pass if /deposit works in-game',
+      platform: ClaimPlatform.Web,
     });
     expect(withKeyword.includes('external-platform')).toBe(true);
 
-    // No platform field, no keywords — no external-platform
+    // No keywords — no external-platform
     const withoutKeyword = classifyClaimTypes({
       claim: '1v1 duel arena with SOL wager system',
       passCondition: 'Pass if duel arena loads',
+      platform: ClaimPlatform.Web,
     });
     expect(withoutKeyword.includes('external-platform')).toBe(false);
   });
@@ -51,7 +54,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Discord bot moderation commands',
       passCondition: 'Pass if bot responds to commands',
-      platform: 'web', // LLM got it wrong, but keyword catches it
+      platform: ClaimPlatform.Web, // LLM got it wrong, but keyword catches it
     });
     expect(types.includes('external-platform')).toBe(true);
   });
@@ -62,6 +65,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Public API exists',
       passCondition: 'GET /api/v1/repos returns JSON response',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('api')).toBe(true);
   });
@@ -70,6 +74,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Live feed updates in realtime',
       passCondition: 'WebSocket stream shows new events',
+      platform: ClaimPlatform.Web,
     });
     expect([...types].sort()).toEqual(['realtime', 'ui'].sort());
   });
@@ -78,6 +83,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Platform is usable',
       passCondition: 'User can navigate and complete workflow',
+      platform: ClaimPlatform.Web,
     });
     expect(types).toEqual(['ui']);
   });
@@ -86,6 +92,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Onboarding dashboard',
       passCondition: 'Pass if user can get started from dashboard and post a comment in UI',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('api')).toBe(false);
     expect(types.includes('ui')).toBe(true);
@@ -95,6 +102,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Users can view token prices',
       passCondition: 'Token price chart loads with data',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('api')).toBe(false);
     expect(types.includes('ui')).toBe(true);
@@ -104,6 +112,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Auth required to access premium features',
       passCondition: 'Dashboard loads after wallet authentication',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('api')).toBe(false);
   });
@@ -112,6 +121,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Token launchpad with configurable creator fee split',
       passCondition: 'User can launch a token with custom fee settings',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('wallet-transact')).toBe(true);
     expect(types.includes('wallet-connect')).toBe(true);
@@ -121,6 +131,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Deploy token feature',
       passCondition: 'User can deploy token on-chain',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('wallet-transact')).toBe(true);
     expect(types.includes('wallet-connect')).toBe(true);
@@ -130,6 +141,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Create an account',
       passCondition: 'Registration form works',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('wallet-transact')).toBe(false);
     expect(types.includes('ui')).toBe(true);
@@ -139,6 +151,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Token-gated AI briefing chat interface',
       passCondition: 'Wallet holding 50K+ VISION tokens unlocks AI chat',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('wallet-transact')).toBe(true);
     expect(types.includes('wallet-connect')).toBe(true);
@@ -148,6 +161,7 @@ describe('classifyClaimTypes', () => {
     const types = classifyClaimTypes({
       claim: 'Premium dashboard unlock',
       passCondition: 'Holding tokens unlocks premium features',
+      platform: ClaimPlatform.Web,
     });
     expect(types.includes('wallet-transact')).toBe(true);
   });
@@ -158,13 +172,22 @@ describe('detectPlatformName', () => {
     const name = detectPlatformName({
       claim: 'Minecraft server deposit command',
       passCondition: 'Pass if /deposit works in-game',
+      platform: ClaimPlatform.Web,
     });
     expect(name).toBe('Minecraft (game server)');
   });
 
   test('falls back to cross-claim context when own text has no keywords', () => {
-    const c1 = { claim: 'Minecraft server deposit command', passCondition: 'Pass if /deposit works' };
-    const c2 = { claim: '1v1 duel arena with SOL wager system', passCondition: 'Pass if duel arena loads' };
+    const c1 = {
+      claim: 'Minecraft server deposit command',
+      passCondition: 'Pass if /deposit works',
+      platform: ClaimPlatform.Web,
+    };
+    const c2 = {
+      claim: '1v1 duel arena with SOL wager system',
+      passCondition: 'Pass if duel arena loads',
+      platform: ClaimPlatform.Web,
+    };
 
     // C2's own text has no platform keywords, but C1 has "Minecraft"
     const name = detectPlatformName(c2, [c1, c2]);
@@ -175,7 +198,7 @@ describe('detectPlatformName', () => {
     const name = detectPlatformName({
       claim: '1v1 duel arena with SOL wager system',
       passCondition: 'Pass if duel arena loads',
-      platform: 'game_server',
+      platform: ClaimPlatform.GameServer,
     });
     expect(name).toBe('a game server');
   });
@@ -184,6 +207,7 @@ describe('detectPlatformName', () => {
     const name = detectPlatformName({
       claim: 'Some generic feature',
       passCondition: 'Pass if it works',
+      platform: ClaimPlatform.Web,
     });
     expect(name).toBe('an external platform');
   });
@@ -192,6 +216,7 @@ describe('detectPlatformName', () => {
     const name = detectPlatformName({
       claim: 'Discord bot moderation commands',
       passCondition: 'Pass if bot responds',
+      platform: ClaimPlatform.Web,
     });
     expect(name).toBe('a Discord bot');
   });
@@ -200,6 +225,7 @@ describe('detectPlatformName', () => {
     const name = detectPlatformName({
       claim: 'Telegram bot trading alerts',
       passCondition: 'Pass if bot sends alerts',
+      platform: ClaimPlatform.Web,
     });
     expect(name).toBe('a Telegram bot');
   });

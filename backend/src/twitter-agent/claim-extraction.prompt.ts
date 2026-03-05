@@ -161,7 +161,8 @@ Examples:
 - "Discord moderation bot" → "discord_bot"
 - "Telegram trading bot" → "telegram_bot"
 
-IMPORTANT: If the project IS a game server/bot/app, ALL its utility features are on that platform, even if described in web-like language (e.g., "dashboard" for a Minecraft server = game_server).
+IMPORTANT: If the project IS a game server/bot/app, ALL its utility features are on that platform, even if described \
+in web-like language (e.g., "dashboard" for a Minecraft server = game_server).
 
 STRUCTURE RULES
 - Max 3 claims

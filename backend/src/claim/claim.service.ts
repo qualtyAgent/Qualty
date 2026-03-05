@@ -46,12 +46,7 @@ export class ClaimService {
    */
   async findByToken(address: string): Promise<ExtractedClaim[]> {
     const entities = await this.claimRepository.findByTokenAddress(address);
-    return entities.map((e) => ({
-      claim: e.claim,
-      passCondition: e.passCondition,
-      // Include platform when present (null → undefined for the optional field)
-      ...(e.platform ? { platform: e.platform as ExtractedClaim['platform'] } : {}),
-    }));
+    return entities.map((e) => e.toExtractedClaim());
   }
 
   /**

@@ -3,13 +3,7 @@ import { collapseMarkLines } from '../../src/services/browser-agent/utils/domSum
 describe('collapseMarkLines', () => {
   test('collapses 5+ consecutive single-char marks into a text line', () => {
     // Simulates a typewriter animation: each letter is a separate <mark> tag
-    const lines = [
-      '  - mark: "h"',
-      '  - mark: "e"',
-      '  - mark: "l"',
-      '  - mark: "l"',
-      '  - mark: "o"',
-    ];
+    const lines = ['  - mark: "h"', '  - mark: "e"', '  - mark: "l"', '  - mark: "l"', '  - mark: "o"'];
     const result = collapseMarkLines(lines);
     expect(result).toEqual(['  - text: "hello"']);
   });

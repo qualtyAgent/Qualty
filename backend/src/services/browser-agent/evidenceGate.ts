@@ -77,8 +77,7 @@ export function evaluateEvidenceGate(
     // Each condition independently proves the investigator attempted realtime
     // verification — requiring multiple is too strict for investigators that
     // focus on one approach (e.g. probing for WS connections without a timed wait).
-    const passesRealtimeGate =
-      hasStrongRealtimeProof || hasObservationTime || hasConnectionProbe || hasRealtimeSignal;
+    const passesRealtimeGate = hasStrongRealtimeProof || hasObservationTime || hasConnectionProbe || hasRealtimeSignal;
 
     if (!passesRealtimeGate) {
       unmetLanes.push('realtime');

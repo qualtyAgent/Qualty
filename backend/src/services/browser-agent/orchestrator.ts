@@ -1097,7 +1097,12 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
 
       reasonCode = 'SITE_LOAD_STALLED';
       confidence = 0.75;
-      return finalizeClaim('broken', 'The website started loading but never finished displaying content.', reasonCode, confidence);
+      return finalizeClaim(
+        'broken',
+        'The website started loading but never finished displaying content.',
+        reasonCode,
+        confidence,
+      );
     }
 
     // ---- 4b. Stale UI short-circuit ----
@@ -2025,8 +2030,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
               if (finalVerdict.status === 'retry') {
                 forcedStatus = 'untestable';
                 reasonCode = 'INSUFFICIENT_EVIDENCE';
-                forcedEvidenceSummary =
-                  "Qualty couldn't gather enough evidence after multiple investigation attempts.";
+                forcedEvidenceSummary = "Qualty couldn't gather enough evidence after multiple investigation attempts.";
                 vlog.log('[JUDGE_RETRY_GUARD] double-retry resolved as untestable');
               }
             }
@@ -2070,7 +2074,8 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
       terminalStatus = 'untestable';
       terminalEvidence =
         `${terminalEvidence} ` +
-        "This feature may work with real data, but Qualty couldn't confirm whether the underlying system is broken or just empty.";
+        "This feature may work with real data, but Qualty couldn't confirm whether the underlying " +
+        'system is broken or just empty.';
     }
     const defaultFallbackReason: ClaimReasonCode =
       terminalStatus === 'verified'

@@ -7,6 +7,8 @@
 
 import { z } from 'zod';
 
+import { ExtractedClaimSchema } from '../types/claim';
+
 // ── SocialData API response types ────────────────────────────────────
 
 /**
@@ -80,14 +82,5 @@ export interface SocialDataPage {
  * gets well-formed `ExtractedClaim` objects.
  */
 export const ClaimExtractionResponseSchema = z.object({
-  claims: z.array(
-    z.object({
-      claim: z.string(),
-      passCondition: z.string(),
-      // Where the feature lives — the extraction LLM classifies this with full
-      // project context (bio + tweets). Required (not optional) because the prompt
-      // always instructs the LLM to provide it. Defaults to 'web' in the prompt.
-      platform: z.enum(['web', 'game_server', 'discord_bot', 'telegram_bot', 'telegram_mini_app', 'mobile_app', 'desktop_app']),
-    }),
-  ),
+  claims: z.array(ExtractedClaimSchema),
 });
