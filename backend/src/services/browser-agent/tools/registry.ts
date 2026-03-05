@@ -471,8 +471,11 @@ per claim. Take a snapshot after waiting to see the updated page state.`,
 Declare this claim untestable because the session wallet has insufficient SOL to \
 complete the required on-chain operation (e.g., mint fee, staking deposit, liquidity \
 provision). Use when you've confirmed the feature exists and requires a transaction \
-that costs more SOL than the wallet has remaining. This tool immediately ends \
-investigation for this claim. Requires at least 1 evidence artifact before use.`,
+that costs more SOL than the wallet has remaining — whether you discovered this from \
+docs/UI text (proactive) or from a failed transaction (reactive). This is the ONLY \
+correct tool for budget limitations — do NOT use report_evidence + stop_investigation \
+instead. This tool immediately ends investigation for this claim. Requires at least \
+1 evidence artifact before use.`,
     input_schema: {
       type: 'object' as const,
       properties: {

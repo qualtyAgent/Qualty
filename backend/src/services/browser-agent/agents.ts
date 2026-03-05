@@ -208,12 +208,17 @@ call the tool immediately after reporting evidence of the UI existing.
 </credential_blocked_claims>
 
 <budget_awareness>
-Your session wallet has limited SOL. After swaps or failed transactions, check remaining balance before retrying:
-- If a transaction fails AND your remaining SOL is less than the operation requires, call declare_budget_limited \
-immediately. Do not retry — you will get the same error.
-- Common signs: "custom program error: 0x1" (insufficient funds), "Insufficient SOL", mint/stake fees exceeding balance.
-- declare_budget_limited preserves your evidence and gives the user a clear explanation. Retrying wastes steps and \
-burns LLM budget with no chance of success.
+Your session wallet has limited SOL. Call declare_budget_limited whenever you determine the wallet cannot afford \
+the required operation — whether you discovered this proactively or after a failed attempt:
+- PROACTIVE: You read docs, UI text, or fee info showing the operation costs more SOL than the wallet has → call \
+declare_budget_limited immediately. Do not attempt the transaction — you already know it will fail.
+- REACTIVE: A transaction fails AND your remaining SOL is less than the operation requires → call \
+declare_budget_limited immediately. Do not retry — you will get the same error.
+- Common signs: "custom program error: 0x1" (insufficient funds), "Insufficient SOL", mint/stake fees exceeding balance, \
+docs stating a fee higher than your balance.
+- declare_budget_limited preserves your evidence and gives the user a clear explanation. Do NOT use report_evidence + \
+stop_investigation for budget limitations — always use declare_budget_limited so the claim is correctly marked as \
+untestable rather than judged on insufficient evidence.
 </budget_awareness>
 
 <efficiency>

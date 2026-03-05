@@ -1419,6 +1419,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     let stopRequested = false; // Set when the agent calls stop_investigation
     let waitUsedThisStep = false; // Set when the agent calls the wait tool (exempt from no-progress)
     let nonVisualOnlyThisStep = true; // True if ALL tools this step are non-visual + succeeded
+    let walletToolUsedThisStep = false; // Set when swap_tokens/get_wallet_balance/connect_wallet used
 
     for (const toolUse of toolUses) {
       vlog.human(`Planned tool: ${toolUse.name}`);
@@ -1475,6 +1476,14 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       // If a visual tool was used or any tool errored, flip to false.
       if (!NON_VISUAL_TOOLS.has(toolUse.name) || !isSuccessfulToolResult(result.text)) {
         nonVisualOnlyThisStep = false;
+      }
+
+      // Track wallet tool usage — swap_tokens, get_wallet_balance, connect_wallet are
+      // active investigation steps (acquiring tokens, checking balances, connecting wallet)
+      // that don't produce execution_attempted evidence. Without this flag, the activation
+      // stall detector falsely counts these steps as "stuck" and escalates to Opus.
+      if (toolUse.name === 'swap_tokens' || toolUse.name === 'get_wallet_balance' || toolUse.name === 'connect_wallet') {
+        walletToolUsedThisStep = true;
       }
 
       // If any tool returned an updated snapshot (snapshot_interactive, or stale-ref
@@ -1722,6 +1731,13 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       vlog.log(`\
 Activation progress: capability=${currentActivation.hasCapability} attempt=${currentActivation.hasAttempt} \
 success=${currentActivation.hasSuccessOrRealOutput}`);
+    } else if (walletToolUsedThisStep) {
+      // Wallet tools (swap_tokens, get_wallet_balance, connect_wallet) are active steps
+      // toward verifying the claim — acquiring tokens, checking balances, connecting the
+      // wallet to the dApp. They don't produce execution_attempted evidence (which is what
+      // computeActivationState tracks), but they ARE progress toward activation. Without
+      // this exemption, 3 wallet tool steps trigger a false activation stall → Opus escalation.
+      vlog.log('Wallet tool used — exempting from activation stall detection');
     } else {
       goalNoProgressCount++;
     }
