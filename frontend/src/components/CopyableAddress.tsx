@@ -30,6 +30,7 @@ export const CopyableAddress: React.FC<CopyableAddressProps> = ({ address, class
     void navigator.clipboard.writeText(address).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
+      return;
     });
   };
 
