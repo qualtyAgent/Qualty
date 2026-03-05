@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 
 /** Viewport width threshold (px) — anything below this is considered mobile. */
 const MOBILE_BREAKPOINT = 768;

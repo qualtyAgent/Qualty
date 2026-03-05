@@ -1,4 +1,17 @@
 {
+  // Tell the ESLint extension to use flat config (eslint.config.js / .mjs)
+  "eslint.useFlatConfig": true,
+  // Monorepo: each sub-package has its own eslint config + node_modules.
+  // This tells the ESLint extension to cd into each package before running,
+  // so it finds the right config, plugins, and the eslint binary itself.
+  "eslint.workingDirectories": ["frontend", "backend"],
+  // Explicitly tell ESLint which languages to validate
+  "eslint.validate": [
+    "typescript",
+    "typescriptreact",
+    "javascript",
+    "javascriptreact"
+  ],
   "[typescript]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode",
     "editor.formatOnSave": true,
@@ -26,5 +39,13 @@
     "editor.codeActionsOnSave": {
       "source.fixAll.eslint": "explicit"
     }
+  },
+  "[json]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.formatOnSave": true
+  },
+  "[jsonc]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.formatOnSave": true
   }
 }
