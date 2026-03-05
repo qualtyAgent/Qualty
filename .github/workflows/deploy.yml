@@ -1,0 +1,91 @@
+# Manual deploy workflow — builds Docker images on GitHub's servers and pushes to GHCR.
+# Watchtower on the VPS picks up new images within 30 seconds.
+#
+# Trigger from CLI:  gh workflow run deploy.yml -f service=backend
+# Trigger from UI:   Actions tab → "Deploy" → "Run workflow"
+
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Which service to deploy"
+        type: choice
+        options:
+          - both
+          - backend
+          - frontend
+        default: both
+
+# Only allow one deploy at a time — cancel any in-progress run if a new one is triggered.
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+# Grant write access to GHCR (GitHub Packages) so we can push images.
+permissions:
+  packages: write
+  contents: read
+
+jobs:
+  backend:
+    # Run if the user selected "both" or "backend".
+    if: inputs.service == 'both' || inputs.service == 'backend'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Set up Docker Buildx for advanced build features (layer caching, multi-platform).
+      - uses: docker/setup-buildx-action@v3
+
+      # Authenticate to GitHub Container Registry using the automatic GITHUB_TOKEN.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Build and push the backend image (amd64 only).
+      # Uses GitHub Actions cache for Docker layers to speed up rebuilds.
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile
+          push: true
+          tags: ghcr.io/qualtyagent/larpscan/qualty-backend:prod
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  frontend:
+    # Run if the user selected "both" or "frontend".
+    if: inputs.service == 'both' || inputs.service == 'frontend'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Build and push the frontend image (amd64 only).
+      # VITE_API_BASE_URL is baked into the JS bundle at build time.
+      - uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: ghcr.io/qualtyagent/larpscan/qualty-frontend:prod
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          build-args: VITE_API_BASE_URL=/api/v1
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
