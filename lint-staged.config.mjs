@@ -7,4 +7,5 @@
 export default {
   "backend/src/**/*.ts": "bash scripts/lint-backend.sh",
   "frontend/src/**/*.{ts,tsx}": "bash scripts/lint-frontend.sh",
+  "**/*.json": "prettier --write",
 };
