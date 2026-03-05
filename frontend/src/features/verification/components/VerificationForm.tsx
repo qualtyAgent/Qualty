@@ -1,13 +1,12 @@
-import { useState, type SubmitEvent } from "react";
 import { Search } from "lucide-react";
+import { type SubmitEvent, useState } from "react";
 
 import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-
-import type { VerificationPhase } from "../types";
 import { useVerificationStore } from "../store";
+import type { VerificationPhase } from "../types";
 
 interface VerificationFormProps {
   /** Pre-filled address from URL params (e.g. when navigating from the landing page). */

@@ -1,6 +1,6 @@
-import { useState, type SubmitEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
+import { type SubmitEvent, useState } from "react";
 
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -32,8 +32,7 @@ export const LandingAddressInput: React.FC = () => {
     <form
       onSubmit={handleSubmit}
       className="w-full rounded-2xl border border-white/12 bg-[#111111]/86 px-5 pt-3 pb-5
-        shadow-[0_24px_72px_rgba(0,0,0,0.58)]
-        backdrop-blur-sm md:px-7 md:pt-3.5 md:pb-7 lg:px-8 lg:pt-4 lg:pb-8"
+        shadow-[0_24px_72px_rgba(0,0,0,0.58)] backdrop-blur-sm md:px-7 md:pt-3.5 md:pb-7 lg:px-8 lg:pt-4 lg:pb-8"
     >
       <div className="mb-6 flex items-start justify-between border-b border-white/10 pb-3.5 md:mb-7">
         <div className="flex items-center gap-2 pt-0.5">

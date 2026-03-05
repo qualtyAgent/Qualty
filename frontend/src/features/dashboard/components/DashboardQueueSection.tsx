@@ -1,5 +1,5 @@
-import { Clock3, Loader2 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
+import { Clock3, Loader2 } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
 import type { QueueJobSummary } from "../../../api/types";

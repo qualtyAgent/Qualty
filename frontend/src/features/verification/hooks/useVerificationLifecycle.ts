@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { queryKeys } from "../../../api/queryKeys";
 import type { VerificationStatusResponse } from "../../../api/types";
-import type { VerificationPhase } from "../types";
 import { useVerificationStore } from "../store";
+import type { VerificationPhase } from "../types";
 import { useExtractAndEnqueue } from "./useExtractAndEnqueue";
 import { useJobStatus } from "./useJobStatus";
 import { useVerificationStatus } from "./useVerificationStatus";

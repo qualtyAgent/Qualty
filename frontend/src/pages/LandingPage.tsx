@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { CtaBanner } from "../features/landing/components/CtaBanner";
 import { HowItWorks } from "../features/landing/components/HowItWorks";

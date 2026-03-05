@@ -1,5 +1,5 @@
-import { useVerificationStore } from "../../src/features/verification/store";
 import type { VerificationState } from "../../src/features/verification/store";
+import { useVerificationStore } from "../../src/features/verification/store";
 
 // ====================================================================
 // Zustand verification store tests.

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { SidebarProvider } from "../components/ui/sidebar";
 import { DocsContentArea } from "../features/docs/components/DocsContentArea";
@@ -58,8 +58,7 @@ export const DocsPage: React.FC = () => {
       <a
         href="#docs-main"
         className="sr-only rounded bg-[#111111] px-3 py-2 text-sm text-white focus:not-sr-only focus:absolute
-          focus:top-3
-          focus:left-3 focus:z-50"
+          focus:top-3 focus:left-3 focus:z-50"
       >
         Skip to documentation content
       </a>
@@ -79,7 +78,6 @@ export const DocsPage: React.FC = () => {
           </main>
         </SidebarProvider>
       </div>
-
     </section>
   );
 };

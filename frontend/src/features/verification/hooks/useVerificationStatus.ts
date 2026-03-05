@@ -1,4 +1,4 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { fetchVerificationStatus } from "../../../api";
 import { queryKeys } from "../../../api/queryKeys";

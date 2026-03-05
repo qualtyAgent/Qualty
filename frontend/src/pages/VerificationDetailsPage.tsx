@@ -1,7 +1,5 @@
-import { useCallback, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
-
-import { getReportImageUrl } from "../features/verification/utils/reportImage";
+import { useCallback, useRef, useState } from "react";
 
 import { SectionPanel } from "../components/SectionPanel";
 import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
@@ -17,6 +15,7 @@ import { VerificationResultsPanel } from "../features/verification/components/Ve
 import { VerificationStatusAlerts } from "../features/verification/components/VerificationStatusAlerts";
 import { useVerificationLifecycle } from "../features/verification/hooks/useVerificationLifecycle";
 import { useVerificationStore } from "../features/verification/store";
+import { getReportImageUrl } from "../features/verification/utils/reportImage";
 
 /**
  * Full verification lifecycle page for a single token.
