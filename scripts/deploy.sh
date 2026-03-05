@@ -8,7 +8,7 @@ REGISTRY="ghcr.io/qualtyagent/larpscan"
 
 echo "=== Building and pushing backend image ==="
 docker buildx build \
-  --platform linux/amd64,linux/arm64 \
+  --platform linux/amd64 \
   --provenance=false \
   --sbom=false \
   -t "${REGISTRY}/qualty-backend:prod" \
@@ -16,7 +16,7 @@ docker buildx build \
 
 echo "=== Building and pushing frontend image ==="
 docker buildx build \
-  --platform linux/amd64,linux/arm64 \
+  --platform linux/amd64 \
   --provenance=false \
   --sbom=false \
   --build-arg VITE_API_BASE_URL=/api/v1 \

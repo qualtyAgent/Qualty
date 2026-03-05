@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Build and push the backend image only to GHCR.
 docker buildx build \
-  --platform linux/amd64,linux/arm64 \
+  --platform linux/amd64 \
   --provenance=false \
   --sbom=false \
   -t ghcr.io/qualtyagent/larpscan/qualty-backend:prod \
