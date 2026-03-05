@@ -5,9 +5,9 @@
 // platform (Minecraft server, Discord bot, Telegram bot, mobile app) that the
 // browser agent cannot interact with, this tool provides an explicit escape hatch.
 //
-// Guard: requires at least 1 evidence artifact OR 2+ investigation steps before
-// allowing the call. This prevents premature exits on difficult-but-web-testable
-// claims — the investigator must first attempt some web-based verification.
+// Guard: requires at least 1 evidence artifact OR totalSteps >= 2 before allowing
+// the call. This prevents premature exits on difficult-but-web-testable claims —
+// the investigator must first attempt some web-based verification.
 
 import { VLog } from '../logger';
 import { EvidenceArtifact } from '../types';
@@ -23,12 +23,14 @@ const MIN_EVIDENCE_BEFORE_DECLARE = 1;
  * @param toolInput — LLM-provided tool input with `platform` and `reason` fields
  * @param evidence — current evidence array (used for the premature-exit guard)
  * @param vlog — structured logger for investigation logs
+ * @param totalSteps — total investigation steps taken so far (httpRequestAttempts + uiExecutionAttempts)
  * @returns ToolResult with stopRequested=true to immediately end investigation
  */
 export const executeDeclareUntestable = (
   toolInput: Record<string, unknown>,
   evidence: EvidenceArtifact[],
   vlog: VLog,
+  totalSteps: number,
 ): ToolResult => {
   const platform = (toolInput.platform as string) || 'unknown platform';
   const reason = (toolInput.reason as string) || 'No reason provided.';
@@ -37,7 +39,9 @@ export const executeDeclareUntestable = (
   // Prevent the LLM from calling this tool on step 1 to skip difficult claims.
   // Some claims are partially web-testable — e.g. "Discord bot that posts portfolio
   // updates" has a web-visible portfolio the investigator should test first.
-  if (evidence.length < MIN_EVIDENCE_BEFORE_DECLARE) {
+  // Allow if the agent has already done enough work: either gathered evidence OR
+  // taken 2+ investigation steps (HTTP requests / UI executions).
+  if (evidence.length < MIN_EVIDENCE_BEFORE_DECLARE && totalSteps < 2) {
     vlog.log(
       `  [declare_untestable] BLOCKED — need at least ${MIN_EVIDENCE_BEFORE_DECLARE} evidence artifact(s) ` +
         `before declaring untestable (current: ${evidence.length}). Investigate further first.`,
@@ -59,9 +63,7 @@ export const executeDeclareUntestable = (
     stage: 'execution_attempted',
     claim_fragment: `external platform: ${platform}`,
     location: platform,
-    payload:
-      `Claim declared untestable — feature requires interaction with external platform "${platform}". ` +
-      `Reason: ${reason}`,
+    payload: `This feature lives on ${platform}, which Qualty can't access through a web browser. ${reason}`,
     strength: 'weak',
   });
 

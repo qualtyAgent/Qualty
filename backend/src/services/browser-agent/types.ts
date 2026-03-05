@@ -14,8 +14,9 @@ export type { ClaimReasonCode, ClaimStatus, ClaimVerdict, DrainReport, Extracted
  * - `realtime` — live/streaming data (WebSocket, SSE, feeds)
  * - `wallet-connect` — read-only wallet interaction (no on-chain writes, no funding needed)
  * - `wallet-transact` — on-chain writes requiring a funded wallet (implies `wallet-connect`)
+ * - `external-platform` — feature lives on a non-web platform (game server, Discord bot, mobile app)
  */
-export type ClaimType = 'api' | 'ui' | 'realtime' | 'wallet-connect' | 'wallet-transact';
+export type ClaimType = 'api' | 'ui' | 'realtime' | 'wallet-connect' | 'wallet-transact' | 'external-platform';
 
 /** Minimal deterministic attempt counters used by the evidence gate. */
 export interface InvestigationStats {

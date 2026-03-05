@@ -1,6 +1,63 @@
-import { classifyClaimTypes } from '../../src/services/browser-agent/claimClassifier';
+import { classifyClaimTypes, detectPlatformName } from '../../src/services/browser-agent/claimClassifier';
 
 describe('classifyClaimTypes', () => {
+  // ---- LLM-provided platform classification ----
+
+  test('claim with platform: "game_server" gets external-platform lane', () => {
+    const types = classifyClaimTypes({
+      claim: '1v1 duel arena with SOL wager system',
+      passCondition: 'Pass if duel arena loads and wager system works',
+      platform: 'game_server',
+    });
+    expect(types.includes('external-platform')).toBe(true);
+  });
+
+  test('claim with platform: "discord_bot" gets external-platform lane', () => {
+    const types = classifyClaimTypes({
+      claim: 'Price alert notifications',
+      passCondition: 'Pass if bot sends alerts',
+      platform: 'discord_bot',
+    });
+    expect(types.includes('external-platform')).toBe(true);
+  });
+
+  test('claim with platform: "web" does NOT get external-platform lane', () => {
+    const types = classifyClaimTypes({
+      claim: 'Token swap interface',
+      passCondition: 'Pass if swap form returns a price quote',
+      platform: 'web',
+    });
+    expect(types.includes('external-platform')).toBe(false);
+  });
+
+  test('claim without platform field falls back to keyword heuristics', () => {
+    // No platform field — keyword "minecraft" triggers external-platform
+    const withKeyword = classifyClaimTypes({
+      claim: 'Minecraft server deposit command',
+      passCondition: 'Pass if /deposit works in-game',
+    });
+    expect(withKeyword.includes('external-platform')).toBe(true);
+
+    // No platform field, no keywords — no external-platform
+    const withoutKeyword = classifyClaimTypes({
+      claim: '1v1 duel arena with SOL wager system',
+      passCondition: 'Pass if duel arena loads',
+    });
+    expect(withoutKeyword.includes('external-platform')).toBe(false);
+  });
+
+  test('keyword external-platform detection still works alongside LLM platform', () => {
+    // Even with platform: "web", keyword "discord bot" should add external-platform
+    const types = classifyClaimTypes({
+      claim: 'Discord bot moderation commands',
+      passCondition: 'Pass if bot responds to commands',
+      platform: 'web', // LLM got it wrong, but keyword catches it
+    });
+    expect(types.includes('external-platform')).toBe(true);
+  });
+
+  // ---- Existing keyword tests ----
+
   test('classifies API claims', () => {
     const types = classifyClaimTypes({
       claim: 'Public API exists',
@@ -93,5 +150,57 @@ describe('classifyClaimTypes', () => {
       passCondition: 'Holding tokens unlocks premium features',
     });
     expect(types.includes('wallet-transact')).toBe(true);
+  });
+});
+
+describe('detectPlatformName', () => {
+  test('detects platform name from claim text keyword', () => {
+    const name = detectPlatformName({
+      claim: 'Minecraft server deposit command',
+      passCondition: 'Pass if /deposit works in-game',
+    });
+    expect(name).toBe('Minecraft (game server)');
+  });
+
+  test('falls back to cross-claim context when own text has no keywords', () => {
+    const c1 = { claim: 'Minecraft server deposit command', passCondition: 'Pass if /deposit works' };
+    const c2 = { claim: '1v1 duel arena with SOL wager system', passCondition: 'Pass if duel arena loads' };
+
+    // C2's own text has no platform keywords, but C1 has "Minecraft"
+    const name = detectPlatformName(c2, [c1, c2]);
+    expect(name).toBe('Minecraft (game server)');
+  });
+
+  test('falls back to LLM platform value when no keywords match', () => {
+    const name = detectPlatformName({
+      claim: '1v1 duel arena with SOL wager system',
+      passCondition: 'Pass if duel arena loads',
+      platform: 'game_server',
+    });
+    expect(name).toBe('a game server');
+  });
+
+  test('returns "an external platform" when nothing matches', () => {
+    const name = detectPlatformName({
+      claim: 'Some generic feature',
+      passCondition: 'Pass if it works',
+    });
+    expect(name).toBe('an external platform');
+  });
+
+  test('detects Discord bot from claim text', () => {
+    const name = detectPlatformName({
+      claim: 'Discord bot moderation commands',
+      passCondition: 'Pass if bot responds',
+    });
+    expect(name).toBe('a Discord bot');
+  });
+
+  test('detects Telegram bot from claim text', () => {
+    const name = detectPlatformName({
+      claim: 'Telegram bot trading alerts',
+      passCondition: 'Pass if bot sends alerts',
+    });
+    expect(name).toBe('a Telegram bot');
   });
 });

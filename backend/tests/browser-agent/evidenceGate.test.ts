@@ -124,6 +124,32 @@ describe('evaluateEvidenceGate', () => {
     expect(result.met).toBe(true);
   });
 
+  test('passes realtime lane on connection probes alone without observation time (OR logic)', () => {
+    // The candor.codes scenario: investigator ran 5 WebSocket probes via run_javascript
+    // but never used a timed wait (realtimeObservationMs=0). Previously failed because
+    // probes were AND-ed with observation time inside hasSufficientObservation.
+    const stats: InvestigationStats = {
+      ...baseStats,
+      realtimeConnectionProbes: 5,
+      realtimeObservationMs: 0,
+    };
+    const result = evaluateEvidenceGate(['realtime'], [], stats);
+    expect(result.met).toBe(true);
+  });
+
+  test('passes realtime lane on observation time alone without connection probes (OR logic)', () => {
+    // Investigator observed the feed for 15s (snapshot diff approach) but never
+    // ran a WebSocket probe. Previously failed because observation time was AND-ed
+    // with probes inside hasSufficientObservation.
+    const stats: InvestigationStats = {
+      ...baseStats,
+      realtimeObservationMs: 31_000,
+      realtimeConnectionProbes: 0,
+    };
+    const result = evaluateEvidenceGate(['realtime'], [], stats);
+    expect(result.met).toBe(true);
+  });
+
   test('fails realtime lane when no condition is met', () => {
     // No strong proof, no observation+probes, no realtime signal
     const evidence: EvidenceArtifact[] = [

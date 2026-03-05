@@ -327,7 +327,24 @@ export function buildConsentGateFallbackCode(ctaLabel?: string): string {
         await sleep(90);
       }
     } else if (before !== true) {
-      toggled = fireClick(checkbox);
+      // React controlled checkbox workaround: React overrides the checked property
+      // setter, so standard click() toggles the native checked value but React resets
+      // it on the next microtask. To bypass this, write through the native prototype
+      // setter (which React can't intercept), then dispatch input + change events that
+      // React's synthetic event system picks up and processes as a real user action.
+      if (checkbox instanceof HTMLInputElement && checkbox.type === 'checkbox') {
+        const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'checked');
+        if (proto && proto.set) {
+          proto.set.call(checkbox, true);
+          checkbox.dispatchEvent(new Event('input', { bubbles: true }));
+          checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+          toggled = true;
+        } else {
+          toggled = fireClick(checkbox);
+        }
+      } else {
+        toggled = fireClick(checkbox);
+      }
       await sleep(90);
     } else {
       toggled = true;
@@ -340,6 +357,16 @@ export function buildConsentGateFallbackCode(ctaLabel?: string): string {
   if (cta && ctaDisabledAfterToggle === false) {
     clickedCta = fireClick(cta);
     await sleep(90);
+  }
+
+  // If toggle didn't enable the CTA (e.g. React controlled checkbox where JS events
+  // don't trigger React state updates), tag the checkbox with a data attribute so
+  // Playwright can click it from Node.js with a trusted browser event. Playwright's
+  // native click generates trusted pointer events that React's event delegation captures.
+  let needsPlaywrightClick = false;
+  if (checkbox && semanticCheckboxFound && ctaDisabledAfterToggle === true && !customToggleUsed) {
+    checkbox.setAttribute('data-consent-gate-checkbox', '1');
+    needsPlaywrightClick = true;
   }
 
   return {
@@ -356,6 +383,7 @@ export function buildConsentGateFallbackCode(ctaLabel?: string): string {
     clickedCta,
     customToggleUsed,
     customToggleStrategy,
+    needsPlaywrightClick,
     scopeTag: scopeRoot && scopeRoot.tagName ? scopeRoot.tagName.toLowerCase() : 'document',
   };
 })()
@@ -431,14 +459,76 @@ export async function resolveConsentGatePreflight(
   // All in one shot — no separate steps needed.
   if (usedDomFallback) {
     const code = buildConsentGateFallbackCode(gate.ctaLabel);
+    let needsPlaywrightClick = false;
     try {
-      const result = (await page.evaluate(code)) as { clickedCta?: boolean } | null;
+      const result = (await page.evaluate(code)) as {
+        clickedCta?: boolean;
+        needsPlaywrightClick?: boolean;
+      } | null;
       domFallbackClickedCta = !!result?.clickedCta;
+      needsPlaywrightClick = !!result?.needsPlaywrightClick;
       vlog.log(`[CONSENT_PREFLIGHT] DOM fallback executed, clickedCta=${domFallbackClickedCta}`);
     } catch (err: any) {
       vlog.log(`[CONSENT_PREFLIGHT] DOM fallback failed: ${err.message}`);
     }
     await page.waitForTimeout(300);
+
+    // ---- Step 2b: Playwright click fallback for React controlled checkboxes ----
+    // When the JS eval finds a checkbox but the CTA stays disabled (React ignores
+    // untrusted JS events), the checkbox was tagged with a data attribute. Playwright's
+    // native .click() generates trusted pointer events that React's event delegation
+    // captures — this works universally across React, Vue, Svelte, Angular, etc.
+    if (needsPlaywrightClick && !domFallbackClickedCta) {
+      try {
+        const checkboxLocator = page.locator('[data-consent-gate-checkbox="1"]');
+        // Uncheck first if the prototype setter already set checked=true — React's
+        // state still holds false, so click from checked→unchecked then unchecked→checked
+        // gives React a clean toggle cycle.
+        const isAlreadyChecked = await checkboxLocator.isChecked({ timeout: 2000 }).catch(() => false);
+        if (isAlreadyChecked) {
+          await checkboxLocator.click({ timeout: 2000 });
+          await page.waitForTimeout(200);
+        }
+        await checkboxLocator.click({ timeout: 2000 });
+
+        // Wait for React to re-render and enable the CTA. Without this, the CTA click
+        // in Step 3 races React's state update and lands on a still-disabled button.
+        // Poll for up to 1.5s — React re-renders are typically <100ms but we allow slack.
+        // Uses a string expression because this runs in the browser context, and the
+        // backend tsconfig doesn't include DOM types.
+        if (gate.ctaLabel) {
+          const escapedLabel = gate.ctaLabel.replace(/'/g, "\\'");
+          await page
+            .waitForFunction(
+              `(() => {
+                const label = '${escapedLabel}'.toLowerCase();
+                const buttons = Array.from(document.querySelectorAll('button'));
+                const cta = buttons.find(b => (b.textContent || '').toLowerCase().includes(label));
+                return cta && !cta.disabled;
+              })()`,
+              { timeout: 1500 },
+            )
+            .catch(() => {});
+        } else {
+          await page.waitForTimeout(500);
+        }
+
+        vlog.log('[CONSENT_PREFLIGHT] Playwright checkbox click succeeded');
+
+        // Clean up the data attribute marker
+        await page.evaluate(
+          `document.querySelector('[data-consent-gate-checkbox]')?.removeAttribute('data-consent-gate-checkbox')`,
+        );
+      } catch {
+        vlog.log('[CONSENT_PREFLIGHT] Playwright checkbox click failed');
+        // Clean up even on failure
+        await page
+          .evaluate(
+            `document.querySelector('[data-consent-gate-checkbox]')?.removeAttribute('data-consent-gate-checkbox')`,
+          )
+          .catch(() => {});
+      }
+    }
   }
 
   // ---- Step 3: Click CTA (if DOM fallback didn't already click it) ----

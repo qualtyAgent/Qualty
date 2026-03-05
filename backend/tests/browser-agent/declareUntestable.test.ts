@@ -7,9 +7,9 @@ const mockVlog = { log: jest.fn(), human: jest.fn(), humanSection: jest.fn(), se
 describe('executeDeclareUntestable', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  test('blocks when no evidence artifacts exist (premature exit guard)', () => {
+  test('blocks when no evidence and totalSteps < 2 (premature exit guard)', () => {
     const evidence: EvidenceArtifact[] = [];
-    const result = executeDeclareUntestable({ platform: 'Discord bot', reason: 'Cannot test' }, evidence, mockVlog);
+    const result = executeDeclareUntestable({ platform: 'Discord bot', reason: 'Cannot test' }, evidence, mockVlog, 0);
 
     // Should NOT stop investigation — agent needs to investigate more first
     expect(result.stopRequested).toBeUndefined();
@@ -33,6 +33,7 @@ describe('executeDeclareUntestable', () => {
       { platform: 'Minecraft game server', reason: 'Feature is an in-game /battle command' },
       evidence,
       mockVlog,
+      0, // No steps taken, but evidence is enough
     );
 
     // Should stop investigation immediately
@@ -47,6 +48,23 @@ describe('executeDeclareUntestable', () => {
     expect(evidence[1].payload).toContain('in-game /battle command');
   });
 
+  test('allows call with 0 evidence but totalSteps >= 2', () => {
+    const evidence: EvidenceArtifact[] = [];
+    const result = executeDeclareUntestable(
+      { platform: 'Telegram bot', reason: 'Bot commands only work in Telegram' },
+      evidence,
+      mockVlog,
+      3, // Agent made 3 investigation steps — enough to conclude it's untestable
+    );
+
+    // Should stop investigation — agent did enough work to justify the call
+    expect(result.stopRequested).toBe(true);
+    expect(result.text).toContain('Claim declared untestable');
+    // Should push evidence (1 new artifact)
+    expect(evidence.length).toBe(1);
+    expect(evidence[0].claim_fragment).toBe('external platform: Telegram bot');
+  });
+
   test('uses default values when platform/reason are missing', () => {
     const evidence: EvidenceArtifact[] = [
       {
@@ -58,7 +76,7 @@ describe('executeDeclareUntestable', () => {
         strength: 'weak',
       },
     ];
-    const result = executeDeclareUntestable({}, evidence, mockVlog);
+    const result = executeDeclareUntestable({}, evidence, mockVlog, 0);
 
     expect(result.stopRequested).toBe(true);
     expect(evidence[1].claim_fragment).toBe('external platform: unknown platform');

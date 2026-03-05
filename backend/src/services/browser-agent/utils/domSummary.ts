@@ -22,6 +22,78 @@ import { Page } from 'playwright';
 import { INTERACTIVE_ROLES, MAX_ARIA_SNAPSHOT_CHARS } from '../config';
 import { RefEntry, SnapshotResult } from '../types';
 
+// Regex matching single-char mark lines. Playwright outputs unquoted single chars
+// (`- mark: z`) and quoted chars (`- mark: "z"`), plus empty marks (`- mark`).
+// Group 1 = indentation, Group 2 = quoted char, Group 3 = unquoted char.
+const SINGLE_CHAR_MARK_REGEX = /^(\s*)- mark(?:: (?:"(.?)"|(\S)))?$/;
+
+/**
+ * Collapse consecutive runs of single-character `- mark:` lines into a single
+ * `- text: "..."` line. Sites with typewriter animations wrap each character in
+ * a `<mark>` tag, causing Playwright's aria snapshot to emit one YAML line per
+ * character. This wastes hundreds of tokens and pushes real content (buttons,
+ * links, headings) out of the snapshot budget.
+ *
+ * Rules:
+ * - Runs of 3+ single-char marks → collapsed to `- text: "concatenated"`
+ * - Runs of 1-2 marks → kept as-is (not worth collapsing)
+ * - Empty marks (`- mark` with no value) → treated as spaces between words
+ * - Multi-char marks (`- mark: "important"`) → never touched
+ * - Indentation is preserved from the first mark in the run
+ *
+ * @param rawLines — lines of the raw aria snapshot YAML
+ * @returns lines with single-char mark runs collapsed
+ */
+export const collapseMarkLines = (rawLines: string[]): string[] => {
+  const result: string[] = [];
+  let i = 0;
+
+  while (i < rawLines.length) {
+    const firstMatch = rawLines[i].match(SINGLE_CHAR_MARK_REGEX);
+    if (!firstMatch) {
+      // Not a single-char mark — pass through unchanged
+      result.push(rawLines[i]);
+      i++;
+      continue;
+    }
+
+    // Start of a potential run of single-char marks. Collect them all.
+    const indent = firstMatch[1]; // Preserve indentation of the first mark
+    const chars: string[] = [];
+    chars.push(firstMatch[2] ?? firstMatch[3] ?? ''); // Quoted (group 2) or unquoted (group 3)
+
+    let j = i + 1;
+    while (j < rawLines.length) {
+      const nextMatch = rawLines[j].match(SINGLE_CHAR_MARK_REGEX);
+      if (!nextMatch) break;
+      chars.push(nextMatch[2] ?? nextMatch[3] ?? '');
+      j++;
+    }
+
+    // Only collapse if the run has 3+ marks (otherwise not worth it)
+    if (j - i >= 3) {
+      // Empty marks (no content) represent whitespace between words — replace with spaces.
+      // e.g. ['z','a','u','t','h','','i','s'] → "zauth is"
+      const collapsed = chars
+        .map((c) => c || ' ')
+        .join('')
+        .trim();
+      if (collapsed.length > 0) {
+        result.push(`${indent}- text: "${collapsed}"`);
+      }
+      // else: all empty marks — just drop them
+    } else {
+      // Short run (1-2 marks) — keep original lines
+      for (let k = i; k < j; k++) {
+        result.push(rawLines[k]);
+      }
+    }
+    i = j;
+  }
+
+  return result;
+};
+
 // ============================================
 // Roles for interactive-only snapshot filtering
 // ============================================
@@ -238,57 +310,10 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   // --- 2b. Collapse single-character mark bloat (Fix #16) ---
   // Sites with typewriter animations wrap each character in a <mark> tag.
   // Playwright's ariaSnapshot emits one YAML line per <mark>, turning a single
-  // sentence into ~250 lines of `- mark: "z"` / `- mark: "a"` / etc.
-  // This wastes ~300 tokens per snapshot and fills the 4500-char budget before
-  // real content (buttons, links, headings) is captured.
-  //
-  // Detect consecutive runs of single-char mark lines and collapse them into
-  // one `- text: "concatenated content"` line. Non-single-char marks (like
-  // `- mark: "important note"`) are left alone.
+  // sentence into ~250 lines. Collapse them into `- text: "..."` lines.
+  // See collapseMarkLines() JSDoc for full rules.
   const rawLines = rawSnapshot.split('\n');
-  const markCollapsedLines: string[] = [];
-
-  // Regex matching single-char mark lines: `  - mark: "x"` or `  - mark` (empty)
-  const singleCharMarkRegex = /^(\s*)- mark(?:: "(.?)")?$/;
-  let i = 0;
-
-  while (i < rawLines.length) {
-    const firstMatch = rawLines[i].match(singleCharMarkRegex);
-    if (!firstMatch) {
-      // Not a single-char mark — pass through unchanged
-      markCollapsedLines.push(rawLines[i]);
-      i++;
-      continue;
-    }
-
-    // Start of a potential run of single-char marks. Collect them all.
-    const indent = firstMatch[1]; // Preserve indentation of the first mark
-    const chars: string[] = [];
-    chars.push(firstMatch[2] ?? ''); // First character (empty string if no content)
-
-    let j = i + 1;
-    while (j < rawLines.length) {
-      const nextMatch = rawLines[j].match(singleCharMarkRegex);
-      if (!nextMatch) break;
-      chars.push(nextMatch[2] ?? '');
-      j++;
-    }
-
-    // Only collapse if the run has 3+ marks (otherwise not worth it)
-    if (j - i >= 3) {
-      const collapsed = chars.join('').trim();
-      if (collapsed.length > 0) {
-        markCollapsedLines.push(`${indent}- text: "${collapsed}"`);
-      }
-      // else: all empty marks — just drop them
-    } else {
-      // Short run (1-2 marks) — keep original lines
-      for (let k = i; k < j; k++) {
-        markCollapsedLines.push(rawLines[k]);
-      }
-    }
-    i = j;
-  }
+  const markCollapsedLines = collapseMarkLines(rawLines);
 
   // --- 3. Scan lines and annotate interactive elements with refs ---
   // Playwright's ariaSnapshot YAML has consistent line patterns like:

@@ -148,3 +148,90 @@ describe('adapter matchesClaim consistency', () => {
     expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(true);
   });
 });
+
+describe('tokenAuthApiAdapter directive and proof artifacts', () => {
+  // --- requiredProofArtifacts ---
+
+  test('requiredProofArtifacts returns artifact for API auth claims', () => {
+    const artifacts = tokenAuthApiAdapter.requiredProofArtifacts!(apiAuthClaim);
+    expect(artifacts).not.toBeNull();
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts![0]).toMatch(/structured content/i);
+  });
+
+  test('requiredProofArtifacts returns artifact for zauth-style endpoint/database claims', () => {
+    // The zauth C1 claim that originally caused the false larp
+    const zauthClaim: ExtractedClaim = {
+      claim: 'Live x402 endpoint verification database',
+      passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
+    };
+    const artifacts = tokenAuthApiAdapter.requiredProofArtifacts!(zauthClaim);
+    expect(artifacts).not.toBeNull();
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts![0]).toMatch(/structured content/i);
+  });
+
+  test('requiredProofArtifacts returns null for non-matching claims', () => {
+    const artifacts = tokenAuthApiAdapter.requiredProofArtifacts!(genericClaim);
+    expect(artifacts).toBeNull();
+  });
+
+  // --- investigatorDirective ---
+
+  test('investigatorDirective uses mandatory language for matching claims', () => {
+    const directive = tokenAuthApiAdapter.investigatorDirective!(apiAuthClaim);
+    expect(directive).not.toBeNull();
+    // Must use launchpad-style mandatory language
+    expect(directive).toContain('MUST');
+    expect(directive).toContain('not optional');
+    expect(directive).toContain('Do NOT call http_request with guessed URLs');
+  });
+
+  test('investigatorDirective warns that guessed 404s are not evidence', () => {
+    const directive = tokenAuthApiAdapter.investigatorDirective!(apiAuthClaim);
+    expect(directive).toContain('404 from a GUESSED URL is NOT evidence');
+  });
+
+  // --- claimHints ---
+
+  test('claimHints includes 404 warning for matching claims', () => {
+    const hints = tokenAuthApiAdapter.claimHints!(apiAuthClaim);
+    const has404Warning = hints.some((h) => /404.*guessed/i.test(h));
+    expect(has404Warning).toBe(true);
+  });
+});
+
+describe('realtimeFeedAdapter directive and proof artifacts', () => {
+  // --- investigatorDirective ---
+
+  test('investigatorDirective returns non-null for realtime claims', () => {
+    const directive = realtimeFeedAdapter.investigatorDirective!(realtimeClaim);
+    expect(directive).not.toBeNull();
+  });
+
+  test('investigatorDirective contains TIER 1 and TIER 2 protocols', () => {
+    const directive = realtimeFeedAdapter.investigatorDirective!(realtimeClaim);
+    expect(directive).toContain('TIER 1');
+    expect(directive).toContain('TIER 2');
+  });
+
+  test('investigatorDirective returns null for non-matching claims', () => {
+    const directive = realtimeFeedAdapter.investigatorDirective!(genericClaim);
+    expect(directive).toBeNull();
+  });
+
+  // --- requiredProofArtifacts ---
+
+  test('requiredProofArtifacts returns 1 artifact containing "OR" for realtime claims', () => {
+    const artifacts = realtimeFeedAdapter.requiredProofArtifacts!(realtimeClaim);
+    expect(artifacts).not.toBeNull();
+    expect(artifacts).toHaveLength(1);
+    // Two-tier proof: snapshot diff OR active WS/SSE connections
+    expect(artifacts![0]).toContain('OR');
+  });
+
+  test('requiredProofArtifacts returns null for non-matching claims', () => {
+    const artifacts = realtimeFeedAdapter.requiredProofArtifacts!(genericClaim);
+    expect(artifacts).toBeNull();
+  });
+});

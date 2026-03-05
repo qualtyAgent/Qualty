@@ -64,15 +64,21 @@ export function evaluateEvidenceGate(
         (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') &&
         /websocket|eventsource|sse|stream|subscribe|poll/i.test(e.payload),
     );
-    // Sufficient observation: enough time spent AND at least one connection probe
-    const hasSufficientObservation =
-      stats.realtimeObservationMs >= REALTIME_GATE_MIN_OBSERVATION_MS && stats.realtimeConnectionProbes >= 1;
+    // Sufficient observation time: the investigator waited long enough to observe
+    // whether data changes over time (e.g. snapshot diff approach).
+    const hasObservationTime = stats.realtimeObservationMs >= REALTIME_GATE_MIN_OBSERVATION_MS;
+    // Connection probe: the investigator actively checked for WebSocket/SSE
+    // connections (e.g. run_javascript checking performance.getEntriesByType).
+    // Previously this was AND-ed with observation time, which meant 5 WS probes
+    // on their own couldn't pass the gate — you also needed 10s of observation.
+    const hasConnectionProbe = stats.realtimeConnectionProbes >= 1;
 
     // Gate passes if ANY of these conditions is met (OR logic).
-    // Previously required ALL conditions (AND logic), which was too strict —
-    // investigators that proved the feature via API probing would fail the gate
-    // because they never ran a WebSocket probe or timed observation.
-    const passesRealtimeGate = hasStrongRealtimeProof || hasSufficientObservation || hasRealtimeSignal;
+    // Each condition independently proves the investigator attempted realtime
+    // verification — requiring multiple is too strict for investigators that
+    // focus on one approach (e.g. probing for WS connections without a timed wait).
+    const passesRealtimeGate =
+      hasStrongRealtimeProof || hasObservationTime || hasConnectionProbe || hasRealtimeSignal;
 
     if (!passesRealtimeGate) {
       unmetLanes.push('realtime');

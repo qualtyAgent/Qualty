@@ -15,6 +15,8 @@ import { executeClick } from './click';
 import { classifyClientErrorStatus, partitionClientErrors } from './clientErrorPolicy';
 import { injectClipboardHook, isCopyAction, readCapturedClipboard } from './clipboardHook';
 import { executeConnectWallet } from './connectWallet';
+import { executeDeclareBudgetLimited } from './declareBudgetLimited';
+import { executeDeclareCredentialBlocked } from './declareCredentialBlocked';
 import { executeDeclareUntestable } from './declareUntestable';
 import { executeDismissOverlay } from './dismissOverlay';
 import { executeFetchTokenAddress } from './fetchTokenAddress';
@@ -259,6 +261,7 @@ export async function executeTool(
   monitors?: PageMonitors, // Ambient console + network monitors (optional — not available in Opus mini-loop)
   walletContext?: WalletToolContext, // Wallet session + scanned token address (optional — null/undefined = no wallet)
   cumulativeWaitMs?: number, // Total ms already waited during this claim (for the wait tool's per-claim cap)
+  totalSteps?: number, // Total investigation steps (httpReq + uiExec) — for declare_untestable guard
 ): Promise<ToolResult> {
   // Global safety net: catch any unexpected crash from tool handlers.
   // LLMs occasionally pass malformed inputs that individual handlers don't guard against.
@@ -689,7 +692,21 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         // that the browser agent cannot access. Includes a premature-exit guard.
         // Returns stopRequested=true so the investigator loop breaks (same as stop_investigation).
         case 'declare_untestable': {
-          return executeDeclareUntestable(toolInput, evidence, vlog);
+          return executeDeclareUntestable(toolInput, evidence, vlog, totalSteps ?? 0);
+        }
+
+        // declare_credential_blocked — claim requires a third-party API key/credential
+        // (Helius, Alchemy, OpenAI) that the browser agent cannot provide.
+        // Same guard + stop pattern as declare_untestable.
+        case 'declare_credential_blocked': {
+          return executeDeclareCredentialBlocked(toolInput, evidence, vlog, totalSteps ?? 0);
+        }
+
+        // declare_budget_limited — claim requires more SOL than the session wallet has
+        // available (e.g., mint fee exceeds remaining balance after token acquisition).
+        // Same guard + stop pattern as declare_untestable and declare_credential_blocked.
+        case 'declare_budget_limited': {
+          return executeDeclareBudgetLimited(toolInput, evidence, vlog, totalSteps ?? 0);
         }
 
         // wait — pause to let async content finish rendering (streaming AI, animations).

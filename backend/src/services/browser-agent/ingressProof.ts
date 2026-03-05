@@ -74,7 +74,7 @@ function preflightAdvertisesDocEntrypoint(preflight: PreflightReport): boolean {
 }
 
 function summarizeArtifact(artifact: EvidenceArtifact): string {
-  return `${artifact.stage}:${artifact.payload.slice(0, 120)}`;
+  return artifact.payload.slice(0, 120);
 }
 
 export function evaluateIngressProof(input: EvaluateIngressProofInput): IngressProofState {
@@ -175,7 +175,7 @@ export function evaluateIngressProof(input: EvaluateIngressProofInput): IngressP
         brokenSignals.push(summarizeArtifact(doc404Artifact));
         if (docsCoupledToApiIngress && !docsRequiredByClaim) {
           brokenSignals.push(
-            'negative:Advertised docs/onboarding entrypoint is unavailable and no alternative producer path was found',
+            "The advertised documentation page doesn't exist, and no alternative was found.",
           );
         }
       }

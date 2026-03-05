@@ -201,12 +201,76 @@ const TEXTUAL_ENDPOINT = /\/[a-z0-9][a-z0-9/_-]*/i;
  * @param claim - The claim to classify (uses claim text + pass condition)
  * @returns Array of ClaimType lanes assigned to this claim
  */
+// ============================================
+// Keyword fallback for external-platform detection
+// ============================================
+// Used when claim.platform is absent (old claims without the LLM field).
+// These keywords catch obvious external platform references in claim text.
+const EXTERNAL_PLATFORM_HINT_WORDS = [
+  'minecraft',
+  'game\\s*server',
+  'in[\\s-]*game',
+  'roblox',
+  'fortnite',
+  'discord\\s*bot',
+  'telegram\\s*bot',
+  'telegram\\s*mini\\s*app',
+  'mobile\\s*app',
+  'ios\\s*app',
+  'android\\s*app',
+  'desktop\\s*app',
+];
+
+const EXTERNAL_PLATFORM_HINTS = new RegExp(`\\b(${EXTERNAL_PLATFORM_HINT_WORDS.join('|')})\\b`, 'i');
+
+// ============================================
+// Platform name detection — maps claim text to human-readable platform names
+// ============================================
+// Used by the safety net to produce a descriptive evidence message like
+// "a feature on Minecraft (game server)" instead of generic "an external platform".
+const PLATFORM_NAMES: { pattern: RegExp; name: string }[] = [
+  { pattern: /\bminecraft\b/i, name: 'Minecraft (game server)' },
+  { pattern: /\broblox\b/i, name: 'Roblox (game server)' },
+  { pattern: /\bfortnite\b/i, name: 'Fortnite (game server)' },
+  { pattern: /\bdiscord\s*bot\b/i, name: 'a Discord bot' },
+  { pattern: /\btelegram\s*bot\b/i, name: 'a Telegram bot' },
+  { pattern: /\btelegram\s*mini\s*app\b/i, name: 'a Telegram Mini App' },
+  { pattern: /\bmobile\s*app\b|\bios\s*app\b|\bandroid\s*app\b/i, name: 'a mobile app' },
+  { pattern: /\bdesktop\s*app\b/i, name: 'a desktop app' },
+  { pattern: /\bgame\s*server\b|\bin[\\s-]*game\b/i, name: 'a game server' },
+];
+
+// Maps ClaimPlatform values to human-readable names for safety net messages.
+// Used when the claim has a platform field but its text doesn't match any
+// keyword patterns (e.g., "1v1 duel arena" with platform: "game_server").
+const PLATFORM_VALUE_NAMES: Record<string, string> = {
+  game_server: 'a game server',
+  discord_bot: 'a Discord bot',
+  telegram_bot: 'a Telegram bot',
+  telegram_mini_app: 'a Telegram Mini App',
+  mobile_app: 'a mobile app',
+  desktop_app: 'a desktop app',
+};
+
 export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // Combine claim text and pass condition for comprehensive keyword matching.
   // Lowercase for case-insensitive comparison (regex is already case-insensitive,
   // but this ensures the input is normalized too).
   const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
   const lanes = new Set<ClaimType>();
+
+  // LLM-provided platform classification (preferred over keyword heuristics).
+  // When present, this is more accurate because the LLM had full project context
+  // (bio + tweets) during extraction — it can tell that "1v1 duel arena" is a
+  // Minecraft feature even though the claim text doesn't mention Minecraft.
+  if (claim.platform && claim.platform !== 'web') {
+    lanes.add('external-platform');
+  }
+
+  // Keyword-based external-platform detection — fallback for old claims without
+  // the platform field, and additive for all claims (catches edge cases where
+  // the LLM set platform: "web" incorrectly).
+  if (EXTERNAL_PLATFORM_HINTS.test(text)) lanes.add('external-platform');
 
   // Check each lane's keyword regex against the combined claim text
   if (API_HINTS.test(text) || TEXTUAL_ENDPOINT.test(text)) lanes.add('api');
@@ -235,4 +299,44 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   if (lanes.size === 0) lanes.add('ui');
 
   return [...lanes];
+}
+
+/**
+ * Detects a human-readable platform name for safety net evidence messages.
+ *
+ * Checks three sources in order:
+ * 1. Keyword patterns in the claim's own text (e.g., "Minecraft" → "Minecraft (game server)")
+ * 2. Keyword patterns in sibling claims' text (cross-claim context — so C2's safety net
+ *    message can say "Minecraft (game server)" by finding "Minecraft" in C1)
+ * 3. The claim's LLM-provided `platform` field (e.g., `game_server` → "a game server")
+ *
+ * Falls back to "an external platform" if nothing matches.
+ *
+ * @param claim - The claim to detect the platform name for
+ * @param allClaims - All claims in the same verification run (for cross-claim context)
+ */
+export function detectPlatformName(claim: ExtractedClaim, allClaims?: ExtractedClaim[]): string {
+  // 1. Check the claim's own text for specific platform keywords
+  const text = `${claim.claim} ${claim.passCondition}`;
+  for (const { pattern, name } of PLATFORM_NAMES) {
+    if (pattern.test(text)) return name;
+  }
+
+  // 2. Check sibling claims for platform keywords (cross-claim context)
+  if (allClaims) {
+    for (const sibling of allClaims) {
+      if (sibling === claim) continue;
+      const siblingText = `${sibling.claim} ${sibling.passCondition}`;
+      for (const { pattern, name } of PLATFORM_NAMES) {
+        if (pattern.test(siblingText)) return name;
+      }
+    }
+  }
+
+  // 3. Fall back to the LLM-provided platform value
+  if (claim.platform && PLATFORM_VALUE_NAMES[claim.platform]) {
+    return PLATFORM_VALUE_NAMES[claim.platform];
+  }
+
+  return 'an external platform';
 }

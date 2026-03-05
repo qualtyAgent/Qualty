@@ -1,7 +1,7 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 19 tools — 15 general-purpose + 4 wallet tools (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction).
+// 20 tools — 15 general-purpose + 4 wallet tools (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction) + 1 budget declaration.
 // The Investigator figures out what to do on its own.
 // Tools support ref-based element targeting via @eN IDs from the snapshot.
 
@@ -416,7 +416,34 @@ this claim. Requires at least 1 evidence artifact before use.`,
     },
   },
 
-  // 20. wait — pause investigation to let async content finish rendering
+  // 20. declare_credential_blocked — explicitly mark a claim as untestable because it
+  // requires a third-party API key or credential (e.g., Helius API key, Alchemy key)
+  // that the browser agent cannot provide. Includes a premature-exit guard.
+  {
+    name: 'declare_credential_blocked',
+    description: `\
+Declare this claim untestable because the feature requires a third-party API key or \
+credential (e.g., Helius API key, Alchemy key, OpenAI key) that you cannot provide. \
+Use when you see a required credential input field (password, API key textbox) that \
+you have no way to fill. This tool immediately ends investigation for this claim. \
+Requires at least 1 evidence artifact before use.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        provider: {
+          type: 'string',
+          description: 'The credential provider (e.g., "Helius", "Alchemy", "OpenAI").',
+        },
+        credential_type: {
+          type: 'string',
+          description: 'What kind of credential is needed (e.g., "API key", "secret key", "access token").',
+        },
+      },
+      required: ['provider', 'credential_type'],
+    },
+  },
+
+  // 21. wait — pause investigation to let async content finish rendering
   {
     name: 'wait',
     description: `\
@@ -436,7 +463,37 @@ per claim. Take a snapshot after waiting to see the updated page state.`,
     },
   },
 
-  // 21. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
+  // 22. declare_budget_limited — explicitly mark a claim as untestable because the
+  // session wallet doesn't have enough SOL to complete the required on-chain operation.
+  {
+    name: 'declare_budget_limited',
+    description: `\
+Declare this claim untestable because the session wallet has insufficient SOL to \
+complete the required on-chain operation (e.g., mint fee, staking deposit, liquidity \
+provision). Use when you've confirmed the feature exists and requires a transaction \
+that costs more SOL than the wallet has remaining. This tool immediately ends \
+investigation for this claim. Requires at least 1 evidence artifact before use.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        required_action: {
+          type: 'string',
+          description:
+            'The on-chain action that requires more SOL than available ' +
+            '(e.g., "Seed tier mint requires 0.1 SOL fee", "Staking deposit of 0.5 SOL").',
+        },
+        reason: {
+          type: 'string',
+          description:
+            'Your reasoning — what you tried, how much SOL is needed vs. available, ' +
+            'and why the feature cannot be verified without more funds.',
+        },
+      },
+      required: ['required_action', 'reason'],
+    },
+  },
+
+  // 23. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
   {
     name: 'fill_form',
     description: `\

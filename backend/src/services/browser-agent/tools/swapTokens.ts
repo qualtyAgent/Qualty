@@ -29,6 +29,9 @@ import { EvidenceArtifact } from '../types';
 // Import the session budget accessor from wallet config.
 // getSessionBudgetLamports: reads SESSION_BUDGET_SOL env var, converts to lamports
 import { getSessionBudgetLamports } from '../wallet/wallet-config';
+// Import getSolanaRpc for querying SOL balance after a successful swap.
+// The remaining balance is surfaced to the LLM so it can plan future spending.
+import { getSolanaRpc } from '../wallet/wallet-rpc';
 // Import the Jupiter swap executor and the SOL mint address constant.
 // executeJupiterSwap: complete pipeline (quote -> build TX -> sign -> send)
 // SOL_MINT: wrapped SOL mint address required by Jupiter for SOL->Token swaps
@@ -216,12 +219,30 @@ export async function executeSwapTokens(
     `  [swap_tokens] Success: ${amountSol.toFixed(4)} SOL -> ${outputDisplay} tokens (${shortMint}) | sig=${shortSig}`,
   );
 
+  // --- 9. Query remaining SOL balance after swap ---
+  // Surface the remaining balance to the LLM so it can plan future spending.
+  // Without this, the agent doesn't know how much SOL it has left for transaction
+  // fees and may waste steps retrying operations it can't afford.
+  let remainingBalanceLine = '';
+  try {
+    const { address: solAddress } = await import('@solana/kit');
+    const rpc = getSolanaRpc();
+    const { value: lamports } = await rpc.getBalance(solAddress(walletContext.session.sessionAddress)).send();
+    const remainingSol = Number(lamports) / LAMPORTS_PER_SOL;
+    remainingBalanceLine = `\nRemaining wallet balance: ${remainingSol.toFixed(4)} SOL`;
+    vlog.log(`  [swap_tokens] Remaining balance: ${remainingSol.toFixed(4)} SOL`);
+  } catch {
+    // Balance query failed — non-critical, skip silently.
+    // The agent can still call get_wallet_balance manually.
+  }
+
   return {
     text:
       `Swap succeeded: ${amountSol.toFixed(4)} SOL -> ${outputDisplay} tokens.\n` +
       `Token: ${mintAddress}\n` +
-      `Signature: ${result.signature}\n` +
-      `Use get_wallet_balance to verify the tokens arrived.`,
+      `Signature: ${result.signature}` +
+      remainingBalanceLine +
+      `\nUse get_wallet_balance to verify the tokens arrived.`,
     guidanceRequested: false,
   };
 }

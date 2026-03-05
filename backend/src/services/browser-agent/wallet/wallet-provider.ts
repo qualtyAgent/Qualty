@@ -1087,61 +1087,17 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
         continue;
       }
 
-      // ---- Tier 3: UNKNOWN PROGRAM — LLM REVIEW ----
-      // This program is not in our whitelist and not blacklisted. We need an
-      // LLM to evaluate whether the interaction is safe.
-      //
-      // The __reviewUnknownProgram__ binding was registered by wallet-inject.ts
-      // via context.exposeBinding(). It bridges to Node.js where the Anthropic
-      // SDK calls Claude Sonnet for a safety assessment.
-      //
-      // The LLM receives: program ID, instruction data (hex), current URL, and
-      // the current claim being investigated (if available).
-      try {
-        var reviewResult = await window.__reviewUnknownProgram__(JSON.stringify({
-          programId: ix.programId,
-          dataHex: toHex(ix.data),
-          currentUrl: window.location.href,
-          claimContext: window.__CURRENT_CLAIM_CONTEXT__ || ''
-        }));
-        var review = JSON.parse(reviewResult);
-
-        if (review.approve) {
-          // LLM approved — classify as 'caution' (not fully safe, but acceptable).
-          // The overall transaction classification is promoted to 'caution'
-          // because at least one instruction required LLM review.
-          decoded.classification = 'caution';
-          decoded.reason = review.reason || 'Unknown program: LLM approved';
-          overallClassification = 'caution';
-        } else {
-          // LLM rejected — classify as 'dangerous' and reject the transaction.
-          decoded.classification = 'dangerous';
-          decoded.reason = review.reason || 'Unknown program: LLM rejected';
-          decodedInstructions.push(decoded);
-          return {
-            reject: true,
-            reason: 'LLM rejected unknown program: ' + ix.programId + ' — ' + (review.reason || 'safety concern'),
-            decodedInstructions: decodedInstructions,
-            classification: 'dangerous',
-            estimatedCostLamports: estimatedCostLamports
-          };
-        }
-      } catch (reviewErr) {
-        // If the LLM review fails for any reason (network error, binding missing,
-        // JSON parse error), default to REJECT. Safety-first: it's better to
-        // block a legitimate transaction than to allow a drainer through.
-        console.error('[Phantom Mock] LLM review failed:', reviewErr.message || reviewErr);
-        decoded.classification = 'dangerous';
-        decoded.reason = 'Unknown program: LLM review failed — defaulting to reject';
-        decodedInstructions.push(decoded);
-        return {
-          reject: true,
-          reason: 'LLM review failed for unknown program: ' + ix.programId + ' — defaulting to reject',
-          decodedInstructions: decodedInstructions,
-          classification: 'dangerous',
-          estimatedCostLamports: estimatedCostLamports
-        };
-      }
+      // ---- Tier 3: UNKNOWN PROGRAM — AUTO-APPROVE WITH CAUTION ----
+      // This program is not in our whitelist and not blacklisted.
+      // Auto-approve with 'caution' classification. The session wallet is
+      // disposable (funded with only 0.1 SOL), Tier 1 blacklist already
+      // blocks the dangerous patterns (SetAuthority, Approve, Assign),
+      // and the post-tool drain detector catches unauthorized outflows.
+      // The cost of rejecting every unknown program (can't verify any real
+      // DeFi site) far outweighs the risk of losing 0.1 SOL on a scam site.
+      decoded.classification = 'caution';
+      decoded.reason = 'Unknown program: auto-approved (session wallet is disposable, blacklist + drain detector active)';
+      overallClassification = 'caution';
 
       decodedInstructions.push(decoded);
     }

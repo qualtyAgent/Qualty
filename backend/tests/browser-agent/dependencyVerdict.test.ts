@@ -46,7 +46,7 @@ describe('applyDependencyAwareVerdicts', () => {
         result: {
           claim: 'Repository browser with diff viewer',
           status: 'untestable',
-          evidence: 'Evidence gate unmet: UI lane requires >=1 execution attempt artifact',
+          evidence: 'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
           reasonCode: 'INSUFFICIENT_EVIDENCE',
           confidence: 0.39,
         },
@@ -139,7 +139,7 @@ describe('applyDependencyAwareVerdicts', () => {
         result: {
           claim: 'Repository browser with diff viewer',
           status: 'untestable',
-          evidence: 'Evidence gate unmet: UI lane requires >=1 execution attempt artifact',
+          evidence: 'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
           reasonCode: 'INSUFFICIENT_EVIDENCE',
           confidence: 0.35,
         },
@@ -208,7 +208,7 @@ describe('applyDependencyAwareVerdicts', () => {
         result: {
           claim: 'Private dashboard',
           status: 'untestable',
-          evidence: 'Authentication required',
+          evidence: "This feature requires a login that Qualty can't provide.",
           reasonCode: 'AUTH_REQUIRED',
           confidence: 0.64,
         },
@@ -271,7 +271,7 @@ describe('applyDependencyAwareVerdicts', () => {
         result: {
           claim: 'Internal dashboard panel',
           status: 'untestable',
-          evidence: 'Evidence gate unmet: UI lane requires >=1 execution attempt artifact',
+          evidence: 'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
           reasonCode: 'INSUFFICIENT_EVIDENCE',
           confidence: 0.42,
         },

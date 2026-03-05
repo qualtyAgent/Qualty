@@ -59,7 +59,7 @@ import {
   verifyUnlock,
 } from './utils/inputGate';
 import { PageMonitors } from './utils/pageMonitors';
-import { checkProgress, NON_VISUAL_TOOLS } from './utils/progress';
+import { checkProgress, isSuccessfulToolResult, NON_VISUAL_TOOLS } from './utils/progress';
 import { takeScreenshot } from './utils/screenshot';
 import type { DrainReport } from './wallet';
 
@@ -863,6 +863,11 @@ export async function runInvestigatorLoop(
   let goalNoProgressCount = 0;
   let lastActivationState: ActivationState = computeActivationState(evidence);
 
+  // --- Wallet evidence tracking ---
+  // Tracks how many entries are in window.__WALLET_EVIDENCE__ so we can detect
+  // new transaction results between steps and surface them to the LLM.
+  let lastWalletEvidenceCount = 0;
+
   // --- Drain detection state ---
   // Set when executeTool returns drainDetected: true.
   // Returned as part of the loop result so the orchestrator can read it per-claim.
@@ -1069,7 +1074,9 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}${adapte
       ? `\n[EXECUTION PRIORITY REMINDER]\n` +
         `You still have 0 execution_attempted evidence for a transactional claim. ` +
         `Next action must target the main transaction flow (connect_wallet then primary buy/swap/ticket CTA). ` +
-        `Do not detour into FAQ/docs/how-it-works/chat unless proving a blocker.`
+        `Do not detour into FAQ/docs/how-it-works/chat unless proving a blocker. ` +
+        `Exception: if the feature lives on an external platform (game server, Discord, Telegram, mobile app), ` +
+        `use declare_untestable instead.`
       : '';
 
     // --- Build the user message for this step ---
@@ -1411,6 +1418,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     let drainAborted = false; // Set when a drain is detected during tool execution
     let stopRequested = false; // Set when the agent calls stop_investigation
     let waitUsedThisStep = false; // Set when the agent calls the wait tool (exempt from no-progress)
+    let nonVisualOnlyThisStep = true; // True if ALL tools this step are non-visual + succeeded
 
     for (const toolUse of toolUses) {
       vlog.human(`Planned tool: ${toolUse.name}`);
@@ -1430,6 +1438,11 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         stepSpan && tracer
           ? tracer.spanTool(stepSpan, toolUse.name, toolUse.input as Record<string, unknown>)
           : undefined;
+      // Total investigation steps so far — used by declare_untestable's premature-exit guard.
+      // An agent that has already made 2+ HTTP requests or UI executions has done enough
+      // work to legitimately conclude a claim is untestable.
+      const totalSteps = stats.httpRequestAttempts + stats.uiExecutionAttempts;
+
       const result = await executeTool(
         page,
         context,
@@ -1441,6 +1454,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         monitors,
         walletContext, // Thread wallet context for connect_wallet / get_wallet_balance
         cumulativeWaitMs, // Per-claim cumulative wait budget for the wait tool
+        totalSteps, // For declare_untestable premature-exit guard
       );
       vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
 
@@ -1456,6 +1470,12 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
       if (!NON_VISUAL_TOOLS.has(toolUse.name)) anyVisualTool = true;
+
+      // Track whether this step used only non-visual tools that succeeded.
+      // If a visual tool was used or any tool errored, flip to false.
+      if (!NON_VISUAL_TOOLS.has(toolUse.name) || !isSuccessfulToolResult(result.text)) {
+        nonVisualOnlyThisStep = false;
+      }
 
       // If any tool returned an updated snapshot (snapshot_interactive, or stale-ref
       // recovery in click/type_text), update our snapshot state so subsequent steps
@@ -1542,6 +1562,43 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     // Send tool results back
     messages.push({ role: 'user', content: toolResults });
     needsScreenshot = anyVisualTool;
+
+    // --- Surface new wallet transaction results to the LLM ---
+    // The mock Phantom wallet logs every sign/send/confirm to window.__WALLET_EVIDENCE__.
+    // Without this, the agent is blind to transaction outcomes (e.g., "Mint Seed" fails
+    // silently and the agent just sees "Processing..." then "0 nodes" with no clue why).
+    if (walletContext?.session) {
+      try {
+        const walletFeedback: { type?: string; sent?: boolean; confirmed?: boolean; error?: string }[] =
+          await page.evaluate(`
+            (() => {
+              try {
+                var all = window.__WALLET_EVIDENCE__ || [];
+                return all.slice(${lastWalletEvidenceCount}).map(function(e) {
+                  return { type: e.type, sent: e.sent, confirmed: e.confirmed, error: e.error };
+                });
+              } catch(e) { return []; }
+            })()
+          `);
+
+        if (walletFeedback.length > 0) {
+          lastWalletEvidenceCount += walletFeedback.length;
+          const lines = walletFeedback.map((e) => {
+            if (e.error) return `[WALLET] ${e.type || 'transaction'} failed: ${e.error}`;
+            if (e.confirmed) return `[WALLET] ${e.type || 'transaction'} confirmed on-chain`;
+            if (e.sent) return `[WALLET] ${e.type || 'transaction'} sent but not confirmed`;
+            return `[WALLET] ${e.type || 'signMessage'} signed`;
+          });
+          const summary = lines.join('\n');
+          // Inject as a follow-up user message so the LLM sees the wallet feedback
+          messages.push({ role: 'assistant', content: 'Noted.' });
+          messages.push({ role: 'user', content: summary });
+          vlog.log(summary);
+        }
+      } catch {
+        // Page navigated or crashed — wallet evidence lost, skip silently
+      }
+    }
 
     // Track progress
     const currentUrl = page.url();
@@ -1642,6 +1699,12 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       // async content render. This is not "no progress" — it's a deliberate delay.
       // Don't increment noProgressCount so the agent isn't killed for waiting.
       vlog.log(`Wait used this step — exempting from no-progress detection`);
+    } else if (nonVisualOnlyThisStep) {
+      // The agent only used information-gathering tools (run_javascript, http_request,
+      // read_page_text, etc.) and all succeeded. This IS investigation progress — the
+      // agent is probing APIs, searching the DOM, checking JS bundles. Don't count it
+      // as "no progress". The step budget + time budget already prevent infinite loops.
+      vlog.log('Non-visual investigation tools only — exempting from no-progress detection');
     } else {
       noProgressCount++;
       if (noProgressCount >= NO_PROGRESS_LIMIT) {
@@ -1818,18 +1881,21 @@ Feature UI exists but requires authentication.`,
           }
 
           if (!fastPathDrainDetected) {
+            let needsPlaywrightClick = false;
             try {
               const parsed = JSON.parse(domFallbackResult.text) as {
                 foundCheckbox?: boolean;
                 clickedCta?: boolean;
                 customToggleStrategy?: string | null;
                 ctaDisabledAfterToggle?: boolean | null;
+                needsPlaywrightClick?: boolean;
               };
               domFallbackFoundCheckbox = !!parsed.foundCheckbox;
               domFallbackClickedCta = !!parsed.clickedCta;
               domFallbackToggleStrategy = parsed.customToggleStrategy ?? null;
               domFallbackCtaDisabledAfterToggle =
                 typeof parsed.ctaDisabledAfterToggle === 'boolean' ? parsed.ctaDisabledAfterToggle : null;
+              needsPlaywrightClick = !!parsed.needsPlaywrightClick;
               vlog.log(
                 `[CONSENT_GATE] DOM fallback result: toggleStrategy=${domFallbackToggleStrategy ?? 'none'} ` +
                   `ctaDisabledAfterToggle=${domFallbackCtaDisabledAfterToggle ?? 'unknown'} ` +
@@ -1838,6 +1904,59 @@ Feature UI exists but requires authentication.`,
             } catch {
               // Best-effort parse only — fallback still may have worked.
             }
+
+            // Playwright click fallback for React controlled checkboxes.
+            // The JS eval tagged the checkbox with a data attribute when the CTA stayed
+            // disabled after toggling. Playwright's native click generates trusted pointer
+            // events that React's event delegation captures.
+            if (needsPlaywrightClick && !domFallbackClickedCta) {
+              try {
+                const checkboxLocator = page.locator('[data-consent-gate-checkbox="1"]');
+                // Uncheck first if prototype setter already set checked=true — React's state
+                // still holds false, so click from checked→unchecked then unchecked→checked
+                // gives React a clean toggle cycle.
+                const isAlreadyChecked = await checkboxLocator.isChecked({ timeout: 2000 }).catch(() => false);
+                if (isAlreadyChecked) {
+                  await checkboxLocator.click({ timeout: 2000 });
+                  await page.waitForTimeout(200);
+                }
+                await checkboxLocator.click({ timeout: 2000 });
+
+                // Wait for React to re-render and enable the CTA before the next step
+                // clicks it. Without this, the CTA click races React's state update.
+                // Uses a string expression because this runs in the browser context,
+                // and the backend tsconfig doesn't include DOM types.
+                if (consentGate.ctaLabel) {
+                  const escapedLabel = consentGate.ctaLabel.replace(/'/g, "\\'");
+                  await page
+                    .waitForFunction(
+                      `(() => {
+                        const label = '${escapedLabel}'.toLowerCase();
+                        const buttons = Array.from(document.querySelectorAll('button'));
+                        const cta = buttons.find(b => (b.textContent || '').toLowerCase().includes(label));
+                        return cta && !cta.disabled;
+                      })()`,
+                      { timeout: 1500 },
+                    )
+                    .catch(() => {});
+                } else {
+                  await page.waitForTimeout(500);
+                }
+
+                vlog.log('[CONSENT_GATE] Playwright checkbox click succeeded');
+                await page.evaluate(
+                  `document.querySelector('[data-consent-gate-checkbox]')?.removeAttribute('data-consent-gate-checkbox')`,
+                );
+              } catch {
+                vlog.log('[CONSENT_GATE] Playwright checkbox click failed');
+                await page
+                  .evaluate(
+                    `document.querySelector('[data-consent-gate-checkbox]')?.removeAttribute('data-consent-gate-checkbox')`,
+                  )
+                  .catch(() => {});
+              }
+            }
+
             try {
               const refreshed = await extractDOM(page);
               currentSnapshot = refreshed;

@@ -111,19 +111,17 @@ const FIND_CONNECT_BUTTON_JS = `
 })()
 `;
 
-// Fix #18b: Find AND click wallet option in a single page.evaluate().
-// Previous approach used FIND_WALLET_OPTION_JS (in-browser) to find the element,
-// then clickByPattern (Playwright locators) to click it. This failed because
-// wallet-adapter modal options are typically <li> or <div> elements — Playwright's
-// getByRole('button')/getByRole('link') can't target them, and getByText fails
-// when text is split across child elements (icon + "Phantom" + "Detected" badge).
+// Fix #18b: Find wallet option and tag it for Playwright native click.
+// Previous approach used el.click() inside page.evaluate(), but untrusted JS clicks
+// don't trigger React wallet-adapter's onSelect(wallet) handler. Instead, we tag
+// the found element with a data attribute, then click it from Node.js using
+// Playwright's .locator().click() — which produces a trusted pointer event.
 //
-// New approach: one JS snippet does both find and click in the browser context.
 // Two-pass priority: first try Phantom-specific patterns (our mock), then fall
 // back to broader patterns (Solflare, Browser Wallet, etc.). This ensures we
-// always click our injected Phantom mock, not a real extension.
-// Returns { clicked: boolean, text: string | null }.
-const CLICK_WALLET_OPTION_JS = `
+// always target our injected Phantom mock, not a real extension.
+// Returns { found: boolean, text: string | null }.
+const FIND_WALLET_OPTION_JS = `
 (() => {
   const sel = 'button, [role="button"], li, div, span, [data-testid*="wallet"], [class*="wallet"]';
   const elements = document.querySelectorAll(sel);
@@ -133,8 +131,8 @@ const CLICK_WALLET_OPTION_JS = `
   for (const el of elements) {
     const text = (el.textContent || el.getAttribute('aria-label') || '').trim();
     if (text && phantomRe.test(text)) {
-      el.click();
-      return { clicked: true, text: text.slice(0, 80) };
+      el.setAttribute('data-wallet-option', '1');
+      return { found: true, text: text.slice(0, 80) };
     }
   }
 
@@ -143,12 +141,12 @@ const CLICK_WALLET_OPTION_JS = `
   for (const el of elements) {
     const text = (el.textContent || el.getAttribute('aria-label') || '').trim();
     if (text && broadRe.test(text)) {
-      el.click();
-      return { clicked: true, text: text.slice(0, 80) };
+      el.setAttribute('data-wallet-option', '1');
+      return { found: true, text: text.slice(0, 80) };
     }
   }
 
-  return { clicked: false, text: null };
+  return { found: false, text: null };
 })()
 `;
 
@@ -354,17 +352,33 @@ export async function executeConnectWallet(
     vlog.log('  [connect_wallet] UI-first connect click dispatched');
     await page.waitForTimeout(400);
 
-    // If a wallet chooser modal appears, find and click Phantom/detected wallet
-    // in a single page.evaluate() call (Fix #18b). This handles <li>, <div>, and
-    // other non-button elements that Playwright's role-based locators can't target.
-    const optionResult = (await page.evaluate(CLICK_WALLET_OPTION_JS)) as {
-      clicked: boolean;
+    // If a wallet chooser modal appears, find the Phantom/detected wallet option
+    // and click it with Playwright's native click (trusted event). The JS eval tags
+    // the element with data-wallet-option="1", then Playwright clicks it from Node.js.
+    // This is necessary because React wallet-adapter ignores untrusted el.click() calls.
+    const optionResult = (await page.evaluate(FIND_WALLET_OPTION_JS)) as {
+      found: boolean;
       text: string | null;
     };
-    if (optionResult.clicked) {
-      adapterModalClicked = true;
-      vlog.log(`  [connect_wallet] wallet option selected: "${optionResult.text}"`);
-      await page.waitForTimeout(600);
+    if (optionResult.found) {
+      try {
+        // Playwright native click produces a trusted pointer event that React picks up
+        await page.locator('[data-wallet-option="1"]').click({ timeout: 2000 });
+        adapterModalClicked = true;
+        vlog.log(`  [connect_wallet] wallet option clicked (Playwright): "${optionResult.text}"`);
+        await page.waitForTimeout(600);
+      } catch {
+        vlog.log(`  [connect_wallet] Playwright click on wallet option failed, trying JS fallback`);
+        // Fallback: direct JS click (may not work on React adapters, but worth trying)
+        await page.evaluate(`document.querySelector('[data-wallet-option="1"]')?.click()`);
+        adapterModalClicked = true;
+        await page.waitForTimeout(600);
+      } finally {
+        // Clean up the data attribute
+        await page
+          .evaluate(`document.querySelector('[data-wallet-option]')?.removeAttribute('data-wallet-option')`)
+          .catch(() => {});
+      }
     }
 
     const uiCheck: WalletCheckResult = await page.evaluate(CHECK_WALLET_STATE_JS);

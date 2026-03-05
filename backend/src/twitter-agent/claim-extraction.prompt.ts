@@ -29,7 +29,8 @@ Output format:
   "claims": [
     {
       "claim": "...",
-      "passCondition": "Pass if ..."
+      "passCondition": "Pass if ...",
+      "platform": "web"
     }
   ]
 }
@@ -137,6 +138,30 @@ BAD passCondition examples:
 For ingress_write/API claims, passCondition must include BOTH:
 - an action (request/submit/push/create/write), and
 - an observable outcome (success response and/or newly retrievable item in UI/feed/API)
+
+RULES FOR "platform"
+Classify WHERE the feature lives — not where it's advertised, but where a user actually USES it.
+
+Values:
+- "web" — feature accessible via a web browser (website, web app, web dashboard, DEX)
+- "game_server" — feature runs inside a game server (Minecraft commands, Roblox, Fortnite)
+- "discord_bot" — feature is a Discord bot or Discord bot commands
+- "telegram_bot" — feature is a Telegram bot
+- "telegram_mini_app" — feature is a Telegram Mini App
+- "mobile_app" — feature is a native iOS or Android app
+- "desktop_app" — feature is a desktop application
+
+Default to "web" unless the feature clearly lives on another platform.
+
+Examples:
+- "Minecraft server /deposit command" → "game_server"
+- "1v1 duel arena in-game" → "game_server" (duels happen on the game server)
+- "Transaction monitoring dashboard" for a Minecraft server → "game_server" (monitors game server transactions)
+- "Token swap interface" → "web"
+- "Discord moderation bot" → "discord_bot"
+- "Telegram trading bot" → "telegram_bot"
+
+IMPORTANT: If the project IS a game server/bot/app, ALL its utility features are on that platform, even if described in web-like language (e.g., "dashboard" for a Minecraft server = game_server).
 
 STRUCTURE RULES
 - Max 3 claims
