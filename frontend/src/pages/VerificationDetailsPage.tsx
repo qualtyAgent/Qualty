@@ -101,15 +101,15 @@ export const VerificationDetailsPage: React.FC = () => {
     showSprintResults && sprintResult ? (
       <SprintResultsPanel sprint={sprintResult} className="h-full" />
     ) : isExtracting ? (
-      <SectionPanel title="Quick Check" dotColor="purple" hasDivider className="h-full">
+      <SectionPanel title="Qualty Sprinter" dotColor="purple" hasDivider className="h-full">
         <div className="bg-surface-1 rounded-md border border-white/12 p-3">
           <p className="text-xs text-white/65">Scanning website...</p>
         </div>
       </SectionPanel>
     ) : (
-      <SectionPanel title="Quick Check" dotColor="purple" hasDivider className="h-full">
+      <SectionPanel title="Qualty Sprinter" dotColor="purple" hasDivider className="h-full">
         <div className="bg-surface-1 rounded-md border border-white/12 p-3">
-          <p className="text-xs text-white/65">Select "Quick Check" and enter a token address to scan.</p>
+          <p className="text-xs text-white/65">Select "Qualty Sprinter" and enter a token address to scan.</p>
         </div>
       </SectionPanel>
     )

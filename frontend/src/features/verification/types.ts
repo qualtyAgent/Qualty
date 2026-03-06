@@ -12,6 +12,6 @@ export type VerificationPhase = "idle" | "extracting" | "queued" | "completed";
  * Scan mode — determines which pipeline runs when the user clicks Verify.
  *
  * - `full` → Full Scan: stages 1+2+3 (token → claims → browser verification)
- * - `sprinter` → Quick Check: Sprinter only (token → website crawl → CA + social checks)
+ * - `sprinter` → Qualty Sprinter: Sprinter only (token → website crawl → CA + social checks)
  */
 export type ScanMode = "full" | "sprinter";

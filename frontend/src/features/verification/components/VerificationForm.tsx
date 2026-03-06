@@ -36,7 +36,7 @@ const MODE_BUTTON_BASE = `cursor-pointer rounded-md px-3 py-1.5 text-[10px] font
   transition-all duration-150`;
 
 /**
- * Token CA input form with mode toggle (Full Scan / Quick Check)
+ * Token CA input form with mode toggle (Full Scan / Qualty Sprinter)
  * and force-rescan toggle.
  *
  * Reads pipeline phase, loading state, scan mode, and the verify action
@@ -80,7 +80,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
 
   return (
     <div className="space-y-3">
-      {/* Mode toggle — Full Scan vs Quick Check */}
+      {/* Mode toggle — Full Scan vs Qualty Sprinter */}
       <div className="flex items-center gap-1.5">
         <button
           type="button"
@@ -108,7 +108,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
             isVerifying && "cursor-not-allowed opacity-50",
           )}
         >
-          Quick Check
+          Qualty Sprinter
         </button>
       </div>
 

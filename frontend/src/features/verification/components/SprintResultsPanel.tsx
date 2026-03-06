@@ -110,7 +110,7 @@ export const SprintResultsPanel: React.FC<SprintResultsPanelProps> = ({ sprint, 
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="h-2.5 w-2.5 rounded-full bg-purple-400" />
-          <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">Quick Check Results</h3>
+          <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">Qualty Sprinter</h3>
         </div>
         <span className="text-[10px] text-white/35">{(sprint.durationMs / 1000).toFixed(1)}s</span>
       </div>

@@ -25,7 +25,7 @@ import type { ScanMode, VerificationPhase } from "./types";
 export interface VerificationState {
   // --- Scan mode ---
 
-  /** Whether the user selected Full Scan or Quick Check (Sprinter). */
+  /** Whether the user selected Full Scan or Qualty Sprinter. */
   mode: ScanMode;
 
   // --- Merged data (SSE result takes priority over status endpoint) ---
