@@ -5,7 +5,7 @@ import { BetaBanner } from "../components/BetaBanner";
 import { SiteFooter } from "../components/navigation/SiteFooter";
 import { SiteTopNav } from "../components/navigation/SiteTopNav";
 
-/** localStorage key — once dismissed, the banner stays hidden across sessions. */
+/** sessionStorage key — dismissed for the current tab, reappears on full refresh / new tab. */
 const BETA_BANNER_STORAGE_KEY = "qualty-beta-dismissed";
 
 /**
@@ -21,15 +21,15 @@ export const RootLayout: React.FC = () => {
 
   // Check localStorage once on mount to determine initial dismissed state.
   const [bannerDismissed, setBannerDismissed] = useState(
-    () => localStorage.getItem(BETA_BANNER_STORAGE_KEY) === "true",
+    () => sessionStorage.getItem(BETA_BANNER_STORAGE_KEY) === "true",
   );
 
   const showBanner = isDashboard && !bannerDismissed;
 
-  /** Persist dismissal to localStorage so the banner stays hidden across sessions. */
+  /** Persist dismissal to sessionStorage so the banner stays hidden until the tab closes. */
   const handleDismiss = () => {
     setBannerDismissed(true);
-    localStorage.setItem(BETA_BANNER_STORAGE_KEY, "true");
+    sessionStorage.setItem(BETA_BANNER_STORAGE_KEY, "true");
   };
 
   return (
