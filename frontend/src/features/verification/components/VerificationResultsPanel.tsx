@@ -4,6 +4,7 @@ import type { ClaimStatus, VerificationResult } from "../../../api/types";
 import type { StatusBadgeVariant } from "../../../components/StatusBadge";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { Button } from "../../../components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/utils";
 
 interface VerificationResultsPanelProps {
@@ -212,31 +213,60 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
           <span className="h-2 w-2 rounded-full bg-white/35" />
           <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">2. Verification Results</h3>
         </div>
-        {onExport ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={onExport}
-            disabled={isExportLoading}
-            className={cn(
-              "border-brand/45 bg-brand/12 rounded-md border px-2.5 py-1 font-mono",
-              "text-xs tracking-[0.12em] text-purple-200 uppercase",
-              "cursor-pointer transition-all duration-150",
-              "hover:border-brand/60 hover:bg-brand/20 hover:text-purple-100",
-              "disabled:cursor-default disabled:opacity-70",
-            )}
-          >
-            {isExportLoading ? (
-              <span className="flex items-center gap-1.5">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                Loading
-              </span>
-            ) : (
-              "Export"
-            )}
-          </Button>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {/* Opens Discord so users can submit a ticket if they disagree with results */}
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  asChild
+                  className={cn(
+                    "rounded-md border border-white/20 bg-white/5 px-2.5 py-1 font-mono",
+                    "text-xs tracking-[0.12em] text-white/60 uppercase",
+                    "cursor-pointer transition-all duration-150",
+                    "hover:border-white/35 hover:bg-white/10 hover:text-white/80",
+                  )}
+                >
+                  <a href="https://discord.gg/qualty" target="_blank" rel="noopener noreferrer">
+                    Report a Problem
+                  </a>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Do not agree with the results? Submit a ticket via our Discord
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+
+          {onExport ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={onExport}
+              disabled={isExportLoading}
+              className={cn(
+                "border-brand/45 bg-brand/12 rounded-md border px-2.5 py-1 font-mono",
+                "text-xs tracking-[0.12em] text-purple-200 uppercase",
+                "cursor-pointer transition-all duration-150",
+                "hover:border-brand/60 hover:bg-brand/20 hover:text-purple-100",
+                "disabled:cursor-default disabled:opacity-70",
+              )}
+            >
+              {isExportLoading ? (
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Loading
+                </span>
+              ) : (
+                "Export"
+              )}
+            </Button>
+          ) : null}
+        </div>
       </div>
       <div className="mb-3 border-t border-white/10" />
 
