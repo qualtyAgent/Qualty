@@ -35,7 +35,10 @@ export const SiteTopNav: React.FC = () => {
   return (
     <nav className="bg-surface-0 fixed top-0 left-0 z-40 w-full border-b border-white/12">
       <div className="mx-auto flex h-19 w-full max-w-7xl items-center justify-between px-4 sm:px-6 md:px-8">
-        <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-7 w-auto object-contain sm:h-8" />
+        {/* Logo links back to the landing page for easy navigation. */}
+        <Link to="/">
+          <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-7 w-auto object-contain sm:h-8" />
+        </Link>
 
         <div className="hidden items-center gap-2 sm:flex sm:gap-3 md:gap-4">
           {/* TanStack Router applies activeProps/inactiveProps based on the current route. */}
