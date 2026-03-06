@@ -8,6 +8,7 @@ import { DrainerWarning } from "../features/verification/components/DrainerWarni
 import { ExportReportDialog } from "../features/verification/components/ExportReportDialog";
 import { JobStatusCard } from "../features/verification/components/JobStatusCard";
 import { NoSocialsNotice } from "../features/verification/components/NoSocialsNotice";
+import { SprintResultsPanel } from "../features/verification/components/SprintResultsPanel";
 import { TokenCard } from "../features/verification/components/TokenCard";
 import { TwitterClaims } from "../features/verification/components/TwitterClaims";
 import { VerificationForm } from "../features/verification/components/VerificationForm";
@@ -38,19 +39,26 @@ export const VerificationDetailsPage: React.FC = () => {
   // Components that can self-manage (VerificationForm, VerificationStatusAlerts,
   // JobStatusCard, DashboardActivityPanel) read from the store internally.
 
+  const mode = useVerificationStore((s) => s.mode);
   const tokenResult = useVerificationStore((s) => s.tokenResult);
   const domainCheckResult = useVerificationStore((s) => s.domainCheckResult);
   const twitterResult = useVerificationStore((s) => s.twitterResult);
   const verificationResult = useVerificationStore((s) => s.verificationResult);
+  const sprintResult = useVerificationStore((s) => s.sprintResult);
   const isExtracting = useVerificationStore((s) => s.isExtracting);
   const isProcessing = useVerificationStore((s) => s.isProcessing);
   const isQueued = useVerificationStore((s) => s.isQueued);
   const isCompleted = useVerificationStore((s) => s.isCompleted);
   const isJobFailed = useVerificationStore((s) => s.isJobFailed);
 
-  // Derived locally — only this page needs these
-  const showProcessingResultsPlaceholder = !verificationResult && (isExtracting || isQueued || isProcessing);
-  const showFinalResults = isCompleted && Boolean(verificationResult);
+  // Sprinter mode flags
+  const isSprinterMode = mode === "sprinter";
+  const showSprintResults = isSprinterMode && isCompleted && sprintResult !== null;
+
+  // Derived locally — only this page needs these (full-scan mode only)
+  const showProcessingResultsPlaceholder =
+    !isSprinterMode && !verificationResult && (isExtracting || isQueued || isProcessing);
+  const showFinalResults = !isSprinterMode && isCompleted && Boolean(verificationResult);
 
   // --- Export dialog: preload image, then open ---
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -88,7 +96,24 @@ export const VerificationDetailsPage: React.FC = () => {
     </SectionPanel>
   );
 
-  const topRightPanel = twitterResult ? (
+  // In sprinter mode, the top-right slot shows sprint results instead of extracted claims
+  const topRightPanel = isSprinterMode ? (
+    showSprintResults && sprintResult ? (
+      <SprintResultsPanel sprint={sprintResult} className="h-full" />
+    ) : isExtracting ? (
+      <SectionPanel title="Quick Check" dotColor="purple" hasDivider className="h-full">
+        <div className="bg-surface-1 rounded-md border border-white/12 p-3">
+          <p className="text-xs text-white/65">Scanning website...</p>
+        </div>
+      </SectionPanel>
+    ) : (
+      <SectionPanel title="Quick Check" dotColor="purple" hasDivider className="h-full">
+        <div className="bg-surface-1 rounded-md border border-white/12 p-3">
+          <p className="text-xs text-white/65">Select "Quick Check" and enter a token address to scan.</p>
+        </div>
+      </SectionPanel>
+    )
+  ) : twitterResult ? (
     <TwitterClaims twitter={twitterResult} className="h-full" />
   ) : tokenResult && !isExtracting && !isProcessing ? (
     <NoSocialsNotice hasTwitter={Boolean(tokenResult.twitter)} className="mt-0 h-full" />
@@ -108,7 +133,8 @@ export const VerificationDetailsPage: React.FC = () => {
           <div className="space-y-4 font-mono">
             <VerificationStatusAlerts />
 
-            <JobStatusCard />
+            {/* Job status card — only in full-scan mode (sprinter has no queue) */}
+            {!isSprinterMode && <JobStatusCard />}
 
             <div className="grid gap-4">
               <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
@@ -116,58 +142,64 @@ export const VerificationDetailsPage: React.FC = () => {
                 <div className="h-full min-w-0">{topRightPanel}</div>
               </div>
 
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
-                <DashboardActivityPanel className="h-full min-w-0" />
+              {/* Bottom row — only in full-scan mode (sprinter results are in the top-right panel) */}
+              {!isSprinterMode && (
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
+                  <DashboardActivityPanel className="h-full min-w-0" />
 
-                <div className="h-full min-w-0">
-                  <div className="flex h-full min-w-0 flex-col gap-3">
-                    {verificationResult?.isDrainer && verificationResult.drainReport && (
-                      <DrainerWarning drainReport={verificationResult.drainReport} />
-                    )}
+                  <div className="h-full min-w-0">
+                    <div className="flex h-full min-w-0 flex-col gap-3">
+                      {verificationResult?.isDrainer && verificationResult.drainReport && (
+                        <DrainerWarning drainReport={verificationResult.drainReport} />
+                      )}
 
-                    {showProcessingResultsPlaceholder && (
-                      <SectionPanel title="2. Verification Results" dotColor="purple" hasDivider className="h-full">
-                        <p className="mb-3 text-xs text-white/45">
-                          Verification is in progress. Live execution moved to queue workers.
-                        </p>
-                        <div className="bg-surface-1 rounded-md border border-white/12 p-3">
-                          <p className="text-xs text-white/65">No verification report yet.</p>
-                          <p className="mt-1 text-xs text-white/42">
-                            Results will populate here automatically after queue processing completes.
+                      {showProcessingResultsPlaceholder && (
+                        <SectionPanel title="2. Verification Results" dotColor="purple" hasDivider className="h-full">
+                          <p className="mb-3 text-xs text-white/45">
+                            Verification is in progress. Live execution moved to queue workers.
                           </p>
-                        </div>
-                      </SectionPanel>
-                    )}
+                          <div className="bg-surface-1 rounded-md border border-white/12 p-3">
+                            <p className="text-xs text-white/65">No verification report yet.</p>
+                            <p className="mt-1 text-xs text-white/42">
+                              Results will populate here automatically after queue processing completes.
+                            </p>
+                          </div>
+                        </SectionPanel>
+                      )}
 
-                    {isJobFailed && !showFinalResults && (
-                      <SectionPanel title="2. Verification Results" hasDivider className="h-full">
-                        <div className="rounded-md border border-amber-500/25 bg-amber-500/6 p-3">
-                          <p className="text-xs text-amber-200/80">
-                            Verification could not be completed. Please try again.
-                          </p>
-                        </div>
-                      </SectionPanel>
-                    )}
+                      {isJobFailed && !showFinalResults && (
+                        <SectionPanel title="2. Verification Results" hasDivider className="h-full">
+                          <div className="rounded-md border border-amber-500/25 bg-amber-500/6 p-3">
+                            <p className="text-xs text-amber-200/80">
+                              Verification could not be completed. Please try again.
+                            </p>
+                          </div>
+                        </SectionPanel>
+                      )}
 
-                    {!showProcessingResultsPlaceholder && !isJobFailed && !showFinalResults && (
-                      <SectionPanel title="2. Verification Results" hasDivider className="h-full">
-                        <div className="bg-surface-1 rounded-md border border-white/12 p-3">
-                          <p className="text-xs text-white/65">No verification report yet.</p>
-                        </div>
-                      </SectionPanel>
-                    )}
+                      {!showProcessingResultsPlaceholder && !isJobFailed && !showFinalResults && (
+                        <SectionPanel title="2. Verification Results" hasDivider className="h-full">
+                          <div className="bg-surface-1 rounded-md border border-white/12 p-3">
+                            <p className="text-xs text-white/65">No verification report yet.</p>
+                          </div>
+                        </SectionPanel>
+                      )}
 
-                    {showFinalResults && verificationResult && (
-                      <VerificationResultsPanel
-                        verification={verificationResult}
-                        className="h-full"
-                        onExport={handleExport}
-                        isExportLoading={isExportLoading}
-                      />
-                    )}
+                      {showFinalResults && verificationResult && (
+                        <VerificationResultsPanel
+                          verification={verificationResult}
+                          className="h-full"
+                          onExport={handleExport}
+                          isExportLoading={isExportLoading}
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
+
+              {/* In sprinter mode, show activity panel below the results in a simpler layout */}
+              {isSprinterMode && <DashboardActivityPanel className="min-w-0" />}
             </div>
           </div>
         }

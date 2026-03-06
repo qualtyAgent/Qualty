@@ -3,12 +3,13 @@ import { create } from "zustand";
 import type {
   DomainCheckResult,
   QueueJobSummary,
+  SprintResult,
   Token,
   TwitterAnalysis,
   VerificationResult,
   VerificationStatusResponse,
 } from "../../api/types";
-import type { VerificationPhase } from "./types";
+import type { ScanMode, VerificationPhase } from "./types";
 
 // ====================================================================
 // Verification store — Zustand-powered global state for the
@@ -22,6 +23,11 @@ import type { VerificationPhase } from "./types";
 
 /** All state fields + the `sync` action used by the lifecycle hook. */
 export interface VerificationState {
+  // --- Scan mode ---
+
+  /** Whether the user selected Full Scan or Quick Check (Sprinter). */
+  mode: ScanMode;
+
   // --- Merged data (SSE result takes priority over status endpoint) ---
 
   /** Token metadata from DexScreener / pump.fun. */
@@ -32,6 +38,11 @@ export interface VerificationState {
   twitterResult: TwitterAnalysis | null;
   /** Browser agent verification result (verdicts + metadata). */
   verificationResult: VerificationResult | null;
+
+  // --- Sprinter-specific data ---
+
+  /** Full result from a Sprinter scan (null when not in sprinter mode or not yet completed). */
+  sprintResult: SprintResult | null;
 
   // --- Raw lifecycle hook outputs ---
 
@@ -84,10 +95,14 @@ export interface VerificationState {
 
 /** Safe defaults — used at store creation and on `reset()`. */
 const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
+  mode: "full",
+
   tokenResult: undefined,
   domainCheckResult: null,
   twitterResult: null,
   verificationResult: null,
+
+  sprintResult: null,
 
   statusLoading: false,
   statusData: undefined,
@@ -127,5 +142,5 @@ export const useVerificationStore = create<VerificationState>((set) => ({
 
   sync: (partial) => set(partial),
 
-  reset: () => set(INITIAL_STATE),
+  reset: () => set((state) => ({ ...INITIAL_STATE, mode: state.mode })),
 }));

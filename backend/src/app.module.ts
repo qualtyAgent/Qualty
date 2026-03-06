@@ -10,6 +10,7 @@ import { LlmModule } from './llm';
 import { QueueModule } from './queue/queue.module';
 import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
 import { LangfuseLifecycleService } from './services/langfuse-lifecycle.service';
+import { SprinterModule } from './sprinter';
 import { TokenModule } from './token';
 import { TwitterAgentModule } from './twitter-agent';
 import { VerificationModule } from './verification';
@@ -27,6 +28,7 @@ import { VerificationPipelineModule } from './verification-pipeline';
     ClaimModule,
     VerificationModule,
     VerificationPipelineModule,
+    SprinterModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints
     // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),

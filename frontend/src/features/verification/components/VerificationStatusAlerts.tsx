@@ -12,6 +12,7 @@ import { useVerificationStore } from "../store";
  * Returns `null` when no alerts are active.
  */
 export const VerificationStatusAlerts: React.FC = () => {
+  const mode = useVerificationStore((s) => s.mode);
   const statusLoading = useVerificationStore((s) => s.statusLoading);
   const statusData = useVerificationStore((s) => s.statusData);
   const showRemoteProcessingNotice = useVerificationStore((s) => s.showRemoteProcessingNotice);
@@ -20,6 +21,7 @@ export const VerificationStatusAlerts: React.FC = () => {
 
   // Derived from statusData — whether any data has arrived from the status endpoint
   const hasStatusData = Boolean(statusData);
+  const isSprinterMode = mode === "sprinter";
 
   // Nothing to show — no active status conditions
   const hasAnyAlert = (statusLoading && !hasStatusData) || showRemoteProcessingNotice || isExtracting || sseError;
@@ -47,7 +49,17 @@ export const VerificationStatusAlerts: React.FC = () => {
         </Alert>
       )}
 
-      {isExtracting && (
+      {isExtracting && isSprinterMode && (
+        <Alert className="rounded-md border-purple-500/30 bg-purple-500/6">
+          <Loader2 className="animate-spin text-purple-300" />
+          <AlertTitle className="text-sm text-purple-200">Crawling web</AlertTitle>
+          <AlertDescription className="text-xs text-purple-200/80">
+            Fetching token metadata and scanning the website for contract address and social links.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {isExtracting && !isSprinterMode && (
         <Alert className="rounded-md border-purple-500/30 bg-purple-500/6">
           <Loader2 className="animate-spin text-purple-300" />
           <AlertTitle className="text-sm text-purple-200">Extracting token claims</AlertTitle>

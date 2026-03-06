@@ -5,8 +5,9 @@ import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import { cn } from "../../../lib/utils";
 import { useVerificationStore } from "../store";
-import type { VerificationPhase } from "../types";
+import type { ScanMode, VerificationPhase } from "../types";
 
 interface VerificationFormProps {
   /** Pre-filled address from URL params (e.g. when navigating from the landing page). */
@@ -30,17 +31,23 @@ const BUTTON_LABELS: Record<VerificationPhase, string> = {
   completed: "Verify",
 };
 
+/** Shared classes for mode toggle buttons (idle + active states). */
+const MODE_BUTTON_BASE = `cursor-pointer rounded-md px-3 py-1.5 text-[10px] font-semibold tracking-[0.1em] uppercase
+  transition-all duration-150`;
+
 /**
- * Token CA input form with force-rescan toggle.
+ * Token CA input form with mode toggle (Full Scan / Quick Check)
+ * and force-rescan toggle.
  *
- * Reads pipeline phase, loading state, and the verify action directly
- * from the Zustand verification store. Only accepts `initialAddress`
- * as a prop since it comes from URL params, not the lifecycle.
+ * Reads pipeline phase, loading state, scan mode, and the verify action
+ * from the Zustand verification store.
  */
 export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddress, onVerify }) => {
   // Lifecycle state from the Zustand store
   const formPhase = useVerificationStore((s) => s.formPhase);
   const storeVerify = useVerificationStore((s) => s.handleVerify);
+  const mode = useVerificationStore((s) => s.mode);
+  const sync = useVerificationStore((s) => s.sync);
 
   // Pages with a lifecycle hook (e.g. /dashboard/:address) rely on the store's handler.
   // Pages without one (e.g. /dashboard home) pass their own onVerify prop.
@@ -59,6 +66,12 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
   const isVerifying = effectivePhase === "extracting" || effectivePhase === "queued";
   const alreadyVerified = effectivePhase === "completed" && !forceRescan;
 
+  /** Switch scan mode — updates the store so the lifecycle hook reads it. */
+  const setMode = (nextMode: ScanMode): void => {
+    if (nextMode === mode || isVerifying) return;
+    sync({ mode: nextMode });
+  };
+
   // On submit, pass the current form values to the lifecycle action in the store
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -67,6 +80,38 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
 
   return (
     <div className="space-y-3">
+      {/* Mode toggle — Full Scan vs Quick Check */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setMode("full")}
+          disabled={isVerifying}
+          className={cn(
+            MODE_BUTTON_BASE,
+            mode === "full"
+              ? "border-brand/45 bg-brand/12 border text-purple-200"
+              : "border border-white/10 bg-white/3 text-white/50 hover:bg-white/6 hover:text-white/70",
+            isVerifying && "cursor-not-allowed opacity-50",
+          )}
+        >
+          Full Scan
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("sprinter")}
+          disabled={isVerifying}
+          className={cn(
+            MODE_BUTTON_BASE,
+            mode === "sprinter"
+              ? "border-brand/45 bg-brand/12 border text-purple-200"
+              : "border border-white/10 bg-white/3 text-white/50 hover:bg-white/6 hover:text-white/70",
+            isVerifying && "cursor-not-allowed opacity-50",
+          )}
+        >
+          Quick Check
+        </button>
+      </div>
+
       <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 md:flex-row md:items-stretch">
         <div className="relative flex-1">
           <label htmlFor={TOKEN_ADDRESS_FIELD_ID} className="sr-only">
@@ -104,20 +149,22 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
         </Button>
       </form>
 
-      {/* Force re-verify toggle — bypasses cache and re-runs all pipeline stages */}
-      <div className="flex items-center gap-1.5 pt-0.5">
-        <Checkbox
-          id="force-rescan"
-          checked={forceRescan}
-          onCheckedChange={(checked) => setForceRescan(checked === true)}
-          disabled={isVerifying}
-          className="bg-surface-0 size-4 rounded-[3px] border-white/12 data-[state=checked]:border-white/22
-            data-[state=checked]:bg-white/15"
-        />
-        <Label htmlFor="force-rescan" className="cursor-pointer text-xs tracking-wide text-white/72 uppercase">
-          Force Reverify
-        </Label>
-      </div>
+      {/* Force re-verify toggle — only shown in full scan mode (sprinter has no cache) */}
+      {mode === "full" && (
+        <div className="flex items-center gap-1.5 pt-0.5">
+          <Checkbox
+            id="force-rescan"
+            checked={forceRescan}
+            onCheckedChange={(checked) => setForceRescan(checked === true)}
+            disabled={isVerifying}
+            className="bg-surface-0 size-4 rounded-[3px] border-white/12 data-[state=checked]:border-white/22
+              data-[state=checked]:bg-white/15"
+          />
+          <Label htmlFor="force-rescan" className="cursor-pointer text-xs tracking-wide text-white/72 uppercase">
+            Force Reverify
+          </Label>
+        </div>
+      )}
     </div>
   );
 };

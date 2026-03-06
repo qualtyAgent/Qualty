@@ -280,12 +280,23 @@ const PROVIDER_OVERLOAD_USER_MESSAGE =
   'Verification is temporarily unavailable because our service provider is experiencing high demand. ' +
   'Please try again in a few minutes.';
 
+/** User-facing message when the Anthropic API key has run out of credits. */
+const INSUFFICIENT_CREDITS_USER_MESSAGE =
+  'Qualty is temporarily unable to run verifications. Our team has been notified and is working on it. ' +
+  'Please try again later.';
+
 function isProviderOverloadMessage(message: string): boolean {
   return /(\b529\b|overloaded[_\s-]?error|temporarily\s+overloaded|service\s+overloaded)/i.test(message);
 }
 
+/** Detects Anthropic "credit balance is too low" errors (billing/quota exhaustion). */
+function isInsufficientCreditsMessage(message: string): boolean {
+  return /credit\s+balance\s+is\s+too\s+low/i.test(message);
+}
+
 function getFallbackReasonForError(err: unknown): ClaimReasonCode {
   const message = err instanceof Error ? err.message : String(err);
+  if (isInsufficientCreditsMessage(message)) return 'RATE_LIMITED';
   if (/rate|429/i.test(message) || isProviderOverloadMessage(message)) return 'RATE_LIMITED';
   return 'SYSTEM_ERROR';
 }
@@ -646,7 +657,18 @@ async function verifySingleClaim(
     result: Awaited<ReturnType<typeof runInvestigatorLoop>>,
   ): SingleClaimResult | null => {
     if (result.stopReason !== 'llm_error') return null;
-    if (!result.stopDetail || !isProviderOverloadMessage(result.stopDetail)) return null;
+    if (!result.stopDetail) return null;
+
+    // Anthropic billing exhaustion — show a clear "service down" message
+    if (isInsufficientCreditsMessage(result.stopDetail)) {
+      reasonCode = 'RATE_LIMITED';
+      confidence = confidenceFromEvidence('untestable', evidence);
+      vlog.log(`[INSUFFICIENT_CREDITS] phase=${phase} — API credits exhausted, returning service-down fallback`);
+      return finalizeClaim('untestable', INSUFFICIENT_CREDITS_USER_MESSAGE, reasonCode, confidence, preconditionsMissing);
+    }
+
+    // Anthropic 529 / overloaded — temporary capacity issue
+    if (!isProviderOverloadMessage(result.stopDetail)) return null;
 
     reasonCode = 'RATE_LIMITED';
     confidence = confidenceFromEvidence('untestable', evidence);
@@ -2133,6 +2155,11 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
     }
 
     const fallbackErrorMessage = err instanceof Error ? err.message : String(err);
+    if (isInsufficientCreditsMessage(fallbackErrorMessage)) {
+      reasonCode = 'RATE_LIMITED';
+      confidence = confidenceFromEvidence('untestable', evidence);
+      return finalizeClaim('untestable', INSUFFICIENT_CREDITS_USER_MESSAGE, reasonCode, confidence, preconditionsMissing);
+    }
     if (isProviderOverloadMessage(fallbackErrorMessage)) {
       reasonCode = 'RATE_LIMITED';
       confidence = confidenceFromEvidence('untestable', evidence);
