@@ -55,5 +55,20 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string;
     }
   }
 
+  // Fallback: press Escape then click the page body.
+  // Handles dropdowns, autocomplete menus, and popups that dismiss on
+  // outside click or Escape but don't have a visible close button.
+  try {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    // Click the page body at a safe coordinate to dismiss click-outside menus.
+    // (10, 10) targets the top-left corner — unlikely to hit an interactive element.
+    await page.mouse.click(10, 10);
+    await page.waitForTimeout(200);
+    return { text: 'Pressed Escape and clicked page body to dismiss overlay.', guidanceRequested: false };
+  } catch {
+    // Escape/click failed — nothing more we can do
+  }
+
   return { text: 'No overlay found to dismiss.', guidanceRequested: false };
 }

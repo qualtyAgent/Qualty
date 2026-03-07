@@ -141,8 +141,13 @@ export async function detectAuthGate(page: Page, evidence: EvidenceArtifact[], v
   // Check recent evidence payloads for auth-related strings.
   // Only check the last 5 evidence items to avoid false positives from
   // old evidence gathered earlier on a different page.
+  // Skip artifacts auto-emitted by the auth gate itself — their payloads
+  // contain the trigger text ("sign in to") which would cause the gate to
+  // re-detect itself on every subsequent check, even after the auth wall
+  // has been bypassed (e.g. via wallet connect).
   const recentEvidence = evidence.slice(-5);
   for (const e of recentEvidence) {
+    if (e.payload.startsWith('Auth gate detected:')) continue;
     const payload = e.payload.toLowerCase();
     for (const pattern of AUTH_TEXT_PATTERNS) {
       const match = payload.match(pattern);

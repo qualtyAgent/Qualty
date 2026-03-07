@@ -1442,6 +1442,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     let waitUsedThisStep = false; // Set when the agent calls the wait tool (exempt from no-progress)
     let nonVisualOnlyThisStep = true; // True if ALL tools this step are non-visual + succeeded
     let walletToolUsedThisStep = false; // Set when swap_tokens/get_wallet_balance/connect_wallet used
+    let typeTextUsedThisStep = false; // Set when type_text is used (exempt from no-progress — input values don't change snapshot hash)
 
     for (const toolUse of toolUses) {
       vlog.human(`Planned tool: ${toolUse.name}`);
@@ -1510,6 +1511,14 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         toolUse.name === 'connect_wallet'
       ) {
         walletToolUsedThisStep = true;
+      }
+
+      // Track type_text usage — typing into an input is a productive interaction
+      // but doesn't change the aria snapshot hash (input values aren't reflected
+      // in the accessibility tree). Without this, form-filling steps get counted
+      // as "no progress" and the investigator is killed for doing the right thing.
+      if (toolUse.name === 'type_text') {
+        typeTextUsedThisStep = true;
       }
 
       // If any tool returned an updated snapshot (snapshot_interactive, or stale-ref
@@ -1734,6 +1743,12 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       // async content render. This is not "no progress" — it's a deliberate delay.
       // Don't increment noProgressCount so the agent isn't killed for waiting.
       vlog.log(`Wait used this step — exempting from no-progress detection`);
+    } else if (typeTextUsedThisStep) {
+      // type_text fills an input field — a productive form-filling interaction.
+      // Input values don't change the aria snapshot hash, so checkProgress returns
+      // false even though the investigator is actively working. Exempt these steps
+      // so form-fill → click-submit sequences aren't killed mid-flow.
+      vlog.log('type_text used this step — exempting from no-progress detection');
     } else if (nonVisualOnlyThisStep) {
       // The agent only used information-gathering tools (run_javascript, http_request,
       // read_page_text, etc.) and all succeeded. This IS investigation progress — the
