@@ -52,7 +52,7 @@ export const PAGE_LOAD_TIMEOUT = 15_000;
 // Timeout for HTTP requests made by the http_request tool.
 export const HTTP_TIMEOUT = 10_000;
 
-// Timeout for each Sonnet API call (Investigator steps, Strategist, Judge).
+// Timeout for each Sonnet API call (Investigator steps, Judge).
 export const STEP_TIMEOUT = 30_000;
 
 // Timeout for Opus API calls (advisory escalation — Opus needs more time to think).
@@ -84,7 +84,6 @@ export const OPUS_MODEL = 'claude-opus-4-6';
 
 // --- Temperature controls (consistency tuning) ---
 // Lower temperatures reduce run-to-run variance while preserving reasoning.
-export const SONNET_STRATEGIST_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_STRATEGIST_TEMPERATURE', 0.15);
 export const SONNET_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_INVESTIGATOR_TEMPERATURE', 0.05);
 export const SONNET_JUDGE_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_JUDGE_TEMPERATURE', 0);
 export const OPUS_ADVISOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_ADVISOR_TEMPERATURE', 0.2);
@@ -121,14 +120,6 @@ export const VERIFY_SESSION_LOGS = process.env.VERIFY_SESSION_LOGS !== 'false';
 // .js location (backend/dist/services/browser-agent/), so we walk up to
 // the backend root and into logs/.
 export const VERIFY_SESSION_LOG_DIR = path.resolve(__dirname, '..', '..', '..', 'logs');
-
-// --- Strategist experiment ---
-// When true, skip the Strategist LLM call and pass raw preflight + learnings
-// directly to the Investigator. Saves ~$0.022 + 12 seconds per claim.
-// The Investigator already has a detailed system prompt with activation instructions,
-// input acquisition ladder, and evidence rules — it just needs the site-specific
-// context (nav links, endpoints, patterns) which preflight provides.
-export const SKIP_STRATEGIST = true;
 
 // --- Wallet infrastructure ---
 // Whether wallet infrastructure is configured (both env vars present).

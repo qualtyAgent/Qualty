@@ -3,7 +3,7 @@
 // ============================================
 // Orchestrates the full verification pipeline for all claims.
 // Each claim gets its own isolated investigation with the full
-// Preflight → Strategist → Investigator → Judge pipeline.
+// Preflight → Investigator → Judge pipeline.
 
 import Anthropic from '@anthropic-ai/sdk';
 // Base58 decoder: converts raw key bytes to a base58 string for the recovery file.
@@ -22,7 +22,7 @@ import { randomId } from '../../utils/random';
 import { withTiming } from '../../utils/timing';
 import { closePage, getContext } from '../browser/browser.runtime';
 import { pickAdapterForClaim } from './adapters';
-import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
+import { callJudge, callOpusAdvisor, isOutputExpected } from './agents';
 import { classifyClaimTypes, detectPlatformName } from './claimClassifier';
 import {
   BASE_STEPS,
@@ -35,7 +35,6 @@ import {
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
   PAGE_LOAD_TIMEOUT,
-  SKIP_STRATEGIST,
   SONNET_INPUT_COST,
   SONNET_OUTPUT_COST,
   VERIFY_ENABLE_UNTESTABLE,
@@ -484,7 +483,7 @@ function resolveReasonCodeWithPrecedence(
 // ============================================
 // verifySingleClaim — full orchestration for one claim
 // ============================================
-// Runs the complete Preflight → Strategist → Investigator → Judge pipeline
+// Runs the complete Preflight → Investigator → Judge pipeline
 // for a single claim, with optional Opus escalation and learning updates.
 async function verifySingleClaim(
   page: Page,
@@ -1057,9 +1056,9 @@ async function verifySingleClaim(
       vlog.log(`[PRECONDITION] baseline missing prerequisites: ${preconditionsMissing.join(' | ')}`);
     }
 
-    // ---- 3. Screenshot + DOM for Strategist ----
+    // ---- 3. Screenshot + DOM for Investigator ----
     // extractDOM now returns a SnapshotResult with full/compact/refs/hash.
-    // The Strategist and Judge receive the full annotated YAML with [ref=@eN] markers.
+    // The Investigator and Judge receive the full annotated YAML with [ref=@eN] markers.
     // `let` instead of `const` — these may be reassigned if a consent gate is
     // detected and resolved in preflight (section 3b below).
     let [initialScreenshot, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
@@ -1096,7 +1095,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
 
       if (unlocked) {
         // Consent gate resolved — re-take screenshot + snapshot so the
-        // strategist and investigator see the clean post-consent page.
+        // investigator sees the clean post-consent page.
         const [freshScreenshot, freshSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
         initialScreenshot = freshScreenshot;
         initialSnapshot = freshSnapshot;
@@ -1216,59 +1215,34 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         strength: 'strong',
       });
     } else {
-      // ---- 5. Call Strategist (or bypass with raw preflight) ----
-      // When SKIP_STRATEGIST is true, pass raw preflight + learnings directly
-      // to the Investigator instead of making an LLM call. Saves ~$0.022 + 12s.
-      if (SKIP_STRATEGIST) {
-        // Build raw context from preflight + learnings — same data the Strategist
-        // would have read, but without the LLM synthesis step. The Investigator's
-        // 66-line system prompt already contains detailed activation instructions,
-        // input acquisition ladder, and evidence rules.
-        const preflightText = [
-          `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
-          `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
-          `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
-          `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
-          `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
-          `Cloudflare: ${preflight.cloudflare ? 'YES — may be blocked' : 'no'}`,
-        ].join('\n');
+      // ---- 5. Build strategy from raw preflight + learnings ----
+      // The Investigator's system prompt already contains detailed activation instructions,
+      // input acquisition ladder, and evidence rules — it just needs the site-specific
+      // context (nav links, endpoints, patterns) which preflight provides.
+      const preflightText = [
+        `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
+        `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
+        `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
+        `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
+        `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
+        `Cloudflare: ${preflight.cloudflare ? 'YES — may be blocked' : 'no'}`,
+      ].join('\n');
 
-        const learningsText =
-          relevantLearnings.length > 0
-            ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join('\n')
-            : 'No relevant learnings.';
+      const learningsText =
+        relevantLearnings.length > 0
+          ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join('\n')
+          : 'No relevant learnings.';
 
-        const laneText = `CLAIM LANES: ${claimTypes.join(', ')}`;
-        const adapterText =
-          adapterHints.length > 0
-            ? `ADAPTER HINTS:\n${adapterHints.map((h) => `- ${h}`).join('\n')}`
-            : 'ADAPTER HINTS:\n- none';
+      const laneText = `CLAIM LANES: ${claimTypes.join(', ')}`;
+      const adapterText =
+        adapterHints.length > 0
+          ? `ADAPTER HINTS:\n${adapterHints.map((h) => `- ${h}`).join('\n')}`
+          : 'ADAPTER HINTS:\n- none';
 
-        strategy = `\
+      strategy = `\
 PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneText}\n\n${adapterText}`;
-        vlog.section('STRATEGIST (skipped — raw preflight)');
-        vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
-      } else {
-        const strategistResult = await callStrategist(
-          claim,
-          initialScreenshot,
-          initialDOM,
-          preflight,
-          relevantLearnings,
-          vlog,
-          scheduler,
-          tracer,
-          claimSpan,
-        );
-        sonnetInputTokens += strategistResult.inputTokens;
-        sonnetOutputTokens += strategistResult.outputTokens;
-        sonnetCalls++;
-        recordSonnetUsage(strategistResult.inputTokens, strategistResult.outputTokens);
-
-        const laneText = `Claim lanes: ${claimTypes.join(', ')}`;
-        const adapterText = adapterHints.length > 0 ? `Adapter hints: ${adapterHints.join(' | ')}` : '';
-        strategy = [strategistResult.strategy, laneText, adapterText].filter(Boolean).join('\n');
-      }
+      vlog.section('STRATEGY (raw preflight)');
+      vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
 
       // ---- 6. Investigator loop (first run) ----
       vlog.section('INVESTIGATOR (first run)');

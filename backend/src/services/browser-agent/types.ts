@@ -226,7 +226,7 @@ export const analyzeInteractivity = (refs: Map<string, RefEntry>): Interactivity
 
 /**
  * Deterministic analysis of the website before any LLM calls.
- * Extracted by `runPreflight()` to give the Strategist useful context.
+ * Extracted by `runPreflight()` to give the Investigator useful context.
  */
 export interface PreflightReport {
   /** Framework hints: "Next.js", "React", "Vue", etc. */
@@ -245,7 +245,7 @@ export interface PreflightReport {
 
 /**
  * A persisted learning from a past investigation.
- * Loaded by the Strategist to inform future strategies.
+ * Loaded from DynamoDB to inform future investigations.
  * Scored with decay on failure, pruned when score drops too low.
  */
 export interface Learning {
@@ -328,7 +328,7 @@ export interface SingleClaimResult {
   durationMs: number;
 
   // --- Token usage breakdown ---
-  /** Sonnet input tokens (investigator steps + strategist + judge). */
+  /** Sonnet input tokens (investigator steps + judge). */
   sonnetInputTokens: number;
   sonnetOutputTokens: number;
   /** Opus Input Unlock: `callOpusInputUnlock` mini-loop. */

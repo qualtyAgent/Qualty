@@ -1,5 +1,5 @@
 // ============================================
-// agents.ts — Strategist, Judge, and Opus Advisor agent calls
+// agents.ts — Judge and Opus Advisor agent calls
 // ============================================
 // Contains system prompts for each agent role and the functions that
 // call the Anthropic API for each agent. Also includes parseJSON helper.
@@ -15,7 +15,6 @@ import {
   OPUS_TIMEOUT,
   SONNET_JUDGE_TEMPERATURE,
   SONNET_MODEL,
-  SONNET_STRATEGIST_TEMPERATURE,
 } from './config';
 // LLM scheduler — all API calls go through this for rate limiting
 import { LLMScheduler } from './llmScheduler';
@@ -29,44 +28,12 @@ import {
   ExtractedClaim,
   InteractivityAnalysis,
   JudgeVerdict,
-  Learning,
   OpusResponse,
-  PreflightReport,
 } from './types';
 
 // ============================================
 // System prompts for each agent
 // ============================================
-
-// Strategist: plans the investigation
-const STRATEGIST_PROMPT = `\
-You are a verification strategist for a crypto project larp detector. Given a claim about a crypto project, a \
-preflight analysis of their website, and learnings from past investigations, plan how to investigate whether the claim \
-is true.
-
-The DOM context you receive is an aria snapshot — a YAML accessibility tree showing every interactive element on the \
-page with its role and name. Interactive elements have ref IDs (e.g., "- button 'Swap' [ref=@e1]") that the \
-investigator can use for precise element targeting.
-
-Output a strategy (3-6 sentences) describing:
-- Where to navigate on the site to find the feature (use preflight nav links and discovered endpoints)
-- What evidence to look for (functional UI, API responses, real data)
-- How to functionally test the feature if possible (what data to use, what to type, what output to expect)
-- What alternative approaches to try if the main path is blocked (API probing, JavaScript inspection, direct URL \
-guessing)
-- Any relevant learnings from past runs to apply
-
-Be specific and actionable. The investigator following your strategy has browser tools (click, type, navigate, read \
-text, make HTTP requests, run JavaScript, open tabs).
-
-EXECUTION-FIRST PRIORITY:
-- If the claim is transactional (buy/swap/purchase/stake/mint/ticket), prioritize the shortest execution path first \
-(connect wallet -> trigger primary CTA -> observe state change).
-- For API/endpoint claims (pass condition mentions API, endpoint, route, status code, JSON), prioritize discovering \
-the canonical endpoint from docs/developer/openapi pages before URL guessing.
-- Do NOT send the investigator to FAQ/docs/how-it-works before at least one concrete execution attempt or a proven \
-blocker (disabled CTA, auth gate, terminal round state), unless docs are required to discover API endpoint/method/auth \
-details for an API/endpoint claim.`;
 
 // Investigator: gathers evidence autonomously with activation-based verification.
 // Optimized for Sonnet 4.6 — softer directives, XML-tagged sections, anti-overthinking guard.
@@ -525,143 +492,8 @@ export function parseJSON<T>(raw: string): T {
 }
 
 // ============================================
-// Agent calls — Strategist, Judge, Opus Advisor
+// Agent calls — Judge, Opus Advisor
 // ============================================
-
-// Call the Strategist agent to plan the investigation.
-// Returns a natural-language strategy string.
-export async function callStrategist(
-  claim: ExtractedClaim,
-  screenshot: string,
-  dom: string,
-  preflight: PreflightReport,
-  learnings: Learning[],
-  vlog: VLog,
-  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
-): Promise<{ strategy: string; inputTokens: number; outputTokens: number }> {
-  vlog.section('STRATEGIST');
-  vlog.humanSection('STRATEGIST');
-
-  // Format preflight report for the prompt
-  const preflightText = [
-    `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
-    `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
-    `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
-    `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
-    `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
-    `Cloudflare: ${preflight.cloudflare ? 'YES — site may be blocked' : 'no'}`,
-  ].join('\n');
-
-  // Format relevant learnings
-  const learningsText =
-    learnings.length > 0
-      ? learnings
-          .map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution} | Proof: ${l.proof_sketch}`)
-          .join('\n')
-      : 'No relevant learnings from past runs.';
-
-  const userText = `\
-CLAIM: ${claim.claim}
-PASS CONDITION: ${claim.passCondition}
-
-PREFLIGHT REPORT:
-${preflightText}
-
-LEARNINGS:
-${learningsText}
-
-DOM:
-${dom}`;
-
-  vlog.log(`Calling Strategist...`);
-  vlog.log(`Claim: "${claim.claim}"`);
-  vlog.log(`Pass condition: "${claim.passCondition}"`);
-  vlog.log(`Preflight:\n${preflightText}`);
-  vlog.log(`Learnings: ${learnings.length} relevant`);
-
-  const strategistGeneration =
-    tracer && claimSpan
-      ? tracer.generation(claimSpan, 'strategist', SONNET_MODEL, {
-          input: {
-            systemPrompt: STRATEGIST_PROMPT,
-            userText,
-            screenshot: { provided: true, mediaType: 'image/jpeg', byteLength: screenshot.length },
-            context: {
-              claim: claim.claim,
-              passCondition: claim.passCondition,
-              preflight: {
-                techSignals: preflight.techSignals,
-                navLinks: preflight.navLinks,
-                footerLinks: preflight.footerLinks,
-                knownEndpointCount: preflight.knownEndpoints.length,
-                authHints: preflight.authHints,
-                cloudflare: preflight.cloudflare,
-              },
-              learningsCount: learnings.length,
-            },
-          },
-          metadata: { stage: 'strategist' },
-        })
-      : undefined;
-
-  // Route through the LLM scheduler for rate-limited dispatch
-  let response: Anthropic.Messages.Message;
-  try {
-    response = await scheduler.call({
-      model: SONNET_MODEL,
-      max_tokens: 500,
-      temperature: SONNET_STRATEGIST_TEMPERATURE,
-      system: STRATEGIST_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
-            { type: 'text', text: userText },
-          ],
-        },
-      ],
-      label: 'strategist',
-    });
-  } catch (err: any) {
-    strategistGeneration?.end({
-      output: { error: err?.message || String(err) },
-      model: SONNET_MODEL,
-    });
-    throw err;
-  }
-
-  const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const rawStrategistText =
-    textBlock && textBlock.type === 'text' ? textBlock.text : 'Navigate to the feature page and investigate.';
-  const strategy = rawStrategistText;
-
-  vlog.log(`Strategy: ${strategy}`);
-  vlog.human(`Claim: ${claim.claim}`);
-  vlog.human(`Pass condition: ${claim.passCondition}`);
-  vlog.human('Strategist full response:');
-  vlog.human('```text');
-  vlog.human(rawStrategistText);
-  vlog.human('```');
-  strategistGeneration?.end({
-    output: {
-      strategy,
-      contentBlocks: response.content,
-    },
-    usage: {
-      input: response.usage?.input_tokens || 0,
-      output: response.usage?.output_tokens || 0,
-    },
-    model: SONNET_MODEL,
-  });
-  return {
-    strategy,
-    inputTokens: response.usage?.input_tokens || 0,
-    outputTokens: response.usage?.output_tokens || 0,
-  };
-}
 
 // ============================================
 // OUTPUT_EXPECTED_PATTERN — regex to detect claims that should produce observable output.
