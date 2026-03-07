@@ -45,14 +45,13 @@ const LAMPORTS_PER_SOL = 1_000_000_000;
 export async function executeGetWalletBalance(
   walletContext: WalletToolContext,
   vlog: VLog,
-): Promise<{ text: string; guidanceRequested: boolean }> {
+): Promise<{ text: string }> {
   // --- 1. No wallet guard ---
   // If the wallet session is null, the scan is running without wallet capabilities.
   // This happens when the funder wallet is not configured or funding failed.
   if (!walletContext.session) {
     return {
       text: 'No wallet available for this scan.',
-      guidanceRequested: false,
     };
   }
 
@@ -129,14 +128,12 @@ export async function executeGetWalletBalance(
 
     return {
       text: formattedBalance,
-      guidanceRequested: false,
     };
   } catch (err: any) {
     // Top-level RPC failure — connection issue or invalid address
     vlog.log(`  [get_wallet_balance] RPC error: ${err.message}`);
     return {
       text: `Wallet balance query failed: ${err.message}`,
-      guidanceRequested: false,
     };
   }
 }

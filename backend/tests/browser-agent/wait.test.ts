@@ -19,7 +19,7 @@ describe('executeWait', () => {
 
     expect(waitedMs).toBe(MAX_WAIT_MS);
     expect(result.text).toContain(`Waited ${MAX_WAIT_MS}ms`);
-    expect(result.guidanceRequested).toBe(false);
+
     expect(result.stopRequested).toBeUndefined();
   });
 

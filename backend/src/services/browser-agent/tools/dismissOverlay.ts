@@ -6,7 +6,7 @@ import { Page } from 'playwright';
 
 // Execute the "dismiss_overlay" tool — dismiss cookie banners, modals,
 // consent dialogs, or any overlay blocking the page.
-export async function executeDismissOverlay(page: Page): Promise<{ text: string; guidanceRequested: boolean }> {
+export async function executeDismissOverlay(page: Page): Promise<{ text: string }> {
   // Try common dismiss button texts
   const dismissTexts = [
     'Accept',
@@ -26,7 +26,7 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string;
       if ((await loc.count()) > 0) {
         await loc.click({ timeout: 1000 });
         await page.waitForTimeout(200);
-        return { text: `Dismissed overlay by clicking "${text}".`, guidanceRequested: false };
+        return { text: `Dismissed overlay by clicking "${text}".`};
       }
     } catch {
       continue;
@@ -48,7 +48,7 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string;
       if ((await loc.count()) > 0) {
         await loc.click({ timeout: 1000 });
         await page.waitForTimeout(200);
-        return { text: `Dismissed overlay using selector "${sel}".`, guidanceRequested: false };
+        return { text: `Dismissed overlay using selector "${sel}".`};
       }
     } catch {
       continue;
@@ -65,10 +65,10 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string;
     // (10, 10) targets the top-left corner — unlikely to hit an interactive element.
     await page.mouse.click(10, 10);
     await page.waitForTimeout(200);
-    return { text: 'Pressed Escape and clicked page body to dismiss overlay.', guidanceRequested: false };
+    return { text: 'Pressed Escape and clicked page body to dismiss overlay.'};
   } catch {
     // Escape/click failed — nothing more we can do
   }
 
-  return { text: 'No overlay found to dismiss.', guidanceRequested: false };
+  return { text: 'No overlay found to dismiss.'};
 }

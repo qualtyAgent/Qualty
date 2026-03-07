@@ -1,5 +1,5 @@
 // ============================================
-// agents.ts — Judge and Opus Advisor agent calls
+// agents.ts — Judge agent call
 // ============================================
 // Contains system prompts for each agent role and the functions that
 // call the Anthropic API for each agent. Also includes parseJSON helper.
@@ -10,7 +10,6 @@ import type { LangfuseSpanClient } from 'langfuse';
 
 // Config constants
 import {
-  OPUS_ADVISOR_TEMPERATURE,
   OPUS_MODEL,
   OPUS_TIMEOUT,
   SONNET_JUDGE_TEMPERATURE,
@@ -28,7 +27,6 @@ import {
   ExtractedClaim,
   InteractivityAnalysis,
   JudgeVerdict,
-  OpusResponse,
 } from './types';
 
 // ============================================
@@ -69,12 +67,12 @@ Call report_evidence for every finding — positive or negative. Use the stage a
 report_evidence tool description. Include exact text, status codes, and data in the payload — do not paraphrase.
 
 Finding a feature page is not enough — you need to activate the feature and observe a system response. If after 3 \
-steps you have not attempted execution, call request_guidance.
+steps you have not attempted execution, try different approaches to activate the feature.
 
 When typing into chat, message, or search inputs, use type_text with submit=true to press Enter and submit. \
 If the form has a visible Send/Submit button instead, click it after typing.
 
-Try multiple approaches before calling request_guidance: different nav paths, direct URL guessing, \
+Try multiple approaches: different nav paths, direct URL guessing, \
 run_javascript to check window globals or __NEXT_DATA__. API probing via http_request is useful but only after \
 connecting your wallet when wallet-connect UI is visible — unauthenticated API calls often return misleading \
 404s/403s. Prefer targeted actions (click, type, connect, probe) over broad read_page_text on noisy pages.
@@ -418,28 +416,6 @@ export function extractJudgeVerdictFromResponse(content: Anthropic.Messages.Cont
   throw new Error(`Judge did not call required tool "${JUDGE_VERDICT_TOOL_NAME}".`);
 }
 
-// Opus Advisor: creative problem-solving when stuck
-const OPUS_ADVISOR_PROMPT = `You are a senior verification strategist. A junior agent (Sonnet) is trying to verify a \
-claim about a crypto project's website and has gotten stuck.
-
-Review what it tried, the evidence gathered so far, and suggest a concrete next strategy. Think creatively:
-- Could it try a different URL pattern? (e.g., /app/feature, /dashboard/feature)
-- Could it call an external API to cross-reference? (DexScreener, CoinGecko, GitHub)
-- Could it use JavaScript to inspect hidden DOM, route tables, or JS bundle contents?
-- Could it try a different browser action sequence?
-- Is there an alternative way to confirm this feature exists?
-- Should it check external resources (GitHub repos, documentation sites)?
-
-If you genuinely believe the claim CANNOT be verified through any browser-based approach (e.g., purely backend feature \
-with no observable output), say so clearly and recommend "larp" with reasoning.
-
-Output ONLY a JSON object:
-{"strategy":"what to try next","steps":["specific action 1","specific action 2"],"verdict_recommendation":null,\
-"reasoning":"why this should work","learnable":true,"learning_summary":"generic pattern for future use"}
-
-Set verdict_recommendation to "verified" or "larp" ONLY if the existing evidence clearly supports that verdict. \
-Otherwise keep it null.`;
-
 // ============================================
 // Parse JSON from LLM response (handles markdown fences)
 // ============================================
@@ -492,7 +468,7 @@ export function parseJSON<T>(raw: string): T {
 }
 
 // ============================================
-// Agent calls — Judge, Opus Advisor
+// Agent calls — Judge
 // ============================================
 
 // ============================================
@@ -521,7 +497,6 @@ export async function callJudge(
   screenshot: string,
   dom: string,
   isRetry: boolean,
-  opusRecommendation: OpusResponse | null,
   vlog: VLog,
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   outputExpected: boolean = false,
@@ -662,15 +637,6 @@ detail "stale ui only".`;
 (Additionally, ${totalFiltered} weak/capability_detected artifacts omitted — page navigation, homepage text.)`;
   }
 
-  // Format Opus recommendation if present
-  const opusText = opusRecommendation
-    ? `
-OPUS RECOMMENDATION:
-  Strategy: ${opusRecommendation.strategy}
-  Verdict suggestion: ${opusRecommendation.verdict_recommendation || 'none'}
-  Reasoning: ${opusRecommendation.reasoning}`
-    : '';
-
   // On retry, the Judge MUST decide — no more "retry" allowed
   const retryNote = isRetry
     ? '\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose ' +
@@ -685,14 +651,13 @@ PASS CONDITION: ${claim.passCondition}
 ${activationSummary}
 
 STRUCTURED EVIDENCE:
-${evidenceText}${opusText}
+${evidenceText}
 
 DOM:
 ${dom}${retryNote}`;
 
   vlog.log(`Calling Judge (${evidence.length} evidence artifacts)...`);
   vlog.log(`Evidence summary:\n${evidenceText}`);
-  if (opusRecommendation) vlog.log(`Opus recommendation: ${opusRecommendation.verdict_recommendation || 'none'}`);
 
   const judgeGenerationName = isRetry ? 'judge-retry' : 'judge';
   const judgeGeneration =
@@ -890,132 +855,3 @@ ${dom}${retryNote}`;
   };
 }
 
-// Call the Opus Advisor for creative problem-solving when the Investigator is stuck.
-// Returns an advisory response (Judge still makes the final call).
-export async function callOpusAdvisor(
-  claim: ExtractedClaim,
-  evidence: EvidenceArtifact[],
-  tried: string,
-  stuckReason: string,
-  pageUrl: string,
-  vlog: VLog,
-  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
-): Promise<{ response: OpusResponse; inputTokens: number; outputTokens: number }> {
-  vlog.section('OPUS ADVISOR');
-  vlog.humanSection('OPUS ADVISOR');
-
-  const evidenceText =
-    evidence.length > 0
-      ? evidence.map((e) => `[${e.type}/${e.strength}] ${e.claim_fragment}: ${e.payload.slice(0, 200)}`).join('\n')
-      : 'No evidence gathered yet.';
-
-  const userText = `\
-CLAIM: ${claim.claim}
-PASS CONDITION: ${claim.passCondition}
-
-CURRENT PAGE: ${pageUrl}
-
-WHAT WAS TRIED:
-${tried}
-
-WHY STUCK:
-${stuckReason}
-
-EVIDENCE SO FAR:
-${evidenceText}`;
-
-  vlog.log(`Calling Opus Advisor...`);
-  vlog.log(`Tried: ${tried}`);
-  vlog.log(`Stuck: ${stuckReason}`);
-  vlog.log(`Evidence: ${evidence.length} artifacts`);
-
-  const opusAdvisorGeneration =
-    tracer && claimSpan
-      ? tracer.generation(claimSpan, 'opus-advisor', OPUS_MODEL, {
-          input: {
-            systemPrompt: OPUS_ADVISOR_PROMPT,
-            userText,
-            context: {
-              claim: claim.claim,
-              passCondition: claim.passCondition,
-              pageUrl,
-              tried,
-              stuckReason,
-              evidenceCount: evidence.length,
-            },
-          },
-          metadata: { stage: 'opus-advisor' },
-        })
-      : undefined;
-
-  // Queue-aware timeout: starts when the request is dispatched by the scheduler,
-  // not while waiting in the queue.
-  let apiResponse: Anthropic.Messages.Message;
-  try {
-    apiResponse = await scheduler.call({
-      model: OPUS_MODEL,
-      max_tokens: 800,
-      temperature: OPUS_ADVISOR_TEMPERATURE,
-      system: OPUS_ADVISOR_PROMPT,
-      messages: [{ role: 'user', content: userText }],
-      timeoutMs: OPUS_TIMEOUT,
-      label: 'opus-advisor',
-    });
-  } catch (err: any) {
-    opusAdvisorGeneration?.end({
-      output: { error: err?.message || String(err) },
-      model: OPUS_MODEL,
-    });
-    throw err;
-  }
-
-  const textBlock = apiResponse.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const raw = textBlock && textBlock.type === 'text' ? textBlock.text : '{}';
-
-  let opusResponse: OpusResponse;
-  try {
-    opusResponse = parseJSON<OpusResponse>(raw);
-  } catch {
-    opusResponse = {
-      strategy: 'Unable to parse advisor response. Try a different approach.',
-      steps: [],
-      verdict_recommendation: null,
-      reasoning: 'Parse error',
-      learnable: false,
-      learning_summary: '',
-    };
-  }
-
-  vlog.log(`Opus strategy: ${opusResponse.strategy}`);
-  vlog.log(`Opus steps: ${opusResponse.steps.join(', ')}`);
-  vlog.log(`Opus verdict recommendation: ${opusResponse.verdict_recommendation || 'none'}`);
-  vlog.log(`Opus reasoning: ${opusResponse.reasoning}`);
-  vlog.log(`Learnable: ${opusResponse.learnable}`);
-  vlog.human(`Claim: ${claim.claim}`);
-  vlog.human('Opus advisor full raw response:');
-  vlog.human('```json');
-  vlog.human(raw);
-  vlog.human('```');
-  vlog.human(`Verdict recommendation: ${opusResponse.verdict_recommendation || 'none'}`);
-  vlog.human(`Strategy: ${opusResponse.strategy}`);
-  vlog.human(`Reasoning: ${opusResponse.reasoning}`);
-  opusAdvisorGeneration?.end({
-    output: {
-      rawResponse: raw,
-      parsedResponse: opusResponse,
-    },
-    usage: {
-      input: apiResponse.usage?.input_tokens || 0,
-      output: apiResponse.usage?.output_tokens || 0,
-    },
-    model: OPUS_MODEL,
-  });
-
-  return {
-    response: opusResponse,
-    inputTokens: apiResponse.usage?.input_tokens || 0,
-    outputTokens: apiResponse.usage?.output_tokens || 0,
-  };
-}

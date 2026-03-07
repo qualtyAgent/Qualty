@@ -270,22 +270,6 @@ export interface Learning {
   times_succeeded: number;
 }
 
-/** Response from the Opus Advisor when the Investigator is stuck. */
-export interface OpusResponse {
-  /** What to try next. */
-  strategy: string;
-  /** Specific actions to take. */
-  steps: string[];
-  /** Advisory verdict — the Judge makes the final decision. */
-  verdict_recommendation: ClaimStatus | null;
-  /** Why this approach should work. */
-  reasoning: string;
-  /** Whether this strategy is worth saving as a learning. */
-  learnable: boolean;
-  /** Generic pattern description for the learning. */
-  learning_summary: string;
-}
-
 /** Output from the Judge agent. */
 export interface JudgeVerdict {
   /**
@@ -316,10 +300,6 @@ export interface SingleClaimResult {
   confidence: number;
   /** Explicit unmet prerequisites (if any). */
   preconditionsMissing: string[];
-  /** Whether the Opus Advisor was consulted. */
-  opusUsed: boolean;
-  /** Opus's response (if used). */
-  opusResponse?: OpusResponse;
   /** All evidence gathered during investigation. */
   evidence: EvidenceArtifact[];
   /** Deterministic attempt counters. */
@@ -335,14 +315,6 @@ export interface SingleClaimResult {
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
   opusUnlockCalls: number;
-  /** Opus Fallback: Sonnet timeout → Opus retry. */
-  opusFallbackInputTokens: number;
-  opusFallbackOutputTokens: number;
-  opusFallbackCalls: number;
-  /** Opus Advisor: `callOpusAdvisor` escalation. */
-  opusAdvisorInputTokens: number;
-  opusAdvisorOutputTokens: number;
-  opusAdvisorCalls: number;
   /** Number of Sonnet API calls. */
   sonnetCalls: number;
 

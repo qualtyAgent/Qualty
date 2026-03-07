@@ -51,7 +51,6 @@ export const executeDeclareUntestable = (
         `Cannot declare untestable yet — investigate further before giving up. ` +
         `Check for indirect web evidence first (third-party APIs, public dashboards, status pages). ` +
         `You need at least ${MIN_EVIDENCE_BEFORE_DECLARE} evidence artifact(s) before calling this tool.`,
-      guidanceRequested: false,
     };
   }
 
@@ -74,7 +73,6 @@ export const executeDeclareUntestable = (
     text:
       `Claim declared untestable. Platform: ${platform}. ` +
       `The Judge will receive your reasoning and mark this claim as untestable (EXTERNAL_PLATFORM).`,
-    guidanceRequested: false,
     stopRequested: true, // Immediately end investigation for this claim
   };
 };

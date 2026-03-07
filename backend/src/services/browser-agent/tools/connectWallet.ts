@@ -244,7 +244,6 @@ export async function executeConnectWallet(
   if (!preCheck.exists) {
     return {
       text: 'No wallet provider available for this scan.',
-      guidanceRequested: false,
     };
   }
 
@@ -258,7 +257,6 @@ export async function executeConnectWallet(
     const shortAddr = preCheck.publicKey.slice(0, 8) + '...';
     return {
       text: `Wallet already connected (${shortAddr}).`,
-      guidanceRequested: false,
     };
   }
 
@@ -370,8 +368,7 @@ export async function executeConnectWallet(
         vlog.log(`  [connect_wallet] JS connect failed: ${jsResult.error}`);
         return {
           text: `Wallet connect failed: ${jsResult.error}`,
-          guidanceRequested: false,
-        };
+            };
       }
       connectResult = jsResult;
       connectedVia = walletOptionClicked ? 'adapter-then-js' : 'js-connect';
@@ -546,7 +543,6 @@ export async function executeConnectWallet(
   // after the page state change (or the current state if no change).
   return {
     text: summary,
-    guidanceRequested: false,
     updatedSnapshot: postSnapshot,
   };
 }

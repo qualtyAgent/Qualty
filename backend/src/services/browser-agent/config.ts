@@ -24,9 +24,6 @@ export const MAX_BONUS = 10;
 // Extra steps given after the Judge says "retry" with feedback.
 export const JUDGE_RETRY_STEPS = 5;
 
-// Extra steps given after Opus provides guidance.
-export const OPUS_BONUS_STEPS = 5;
-
 // If the Investigator produces no progress for this many consecutive steps, stop early.
 export const NO_PROGRESS_LIMIT = 3;
 
@@ -55,13 +52,8 @@ export const HTTP_TIMEOUT = 10_000;
 // Timeout for each Sonnet API call (Investigator steps, Judge).
 export const STEP_TIMEOUT = 30_000;
 
-// Timeout for Opus API calls (advisory escalation — Opus needs more time to think).
+// Timeout for Opus API calls (Input Unlock — Opus needs more time to think).
 export const OPUS_TIMEOUT = 60_000;
-
-// Minimum remaining wall-clock time required before attempting an Opus fallback
-// after a Sonnet timeout. We need OPUS_TIMEOUT plus extra headroom so the claim
-// still has time left for tool execution and Judge evaluation.
-export const OPUS_FALLBACK_MIN_REMAINING_MS = OPUS_TIMEOUT + 15_000;
 
 // Realtime lane gate baseline: requires this observation window unless strong
 // realtime proof is already present.
@@ -86,8 +78,6 @@ export const OPUS_MODEL = 'claude-opus-4-6';
 // Lower temperatures reduce run-to-run variance while preserving reasoning.
 export const SONNET_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_INVESTIGATOR_TEMPERATURE', 0.05);
 export const SONNET_JUDGE_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_JUDGE_TEMPERATURE', 0);
-export const OPUS_ADVISOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_ADVISOR_TEMPERATURE', 0.2);
-export const OPUS_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INVESTIGATOR_TEMPERATURE', 0.2);
 export const OPUS_INPUT_UNLOCK_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INPUT_UNLOCK_TEMPERATURE', 0);
 
 // --- Pricing ($ per million tokens, from shared registry) ---
@@ -99,7 +89,7 @@ export const OPUS_INPUT_COST = MODEL_PRICING[OPUS_MODEL].inputCostPerMillion;
 export const OPUS_OUTPUT_COST = MODEL_PRICING[OPUS_MODEL].outputCostPerMillion;
 
 // --- Cost governance ---
-// Soft cap: disable expensive options (Opus escalation + optional retries).
+// Soft cap: disable expensive options (Opus Input Unlock + optional retries).
 export const VERIFY_COST_SOFT_CAP_USD = 0.75;
 // Hard cap: stop remaining non-conclusive claims as untestable.
 export const VERIFY_COST_HARD_CAP_USD = 1.0;

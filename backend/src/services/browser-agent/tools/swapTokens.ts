@@ -37,7 +37,7 @@ import { getSolanaRpc } from '../wallet/wallet-rpc';
 // SOL_MINT: wrapped SOL mint address required by Jupiter for SOL->Token swaps
 import { executeJupiterSwap, SOL_MINT } from '../wallet/wallet-swap';
 // Import ToolResult and WalletToolContext from the dispatcher module.
-// ToolResult: the { text, guidanceRequested } return shape all tool handlers use
+// ToolResult: the { text } return shape all tool handlers use
 // WalletToolContext: carries the wallet session, scanned token, and spending tracker
 import { ToolResult, WalletToolContext } from './executeTool';
 
@@ -67,7 +67,7 @@ const LAMPORTS_PER_SOL = 1_000_000_000;
 // @param toolInput - The LLM's tool call input: { mint?: string, amount_sol?: number }
 // @param walletContext - Wallet session, scanned token address, and spending tracker
 // @param vlog - Logger instance for structured log output
-// @returns ToolResult with success/failure text and guidanceRequested: false
+// @returns ToolResult with success/failure text
 export async function executeSwapTokens(
   toolInput: Record<string, unknown>,
   walletContext: WalletToolContext,
@@ -80,7 +80,6 @@ export async function executeSwapTokens(
   if (!walletContext.session) {
     return {
       text: 'No wallet available for this scan.',
-      guidanceRequested: false,
     };
   }
 
@@ -95,7 +94,6 @@ export async function executeSwapTokens(
   if (!mintAddress) {
     return {
       text: 'No token mint specified and no scanned token available.',
-      guidanceRequested: false,
     };
   }
 
@@ -143,7 +141,6 @@ export async function executeSwapTokens(
       text:
         `Swap rejected: would exceed session spending budget ` +
         `(${walletContext.backendSpentLamports}/${budgetLamports} lamports).`,
-      guidanceRequested: false,
     };
   }
 
@@ -157,8 +154,7 @@ export async function executeSwapTokens(
     if (!funded) {
       return {
         text: 'Swap skipped: wallet funding failed (on-demand). Cannot execute Jupiter swap without SOL.',
-        guidanceRequested: false,
-      };
+        };
     }
   }
 
@@ -197,7 +193,6 @@ export async function executeSwapTokens(
     vlog.log(`  [swap_tokens] Swap failed (budget released): ${result.error}`);
     return {
       text: `Swap failed: ${result.error}`,
-      guidanceRequested: false,
     };
   }
 
@@ -243,6 +238,5 @@ export async function executeSwapTokens(
       `Signature: ${result.signature}` +
       remainingBalanceLine +
       `\nUse get_wallet_balance to verify the tokens arrived.`,
-    guidanceRequested: false,
   };
 }

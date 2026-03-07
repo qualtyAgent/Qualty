@@ -27,7 +27,6 @@ import { extractDOM } from '../utils/domSummary';
 // investigator loop can update currentSnapshot/hash/url accordingly.
 export interface ClickResult {
   text: string;
-  guidanceRequested: boolean;
   updatedSnapshot?: SnapshotResult; // Set when stale-ref recovery triggered a refresh
 }
 
@@ -85,7 +84,6 @@ export async function executeClick(
       return {
         text: `\
 Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page updated. Current URL: ${page.url()}`,
-        guidanceRequested: false,
         updatedSnapshot,
       };
     } catch {
@@ -105,7 +103,6 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
       await page.waitForTimeout(300);
       return {
         text: `Clicked ${role} "${text}". Page updated. Current URL: ${page.url()}`,
-        guidanceRequested: false,
         updatedSnapshot,
       };
     } catch {
@@ -124,7 +121,6 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
       await page.waitForTimeout(300);
       return {
         text: `Clicked "${text}". Page updated. Current URL: ${page.url()}`,
-        guidanceRequested: false,
         updatedSnapshot,
       };
     } catch {
@@ -136,7 +132,6 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
   const tried = [ref && `ref ${ref}`, role && `role: ${role}`, text && `text: "${text}"`].filter(Boolean).join(', ');
   return {
     text: `Could not find or click element (tried: ${tried || 'no valid input'}).`,
-    guidanceRequested: false,
     updatedSnapshot,
   };
 }

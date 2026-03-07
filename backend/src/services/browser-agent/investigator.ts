@@ -2,8 +2,8 @@
 // investigator.ts — Autonomous browser exploration loop (lean context)
 // ============================================
 // Runs the Sonnet-powered Investigator agent in a loop, executing tools
-// and gathering structured evidence. Returns when steps are exhausted,
-// guidance is requested, or the agent has gathered enough evidence.
+// and gathering structured evidence. Returns when steps are exhausted
+// or the agent has gathered enough evidence.
 //
 // Lean context engine:
 // - First visit or content change → full annotated YAML snapshot with [ref=@eN] markers
@@ -27,9 +27,7 @@ import {
   MAX_BONUS,
   MAX_OPUS_INPUT_STEPS,
   NO_PROGRESS_LIMIT,
-  OPUS_FALLBACK_MIN_REMAINING_MS,
   OPUS_INPUT_UNLOCK_TEMPERATURE,
-  OPUS_INVESTIGATOR_TEMPERATURE,
   OPUS_MODEL,
   OPUS_TIMEOUT,
   PRUNE_KEEP_RECENT,
@@ -222,14 +220,9 @@ export type InvestigatorStopReason =
   | 'claim_timeout'
   | 'evidence_conclusive'
   | 'no_progress'
+  | 'activation_stall'
   | 'drain_detected'
-  | 'guidance_requested'
-  | 'activation_stall_guidance'
   | 'llm_error'
-  | 'sonnet_timeout_no_opus_time'
-  | 'sonnet_timeout_opus_disabled'
-  | 'sonnet_timeout_no_evidence'
-  | 'sonnet_timeout_opus_failed'
   | 'agent_requested_stop';
 
 // ============================================
@@ -782,7 +775,6 @@ export async function runInvestigatorLoop(
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget — passed from orchestrator
   monitors?: PageMonitors, // Ambient console + network monitors (from orchestrator)
   options?: {
-    allowOpusFallback?: boolean;
     adapterDirective?: string | null; // Hard protocol from adapter — appended to system prompt
     sharedDiscovery?: SharedDiscovery | null; // Cross-claim discovery bus for budget block sharing
     claimLabel?: string; // Human-readable label like "Claim 1: Mint domain" — used to filter own discoveries
@@ -792,9 +784,6 @@ export async function runInvestigatorLoop(
   claimSpan?: LangfuseSpanClient, // Langfuse claim-level span for nesting investigation spans
 ): Promise<{
   messages: Anthropic.Messages.MessageParam[];
-  guidanceRequested: boolean;
-  guidanceTried: string;
-  guidanceStuckReason: string;
   stopReason: InvestigatorStopReason;
   stopDetail?: string;
   stepsUsed: number;
@@ -804,9 +793,6 @@ export async function runInvestigatorLoop(
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
   opusUnlockCalls: number;
-  opusFallbackInputTokens: number;
-  opusFallbackOutputTokens: number;
-  opusFallbackCalls: number;
   authBlocked: boolean; // Whether an auth wall was detected
   authType: AuthType | null; // Type of auth wall if detected
   timedOut: boolean; // Whether the loop ended due to wall-clock timeout
@@ -819,7 +805,6 @@ export async function runInvestigatorLoop(
     realtimeConnectionProbes: number;
   };
 }> {
-  const allowOpusFallback = options?.allowOpusFallback ?? true;
 
   // ---- Langfuse investigation span ----
   // Creates a span for this investigator run under the claim span.
@@ -839,11 +824,6 @@ export async function runInvestigatorLoop(
   let opusUnlockInputTokens = 0;
   let opusUnlockOutputTokens = 0;
   let opusUnlockCalls = 0;
-  // Opus Fallback: Sonnet timeout → Opus retry (same step, different model).
-  let opusFallbackInputTokens = 0;
-  let opusFallbackOutputTokens = 0;
-  let opusFallbackCalls = 0;
-
   // Progress tracking for dynamic step budget
   let bonusGranted = 0;
   let noProgressCount = 0;
@@ -863,7 +843,7 @@ export async function runInvestigatorLoop(
   // --- Activation progress tracking ---
   // Tracks whether the Investigator is making progress toward ACTIVATING the feature
   // (not just navigating around). If it finds the capability but doesn't try to use it,
-  // we auto-escalate to Opus or request_guidance after goalNoProgressCount >= 3.
+  // we stop the loop after goalNoProgressCount >= 3.
   let goalNoProgressCount = 0;
   let lastActivationState: ActivationState = computeActivationState(evidence);
 
@@ -883,11 +863,6 @@ export async function runInvestigatorLoop(
   let inputUnlockUsedOnUrl = ''; // URL where input unlock was last attempted
   let consentUnlockUsedOnUrl = ''; // URL where consent checkbox fast-path was attempted
   let samePageStepCount = 0; // Consecutive steps on the same URL (for gate detection)
-
-  // Guidance request state
-  let guidanceRequested = false;
-  let guidanceTried = '';
-  let guidanceStuckReason = '';
 
   // --- Auth gate state ---
   // Tracks whether an auth wall was detected during investigation.
@@ -1197,18 +1172,13 @@ ${evidenceState}`;
       vlog.log(`[LLM_PROMPT_LAST_MESSAGE]\n${formatMessageForTranscript(latestPromptMessage)}`);
     }
 
-    // Call Sonnet (with Opus fallback on timeout)
-    // If Sonnet times out, retry the same step once with Opus (longer timeout).
-    // If Opus also fails or there isn't enough time left, end the run.
-    // usedOpusFallback tracks which model responded so tokens go to the right bucket.
-    //
+    // Call Sonnet for this investigator step.
     // Adaptive timeout: large snapshots (>4000 chars) get 45s instead of 30s
     // because they produce bigger payloads that take longer for the model to process.
     const snapshotSize = currentSnapshot?.full.length ?? 0;
     const adaptiveStepTimeout = snapshotSize > LARGE_SNAPSHOT_THRESHOLD ? 45_000 : STEP_TIMEOUT;
     const tApiStart = Date.now();
     let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
-    let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     // ---- Langfuse LLM generation (started before call, ended after response) ----
     const llmGen =
       stepSpan && tracer
@@ -1246,110 +1216,37 @@ ${evidenceState}`;
         label: `investigator-step-${stepsUsed}`,
       });
     } catch (err: any) {
-      // --- Sonnet timeout → Opus retry (D) ---
-      // If Sonnet timed out, retry this exact step with Opus.
-      // Opus uses the same system prompt, tools, and conversation history.
-      const sonnetTimedOut =
+      const isTimeout =
         err?.message === 'Sonnet timeout' ||
         (typeof err?.message === 'string' && err.message.includes('API timeout') && err.message.includes(SONNET_MODEL));
-      if (sonnetTimedOut) {
+      if (isTimeout) {
         MetricsRecorder.getInstance().incTimeout('primary');
-        // Short-circuit: check if enough claim time remains for an Opus call.
-        // If not, skip Opus and proceed to Judge with current evidence.
         const claimRemainingMs = getRemainingMs();
         if (claimRemainingMs <= 0) {
           timedOut = true;
-          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — claim timeout reached');
           stopReason = 'claim_timeout';
           stopDetail = 'Sonnet timed out and claim timeout was already reached.';
-          llmGen?.end({ output: { error: 'Sonnet timeout; claim timeout reached before fallback.' } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Proceed to Judge with current evidence
-        }
-        if (claimRemainingMs < OPUS_FALLBACK_MIN_REMAINING_MS) {
-          vlog.log(`\
-[SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining \
-(need ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s)`);
-          stopReason = 'sonnet_timeout_no_opus_time';
-          stopDetail =
-            `Sonnet timed out; only ${Math.round(claimRemainingMs / 1000)}s remained ` +
-            `(< ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s needed for Opus fallback).`;
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Proceed to Judge with current evidence
-        }
-
-        if (!allowOpusFallback) {
-          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — disabled by cost policy');
-          stopReason = 'sonnet_timeout_opus_disabled';
-          stopDetail = 'Sonnet timed out; Opus fallback disabled by cost policy.';
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Soft cap policy
-        }
-
-        // Guardrail: skip expensive Opus fallback when no evidence exists yet.
-        // In multi-claim runs this avoids high-cost retries that start from zero.
-        if (evidence.length === 0) {
-          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — no evidence gathered yet');
-          stopReason = 'sonnet_timeout_no_evidence';
-          stopDetail = 'Sonnet timed out; Opus fallback skipped because no evidence existed yet.';
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Proceed to Judge with current evidence
-        }
-
-        vlog.log(`[SONNET_TIMEOUT] retrying with Opus (${Math.round(claimRemainingMs / 1000)}s remaining)`);
-        try {
-          // Queue-aware timeout: timeoutMs starts when the call is dispatched.
-          response = await scheduler.call({
-            model: OPUS_MODEL,
-            max_tokens: 1024,
-            temperature: OPUS_INVESTIGATOR_TEMPERATURE,
-            system: systemMessage,
-            tools: TOOLS,
-            messages,
-            timeoutMs: OPUS_TIMEOUT,
-            label: `investigator-step-${stepsUsed}-opus-fallback`,
-          });
-          usedOpusFallback = true; // Route tokens to Opus counters below
-          vlog.log(`[SONNET_TIMEOUT] Opus succeeded (${Date.now() - tApiStart}ms)`);
-        } catch (opusErr: any) {
-          vlog.log(`[SONNET_TIMEOUT] Opus also failed: ${opusErr.message}`);
-          MetricsRecorder.getInstance().incTimeout('fallback');
-          stopReason = 'sonnet_timeout_opus_failed';
-          stopDetail = `Sonnet timed out, then Opus fallback failed: ${opusErr.message}`;
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break;
+        } else {
+          stopReason = 'llm_error';
+          stopDetail = `Sonnet timed out at step ${stepsUsed}; ${Math.round(claimRemainingMs / 1000)}s remained.`;
         }
       } else {
         vlog.log(`Sonnet call failed: ${err.message}`);
         stopReason = 'llm_error';
         stopDetail = `LLM call failed before tool execution: ${err.message}`;
-        llmGen?.end({ output: { error: stopDetail } });
-        endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-        break;
       }
+      llmGen?.end({ output: { error: stopDetail } });
+      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
+      break;
     }
 
-    // Route tokens to the correct model bucket.
-    // usedOpusFallback is true when Sonnet timed out and Opus handled the step.
-    if (usedOpusFallback) {
-      opusFallbackCalls++;
-      opusFallbackInputTokens += response.usage?.input_tokens || 0;
-      opusFallbackOutputTokens += response.usage?.output_tokens || 0;
-    } else {
-      sonnetLlmCalls++;
-      sonnetInputTokens += response.usage?.input_tokens || 0;
-      sonnetOutputTokens += response.usage?.output_tokens || 0;
-    }
+    // Track Sonnet tokens.
+    sonnetLlmCalls++;
+    sonnetInputTokens += response.usage?.input_tokens || 0;
+    sonnetOutputTokens += response.usage?.output_tokens || 0;
     vlog.log(`\
 LLM responded (${Date.now() - tApiStart}ms, \
 ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`);
-    vlog.human(
-      `LLM model: ${usedOpusFallback ? OPUS_MODEL : SONNET_MODEL} (${usedOpusFallback ? 'fallback' : 'primary'})`,
-    );
     vlog.human(
       `LLM latency: ${Date.now() - tApiStart}ms ` +
         `(${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`,
@@ -1382,7 +1279,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     const toolUses = response.content.filter(
       (block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use',
     );
-    const modelUsed = usedOpusFallback ? OPUS_MODEL : SONNET_MODEL;
+    const modelUsed = SONNET_MODEL;
 
     if (toolUses.length === 0) {
       llmGen?.end({
@@ -1489,7 +1386,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         cumulativeWaitMs += waitedMs;
         waitUsedThisStep = true; // Exempt this step from no-progress detection
       }
-      toolSpan?.end({ output: { text: result.text, guidanceRequested: result.guidanceRequested } });
+      toolSpan?.end({ output: { text: result.text } });
 
       toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
@@ -1504,7 +1401,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       // Track wallet tool usage — swap_tokens, get_wallet_balance, connect_wallet are
       // active investigation steps (acquiring tokens, checking balances, connecting wallet)
       // that don't produce execution_attempted evidence. Without this flag, the activation
-      // stall detector falsely counts these steps as "stuck" and escalates to Opus.
+      // stall detector falsely counts these steps as "stuck" and triggers early stop.
       if (
         toolUse.name === 'swap_tokens' ||
         toolUse.name === 'get_wallet_balance' ||
@@ -1544,12 +1441,6 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
           fetchedTokenAddress = mintMatch[1];
           vlog.log(`[FETCH_TOKEN] captured mint for fast path: ${fetchedTokenAddress.slice(0, 20)}...`);
         }
-      }
-
-      if (result.guidanceRequested) {
-        guidanceRequested = true;
-        guidanceTried = ((toolUse.input as Record<string, unknown>).tried as string) || '';
-        guidanceStuckReason = ((toolUse.input as Record<string, unknown>).stuck_reason as string) || '';
       }
 
       // ---- Drain abort check (Phase 8) ----
@@ -1717,7 +1608,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     // --- Activation progress tracking ---
     // Check if the Investigator is making progress toward ACTIVATING the feature,
     // not just navigating around. If it found the capability (hasCapability=true)
-    // but hasn't tried to use it (hasAttempt=false) for 3+ steps, auto-escalate.
+    // but hasn't tried to use it (hasAttempt=false) for 3+ steps, nudge toward action.
     const currentActivation = computeActivationState(evidence);
 
     // Check if any activation boolean newly flipped (= real goal progress)
@@ -1777,7 +1668,7 @@ success=${currentActivation.hasSuccessOrRealOutput}`);
       // toward verifying the claim — acquiring tokens, checking balances, connecting the
       // wallet to the dApp. They don't produce execution_attempted evidence (which is what
       // computeActivationState tracks), but they ARE progress toward activation. Without
-      // this exemption, 3 wallet tool steps trigger a false activation stall → Opus escalation.
+      // this exemption, 3 wallet tool steps trigger a false activation stall.
       vlog.log('Wallet tool used — exempting from activation stall detection');
     } else if (anyVisualTool && snapshotChangedThisStep) {
       // A visual tool (click, type_text, goto_url) was used AND the page content
@@ -1800,7 +1691,7 @@ success=${currentActivation.hasSuccessOrRealOutput}`);
     // When detected: auto-emit evidence, stop wasting steps (early-stop),
     // and let the Judge render a clean "auth-gated" verdict.
     // Skip if auth automation is enabled and this auth type is supported.
-    if (!authBlocked && !authWasCleared && !guidanceRequested) {
+    if (!authBlocked && !authWasCleared) {
       const authGate = await detectAuthGate(page, evidence, vlog);
       if (authGate.detected) {
         // Check if we should attempt auth (future extension point)
@@ -1836,7 +1727,7 @@ Feature UI exists but requires authentication.`,
     // text said "Sign in" → classified as email-oauth). Clear the flag so
     // consent/input gates re-enable and the preconditionEngine doesn't block
     // the Judge from being called.
-    if (authBlocked && !guidanceRequested) {
+    if (authBlocked) {
       const hasStrongPostAuth = evidence.some(
         (e) =>
           e.type !== 'negative' &&
@@ -1854,7 +1745,7 @@ Feature UI exists but requires authentication.`,
     // --- Consent gate detection + deterministic resolution ---
     // Handles modals where a terms checkbox must be toggled before a disabled
     // CTA (for example "I'm ready to play") becomes clickable.
-    if (!guidanceRequested && !authBlocked && consentUnlockUsedOnUrl !== currentUrl) {
+    if (!authBlocked && consentUnlockUsedOnUrl !== currentUrl) {
       const consentGate = await detectConsentGate(page, currentSnapshot, vlog);
       if (consentGate.detected) {
         consentUnlockUsedOnUrl = currentUrl;
@@ -2147,10 +2038,10 @@ Feature UI exists but requires authentication.`,
       }
     }
 
-    // --- Input gate detection + deterministic resolution + Opus fallback ---
-    // New pipeline: detect → classify → resolve (deterministic) → type + click →
-    // verify unlock. Only falls back to Opus if deterministic resolution fails.
-    if (!guidanceRequested && !authBlocked && inputUnlockUsedOnUrl !== currentUrl) {
+    // --- Input gate detection + deterministic resolution + Opus Input Unlock ---
+    // Pipeline: detect → classify → resolve (deterministic) → type + click →
+    // verify unlock. Falls back to Opus Input Unlock if deterministic resolution fails.
+    if (!authBlocked && inputUnlockUsedOnUrl !== currentUrl) {
       // Run deterministic input gate detection (no LLM calls — snapshot + JS probe)
       const gate = await detectInputGate(page, currentSnapshot, samePageStepCount, vlog);
 
@@ -2454,34 +2345,17 @@ Feature UI exists but requires authentication.`,
       }
     }
 
-    // Auto-escalate if the agent is stuck: found the feature but can't figure out
-    // how to activate it. This triggers request_guidance so the orchestrator
-    // can consult Opus for creative strategies.
+    // Auto-stop if the agent is stuck: found the feature but can't figure out
+    // how to activate it after 3 steps of no progress.
     if (
       goalNoProgressCount >= 3 &&
       currentActivation.hasCapability &&
-      !currentActivation.hasAttempt &&
-      !guidanceRequested
+      !currentActivation.hasAttempt
     ) {
-      vlog.log('Activation stall: capability found but no execution attempt after 3 steps — auto-requesting guidance');
+      vlog.log('Activation stall: capability found but no execution attempt after 3 steps — stopping');
       vlog.human('Activation stalled: capability found but no execution attempt after 3 steps.');
-      guidanceRequested = true;
-      guidanceTried = `\
-Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted`;
-      guidanceStuckReason =
-        'Feature page found but cannot determine how to trigger/test the feature with available inputs';
-      stopReason = 'activation_stall_guidance';
+      stopReason = 'activation_stall';
       stopDetail = 'Activation stalled: capability found but no execution attempt after 3 steps.';
-      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-      break;
-    }
-
-    // If guidance was requested, break out to let the orchestrator handle it
-    if (guidanceRequested) {
-      vlog.log('Guidance requested — breaking to escalate to Opus');
-      vlog.human('Guidance requested; investigator loop stopping for escalation.');
-      stopReason = 'guidance_requested';
-      stopDetail = 'Guidance was requested by the investigator.';
       endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
       break;
     }
@@ -2495,23 +2369,18 @@ Found feature UI/capability but unable to activate — tried navigating and insp
       stepsUsed,
       evidenceCount: evidence.length,
       timedOut,
-      guidanceRequested,
       stopReason,
       ...(stopDetail ? { stopDetail } : {}),
       noProgressCount,
       goalNoProgressCount,
       sonnetLlmCalls,
       opusUnlockCalls,
-      opusFallbackCalls,
       claimRemainingMs: getRemainingMs(),
     },
   });
 
   return {
     messages,
-    guidanceRequested,
-    guidanceTried,
-    guidanceStuckReason,
     stopReason,
     stopDetail,
     stepsUsed,
@@ -2521,9 +2390,6 @@ Found feature UI/capability but unable to activate — tried navigating and insp
     opusUnlockInputTokens,
     opusUnlockOutputTokens,
     opusUnlockCalls,
-    opusFallbackInputTokens,
-    opusFallbackOutputTokens,
-    opusFallbackCalls,
     authBlocked,
     authType,
     timedOut,

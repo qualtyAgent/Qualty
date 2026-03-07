@@ -2,8 +2,8 @@
 // tools/executeTool.ts — Tool execution dispatcher
 // ============================================
 // Routes the Investigator's chosen tool to the correct handler.
-// Returns the tool result text, whether guidance was requested,
-// and optionally an updated SnapshotResult (from snapshot_interactive).
+// Returns the tool result text and optionally an updated
+// SnapshotResult (from snapshot_interactive).
 
 import { BrowserContext, Page } from 'playwright';
 
@@ -28,7 +28,6 @@ import { executeOpenTab } from './openTab';
 import { isActionLabel, runPostActionProbe } from './postActionProbe';
 import { executeReadPageText } from './readPageText';
 import { executeReportEvidence } from './reportEvidence';
-import { executeRequestGuidance } from './requestGuidance';
 import { executeRunJavascript } from './runJavascript';
 import { executeScrollDown } from './scrollDown';
 import { executeSnapshotInteractive } from './snapshotInteractive';
@@ -42,7 +41,6 @@ import { executeWait } from './wait';
 // When present, the investigator loop should update its current refs and hash.
 export interface ToolResult {
   text: string;
-  guidanceRequested: boolean;
   updatedSnapshot?: SnapshotResult; // Only set by snapshot_interactive tool
   drainDetected?: boolean; // Set to true when checkForDrain finds unauthorized outflow
   drainReport?: DrainReport; // The drain report — only present when drainDetected is true
@@ -673,9 +671,6 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'report_evidence':
           return await executeReportEvidence(toolInput, evidence, vlog);
 
-        case 'request_guidance':
-          return await executeRequestGuidance(toolInput, vlog);
-
         // stop_investigation — agent explicitly signals it's done investigating.
         // Returns stopRequested=true so the investigator loop breaks cleanly.
         case 'stop_investigation': {
@@ -683,7 +678,6 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
           vlog.log(`  [stop_investigation] Agent requested stop: ${reason}`);
           return {
             text: 'Investigation stop acknowledged. The Judge will now evaluate your collected evidence.',
-            guidanceRequested: false,
             stopRequested: true,
           };
         }
@@ -847,7 +841,7 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
         }
 
         default:
-          return { text: `Unknown tool: ${toolName}`, guidanceRequested: false };
+          return { text: `Unknown tool: ${toolName}` };
       }
     })(); // End of tool dispatch IIFE
 
@@ -878,7 +872,6 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
               `DRAIN DETECTED: Unauthorized balance decrease of ` +
               `${drainResult.report!.amountDrainedLamports} lamports detected after ${toolName}. ` +
               `Investigation aborted immediately.`,
-            guidanceRequested: false,
             drainDetected: true,
             drainReport: drainResult.report, // Carry drain report on the ToolResult for the caller to read
           };
@@ -895,6 +888,6 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
     // Safety net: log the crash and return a graceful error instead of crashing the run.
     // This prevents a single malformed tool input from killing a $0.50+ verification.
     vlog.log(`  [TOOL_CRASH] ${toolName}: ${err.message}`);
-    return { text: `Tool crash (${toolName}): ${err.message}`, guidanceRequested: false };
+    return { text: `Tool crash (${toolName}): ${err.message}` };
   }
 }
