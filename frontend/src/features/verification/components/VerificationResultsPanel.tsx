@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { Info, Loader2 } from "lucide-react";
 
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
 import type { StatusBadgeVariant } from "../../../components/StatusBadge";
@@ -194,6 +194,22 @@ const VerdictItem: React.FC<{
   );
 };
 
+/** Shows when any claim was marked untestable due to wallet budget limits. */
+const BudgetLimitHint: React.FC = () => (
+  <div
+    className={cn(
+      "flex items-start gap-2.5 rounded-md border border-amber-500/20 bg-amber-500/5 px-3 py-2.5",
+      "text-[11px] leading-relaxed text-amber-200/80",
+    )}
+  >
+    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/70" />
+    <p>
+      During beta, Qualty&apos;s verification wallet is limited to 0.1 SOL per scan. Features that require larger
+      transactions (minting, staking, etc.) are returned as untestable — this does not mean the feature is fake.
+    </p>
+  </div>
+);
+
 /** Verification results panel styled as final report blocks. */
 export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> = ({
   verification,
@@ -201,6 +217,10 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
   onExport,
   isExportLoading,
 }) => {
+  // Show the budget hint if any claim was marked untestable because the wallet couldn't afford
+  // the required on-chain operation (e.g., 0.4 SOL mint fee with only 0.1 SOL available).
+  const hasBudgetLimitedClaim = verification.verdicts.some((v) => v.reasonCode === "WALLET_BUDGET_EXCEEDED");
+
   return (
     <section
       className={cn(
@@ -271,6 +291,8 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
       <div className="mb-3 border-t border-white/10" />
 
       <div className="space-y-4">
+        {hasBudgetLimitedClaim ? <BudgetLimitHint /> : null}
+
         {verification.verdicts.map((claim, index) => (
           <VerdictItem key={`${claim.claim}-${index}`} claim={claim} index={index} />
         ))}

@@ -43,6 +43,8 @@ import {
 import { LLMScheduler } from './llmScheduler';
 // Logger — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
+// Cross-claim discovery bus — sibling claims share budget blocks
+import { formatSiblingDiscoveries, SharedDiscovery } from './sharedDiscovery';
 import { executeTool, WalletToolContext } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
 import { VerifyTracer } from './tracer';
@@ -782,6 +784,8 @@ export async function runInvestigatorLoop(
   options?: {
     allowOpusFallback?: boolean;
     adapterDirective?: string | null; // Hard protocol from adapter — appended to system prompt
+    sharedDiscovery?: SharedDiscovery | null; // Cross-claim discovery bus for budget block sharing
+    claimLabel?: string; // Human-readable label like "Claim 1: Mint domain" — used to filter own discoveries
   },
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
   tracer?: VerifyTracer | null, // Langfuse tracer — null when tracing is disabled
@@ -1079,6 +1083,21 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}${adapte
         `use declare_untestable instead.`
       : '';
 
+    // --- Check shared discovery bus for sibling budget blocks ---
+    // If a sibling claim declared budget-limited, inject a hint so this claim
+    // can immediately declare budget-limited too (if the same action is a prerequisite).
+    // Returns empty string when the bus is empty — zero cost for most runs.
+    const siblingDiscoveries = options?.sharedDiscovery
+      ? options.sharedDiscovery.getForSibling(options.claimLabel ?? '')
+      : [];
+    const siblingDiscoveryText = formatSiblingDiscoveries(siblingDiscoveries);
+    if (siblingDiscoveries.length > 0) {
+      vlog.log(
+        `[SHARED_DISCOVERY] Injecting ${siblingDiscoveries.length} sibling discovery(ies) into prompt: ` +
+          siblingDiscoveries.map((d) => `"${d.action}" from ${d.fromClaim}`).join(', '),
+      );
+    }
+
     // --- Build the user message for this step ---
     if (needsScreenshot) {
       // Take a fresh screenshot and aria snapshot
@@ -1134,6 +1153,7 @@ Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snaps
         }
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
         if (executionReminder) userText += executionReminder;
+        if (siblingDiscoveryText) userText += siblingDiscoveryText;
       } else {
         // Tier 3: Same page, same content → compact JSON refs (much cheaper)
         // The LLM already saw the DOM — just remind it of the interactive elements.
@@ -1146,6 +1166,7 @@ Interactive elements:\n${JSON.stringify(snapshot.compactJSON)}
 ${evidenceState}`;
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
         if (executionReminder) userText += executionReminder;
+        if (siblingDiscoveryText) userText += siblingDiscoveryText;
       }
 
       messages.push({
@@ -1160,6 +1181,7 @@ ${evidenceState}`;
       let userText = `Step ${stepsUsed}/${totalBudget}${timeNote} (page unchanged)\n\n${evidenceState}`;
       if (newEvidenceText) userText += `\n${newEvidenceText}`;
       if (executionReminder) userText += executionReminder;
+      if (siblingDiscoveryText) userText += siblingDiscoveryText;
       messages.push({ role: 'user', content: userText });
     }
 

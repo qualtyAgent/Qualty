@@ -57,6 +57,7 @@ import { PoolResult, runClaimPool } from './pool';
 import { evaluatePreconditions } from './preconditionEngine';
 import { runPreflight } from './preflight';
 import { hasExpectedEvidenceDelta, isExecutableJudgeFeedback } from './retryPolicy';
+import { SharedDiscovery } from './sharedDiscovery';
 import { WalletToolContext } from './tools/executeTool';
 import { VerifyTracer } from './tracer';
 import {
@@ -107,7 +108,7 @@ interface VerifySingleClaimOptions {
   adapterRequiredProof?: string[] | null; // Proof artifacts the Judge must see before returning "verified"
   tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
   claimIndex?: number; // 0-based claim index for Langfuse span naming
-  allClaims?: ExtractedClaim[]; // All claims in the run — used by detectPlatformName for cross-claim context
+  sharedDiscovery?: SharedDiscovery | null; // Cross-claim discovery bus for sharing budget blocks between siblings
 }
 
 function clampConfidence(value: number): number {
@@ -508,6 +509,9 @@ async function verifySingleClaim(
   const adapterHints = options?.adapterHints ?? [];
   const adapterDirective = options?.adapterDirective ?? null;
   const adapterRequiredProof = options?.adapterRequiredProof ?? null;
+  const sharedDiscovery = options?.sharedDiscovery ?? null;
+  // Human-readable claim label for the discovery bus (e.g., "Claim 1: Mint .molt domain")
+  const claimLabel = `Claim ${(options?.claimIndex ?? 0) + 1}: ${claim.claim}`;
 
   // ---- Langfuse claim span ----
   // Creates a span for this claim under the root trace. Ended in the finally block.
@@ -1257,7 +1261,7 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
         scheduler,
         claimTimeout,
         monitors,
-        { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
+        { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective, sharedDiscovery, claimLabel },
         walletContext, // Thread wallet context to executeTool for connect_wallet / get_wallet_balance
         tracer, // Langfuse tracer (null when disabled)
         claimSpan, // Langfuse claim span (undefined when disabled)
@@ -1351,7 +1355,7 @@ Continue your investigation following this guidance.`,
                 scheduler,
                 claimTimeout,
                 monitors,
-                { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
+                { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective, sharedDiscovery, claimLabel },
                 walletContext,
                 tracer, // Langfuse tracer
                 claimSpan, // Langfuse claim span
@@ -1506,6 +1510,25 @@ Continue your investigation following this guidance.`,
     );
     if (budgetLimitedEvidence) {
       vlog.log(`[BUDGET_LIMITED] Claim declared untestable — ${budgetLimitedEvidence.payload}`);
+
+      // Publish to the shared discovery bus so sibling claims can see this budget block.
+      // Sibling claims whose features depend on the same action (e.g., minting a domain)
+      // can immediately declare budget-limited instead of wasting steps rediscovering the block.
+      const sharedDiscovery = options?.sharedDiscovery;
+      if (sharedDiscovery) {
+        const claimLabel = `Claim ${(options?.claimIndex ?? 0) + 1}: ${claim.claim}`;
+        // Extract the action name from the evidence fragment ("budget limited: mint .molt domain" → "mint .molt domain")
+        const action = budgetLimitedEvidence.claim_fragment.replace(/^budget limited:\s*/i, '');
+        sharedDiscovery.publish({
+          type: 'budget_blocked',
+          action,
+          reason: budgetLimitedEvidence.payload,
+          fromClaim: claimLabel,
+          publishedAt: new Date().toISOString(),
+        });
+        vlog.log(`[SHARED_DISCOVERY] Published budget block: action="${action}" (bus size: ${sharedDiscovery.size})`);
+      }
+
       return finalizeClaim(
         'untestable',
         budgetLimitedEvidence.payload,
@@ -1525,7 +1548,7 @@ Continue your investigation following this guidance.`,
     if (claimTypes.includes('external-platform') && !externalPlatformEvidence) {
       const activation = computeActivationState(evidence);
       if (!activation.hasSuccessOrRealOutput) {
-        const platformName = detectPlatformName(claim, options?.allClaims);
+        const platformName = detectPlatformName(claim);
         vlog.log(`[EXTERNAL_PLATFORM_SAFETY_NET] Detected "${platformName}" — no success evidence`);
         return finalizeClaim(
           'untestable',
@@ -1612,21 +1635,32 @@ Continue your investigation following this guidance.`,
       return finalizeClaim('larp', negativeSummary, reasonCode, confidence, preconditionsMissing);
     }
 
-    if (hardCapReached() && !activation.hasSuccessOrRealOutput) {
-      reasonCode = 'TIME_BUDGET_EXHAUSTED';
-      confidence = confidenceFromEvidence('untestable', evidence);
-      return finalizeClaim(
-        'untestable',
-        'Qualty ran out of its investigation budget before it could finish testing this feature.',
-        reasonCode,
-        confidence,
-        preconditionsMissing,
-      );
-    }
-
     if (!gate.met || evidence.length === 0) {
       const lockedAtGate = tryFinalizeStrongPositiveLock('evidence-gate');
       if (lockedAtGate) return lockedAtGate;
+
+      // ---- Sibling budget block safety net ----
+      // When the evidence gate is unmet AND a sibling published a budget block AND
+      // this claim never achieved execution, the most likely explanation is that
+      // the same budget wall blocked this claim indirectly (e.g., the feature
+      // requires minting a domain, which a sibling already proved is too expensive).
+      // Without this check, the claim falls through to producerPathBroken logic
+      // and gets a false "larp" based on 404s from guessed doc URLs.
+      if (sharedDiscovery && !activation.hasAttempt) {
+        const siblingBudgetBlocks = sharedDiscovery
+          .getForSibling(claimLabel)
+          .filter((e) => e.type === 'budget_blocked');
+        if (siblingBudgetBlocks.length > 0) {
+          const block = siblingBudgetBlocks[0];
+          const detail =
+            `Sibling claim (${block.fromClaim}) could not complete "${block.action}" due to insufficient wallet balance. ` +
+            `This claim was not directly testable without that prerequisite. ${block.reason}`;
+          vlog.log(
+            `[SIBLING_BUDGET_SAFETY_NET] No execution attempt + sibling budget block from ${block.fromClaim} → budget_limited`,
+          );
+          return finalizeClaim('untestable', detail, 'WALLET_BUDGET_EXCEEDED', 0.85, preconditionsMissing);
+        }
+      }
 
       if (evidence.length === 0) {
         MetricsRecorder.getInstance().incZeroEvidenceJudge();
@@ -1875,7 +1909,7 @@ Gather additional evidence addressing this feedback.`,
               scheduler,
               claimTimeout,
               monitors,
-              { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
+              { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective, sharedDiscovery, claimLabel },
               walletContext,
               tracer, // Langfuse tracer
               claimSpan, // Langfuse claim span
@@ -1976,7 +2010,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                       scheduler,
                       claimTimeout,
                       monitors,
-                      { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
+                      { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective, sharedDiscovery, claimLabel },
                       walletContext,
                       tracer, // Langfuse tracer
                       claimSpan, // Langfuse claim span
@@ -2507,6 +2541,11 @@ export async function verifyClaims(
 
   const metrics = MetricsRecorder.getInstance();
   const costGovernor = new CostGovernor();
+
+  // Cross-claim discovery bus — allows parallel claims to share budget blocks.
+  // When C1 discovers an action is too expensive, C2/C3 can see that discovery
+  // and immediately declare budget-limited if they depend on the same action.
+  const sharedDiscovery = new SharedDiscovery();
 
   // Track how many claims have finished so onProgress reports cumulative count.
   // Incremented inside the concurrent pool as each claim completes.
@@ -3234,7 +3273,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                   adapterRequiredProof: adapterRequiredProofValue,
                   tracer, // Langfuse tracer — null when tracing is disabled
                   claimIndex: i, // 0-based claim index for Langfuse span naming
-                  allClaims: claims, // All claims in the run — for cross-claim platform detection
+                  sharedDiscovery, // Cross-claim budget block bus
                 },
                 walletContext, // Thread wallet context so executeTool can access wallet tools
               ),

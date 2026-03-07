@@ -132,6 +132,7 @@ result provides the strongest on-chain proof for the Judge.
 Combine independent tools in one response to save steps. Common patterns:
 - report_evidence + connect_wallet (or first navigation action) on step 1
 - report_evidence + stop_investigation on the final step
+- report_evidence + declare_budget_limited when fee exceeds wallet balance (budget exit)
 - click/type_text + report_evidence after observing a result
 
 Do not batch tools that depend on each other's results — for example, typing into a field and then clicking a button \
@@ -210,8 +211,8 @@ call the tool immediately after reporting evidence of the UI existing.
 <budget_awareness>
 Your session wallet has limited SOL. Call declare_budget_limited whenever you determine the wallet cannot afford \
 the required operation — whether you discovered this proactively or after a failed attempt:
-- PROACTIVE: You read docs, UI text, or fee info showing the operation costs more SOL than the wallet has → call \
-declare_budget_limited immediately. Do not attempt the transaction — you already know it will fail.
+- PROACTIVE: You read docs, UI text, or fee info showing the operation costs more SOL than the wallet has → batch \
+report_evidence + declare_budget_limited in one step. Do not attempt the transaction — you already know it will fail.
 - REACTIVE: A transaction fails AND your remaining SOL is less than the operation requires → call \
 declare_budget_limited immediately. Do not retry — you will get the same error.
 - Common signs: "custom program error: 0x1" (insufficient funds), "Insufficient SOL", mint/stake fees exceeding \

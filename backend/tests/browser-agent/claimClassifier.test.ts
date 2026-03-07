@@ -157,6 +157,16 @@ describe('classifyClaimTypes', () => {
     expect(types.includes('wallet-connect')).toBe(true);
   });
 
+  test('"minting" gets wallet-transact (gerund form of mint)', () => {
+    const types = classifyClaimTypes({
+      claim: 'Molt domain minting with OpenClaw agent',
+      passCondition: 'Pass if user can mint a domain',
+      platform: ClaimPlatform.Web,
+    });
+    expect(types.includes('wallet-transact')).toBe(true);
+    expect(types.includes('wallet-connect')).toBe(true);
+  });
+
   test('"unlock" in wallet context triggers wallet-transact (Fix #1)', () => {
     const types = classifyClaimTypes({
       claim: 'Premium dashboard unlock',
@@ -177,21 +187,16 @@ describe('detectPlatformName', () => {
     expect(name).toBe('Minecraft (game server)');
   });
 
-  test('falls back to cross-claim context when own text has no keywords', () => {
-    const c1 = {
-      claim: 'Minecraft server deposit command',
-      passCondition: 'Pass if /deposit works',
-      platform: ClaimPlatform.Web,
-    };
+  test('does not bleed platform name from sibling claims', () => {
     const c2 = {
       claim: '1v1 duel arena with SOL wager system',
       passCondition: 'Pass if duel arena loads',
       platform: ClaimPlatform.Web,
     };
 
-    // C2's own text has no platform keywords, but C1 has "Minecraft"
-    const name = detectPlatformName(c2, [c1, c2]);
-    expect(name).toBe('Minecraft (game server)');
+    // C2's own text has no platform keywords and platform is Web — returns generic fallback
+    const name = detectPlatformName(c2);
+    expect(name).toBe('an external platform');
   });
 
   test('falls back to LLM platform value when no keywords match', () => {

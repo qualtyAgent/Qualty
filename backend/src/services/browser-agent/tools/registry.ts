@@ -475,8 +475,9 @@ provision). Use when you've confirmed the feature exists and requires a transact
 that costs more SOL than the wallet has remaining — whether you discovered this from \
 docs/UI text (proactive) or from a failed transaction (reactive). This is the ONLY \
 correct tool for budget limitations — do NOT use report_evidence + stop_investigation \
-instead. This tool immediately ends investigation for this claim. Requires at least \
-1 evidence artifact before use.`,
+instead. This tool immediately ends investigation for this claim. At least \
+1 evidence artifact must exist when this tool runs — a report_evidence call \
+earlier in the same step counts. Batch both in one response when possible.`,
     input_schema: {
       type: 'object' as const,
       properties: {

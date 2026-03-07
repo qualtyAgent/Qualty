@@ -11,7 +11,11 @@ export type ClaimReasonCode =
   | "RATE_LIMITED"
   | "TIME_BUDGET_EXHAUSTED"
   | "INSUFFICIENT_EVIDENCE"
+  | "WALLET_UNAVAILABLE"
   | "SITE_LOAD_STALLED"
+  | "EXTERNAL_PLATFORM"
+  | "THIRD_PARTY_CREDENTIALS"
+  | "WALLET_BUDGET_EXCEEDED"
   | "SYSTEM_ERROR";
 
 /** Per-claim verdict from the browser verification agent. */

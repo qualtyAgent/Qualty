@@ -126,6 +126,7 @@ const WALLET_TRANSACT_HINT_WORDS = [
   'yield',
   'farm',
   'mint',
+  'minting',
   'bridge',
   'airdrop',
   'claim\\s*tokens',
@@ -264,7 +265,9 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // When present, this is more accurate because the LLM had full project context
   // (bio + tweets) during extraction — it can tell that "1v1 duel arena" is a
   // Minecraft feature even though the claim text doesn't mention Minecraft.
-  if (claim.platform !== ClaimPlatform.Web) {
+  // Treat missing/null/undefined platform as 'web' — old claims saved before the
+  // platform column was added have NULL in the DB, and should default to web.
+  if (claim.platform && claim.platform !== ClaimPlatform.Web) {
     lanes.add('external-platform');
   }
 
@@ -305,36 +308,22 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
 /**
  * Detects a human-readable platform name for safety net evidence messages.
  *
- * Checks three sources in order:
+ * Checks two sources in order:
  * 1. Keyword patterns in the claim's own text (e.g., "Minecraft" → "Minecraft (game server)")
- * 2. Keyword patterns in sibling claims' text (cross-claim context — so C2's safety net
- *    message can say "Minecraft (game server)" by finding "Minecraft" in C1)
- * 3. The claim's LLM-provided `platform` field (e.g., `game_server` → "a game server")
+ * 2. The claim's LLM-provided `platform` field (e.g., `game_server` → "a game server")
  *
  * Falls back to "an external platform" if nothing matches.
  *
  * @param claim - The claim to detect the platform name for
- * @param allClaims - All claims in the same verification run (for cross-claim context)
  */
-export function detectPlatformName(claim: ExtractedClaim, allClaims?: ExtractedClaim[]): string {
+export function detectPlatformName(claim: ExtractedClaim): string {
   // 1. Check the claim's own text for specific platform keywords
   const text = `${claim.claim} ${claim.passCondition}`;
   for (const { pattern, name } of PLATFORM_NAMES) {
     if (pattern.test(text)) return name;
   }
 
-  // 2. Check sibling claims for platform keywords (cross-claim context)
-  if (allClaims) {
-    for (const sibling of allClaims) {
-      if (sibling === claim) continue;
-      const siblingText = `${sibling.claim} ${sibling.passCondition}`;
-      for (const { pattern, name } of PLATFORM_NAMES) {
-        if (pattern.test(siblingText)) return name;
-      }
-    }
-  }
-
-  // 3. Fall back to the LLM-provided platform value
+  // 2. Fall back to the LLM-provided platform value
   const platformName = PLATFORM_VALUE_NAMES[claim.platform];
   return platformName ?? 'an external platform';
 }
