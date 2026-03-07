@@ -9,12 +9,12 @@ import Anthropic from '@anthropic-ai/sdk';
 // Base58 decoder: converts raw key bytes to a base58 string for the recovery file.
 // getBase58Decoder().decode(bytes) -> base58 string (opposite of getBase58Encoder().encode).
 import { getBase58Decoder } from '@solana/kit';
+import type { Langfuse } from 'langfuse';
 import { BrowserContext, Page } from 'playwright';
 
 import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
 import { LearningService } from '../../learning';
 import { ProgressFn } from '../../types/common';
-import { getLangfuse } from '../../utils/langfuse';
 import { randomId } from '../../utils/random';
 // withTiming — centralized async timing wrapper (Phase 10 instrumentation).
 // Wraps each pipeline stage to log duration to console and optionally vlog.
@@ -58,7 +58,7 @@ import { evaluatePreconditions } from './preconditionEngine';
 import { runPreflight } from './preflight';
 import { hasExpectedEvidenceDelta, isExecutableJudgeFeedback } from './retryPolicy';
 import { WalletToolContext } from './tools/executeTool';
-import { VerifyTracer } from './tracer';
+import { BrowserAgentTracer } from './tracer';
 import {
   analyzeInteractivity,
   ClaimReasonCode,
@@ -105,7 +105,7 @@ interface VerifySingleClaimOptions {
   adapterHints: string[];
   adapterDirective?: string | null; // Hard investigator directive from adapter (injected into system prompt)
   adapterRequiredProof?: string[] | null; // Proof artifacts the Judge must see before returning "verified"
-  tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
+  tracer?: BrowserAgentTracer | null; // Langfuse tracer — null when tracing is disabled
   claimIndex?: number; // 0-based claim index for Langfuse span naming
   allClaims?: ExtractedClaim[]; // All claims in the run — used by detectPlatformName for cross-claim context
 }
@@ -498,11 +498,12 @@ async function verifySingleClaim(
   const adapterDirective = options?.adapterDirective ?? null;
   const adapterRequiredProof = options?.adapterRequiredProof ?? null;
 
-  // ---- Langfuse claim span ----
-  // Creates a span for this claim under the root trace. Ended in the finally block.
+  // ---- Langfuse claim trace ----
+  // Creates a separate trace for this claim, grouped under the session by jobId/runId.
+  // Updated in the finally block with the final verdict.
   const tracer = options?.tracer;
   const claimIndex = options?.claimIndex ?? 0;
-  const claimSpan = tracer?.spanClaim(claimIndex, claim.claim);
+  const claimSpan = tracer?.createClaimVerificationTrace(claimIndex, claim.claim, claim.passCondition);
 
   // Timeout clock starts lazily on first LLM dispatch inside the Investigator.
   // 0 means "not started yet".
@@ -770,8 +771,8 @@ async function verifySingleClaim(
       vlog.human(`Missing preconditions: ${missing.join(' | ')}`);
     }
     vlog.human(`Evidence artifacts captured: ${evidence.length}`);
-    // End Langfuse claim span with the final verdict + investigation stop reasons.
-    claimSpan?.end({
+    // Update the Langfuse claim trace with the final verdict + investigation stop reasons.
+    claimSpan?.update({
       output: {
         status: normalizedStatus,
         reasonCode: normalizedCode,
@@ -2470,6 +2471,7 @@ export async function verifyClaims(
   claims: ExtractedClaim[],
   websiteUrl: string,
   learningService: LearningService,
+  langfuse: Langfuse | null,
   tokenAddress?: string,
   onProgress?: ProgressFn,
   jobId?: string,
@@ -2550,11 +2552,13 @@ export async function verifyClaims(
   let scheduler: LLMScheduler | null = null;
 
   // ---- Langfuse tracing (opt-in debugging) ----
-  // Creates a root trace for this verification run. Each claim, investigator step,
-  // LLM call, and tool execution will appear as nested spans in the Langfuse UI.
+  // Creates a session-level tracer for this verification run. Each claim gets its
+  // own trace, grouped by jobId in the Langfuse Sessions view.
   // Returns null when LANGFUSE_SECRET_KEY is not set — all tracing becomes no-ops.
-  const tracer = VerifyTracer.create(websiteUrl, runId, claims.length);
-  if (tracer) vlog.log(`[Langfuse] Trace started: ${tracer.getTraceUrl()}`);
+  const tracer = jobId
+    ? BrowserAgentTracer.create(langfuse, websiteUrl, runId, claims.length, jobId, tokenAddress)
+    : null;
+  if (tracer) vlog.log(`[Langfuse] Session started: ${tracer.getSessionUrl()}`);
 
   // Wallet management — one ephemeral wallet per verifyClaims() call.
   // Generated and funded at the start, reclaimed in fire-and-forget runCleanup().
@@ -3557,25 +3561,10 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
   });
   vlog.flush();
 
-  // ---- End Langfuse trace with final results ----
-  if (tracer) {
-    tracer.endTrace({
-      totalSteps,
-      totalTimeMs: totalMs,
-      claimCount: results.length,
-      results: results.map((r) => ({
-        claim: r.claim,
-        status: r.status,
-        reasonCode: r.reasonCode,
-        confidence: r.confidence,
-      })),
-      totalCostUsd: totalCost,
-    });
-    // Flush buffered trace events to Langfuse (non-blocking — fire and forget)
-    getLangfuse()
-      ?.flushAsync()
-      .catch(() => {});
-  }
+  // ---- Flush Langfuse trace events ----
+  // Each claim trace was already updated with its verdict in verifySingleClaim's finally block.
+  // Flush to make sure all buffered events are sent before the run ends.
+  tracer?.flush();
 
   console.log(
     `[Verify-v3] Done: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel), ` +

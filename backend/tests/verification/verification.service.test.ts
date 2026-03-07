@@ -22,7 +22,15 @@ describe('VerificationService', () => {
     const claimService = createMockClaimService();
     const learningService = createMockLearningService();
 
-    const service = new VerificationService(verificationRepository, claimService, learningService);
+    // Mock LangfuseClientService — tracing is disabled in tests
+    const langfuseClientService = { getClient: () => null } as any;
+
+    const service = new VerificationService(
+      verificationRepository,
+      claimService,
+      learningService,
+      langfuseClientService,
+    );
 
     return { service, verificationRepository, claimService, learningService };
   };
@@ -165,6 +173,7 @@ describe('VerificationService', () => {
         claims,
         'https://example.com',
         learningService,
+        null, // langfuse client (disabled in tests)
         'addr123',
         undefined,
         undefined,

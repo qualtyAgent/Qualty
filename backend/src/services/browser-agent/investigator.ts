@@ -45,7 +45,7 @@ import { LLMScheduler } from './llmScheduler';
 import { VLog } from './logger';
 import { executeTool, WalletToolContext } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
-import { VerifyTracer } from './tracer';
+import { BrowserAgentTracer, type TraceNode } from './tracer';
 import { ActivationState, computeActivationState, EvidenceArtifact, ExtractedClaim, SnapshotResult } from './types';
 import { AuthType, detectAuthGate } from './utils/authGate';
 import { buildConsentGateFallbackCode, detectConsentGate, verifyConsentGateUnlock } from './utils/consentGate';
@@ -253,7 +253,7 @@ async function callOpusInputUnlock(
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   monitors?: PageMonitors, // Ambient console + network monitors — forwarded to executeTool for post-action probes
   walletContext?: WalletToolContext, // Wallet session — forwarded to executeTool for wallet tool dispatch
-  tracer?: VerifyTracer | null,
+  tracer?: BrowserAgentTracer | null,
   stepSpan?: LangfuseSpanClient,
   investigatorStep?: number,
 ): Promise<{
@@ -784,8 +784,8 @@ export async function runInvestigatorLoop(
     adapterDirective?: string | null; // Hard protocol from adapter — appended to system prompt
   },
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
-  tracer?: VerifyTracer | null, // Langfuse tracer — null when tracing is disabled
-  claimSpan?: LangfuseSpanClient, // Langfuse claim-level span for nesting investigation spans
+  tracer?: BrowserAgentTracer | null, // Langfuse tracer — null when tracing is disabled
+  claimSpan?: TraceNode, // Langfuse claim-level trace/span for nesting investigation spans
 ): Promise<{
   messages: Anthropic.Messages.MessageParam[];
   guidanceRequested: boolean;

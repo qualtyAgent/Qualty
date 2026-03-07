@@ -6,7 +6,6 @@
 
 // Anthropic SDK types for response content blocks
 import Anthropic from '@anthropic-ai/sdk';
-import type { LangfuseSpanClient } from 'langfuse';
 
 // Config constants
 import {
@@ -21,7 +20,7 @@ import {
 import { LLMScheduler } from './llmScheduler';
 // Logger for debug output — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
-import { VerifyTracer } from './tracer';
+import { BrowserAgentTracer, type TraceNode } from './tracer';
 // Internal types — includes computeActivationState for deterministic Judge overrides
 import {
   computeActivationState,
@@ -537,8 +536,8 @@ export async function callStrategist(
   learnings: Learning[],
   vlog: VLog,
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
+  tracer?: BrowserAgentTracer | null,
+  claimSpan?: TraceNode,
 ): Promise<{ strategy: string; inputTokens: number; outputTokens: number }> {
   vlog.section('STRATEGIST');
   vlog.humanSection('STRATEGIST');
@@ -695,8 +694,8 @@ export async function callJudge(
   authType: string | null = null,
   interactivity: InteractivityAnalysis | null = null, // Page interactivity classification (inputs/actions/nav counts)
   apiCallCount: number = -1, // Total API calls observed by NetworkMonitor (-1 = unknown)
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
+  tracer?: BrowserAgentTracer | null,
+  claimSpan?: TraceNode,
   requiredProofArtifacts?: string[] | null, // Adapter-specified proof gate — blocks "verified" if missing
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
   vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
@@ -1066,8 +1065,8 @@ export async function callOpusAdvisor(
   pageUrl: string,
   vlog: VLog,
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
+  tracer?: BrowserAgentTracer | null,
+  claimSpan?: TraceNode,
 ): Promise<{ response: OpusResponse; inputTokens: number; outputTokens: number }> {
   vlog.section('OPUS ADVISOR');
   vlog.humanSection('OPUS ADVISOR');
