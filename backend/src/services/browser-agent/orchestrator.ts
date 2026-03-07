@@ -317,6 +317,17 @@ function isTimeoutError(err: unknown): boolean {
   return /timeout.*exceeded/i.test(message);
 }
 
+/**
+ * Detects Playwright errors caused by the browser context or page being destroyed
+ * mid-investigation (e.g. OOM crash, concurrent run recycling the singleton browser).
+ * When this happens, any preconditions detected before the crash are stale — the
+ * real failure is infrastructure, not a missing prerequisite.
+ */
+function isBrowserClosedError(err: unknown): boolean {
+  const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return /target page,? context or browser has been closed/i.test(message);
+}
+
 interface UnreachableRetryCheck {
   persisted: boolean;
   retryError?: string;
@@ -1903,6 +1914,15 @@ Gather additional evidence addressing this feedback.`,
     // finalizeClaim handles claim span closure for all mapped error outcomes.
     // Error during verification.
     vlog.log(`ERROR during claim verification: ${err.message}`);
+
+    // When the browser/page was destroyed mid-investigation (crash, OOM, concurrent
+    // run recycling), any preconditions detected before the crash are stale —
+    // the real failure is infrastructure, not a missing prerequisite. Clear them
+    // so finalizeClaim doesn't override inconclusive → untestable.
+    if (isBrowserClosedError(err)) {
+      preconditionsMissing = [];
+    }
+
     const hardUnreachable = isHardUnreachableSiteError(err);
     if (hardUnreachable) {
       const retryCheck = await confirmPersistentUnreachable(page, baseUrl, err, vlog);

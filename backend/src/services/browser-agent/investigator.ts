@@ -2210,7 +2210,8 @@ Feature UI exists but requires authentication.`,
             goalNoProgressCount = 0;
             vlog.log(`[INPUT_GATE] deterministic unlock succeeded (source=${resolution.source})`);
             vlog.human(`Deterministic input unlock succeeded (source=${resolution.source}).`);
-          } else if (resolution.source !== 'llm') {
+          } else if (false && resolution.source !== 'llm') {
+            // TEMP DISABLED: Opus input gate fallback
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
             const unlockResult = await callOpusInputUnlock(

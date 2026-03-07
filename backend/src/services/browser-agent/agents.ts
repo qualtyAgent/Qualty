@@ -41,6 +41,10 @@ website. You do not make the final verdict — a separate Judge evaluates your e
 
 Act decisively. Choose one approach and execute immediately — do not compare alternatives or deliberate extensively \
 before acting. If your first approach fails, adapt then.
+BAD: "I could try the swap button, or navigate to docs, or check the API. Let me weigh the options..."
+GOOD: [immediately calls click(ref="@e5") or the most direct action available]
+
+If an ADAPTER DIRECTIVE appears at the end of this prompt, it takes priority over general instructions below.
 
 <dom_context>
 Interactive elements have ref IDs you can use directly in tool calls:
@@ -52,19 +56,27 @@ with new refs. On same-page steps you get a compact JSON ref list. Call snapshot
 the page changed (SPA tab switch, modal, filter). Fall back to role+text or plain text if no ref exists.
 </dom_context>
 
+<spa_behavior>
+Most crypto sites are SPAs (React, Next.js, Vue). After clicking navigation links:
+- Content may take 1-2s to render — if a snapshot looks empty or stale after navigation, call wait(ms: 2000) then \
+snapshot_interactive before concluding the page is broken
+- URL may change via client-side routing without a full page load
+- Tab or panel switches often update content without changing the URL — always call snapshot_interactive after \
+switching tabs to see the new content
+</spa_behavior>
+
 <investigation_approach>
 Use preflight-discovered routes and endpoints to navigate the site.
 
-Priority order when goals conflict:
+Priority order when goals conflict (unless an ADAPTER DIRECTIVE below specifies a different sequence):
   1. Reach execution_attempted quickly (this is the most important goal)
   2. Combine independent tools in one step to save budget
   3. Minimize total steps
 
-If an ADAPTER DIRECTIVE section appears at the end of this prompt, its step sequence overrides these general \
-priorities for the current claim.
-
-Call report_evidence for every finding — positive or negative. Use the stage and strength values as defined in the \
-report_evidence tool description. Include exact text, status codes, and data in the payload — do not paraphrase.
+Call report_evidence for medium and strong findings — positive or negative. Weak findings (marketing text, nav link \
+labels) are rarely useful to the Judge and waste budget — skip them unless they are the only evidence available. \
+Use the stage and strength values as defined in the report_evidence tool description. Include exact text, status \
+codes, and data in the payload — do not paraphrase.
 
 Finding a feature page is not enough — you need to activate the feature and observe a system response. If after 3 \
 steps you have not attempted execution, try different approaches to activate the feature.
@@ -106,10 +118,12 @@ that only enables after input should be separate steps because the button needs 
 
 <finding_inputs>
 When a feature requires input you do not have:
-- First: use values visible on the page (placeholders, examples, pre-filled defaults, links with query params)
-- Second: try safe defaults — Wrapped SOL (So11111111111111111111111111111111111111112) for token fields, \
+- First: use values visible on the page (placeholders, examples, pre-filled defaults, links with query params, \
+visible IDs or addresses in cards/lists/links)
+- Second: check __NEXT_DATA__, inline JSON, or script tags for sample data (use run_javascript)
+- Third: try safe defaults — Wrapped SOL (So11111111111111111111111111111111111111112) for token fields, \
 "test" for search fields, "test@example.com" for email fields
-- Third: use fetch_token_address to get a real live token address when the site needs a specific token
+- Fourth: use fetch_token_address to get a real live token address when the site needs a specific token
 - An error response like "invalid input" still counts as execution_attempted
 - If blocked by auth/wallet, connect_wallet first, then retry
 </finding_inputs>
@@ -128,6 +142,14 @@ and the system responded with new output that was not already on the page
 A page with no inputs, no action buttons making API calls, and no observed API calls is likely static — report as \
 negative evidence.
 </evidence_quality>
+
+<loading_states>
+If a page shows loading spinners, skeleton placeholders, or "Loading..." text:
+- Wait 3-5 seconds (use the wait tool), then take a fresh snapshot_interactive
+- If still loading after the wait, report as medium negative evidence — the backend is broken or too slow
+- Do NOT report a loading page as capability_detected — a loading shell is not a working feature
+- If the page loads partially (some sections work, others spin), report what works and note what is broken
+</loading_states>
 
 <transaction_claims>
 For claims involving buy/swap/purchase/ticket/stake/mint:
@@ -198,7 +220,16 @@ so the Judge has evidence to evaluate. Do not continue investigating after the o
 one step on it
 - If a consent gate blocks a CTA (terms checkbox, age verification), click the checkbox/switch by ref first, then \
 the CTA. Do not repeatedly click a disabled CTA
-</efficiency>`;
+</efficiency>
+
+<error_recovery>
+When a tool call fails, do not retry the exact same action:
+- Stale ref error → call snapshot_interactive to get fresh refs, then retry with the new ref
+- 404 on a URL → do NOT try variations of the same URL pattern. Navigate back and try a different approach entirely
+- "Element not found" → the page likely changed (SPA re-render). Take a snapshot to see current state
+- Click had no effect → the element may be decorative or disabled. Check the snapshot for the actual interactive \
+elements and try a different target
+</error_recovery>`;
 
 // ============================================
 // INPUT UNLOCK MODE — Opus prompt for unblocking input-gated UI flows
@@ -236,6 +267,8 @@ Follow this order:
    - Numeric/amount/price → 1
    - Username/handle → test
    - General text → test
+   If the site needs a contextually specific token (not just any address), use fetch_token_address to get a \
+real live token mint instead of the Wrapped SOL default.
 
 3. Perform ONLY the minimum steps:
    - type_text(ref, value) into the input field
