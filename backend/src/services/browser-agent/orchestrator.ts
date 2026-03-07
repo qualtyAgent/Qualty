@@ -23,7 +23,7 @@ import { withTiming } from '../../utils/timing';
 import { closePage, getContext } from '../browser/browser.runtime';
 import { pickAdapterForClaim } from './adapters';
 import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
-import { classifyClaimTypes } from './claimClassifier';
+import { classifyClaimTypes, detectPlatformName } from './claimClassifier';
 import {
   BASE_STEPS,
   CLAIM_STAGGER_MS,
@@ -48,7 +48,6 @@ import { applyDependencyAwareVerdicts, ClaimDependencyContext } from './dependen
 import { evaluateEvidenceGate, hasMediumOrStrongEvidenceDelta } from './evidenceGate';
 import { evaluateIngressProof, IngressProofState, summarizeIngressProof } from './ingressProof';
 import { runInvestigatorLoop } from './investigator';
-import { applyRuntimeLaneCorrection } from './laneCorrection';
 import { findRelevantLearnings } from './learnings';
 // LLM scheduler — all API calls go through this for rate limiting
 import { createScheduler, LLMScheduler } from './llmScheduler';
@@ -79,7 +78,7 @@ import {
 } from './types';
 import { detectConsentGate, resolveConsentGatePreflight } from './utils/consentGate';
 import { extractDOM } from './utils/domSummary';
-import { ConsoleMonitor, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
+import { ConsoleMonitor, isCrashError, NetworkMonitor, PageMonitors } from './utils/pageMonitors';
 import { ensureHttps } from './utils/safeUrl';
 import { takeScreenshot } from './utils/screenshot';
 // Wallet lifecycle functions — ephemeral wallet generation, funding, reclaim, and cleanup.
@@ -108,6 +107,7 @@ interface VerifySingleClaimOptions {
   adapterRequiredProof?: string[] | null; // Proof artifacts the Judge must see before returning "verified"
   tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
   claimIndex?: number; // 0-based claim index for Langfuse span naming
+  allClaims?: ExtractedClaim[]; // All claims in the run — used by detectPlatformName for cross-claim context
 }
 
 function clampConfidence(value: number): number {
@@ -198,15 +198,61 @@ function shouldAllowNegativeProofForDependency(
   return ingressProof?.producerPathBroken === true;
 }
 
+/**
+ * Rewrites common tool-output patterns in evidence payloads into
+ * user-friendly sentences. LLM-generated text that doesn't match
+ * any known pattern passes through unchanged.
+ */
+function humanizePayload(payload: string): string {
+  // "http_request returned 404 for https://example.com/api/foo"
+  const httpMatch = payload.match(/^http_request returned (\d{3}) for (.+)$/i);
+  if (httpMatch) {
+    const [, code, url] = httpMatch;
+    const path = extractPath(url);
+    if (/^4\d\d$/.test(code)) return `The API at ${path} doesn't exist (${code}).`;
+    if (/^5\d\d$/.test(code)) return `The API at ${path} returned a server error (${code}).`;
+    return `The API at ${path} returned HTTP ${code}.`;
+  }
+
+  // "open_tab returned 404 for https://example.com/docs (optional suffix)"
+  const tabMatch = payload.match(/^open_tab returned (\d{3}) for ([^\s(]+)/i);
+  if (tabMatch) {
+    const [, code, url] = tabMatch;
+    const path = extractPath(url);
+    return `The page at ${path} doesn't exist (${code}).`;
+  }
+
+  // "all deterministic api candidates returned 404"
+  if (/all deterministic api candidates returned 404/i.test(payload)) {
+    return 'None of the expected API endpoints were found.';
+  }
+
+  // "UI fallback could not find a safe input+action pair."
+  if (/no safe input\+action pair/i.test(payload)) {
+    return 'No interactive elements for this feature were found on the page.';
+  }
+
+  return payload;
+}
+
+/** Extracts the pathname from a URL, falling back to the raw string. */
+function extractPath(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
 function summarizeNegativeEvidence(evidence: EvidenceArtifact[]): string {
   const negativeArtifacts = evidence
     .filter((e) => e.type === 'negative' || e.stage === 'negative')
     .sort((a, b) => (a.strength === 'strong' ? -1 : 0) - (b.strength === 'strong' ? -1 : 0))
     .slice(0, 3);
   if (negativeArtifacts.length === 0) {
-    return 'Conclusive negative evidence gathered during deterministic checks.';
+    return 'No specific evidence of this feature was found during testing.';
   }
-  return negativeArtifacts.map((e) => e.payload).join(' | ');
+  return negativeArtifacts.map((e) => humanizePayload(e.payload)).join(' ');
 }
 
 function summarizeStrongPositiveEvidence(evidence: EvidenceArtifact[]): string {
@@ -216,7 +262,7 @@ function summarizeStrongPositiveEvidence(evidence: EvidenceArtifact[]): string {
   if (positiveArtifacts.length === 0) {
     return 'Strong execution evidence observed during investigation.';
   }
-  return positiveArtifacts.map((e) => e.payload).join(' | ');
+  return positiveArtifacts.map((e) => humanizePayload(e.payload)).join(' ');
 }
 
 const EMPTY_UI_STATE_HINT = new RegExp(
@@ -254,6 +300,15 @@ function isHardUnreachableSiteError(err: unknown): boolean {
   );
 }
 
+// Detect Playwright navigation timeouts (e.g., "Timeout 15000ms exceeded").
+// Kept separate from isHardUnreachableSiteError because timeouts should only
+// be treated as "unreachable" during initial navigation — not mid-investigation.
+// See Fix #17 docs for why this is NOT added to the shared helper.
+function isTimeoutError(err: unknown): boolean {
+  const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return /timeout.*exceeded/i.test(message);
+}
+
 interface UnreachableRetryCheck {
   persisted: boolean;
   retryError?: string;
@@ -264,8 +319,13 @@ async function confirmPersistentUnreachable(
   baseUrl: string,
   initialError: unknown,
   vlog: VLog,
+  treatTimeoutAsHard = false,
 ): Promise<UnreachableRetryCheck> {
-  if (!isHardUnreachableSiteError(initialError)) return { persisted: false };
+  // Check if the initial error qualifies as "hard unreachable".
+  // When treatTimeoutAsHard is true, navigation timeouts also qualify
+  // (used by the initial page.goto caller — Fix #17).
+  const isHard = isHardUnreachableSiteError(initialError) || (treatTimeoutAsHard && isTimeoutError(initialError));
+  if (!isHard) return { persisted: false };
 
   vlog.log(
     `[UNREACHABLE_RETRY] hard-unreachable error detected — retrying after ${UNREACHABLE_RETRY_BACKOFF_MS}ms backoff`,
@@ -285,7 +345,9 @@ async function confirmPersistentUnreachable(
     return { persisted: false };
   } catch (retryError: any) {
     const retryMessage = retryError?.message || String(retryError);
-    const persisted = isHardUnreachableSiteError(retryError);
+    // On retry, also consider timeouts as "persistent" when the caller opted in.
+    // This ensures a site that times out twice is classified as unreachable.
+    const persisted = isHardUnreachableSiteError(retryError) || (treatTimeoutAsHard && isTimeoutError(retryError));
     vlog.log(
       `[UNREACHABLE_RETRY] retry failed: ${retryMessage} ` +
         `(persistent-hard-unreachable=${persisted ? 'yes' : 'no'})`,
@@ -427,8 +489,8 @@ async function verifySingleClaim(
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
 ): Promise<SingleClaimResult> {
   const startedAt = Date.now();
-  let claimTypes = options?.claimTypes ?? ['ui'];
-  let dataDependency = classifyClaimDataDependency(claim, claimTypes);
+  const claimTypes = options?.claimTypes ?? ['ui'];
+  const dataDependency = classifyClaimDataDependency(claim, claimTypes);
   let ingressProofState: IngressProofState | null = null;
   const runId = options?.runId ?? 'unknown-run';
   const costGovernor = options?.costGovernor;
@@ -668,10 +730,17 @@ async function verifySingleClaim(
       ) {
         normalizedCode = 'MISSING_PRECONDITION';
       }
-      normalizedEvidence =
-        `Untestable in beta environment: required prerequisite(s) unavailable (` +
-        `${missing.join('; ')}).` +
-        (evidenceText ? ` ${evidenceText}` : '');
+      normalizedEvidence = missing.join('. ') + (evidenceText ? `. ${evidenceText}` : '.');
+    }
+
+    // Budget-rejected swap: when a swap_tokens call was blocked because the funder
+    // wallet didn't have enough SOL, the swap tool emits a budget evidence artifact.
+    // Surface its payload instead of the generic "prerequisite(s) unavailable" text
+    // so users understand WHY the claim couldn't be tested (funding, not a bug).
+    const budgetArtifact = evidence.find((e) => e.claim_fragment === 'swap_tokens budget');
+    if (normalizedStatus === 'untestable' && budgetArtifact) {
+      normalizedEvidence = budgetArtifact.payload;
+      normalizedCode = 'MISSING_PRECONDITION';
     }
 
     if (!claimEndLogged) {
@@ -788,7 +857,100 @@ async function verifySingleClaim(
       vlog.log(`Same-site reuse: already at ${parsed.href} — skipping navigation`);
     } else {
       vlog.log(`Navigating to base URL: ${baseUrl}`);
-      await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+
+      // Fix #17: Detect sites that are down on initial navigation.
+      // Covers three cases:
+      //   1. Hard network errors (DNS, connection refused) — page.goto() throws
+      //   2. Navigation timeouts — page.goto() throws
+      //   3. Server errors (502, 503, etc.) — page.goto() succeeds but returns 5xx
+      // Cases 1+2 are caught in the catch block. Case 3 is checked after via the
+      // response status — Playwright doesn't throw on HTTP error codes, so a 502
+      // page loads "successfully" and we must check the status explicitly.
+      // Mid-investigation timeouts (from goto_url tool) are handled separately by
+      // gotoUrl.ts and do NOT flow through this path.
+      let navResponse: Awaited<ReturnType<Page['goto']>> = null;
+      try {
+        navResponse = await page.goto(parsed.href, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
+      } catch (navError: any) {
+        if (isTimeoutError(navError) || isHardUnreachableSiteError(navError)) {
+          const retryCheck = await confirmPersistentUnreachable(
+            page,
+            baseUrl,
+            navError,
+            vlog,
+            isTimeoutError(navError), // treatTimeoutAsHard — only when the initial error was a timeout
+          );
+          if (retryCheck.persisted) {
+            reasonCode = 'ACCESS_BLOCKED';
+            confidence = 0.85;
+            return finalizeClaim(
+              'site_not_functioning',
+              "The website couldn't be reached.",
+              reasonCode,
+              confidence,
+              preconditionsMissing,
+            );
+          }
+          // Retry succeeded — site was slow but loaded. Continue investigation.
+          vlog.log(`[NAV_TIMEOUT] Initial navigation failed but retry succeeded — continuing`);
+        } else {
+          // Non-timeout, non-hard-unreachable error — re-throw to the outer catch
+          throw navError;
+        }
+      }
+
+      // Case 3: Server returned a 5xx error page (502 Bad Gateway, 503 Service Unavailable, etc.).
+      // Playwright loads these without throwing — the HTML shell arrives and DOMContentLoaded fires.
+      // Without this check the agent would run preflight + investigator on a dead error page.
+      //
+      // Can't reuse confirmPersistentUnreachable here because that function's guard clause
+      // only accepts network-level errors and timeouts, and its retry only checks whether
+      // the retry *throws* — a persistent 502 retry would "succeed" silently.
+      // Instead we retry inline and check the retry's HTTP status directly.
+      const navStatus = navResponse?.status() ?? 0;
+      if (navStatus >= 500) {
+        vlog.log(
+          `[NAV_5XX] Initial navigation returned HTTP ${navStatus} — ` +
+            `retrying after ${UNREACHABLE_RETRY_BACKOFF_MS}ms backoff`,
+        );
+        try {
+          await page.waitForTimeout(UNREACHABLE_RETRY_BACKOFF_MS);
+        } catch {
+          /* ignore */
+        }
+
+        // Retry navigation — check both thrown errors (timeout/network) AND HTTP status.
+        let retryDown = false;
+        try {
+          const retryResponse = await page.goto(ensureHttps(baseUrl), {
+            waitUntil: 'domcontentloaded',
+            timeout: UNREACHABLE_RETRY_TIMEOUT_MS,
+          });
+          const retryStatus = retryResponse?.status() ?? 0;
+          retryDown = retryStatus >= 500;
+          if (retryDown) {
+            vlog.log(`[NAV_5XX] Retry also returned HTTP ${retryStatus} — site is down`);
+          }
+        } catch (retryErr: any) {
+          // Retry threw (timeout or network error) — site is definitely down.
+          retryDown = true;
+          vlog.log(`[NAV_5XX] Retry threw: ${retryErr.message} — site is down`);
+        }
+
+        if (retryDown) {
+          reasonCode = 'ACCESS_BLOCKED';
+          confidence = 0.85;
+          return finalizeClaim(
+            'site_not_functioning',
+            "The website couldn't be reached.",
+            reasonCode,
+            confidence,
+            preconditionsMissing,
+          );
+        }
+        // Retry returned a healthy response — transient 5xx, continue investigation.
+        vlog.log(`[NAV_5XX] Retry succeeded — treating HTTP ${navStatus} as transient`);
+      }
     }
 
     // Freeze animations for stable screenshots.
@@ -810,10 +972,10 @@ async function verifySingleClaim(
     if (preflight.cloudflare) {
       reasonCode = 'ACCESS_BLOCKED';
       confidence = 0.9;
-      preconditionsMissing = ['Access blocked by Cloudflare challenge'];
+      preconditionsMissing = ["The site's security system (CAPTCHA) blocked Qualty from accessing it"];
       return finalizeClaim(
         'untestable',
-        'Website behind Cloudflare protection — could not access',
+        "The site's security system (CAPTCHA) blocked Qualty from accessing it.",
         reasonCode,
         confidence,
         preconditionsMissing,
@@ -935,7 +1097,12 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
 
       reasonCode = 'SITE_LOAD_STALLED';
       confidence = 0.75;
-      return finalizeClaim('broken', 'Site stuck loading — SPA never rendered', reasonCode, confidence);
+      return finalizeClaim(
+        'broken',
+        'The website started loading but never finished displaying content.',
+        reasonCode,
+        confidence,
+      );
     }
 
     // ---- 4b. Stale UI short-circuit ----
@@ -1235,10 +1402,15 @@ Continue your investigation following this guidance.`,
               `${isRealtimeLane ? 'strong (realtime lane)' : 'medium (non-realtime lane)'}`,
           );
         }
-        // Only flag excessive errors (>5) — a few console warnings are normal
+        // Only flag excessive JS crash errors (>5) — a few console warnings are normal.
+        // Filter with isCrashError() to match the per-action filter in executeTool.ts:
+        // only real JS crashes (TypeError, uncaught, etc.) become negative evidence.
+        // Generic resource errors (ERR_FAILED, ERR_BLOCKED_BY_CLIENT) are noise on
+        // virtually every web app and should not block success-lock.
         const totalConsoleErrors = monitors.console
           .getErrors()
-          .filter((e) => e.type === 'error' || e.type === 'pageerror');
+          .filter((e) => e.type === 'error' || e.type === 'pageerror')
+          .filter((e) => isCrashError(e.text));
         if (totalConsoleErrors.length > 5) {
           evidence.push({
             type: 'negative',
@@ -1262,23 +1434,87 @@ Continue your investigation following this guidance.`,
     const lockedAfterInvestigation = tryFinalizeStrongPositiveLock('post-investigation');
     if (lockedAfterInvestigation) return lockedAfterInvestigation;
 
-    // Runtime lane correction from observed evidence/stats.
-    // This expands lanes conservatively when real signals disagree with
-    // initial text-only classification.
-    const laneCorrection = applyRuntimeLaneCorrection(claimTypes, evidence, stats, monitors, {
-      remainingMs: getClaimRemainingMs(),
-    });
-    if (laneCorrection.added.length > 0) {
-      claimTypes = laneCorrection.lanes;
-      vlog.log(
-        `[LANE_CORRECTION] added lanes: ${laneCorrection.added.join(', ')} ` +
-          `(${laneCorrection.signals.join(' | ')}) -> ${claimTypes.join(', ')}`,
+    // Lane correction was removed — the evidence gate now only evaluates lanes
+    // the investigator was given upfront (from initial text-based classification).
+    // Post-investigation lane expansion caused spurious evidence gate failures
+    // because the investigator was never told to cover the newly-added lanes.
+
+    // ---- 7b2. External platform declaration check ----
+    // If the investigator called declare_untestable, the evidence contains an artifact
+    // with claim_fragment starting with "external platform:". Short-circuit to untestable
+    // and skip the evidence gate, Judge, and all downstream processing.
+    const externalPlatformEvidence = evidence.find(
+      (e) => typeof e.claim_fragment === 'string' && e.claim_fragment.startsWith('external platform:'),
+    );
+    if (externalPlatformEvidence) {
+      vlog.log(`[EXTERNAL_PLATFORM] Claim declared untestable — ${externalPlatformEvidence.payload}`);
+      return finalizeClaim(
+        'untestable',
+        externalPlatformEvidence.payload,
+        'EXTERNAL_PLATFORM',
+        0.9,
+        preconditionsMissing,
       );
-      dataDependency = classifyClaimDataDependency(claim, claimTypes);
-      vlog.log(
-        `[DATA_DEP] reclassified after lane correction: ${dataDependency.datasetDependency} ` +
-          `(hints=${dataDependency.ingressKindHints.join(',')})`,
+    }
+
+    // ---- 7b2b. Credential-blocked declaration check ----
+    // If the investigator called declare_credential_blocked, the evidence contains an artifact
+    // with claim_fragment starting with "credential blocked:". Short-circuit to untestable
+    // and skip the evidence gate, Judge, and all downstream processing.
+    const credentialBlockedEvidence = evidence.find(
+      (e) => typeof e.claim_fragment === 'string' && e.claim_fragment.startsWith('credential blocked:'),
+    );
+    if (credentialBlockedEvidence) {
+      vlog.log(`[CREDENTIAL_BLOCKED] Claim declared untestable — ${credentialBlockedEvidence.payload}`);
+      return finalizeClaim(
+        'untestable',
+        credentialBlockedEvidence.payload,
+        'THIRD_PARTY_CREDENTIALS',
+        0.9,
+        preconditionsMissing,
       );
+    }
+
+    // ---- 7b2c. Budget-limited declaration check ----
+    // If the investigator called declare_budget_limited, the evidence contains an artifact
+    // with claim_fragment starting with "budget limited:". Short-circuit to untestable
+    // and skip the evidence gate, Judge, and all downstream processing.
+    const budgetLimitedEvidence = evidence.find(
+      (e) => typeof e.claim_fragment === 'string' && e.claim_fragment.startsWith('budget limited:'),
+    );
+    if (budgetLimitedEvidence) {
+      vlog.log(`[BUDGET_LIMITED] Claim declared untestable — ${budgetLimitedEvidence.payload}`);
+      return finalizeClaim(
+        'untestable',
+        budgetLimitedEvidence.payload,
+        'WALLET_BUDGET_EXCEEDED',
+        0.9,
+        preconditionsMissing,
+      );
+    }
+
+    // ---- 7b3. Classifier-based external platform safety net ----
+    // When the LLM files negative evidence instead of calling declare_untestable,
+    // the early-exit gate kills investigation and the Judge would produce a false "larp."
+    // This deterministic check catches claims with the 'external-platform' lane that
+    // had no success evidence. If the investigator DID find web-based success evidence
+    // (e.g., a public API or dashboard), the safety net doesn't fire and the Judge
+    // evaluates normally — allowing legitimate verification of partially-web-testable claims.
+    if (claimTypes.includes('external-platform') && !externalPlatformEvidence) {
+      const activation = computeActivationState(evidence);
+      if (!activation.hasSuccessOrRealOutput) {
+        const platformName = detectPlatformName(claim, options?.allClaims);
+        vlog.log(`[EXTERNAL_PLATFORM_SAFETY_NET] Detected "${platformName}" — no success evidence`);
+        return finalizeClaim(
+          'untestable',
+          `Qualty verifies claims by interacting with websites in a real browser. ` +
+            `This claim describes a feature on ${platformName} — a platform Qualty cannot access or interact with. ` +
+            `This does not mean the feature is fake, only that Qualty cannot verify it automatically.`,
+          'EXTERNAL_PLATFORM',
+          0.85,
+          preconditionsMissing,
+        );
+      }
     }
 
     // ---- 7c. Post-investigation preconditions + evidence gate ----
@@ -1359,7 +1595,7 @@ Continue your investigation following this guidance.`,
       confidence = confidenceFromEvidence('untestable', evidence);
       return finalizeClaim(
         'untestable',
-        'Hard cost cap reached before conclusive evidence; claim ended safely.',
+        'Qualty ran out of its investigation budget before it could finish testing this feature.',
         reasonCode,
         confidence,
         preconditionsMissing,
@@ -1417,7 +1653,7 @@ Continue your investigation following this guidance.`,
         confidence = confidenceFromEvidence('larp', evidence);
         const ingressSummary =
           refreshedIngressProof.brokenSignals.length > 0
-            ? refreshedIngressProof.brokenSignals.join(' | ')
+            ? refreshedIngressProof.brokenSignals.map((s) => humanizePayload(s)).join(' ')
             : summarizeNegativeEvidence(evidence);
         return finalizeClaim('larp', ingressSummary, reasonCode, confidence, preconditionsMissing);
       }
@@ -1438,37 +1674,49 @@ Continue your investigation following this guidance.`,
         ) ||
         evidence.some((e) => e.type === 'api');
       const detailParts: string[] = [];
-      if (preconditionsMissing.length > 0) {
-        detailParts.push(`Missing prerequisites: ${preconditionsMissing.join('; ')}`);
-      } else {
-        detailParts.push(`Evidence gate unmet: ${gate.unmetRules.join(' | ') || 'no evidence artifacts'}`);
+      // Preconditions are already human-readable sentences from preconditionEngine.
+      // When no preconditions exist, explain per-lane why the evidence gate wasn't met.
+      if (preconditionsMissing.length === 0) {
+        if (gate.unmetLanes.includes('ui')) {
+          detailParts.push(
+            'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
+          );
+        }
+        if (gate.unmetLanes.includes('api')) {
+          detailParts.push('No API endpoints for this feature were found or tested.');
+        }
+        if (gate.unmetLanes.includes('realtime')) {
+          detailParts.push('No live data stream or real-time connection was detected for this feature.');
+        }
       }
-      if (dataDependency.datasetDependency === 'required') {
-        detailParts.push(
-          `Data ingress required. Probes: found=${refreshedIngressProof.producerPathFound}, ` +
-            `attempted=${refreshedIngressProof.producerPathAttempted}, ` +
-            `broken=${refreshedIngressProof.producerPathBroken}, ` +
-            `authBlocked=${refreshedIngressProof.producerPathBlockedByAuth}.`,
-        );
+      if (dataDependency.datasetDependency === 'required' && preconditionsMissing.length === 0) {
+        // Only add data-dependency detail when preconditions don't already cover it
+        if (refreshedIngressProof.producerPathBlockedByAuth) {
+          detailParts.push("The data source requires authentication Qualty doesn't have.");
+        } else if (refreshedIngressProof.producerPathUnavailable) {
+          detailParts.push("This feature needs live data that wasn't available during the scan.");
+        } else if (!refreshedIngressProof.producerPathFound) {
+          detailParts.push('No data source was found to populate this feature.');
+        }
       }
-      if (gate.unmetLanes.includes('ui') && stats.uiExecutionAttempts === 0) {
+      if (gate.unmetLanes.includes('ui') && stats.uiExecutionAttempts === 0 && preconditionsMissing.length > 0) {
         detailParts.push(
-          'No testable input/action flow was found on the dashboard, so execution could not be attempted.',
+          'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
         );
       }
       if (emptyStateSignal) {
-        detailParts.push(`Empty-state observed: ${emptyStateSignal.payload.slice(0, 140)}`);
+        detailParts.push('The page was empty — no content was loaded to test against.');
       }
       if (apiFailureSignal) {
-        detailParts.push(`Backend/API check signal: ${apiFailureSignal.payload.slice(0, 140)}`);
+        detailParts.push('The API behind this feature returned errors.');
       } else if (hasApiIntent && stats.httpRequestAttempts === 0) {
-        detailParts.push('No working backend/API path was discovered to populate or drive this UI during this claim.');
+        detailParts.push('No working API was found to power this feature.');
       }
       const detail = detailParts.join(' ');
 
       // When strong positive evidence exists (real_output_observed/execution_succeeded),
       // do NOT auto-finalize as untestable — let the Judge weigh the evidence.
-      // This handles cases where a spurious lane (e.g. api from lane correction)
+      // This handles cases where a lane (e.g. api lane from initial classification)
       // fails the evidence gate but the primary lane (ui) has conclusive proof.
       if (hasStrongPositiveProof(evidence)) {
         vlog.log(
@@ -1547,15 +1795,15 @@ Continue your investigation following this guidance.`,
       } else if (!finalVerdict.feedback) {
         forcedStatus = 'untestable';
         reasonCode = 'INSUFFICIENT_EVIDENCE';
-        forcedEvidenceSummary = 'Judge requested retry but provided no executable guidance.';
+        forcedEvidenceSummary = "Qualty couldn't determine a clear next step for testing this feature.";
       } else if (hardCapReached()) {
         forcedStatus = 'untestable';
         reasonCode = 'TIME_BUDGET_EXHAUSTED';
-        forcedEvidenceSummary = 'Retry skipped due to hard cost cap.';
+        forcedEvidenceSummary = 'Qualty ran out of its investigation budget before it could re-test this feature.';
       } else if (softCapReached()) {
         forcedStatus = 'untestable';
         reasonCode = 'INSUFFICIENT_EVIDENCE';
-        forcedEvidenceSummary = 'Retry skipped by soft cost cap policy.';
+        forcedEvidenceSummary = 'Qualty ran out of its investigation budget before it could re-test this feature.';
       } else {
         const sanitizedFeedback = finalVerdict.feedback.replace(/@e\d+/g, '[ref removed]');
         const canExecuteRetry = isExecutableJudgeFeedback(sanitizedFeedback);
@@ -1563,14 +1811,14 @@ Continue your investigation following this guidance.`,
         if (!canExecuteRetry || !hasDeltaPlan) {
           forcedStatus = 'untestable';
           reasonCode = 'INSUFFICIENT_EVIDENCE';
-          forcedEvidenceSummary = 'Judge feedback did not map to an executable evidence-delta hypothesis.';
+          forcedEvidenceSummary = "Qualty couldn't determine a clear next step for testing this feature.";
         } else {
           const retryRemainingMs = getClaimRemainingMs();
           if (claimTimedOut || retryRemainingMs <= 0) {
             claimTimedOut = true;
             forcedStatus = 'untestable';
             reasonCode = 'TIME_BUDGET_EXHAUSTED';
-            forcedEvidenceSummary = 'Retry skipped — claim timeout reached.';
+            forcedEvidenceSummary = 'Qualty ran out of time to test this feature.';
           } else {
             vlog.section('INVESTIGATOR (Judge retry)');
             vlog.log(`Judge feedback: ${sanitizedFeedback}`);
@@ -1782,8 +2030,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
               if (finalVerdict.status === 'retry') {
                 forcedStatus = 'untestable';
                 reasonCode = 'INSUFFICIENT_EVIDENCE';
-                forcedEvidenceSummary =
-                  'Judge returned retry twice — insufficient evidence after second investigation.';
+                forcedEvidenceSummary = "Qualty couldn't gather enough evidence after multiple investigation attempts.";
                 vlog.log('[JUDGE_RETRY_GUARD] double-retry resolved as untestable');
               }
             }
@@ -1827,8 +2074,8 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
       terminalStatus = 'untestable';
       terminalEvidence =
         `${terminalEvidence} ` +
-        'Dataset-dependent claim had empty/insufficient ingress evidence, ' +
-        'but producer path was not deterministically proven broken.';
+        "This feature may work with real data, but Qualty couldn't confirm whether the underlying " +
+        'system is broken or just empty.';
     }
     const defaultFallbackReason: ClaimReasonCode =
       terminalStatus === 'verified'
@@ -1867,8 +2114,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
         confidence = 0.85;
         return finalizeClaim(
           'site_not_functioning',
-          `Website unreachable during claim execution and persisted after retry: ` +
-            `${retryCheck.retryError || err.message}`,
+          'The website went offline while Qualty was testing this feature.',
           reasonCode,
           confidence,
           preconditionsMissing,
@@ -1879,8 +2125,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
       confidence = 0.65;
       return finalizeClaim(
         'site_not_functioning',
-        `Website became unreachable during claim execution, but persistence was not confirmed after retry. ` +
-          `Original error: ${err.message}`,
+        'The website temporarily went offline while Qualty was testing this feature.',
         reasonCode,
         confidence,
         preconditionsMissing,
@@ -1898,7 +2143,7 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
     confidence = 0.15;
     return finalizeClaim(
       'inconclusive',
-      `Verification error: ${err.message}`,
+      'Something went wrong while testing this feature.',
       reasonCode,
       confidence,
       preconditionsMissing,
@@ -2962,6 +3207,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                   adapterRequiredProof: adapterRequiredProofValue,
                   tracer, // Langfuse tracer — null when tracing is disabled
                   claimIndex: i, // 0-based claim index for Langfuse span naming
+                  allClaims: claims, // All claims in the run — for cross-claim platform detection
                 },
                 walletContext, // Thread wallet context so executeTool can access wallet tools
               ),
@@ -3013,8 +3259,8 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
           claim: claims[i].claim,
           status: (hardUnreachable ? 'site_not_functioning' : 'inconclusive') as ClaimStatus,
           evidence: hardUnreachable
-            ? `Website unreachable during claim execution (pool boundary; no persistent retry confirmation): ${errMsg}`
-            : `Verification error: ${errMsg}`,
+            ? 'The website went offline while Qualty was testing this feature.'
+            : 'Something went wrong while testing this feature.',
           reasonCode: reason,
           confidence: hardUnreachable ? 0.65 : 0.15,
         };
@@ -3162,8 +3408,8 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
           claim: claims[i].claim,
           status: (hardUnreachable ? 'site_not_functioning' : 'inconclusive') as ClaimStatus,
           evidence: hardUnreachable
-            ? `Website unreachable during base navigation (transient failure not confirmed): ${err.message}`
-            : `Verification interrupted: ${err.message}`,
+            ? "The website couldn't be reached."
+            : 'Something went wrong while testing this feature.',
           reasonCode: reason,
           confidence: hardUnreachable ? 0.65 : 0.1,
         };

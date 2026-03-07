@@ -7,6 +7,8 @@
 
 import { z } from 'zod';
 
+import { ExtractedClaimSchema } from '../types/claim';
+
 // ── SocialData API response types ────────────────────────────────────
 
 /**
@@ -80,10 +82,5 @@ export interface SocialDataPage {
  * gets well-formed `ExtractedClaim` objects.
  */
 export const ClaimExtractionResponseSchema = z.object({
-  claims: z.array(
-    z.object({
-      claim: z.string(),
-      passCondition: z.string(),
-    }),
-  ),
+  claims: z.array(ExtractedClaimSchema),
 });

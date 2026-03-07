@@ -176,9 +176,7 @@ describe('QueueTimeEstimatorService.onModuleInit()', () => {
   test('skips jobs with zero claims', async () => {
     const result = createService();
     service = result.service;
-    result.mockQueue.getJobs.mockResolvedValue([
-      { data: { claims: [] }, finishedOn: 200000, processedOn: 100000 },
-    ]);
+    result.mockQueue.getJobs.mockResolvedValue([{ data: { claims: [] }, finishedOn: 200000, processedOn: 100000 }]);
 
     await service.onModuleInit();
 
@@ -189,9 +187,7 @@ describe('QueueTimeEstimatorService.onModuleInit()', () => {
   test('skips jobs with missing timing data', async () => {
     const result = createService();
     service = result.service;
-    result.mockQueue.getJobs.mockResolvedValue([
-      { data: { claims: [1, 2] }, finishedOn: null, processedOn: null },
-    ]);
+    result.mockQueue.getJobs.mockResolvedValue([{ data: { claims: [1, 2] }, finishedOn: null, processedOn: null }]);
 
     await service.onModuleInit();
 

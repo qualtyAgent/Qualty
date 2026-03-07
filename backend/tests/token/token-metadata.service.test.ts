@@ -192,7 +192,10 @@ describe('TokenMetadataService', () => {
     test('picks pair with highest liquidity when multiple pairs exist', async () => {
       const pairs = [
         ...makeDexScreenerResponse({ liquidity: { usd: 1000 } }),
-        ...makeDexScreenerResponse({ liquidity: { usd: 99999 }, baseToken: { address: 'addr123', name: 'HighLiq', symbol: 'HI' } }),
+        ...makeDexScreenerResponse({
+          liquidity: { usd: 99999 },
+          baseToken: { address: 'addr123', name: 'HighLiq', symbol: 'HI' },
+        }),
       ];
       fetchSpy.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {

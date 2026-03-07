@@ -251,7 +251,6 @@ describe('TwitterAgentService', () => {
       socialDataService.fetchAllTweets.mockResolvedValue([]);
       llmService.callStructured.mockResolvedValue({ data: fakeLlmData, cost: fakeLlmCost, usage: fakeLlmUsage });
 
-
       const result = await service.analyze('https://x.com/testtoken');
 
       // Should have called the LLM (bio alone is enough content)
@@ -264,7 +263,6 @@ describe('TwitterAgentService', () => {
       socialDataService.fetchAllTweets.mockResolvedValue(fakeTweets);
       llmService.callStructured.mockResolvedValue({ data: fakeLlmData, cost: fakeLlmCost, usage: fakeLlmUsage });
 
-
       const result = await service.analyze('testtoken');
 
       expect(result).not.toBeNull();
@@ -273,13 +271,10 @@ describe('TwitterAgentService', () => {
     });
 
     test('uses singular "tweet" in SSE logs when exactly 1 tweet', async () => {
-      const singleTweet = [
-        { id: 1, id_str: '1', full_text: 'Only tweet', tweet_created_at: '2025-06-01T00:00:00Z' },
-      ];
+      const singleTweet = [{ id: 1, id_str: '1', full_text: 'Only tweet', tweet_created_at: '2025-06-01T00:00:00Z' }];
       socialDataService.fetchProfile.mockResolvedValue(fakeProfile);
       socialDataService.fetchAllTweets.mockResolvedValue(singleTweet);
       llmService.callStructured.mockResolvedValue({ data: fakeLlmData, cost: fakeLlmCost, usage: fakeLlmUsage });
-
 
       await service.analyze('https://x.com/testtoken');
 
@@ -295,7 +290,6 @@ describe('TwitterAgentService', () => {
       socialDataService.fetchAllTweets.mockResolvedValue(fakeTweets);
       llmService.callStructured.mockResolvedValue({ data: fakeLlmData, cost: fakeLlmCost, usage: fakeLlmUsage });
 
-
       const result = await service.analyze('https://x.com/testtoken');
 
       expect(result).not.toBeNull();
@@ -306,7 +300,6 @@ describe('TwitterAgentService', () => {
       socialDataService.fetchProfile.mockResolvedValue(fakeProfile);
       socialDataService.fetchAllTweets.mockResolvedValue(fakeTweets);
       llmService.callStructured.mockResolvedValue({ data: fakeLlmData, cost: fakeLlmCost, usage: fakeLlmUsage });
-
 
       const result = await service.analyze('@testtoken');
 

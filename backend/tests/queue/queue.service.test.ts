@@ -1,4 +1,5 @@
 import { QueueService } from '../../src/queue/queue.service';
+import { ClaimPlatform } from '../../src/types/claim';
 import { createMockQueueTimeEstimatorService, createMockTokenService, mockToken } from '../mocks/factories';
 
 // Creates a QueueService with mocked BullMQ Queue and dependencies.
@@ -25,7 +26,7 @@ const makeMockJob = (overrides: Record<string, any> = {}) => ({
   id: 'job-123',
   data: {
     tokenAddress: 'addr123',
-    claims: [{ claim: 'Test', passCondition: 'Pass' }],
+    claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }],
     verificationId: 1,
     websiteUrl: 'https://test.com',
   },
@@ -50,7 +51,7 @@ describe('QueueService.enqueueVerification()', () => {
       verificationId: 1,
       tokenAddress: 'addr123',
       websiteUrl: 'https://test.com',
-      claims: [{ claim: 'Test', passCondition: 'Pass' }],
+      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }],
     });
 
     expect(result.created).toBe(true);
@@ -67,7 +68,7 @@ describe('QueueService.enqueueVerification()', () => {
       verificationId: 2,
       tokenAddress: 'addr123',
       websiteUrl: 'https://test.com',
-      claims: [{ claim: 'Test', passCondition: 'Pass' }],
+      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }],
     });
 
     expect(result.created).toBe(false);
@@ -154,10 +155,7 @@ describe('QueueService.getJobStatus()', () => {
     job.getState.mockResolvedValue('waiting');
     mockQueue.getJob.mockResolvedValue(job);
     // getJobs for waiting queue position
-    mockQueue.getJobs.mockResolvedValue([
-      makeMockJob({ id: 'first-in-queue' }),
-      makeMockJob({ id: 'waiting-job' }),
-    ]);
+    mockQueue.getJobs.mockResolvedValue([makeMockJob({ id: 'first-in-queue' }), makeMockJob({ id: 'waiting-job' })]);
     tokenService.findCached.mockResolvedValue(null);
 
     const result = await service.getJobStatus('waiting-job');

@@ -23,6 +23,12 @@ export const CLAIM_REASON_CODES = [
   'INSUFFICIENT_EVIDENCE',
   'WALLET_UNAVAILABLE', // Wallet funding failed — claim requires on-chain verification that is currently unavailable
   'SITE_LOAD_STALLED', // SPA framework detected but page never rendered interactive content (stuck on loading spinner)
+  // Feature lives on an external platform (Minecraft, Discord, Telegram) the browser agent can't access
+  'EXTERNAL_PLATFORM',
+  // Feature requires a third-party API key/credential (e.g., Helius, Alchemy) the agent can't provide
+  'THIRD_PARTY_CREDENTIALS',
+  // Session wallet doesn't have enough SOL to complete the required on-chain operation (mint fee, stake, etc.)
+  'WALLET_BUDGET_EXCEEDED',
   'SYSTEM_ERROR',
 ] as const;
 

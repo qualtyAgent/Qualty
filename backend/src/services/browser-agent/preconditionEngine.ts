@@ -93,7 +93,7 @@ export function evaluatePreconditions(input: PreconditionInput): PreconditionSta
   const missing: string[] = [];
 
   if (input.preflight.cloudflare || input.preflight.authHints.some((h) => /cloudflare|challenge|captcha/i.test(h))) {
-    missing.push('Access blocked by challenge layer (Cloudflare/CAPTCHA)');
+    missing.push("The site's security system (CAPTCHA) blocked Qualty from accessing it");
     return { missing, reasonCode: 'ACCESS_BLOCKED' };
   }
 
@@ -109,23 +109,27 @@ export function evaluatePreconditions(input: PreconditionInput): PreconditionSta
         (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
     );
     if (!hasStrongSuccess) {
-      missing.push(`Authentication required${input.authType ? ` (${input.authType})` : ''}`);
+      missing.push(
+        `This feature requires a login that Qualty can't provide${input.authType ? ` (${input.authType})` : ''}`,
+      );
       return { missing, reasonCode: 'AUTH_REQUIRED' };
     }
   }
 
   if (input.ingressProof?.producerPathBlockedByAuth) {
-    missing.push('Authentication token/credentials required for producer path access were unavailable.');
+    missing.push("The data source behind this feature requires credentials Qualty doesn't have");
     return { missing, reasonCode: 'AUTH_REQUIRED' };
   }
 
   if (hasApiAuthRequiredSignal(input)) {
-    missing.push('Authentication token/credentials required for API endpoint access were unavailable.');
+    missing.push("The API powering this feature requires credentials Qualty doesn't have");
     return { missing, reasonCode: 'AUTH_REQUIRED' };
   }
 
   if (isMissingDatasetPrecondition(input)) {
-    missing.push('Required dataset/items unavailable to execute interaction flow (empty state observed).');
+    missing.push(
+      "This feature needs live data (active sessions, events, or content) that wasn't available during the scan",
+    );
     return { missing, reasonCode: 'MISSING_PRECONDITION' };
   }
 

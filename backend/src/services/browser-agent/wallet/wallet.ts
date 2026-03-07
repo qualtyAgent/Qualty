@@ -225,6 +225,7 @@ export async function generateSessionWallet(scanId: string): Promise<WalletSessi
     createdAt: new Date().toISOString(),
     scanId,
     funded: false,
+    acquiredMints: new Set(),
   };
 
   console.log(`[Wallet] Generated session wallet: ${session.sessionAddress} for scan ${scanId}`);

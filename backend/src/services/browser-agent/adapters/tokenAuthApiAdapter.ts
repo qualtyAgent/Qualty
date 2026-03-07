@@ -44,6 +44,7 @@ export const tokenAuthApiAdapter: ClaimAdapter = {
       'Use http_request to probe discovered endpoints directly.',
       'Compare responses with and without auth headers to separate "needs auth" from "does not exist."',
       'A 200 status code alone is NOT proof — verify the response body contains real, structured data.',
+      'WARNING: A 404 from a guessed URL is NOT evidence the feature is missing — find the real URL first.',
     ];
   },
 
@@ -51,33 +52,55 @@ export const tokenAuthApiAdapter: ClaimAdapter = {
    * Hard directive injected into the investigator's system prompt.
    * Unlike claimHints (advisory), this is a mandatory protocol block labeled
    * "ADAPTER DIRECTIVE" that the investigator treats as a hard rule.
+   *
+   * Uses launchpad-style mandatory language ("MUST", "not optional", "Do NOT")
+   * to override the base prompt's speed-first bias. The base prompt tells the
+   * LLM to "reach execution_attempted quickly" which causes it to guess
+   * endpoints like /api/database — producing false 404s that trigger early exit.
+   * This directive forces docs-first discovery so the real endpoints are found.
    */
   investigatorDirective(claim) {
     if (!AUTH_API_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
     return `\
-API VERIFICATION PROTOCOL:
-You MUST find and probe real API endpoints. Do NOT blindly guess URLs.
-1. First, look for API documentation: check for /docs, /api-docs, /swagger, /redoc, or a "Docs" / "API" link in the \
-navigation
-2. If docs are found, use the documented endpoints and parameters
-3. If no docs exist, THEN try common paths: /api, /api/v1, /api/v2, /graphql, or endpoints visible in network traffic
-4. Use http_request to make actual requests to discovered endpoints
-5. If the claim involves authentication, test with and without auth headers — a 401/403 with auth vs 200 without \
-proves the auth system exists
-6. Verify response bodies contain real structured data (JSON with meaningful fields), not just a status page or HTML
-7. Report evidence: real_output_observed (strong) ONLY if the endpoint returned real, structured data relevant to the \
-claim
-Do NOT report the API as working based on just an HTTP 200 status.
-An empty 200 or a generic welcome page is NOT a working API.`;
+API / DATA-ENDPOINT VERIFICATION PROTOCOL (mandatory — overrides general priorities):
+
+You MUST check documentation or navigation links BEFORE probing endpoints. This is not optional.
+
+Why: Guessing endpoint URLs (like /api/database, /api/endpoints) produces false 404 evidence that triggers premature \
+investigation termination. For endpoint and API claims, docs-first IS the fastest correct path.
+
+Step sequence:
+1. Check the preflight report for nav/footer links labeled Docs, Documentation, API, Directory, or similar. \
+Also look for aria refs pointing to doc pages (e.g. @e0 "Docs").
+2. If a docs/documentation page exists, navigate to it FIRST and extract the real endpoint paths, HTTP methods, and \
+any auth requirements.
+3. If no docs page exists, look for navigation links that relate to the claimed feature (e.g. a "Database" or \
+"Directory" nav link) and follow them.
+4. Only AFTER steps 1-3 are exhausted, fall back to common paths: /api, /api/v1, /api/v2, /graphql.
+5. Use http_request to make actual requests to discovered (not guessed) endpoints.
+6. If the claim involves authentication, test with and without auth headers — a 401/403 vs 200 proves the auth \
+system exists.
+7. Verify response bodies contain real structured data (JSON with meaningful fields, data tables, dynamic records) — \
+not just a status page or HTML shell.
+
+Do NOT call http_request with guessed URLs (like /api/database, /api/endpoints) before completing steps 1-3.
+A 404 from a GUESSED URL is NOT evidence the feature is missing — it only means you guessed wrong.
+Do NOT report the API as working based on just an HTTP 200 status. An empty 200 or a generic welcome page is NOT a \
+working API.`;
   },
 
   /**
-   * No special proof artifacts required for the Judge.
-   * API claims are too varied (REST, GraphQL, WebSocket, RPC) to enforce
-   * a single proof pattern. The directive above ensures the Investigator
-   * does the right work; the Judge evaluates the evidence holistically.
+   * Judge-level safety net: requires actual data proof before "verified."
+   * Even if the investigator misbehaves (guesses URLs, gets 404s), the Judge
+   * cannot return "verified" without structured content evidence. Broad enough
+   * for REST JSON, GraphQL, data tables — specific enough to reject empty 200s
+   * and false 404 evidence.
    */
-  requiredProofArtifacts() {
-    return null;
+  requiredProofArtifacts(claim) {
+    if (!AUTH_API_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
+    return [
+      'API endpoint or data page returning real structured content (JSON response, data table, or dynamic records) ' +
+        'relevant to the claimed feature',
+    ];
   },
 };

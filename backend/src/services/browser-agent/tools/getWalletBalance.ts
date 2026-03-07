@@ -26,11 +26,6 @@ import { WalletToolContext } from './executeTool';
 // Constants
 // ============================================
 
-// The SPL Token Program address — the program that manages all SPL token accounts.
-// This address has never changed since Solana's launch and is effectively immutable.
-// We hardcode it rather than importing from a library to avoid extra dependencies.
-const TOKEN_PROGRAM_ADDRESS = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
-
 // Number of lamports in 1 SOL — Solana's smallest unit.
 // 1 SOL = 1,000,000,000 lamports (9 decimal places)
 const LAMPORTS_PER_SOL = 1_000_000_000;
@@ -82,35 +77,30 @@ export async function executeGetWalletBalance(
     // Start building the response text with SOL balance
     const lines: string[] = ['Wallet Balance:', `SOL: ${solBalance.toFixed(4)} SOL`];
 
-    // --- 3. Query SPL token balances (scanned token only) ---
+    // --- 3. Query SPL token balance for the scanned token (Fix #5: program-agnostic) ---
     // Only query if we know which token is being scanned.
     // walletContext.scannedTokenAddress is the Solana mint address of the token
     // the user is checking — we want to see if this wallet holds any of it.
+    //
+    // Uses { mint } filter instead of { programId } — this works for BOTH
+    // Token Program and Token-2022 tokens because the RPC searches across
+    // all token programs when filtering by mint address.
     if (walletContext.scannedTokenAddress) {
       try {
-        // getTokenAccountsByOwner() returns ALL SPL token accounts owned by this wallet.
-        // We use the Token Program ID to filter to standard SPL tokens.
-        // The 'jsonParsed' encoding gives us pre-decoded account data with mint, amount, etc.
+        // getTokenAccountsByOwner() with { mint } filter returns token accounts
+        // for this specific mint address only — no need to filter afterwards.
+        // This is also more efficient than querying ALL accounts and filtering client-side.
         const { value: tokenAccounts } = await rpc
           .getTokenAccountsByOwner(
             address(sessionAddr),
-            { programId: address(TOKEN_PROGRAM_ADDRESS) },
+            { mint: address(walletContext.scannedTokenAddress) },
             { encoding: 'jsonParsed' },
           )
           .send();
 
-        // --- 4. Filter to ONLY the scanned token ---
-        // Per locked decision: ignore ALL other SPL tokens (dust attack protection).
-        // Attackers airdrop worthless tokens to wallets to trick users into interacting
-        // with malicious token contracts. By only showing the scanned token, we avoid
-        // confusing the agent with irrelevant dust tokens.
-        //
-        // Each tokenAccount has nested data: account.data.parsed.info.mint
-        // We compare the mint address to the scannedTokenAddress to find a match.
-        const scannedAccount = tokenAccounts.find((acct: any) => {
-          const parsed = acct.account?.data?.parsed;
-          return parsed?.info?.mint === walletContext.scannedTokenAddress;
-        });
+        // The { mint } filter should return at most one account (the ATA for this mint).
+        // Check if we got a result with a non-zero balance.
+        const scannedAccount = tokenAccounts?.[0];
 
         if (scannedAccount) {
           // Extract the human-readable balance from the parsed account data.

@@ -34,7 +34,7 @@ describe('judge structured-output contract', () => {
     });
   });
 
-    test('throws on invalid status enum', () => {
+  test('throws on invalid status enum', () => {
     expect(() =>
       parseJudgeVerdictFromToolInput({
         status: 'unknown',

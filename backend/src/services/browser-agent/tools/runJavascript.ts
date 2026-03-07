@@ -50,6 +50,25 @@ Provide write_reason to override for non-dangerous writes.`,
 
     return { text: truncated, guidanceRequested: false };
   } catch (err: any) {
+    // Auto-recover: LLM frequently uses top-level `return` despite instructions.
+    // `page.evaluate()` treats code as an expression where `return` is illegal.
+    // Wrapping in an async IIFE makes `return` valid (it's now inside a function body).
+    // async wrapper is harmless for sync code and handles cases where LLM uses await.
+    if (err.message?.includes('Illegal return statement')) {
+      try {
+        const result = await page.evaluate(`(async () => { ${code} })()`);
+        const resultStr = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+        const truncated = (resultStr || 'undefined').slice(0, 4000);
+
+        vlog.log(`  [run_javascript] ${writeReason ? `WRITE (${writeReason})` : 'READ'} (auto-wrapped IIFE)`);
+        vlog.log(`  Code: ${code.slice(0, 200)}${code.length > 200 ? '...' : ''}`);
+        vlog.log(`  Result: ${truncated.slice(0, 200)}${truncated.length > 200 ? '...' : ''}`);
+
+        return { text: truncated, guidanceRequested: false };
+      } catch (retryErr: any) {
+        return { text: `JavaScript error: ${retryErr.message}`, guidanceRequested: false };
+      }
+    }
     return { text: `JavaScript error: ${err.message}`, guidanceRequested: false };
   }
 }

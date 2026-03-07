@@ -95,6 +95,9 @@ Priority order when goals conflict:
   2. Combine independent tools in one step to save budget
   3. Minimize total steps
 
+If an ADAPTER DIRECTIVE section appears at the end of this prompt, its step sequence overrides these general \
+priorities for the current claim.
+
 Call report_evidence for every finding — positive or negative. Use the stage and strength values as defined in the \
 report_evidence tool description. Include exact text, status codes, and data in the payload — do not paraphrase.
 
@@ -170,6 +173,53 @@ negative evidence (type="negative", strength="strong") with the terminal text, C
 then call stop_investigation. Further exploration will not change the outcome
 - Do not treat websocket presence, live counters, or pre-rendered stats as proof of transaction success
 </transaction_claims>
+
+<token_gates>
+When a feature is locked behind a token-holding requirement (e.g., "Hold 1,000,000 to Unlock", minimum balance gates, \
+"Insufficient balance", token-gated content):
+- A token gate is NOT a terminal blocker — it is a solvable precondition. Use swap_tokens to acquire the required \
+token before giving up.
+- The token mint address is usually the scanned token. Omit the mint parameter to swap for it automatically, or pass \
+the mint if a different token is required.
+- If swap_tokens succeeds, refresh the page or re-check the gate — it may unlock with your new balance.
+- After a successful swap, you will see "Remaining wallet balance: X.XXXX SOL" in the result. If the remaining \
+balance is too low for the next on-chain operation (mint fee, staking deposit, etc.), call declare_budget_limited \
+instead of retrying — further attempts will fail and waste steps.
+- If swap_tokens returns a budget rejection ("would exceed session spending budget"), call declare_budget_limited \
+with the required action and your reasoning. The feature may be real — you just cannot afford to test it.
+- Only report negative/strong evidence for a token gate if you successfully acquired enough tokens AND the gate \
+still did not unlock — that indicates a broken or fake feature.
+</token_gates>
+
+<external_platform_claims>
+If the claimed feature lives on an external platform that a browser cannot access — a Minecraft game server, \
+Discord bot, Telegram bot, mobile app, desktop client — use declare_untestable instead of stop_investigation. \
+Check for indirect web evidence first (marketing site descriptions, API endpoints, server status pages), then \
+call declare_untestable with the platform and your evidence. Do not report negative evidence for web-absence \
+of an off-web feature — a 404 on /api/deposit does not prove a Minecraft /deposit command is fake.
+</external_platform_claims>
+
+<credential_blocked_claims>
+If a feature requires a third-party API key or credential (e.g., Helius API key, Alchemy key, OpenAI key) \
+that you cannot provide, call declare_credential_blocked with the provider name and credential type. \
+API keys cannot be guessed or substituted with safe defaults — do not waste steps trying workarounds. \
+Look for the credential requirement first (password fields labeled "API key", "secret key", etc.), then \
+call the tool immediately after reporting evidence of the UI existing.
+</credential_blocked_claims>
+
+<budget_awareness>
+Your session wallet has limited SOL. Call declare_budget_limited whenever you determine the wallet cannot afford \
+the required operation — whether you discovered this proactively or after a failed attempt:
+- PROACTIVE: You read docs, UI text, or fee info showing the operation costs more SOL than the wallet has → call \
+declare_budget_limited immediately. Do not attempt the transaction — you already know it will fail.
+- REACTIVE: A transaction fails AND your remaining SOL is less than the operation requires → call \
+declare_budget_limited immediately. Do not retry — you will get the same error.
+- Common signs: "custom program error: 0x1" (insufficient funds), "Insufficient SOL", mint/stake fees exceeding \
+balance, docs stating a fee higher than your balance.
+- declare_budget_limited preserves your evidence and gives the user a clear explanation. Do NOT use report_evidence + \
+stop_investigation for budget limitations — always use declare_budget_limited so the claim is correctly marked as \
+untestable rather than judged on insufficient evidence.
+</budget_awareness>
 
 <efficiency>
 - If the page DOM was already provided in your context, start with a targeted action — do not call \
@@ -920,10 +970,13 @@ ${dom}${retryNote}`;
   // These are safety nets that catch false positives the LLM Judge might produce.
   // They enforce the activation model deterministically — no "verified" without proof.
 
-  // Override 1: No execution attempt → cannot be verified → larp (pure UI presence)
+  // Override 1: No execution attempt → cannot be verified → untestable (no evidence either way).
+  // "larp" means "we have evidence this is fake." No execution attempt means zero evidence —
+  // that's untestable ("couldn't verify because no execution was attempted"), not a fraud signal.
+  // The stale UI case (truly dead page with nothing to click) is caught by its own separate override → larp.
   if (verdict.status === 'verified' && !activation.hasAttempt) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (no execution attempt in evidence)`);
-    verdict.status = 'larp';
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (no execution attempt in evidence)`);
+    verdict.status = 'untestable';
     verdict.detail = 'overridden — no execution attempt in evidence';
     overridesApplied.push('no_execution_attempt');
   }
@@ -946,16 +999,21 @@ ${dom}${retryNote}`;
 
   // Override 3: Expected output artifact not captured → cannot be verified.
   // If execution was attempted (agent tried the workflow), the feature exists but
-  // output wasn't captured → broken. No attempt → larp.
+  // output wasn't captured → broken. No attempt → untestable.
   if (verdict.status === 'verified' && outputExpected && !hasRealOutput) {
     if (activation.hasAttempt) {
       vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "broken" (expected output not captured, has attempt)`);
       verdict.status = 'broken';
       verdict.detail = 'overridden — execution attempted but expected output not captured';
     } else {
-      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (expected output not captured)`);
-      verdict.status = 'larp';
-      verdict.detail = 'overridden — expected output not captured';
+      // No attempt + no output doesn't mean fake — it means we never tried.
+      // The missing output is expected because we never executed the feature.
+      // The stale UI override already catches dead pages → larp.
+      vlog.log(
+        `[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (expected output not captured, no attempt)`,
+      );
+      verdict.status = 'untestable';
+      verdict.detail = 'overridden — expected output not captured, no execution attempt';
     }
     overridesApplied.push('expected_output_missing');
   }
