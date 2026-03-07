@@ -6,28 +6,10 @@
  * making them easy to test in isolation.
  */
 
+import { NON_HANDLE_PATHS } from '../utils/twitter';
 import { SocialDataTweet } from './types';
 
 // ── Handle extraction ────────────────────────────────────────────────
-
-/**
- * X/Twitter URL paths that are NOT user profiles.
- *
- * e.g., x.com/search, x.com/settings, x.com/home — these look like handles
- * in the URL but are actually platform pages.
- */
-const NON_HANDLE_PATHS = new Set([
-  'i',
-  'intent',
-  'search',
-  'home',
-  'explore',
-  'notifications',
-  'messages',
-  'settings',
-  'hashtag',
-  'compose',
-]);
 
 /**
  * Parses an X/Twitter handle from a URL or raw text.

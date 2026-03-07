@@ -670,7 +670,8 @@ ${dom}`;
 // the Judge MUST see real_output_observed evidence to say "verified". Without it,
 // the verdict is forced to "larp" with detail "overridden — expected output not captured".
 // This catches claims like "Copy URL", "generate embed code", "export ZIP", etc.
-const OUTPUT_EXPECTED_PATTERN = /copy url|generate|export|download|embed|browser.source|output|zip|clipboard/i;
+const OUTPUT_EXPECTED_PATTERN =
+  /copy url|generate\s+(embed|code|report|image|link|url|file|pdf|csv|json|key|qr)|export|download|embed|browser\.source|output|zip|clipboard/i;
 
 // Check if a claim's pass condition suggests an observable output artifact is expected.
 // Called by orchestrator before passing to callJudge().
@@ -892,7 +893,7 @@ ${dom}${retryNote}`;
   try {
     response = await scheduler.call({
       model: SONNET_MODEL,
-      max_tokens: 300,
+      max_tokens: 600,
       temperature: SONNET_JUDGE_TEMPERATURE,
       system: JUDGE_PROMPT,
       tools: JUDGE_TOOLS,

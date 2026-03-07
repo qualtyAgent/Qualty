@@ -187,6 +187,14 @@ const WALLET_CONNECT_HINTS = new RegExp(`\\b(${WALLET_CONNECT_HINT_WORDS.join('|
 // it likely involves an HTTP endpoint.
 const TEXTUAL_ENDPOINT = /\/[a-z0-9][a-z0-9/_-]*/i;
 
+// Pass condition keywords that signal code/documentation verification.
+// When a claim's pass condition mentions these, the investigator should browse
+// a repository (HTTP navigation) rather than interact with a trading UI or wallet.
+// Only tested against passCondition (not claim text) to avoid false triggers on
+// generic uses like "open-source community" in a marketing claim.
+const CODE_DOC_OVERRIDE_PATTERN =
+  /\b(repository|source\s*code|codebase|github|open[- ]?source|executable\s+scripts?|code\s+review)\b/i;
+
 /**
  * classifyClaimTypes — Assigns one or more execution lanes to a claim.
  *
@@ -298,6 +306,19 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
 
   // Realtime claims usually involve UI observations too.
   if (lanes.has('realtime')) lanes.add('ui');
+
+  // Code/doc override: when the pass condition explicitly mentions source code
+  // verification (repository, GitHub, open-source, etc.), strip misleading
+  // transactional and UI lanes. The investigator should navigate to a repo
+  // via HTTP, not try to swap tokens or interact with a trading UI.
+  if (CODE_DOC_OVERRIDE_PATTERN.test(claim.passCondition)) {
+    lanes.delete('wallet-transact');
+    lanes.delete('wallet-connect');
+    // Only remove 'ui' if another lane remains — keep at least one lane
+    if (lanes.size > 1) lanes.delete('ui');
+    // If all lanes were stripped, fall back to 'api' (appropriate for GitHub/HTTP navigation)
+    if (lanes.size === 0) lanes.add('api');
+  }
 
   // Safe default for generic claims — if no keywords matched, assume UI.
   if (lanes.size === 0) lanes.add('ui');

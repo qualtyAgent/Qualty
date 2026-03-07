@@ -839,6 +839,30 @@ async function verifySingleClaim(
       return null;
     }
 
+    // Guard 3: realtime claims require at least one realtime verification attempt.
+    // A static trading UI with charts is NOT proof that data is live — the
+    // investigator must have observed a time-based change, probed a WebSocket,
+    // or found strong evidence with a realtime-specific payload keyword.
+    if (claimTypes.includes('realtime')) {
+      const hasRealtimeProof =
+        stats.realtimeObservationMs > 0 ||
+        stats.realtimeConnectionProbes > 0 ||
+        evidence.some(
+          (e) =>
+            e.type !== 'negative' &&
+            e.strength === 'strong' &&
+            (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') &&
+            /websocket|eventsource|sse|stream|subscribe|poll|live.*data|real.?time/i.test(e.payload),
+        );
+      if (!hasRealtimeProof) {
+        vlog.log(
+          `[SUCCESS_LOCK] strong positive at ${phase} BUT realtime lane with no realtime proof — ` +
+            `deferring to Judge (UI screenshot alone is not proof of live data)`,
+        );
+        return null;
+      }
+    }
+
     reasonCode = 'REAL_OUTPUT_OBSERVED';
     confidence = confidenceFromEvidence('verified', evidence);
     vlog.log(

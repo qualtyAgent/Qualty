@@ -85,7 +85,7 @@ export const OPUS_MODEL = 'claude-opus-4-6';
 // --- Temperature controls (consistency tuning) ---
 // Lower temperatures reduce run-to-run variance while preserving reasoning.
 export const SONNET_STRATEGIST_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_STRATEGIST_TEMPERATURE', 0.15);
-export const SONNET_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_INVESTIGATOR_TEMPERATURE', 0.2);
+export const SONNET_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_INVESTIGATOR_TEMPERATURE', 0.05);
 export const SONNET_JUDGE_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_JUDGE_TEMPERATURE', 0);
 export const OPUS_ADVISOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_ADVISOR_TEMPERATURE', 0.2);
 export const OPUS_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INVESTIGATOR_TEMPERATURE', 0.2);
@@ -101,7 +101,7 @@ export const OPUS_OUTPUT_COST = MODEL_PRICING[OPUS_MODEL].outputCostPerMillion;
 
 // --- Cost governance ---
 // Soft cap: disable expensive options (Opus escalation + optional retries).
-export const VERIFY_COST_SOFT_CAP_USD = 0.5;
+export const VERIFY_COST_SOFT_CAP_USD = 0.75;
 // Hard cap: stop remaining non-conclusive claims as untestable.
 export const VERIFY_COST_HARD_CAP_USD = 1.0;
 

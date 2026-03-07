@@ -1764,6 +1764,15 @@ success=${currentActivation.hasSuccessOrRealOutput}`);
       // computeActivationState tracks), but they ARE progress toward activation. Without
       // this exemption, 3 wallet tool steps trigger a false activation stall → Opus escalation.
       vlog.log('Wallet tool used — exempting from activation stall detection');
+    } else if (anyVisualTool && snapshotChangedThisStep) {
+      // A visual tool (click, type_text, goto_url) was used AND the page content
+      // changed as a result. This is real interaction progress — the investigator
+      // is actively engaging with the feature (clicking buttons, expanding modals,
+      // navigating tabs). The LLM may not have called report_evidence yet, but the
+      // click itself IS progress toward activation. Without this exemption, the
+      // stall detector kills investigations where the LLM interacts with visible
+      // data but forgets to file report_evidence alongside each click.
+      vlog.log('Visual tool with page change — exempting from activation stall detection');
     } else {
       goalNoProgressCount++;
     }

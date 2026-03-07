@@ -32,8 +32,8 @@ export const VerificationStatusAlerts: React.FC = () => {
       {statusLoading && !hasStatusData && (
         <Alert className="rounded-md border-white/15 bg-[#111111]">
           <Loader2 className="animate-spin text-white/70" />
-          <AlertTitle className="text-sm text-white/90">Checking existing verification state</AlertTitle>
-          <AlertDescription className="text-xs text-white/55">
+          <AlertTitle className="text-xs tracking-normal text-white/90 uppercase">Checking existing verification state</AlertTitle>
+          <AlertDescription className="text-[11px] text-white/55">
             Looking up cached metadata, claims, and queue status for this token.
           </AlertDescription>
         </Alert>
@@ -42,8 +42,8 @@ export const VerificationStatusAlerts: React.FC = () => {
       {showRemoteProcessingNotice && (
         <Alert className="rounded-md border-white/15 bg-[#111111]">
           <Clock3 className="text-white/70" />
-          <AlertTitle className="text-sm text-white/90">Claim extraction in progress</AlertTitle>
-          <AlertDescription className="text-xs text-white/55">
+          <AlertTitle className="text-xs tracking-normal text-white/90 uppercase">Claim extraction in progress</AlertTitle>
+          <AlertDescription className="text-[11px] text-white/55">
             Another request is currently extracting claims for this token. This page updates automatically.
           </AlertDescription>
         </Alert>
@@ -52,8 +52,8 @@ export const VerificationStatusAlerts: React.FC = () => {
       {isExtracting && isSprinterMode && (
         <Alert className="rounded-md border-purple-500/30 bg-purple-500/6">
           <Loader2 className="animate-spin text-purple-300" />
-          <AlertTitle className="text-sm text-purple-200">Crawling web</AlertTitle>
-          <AlertDescription className="text-xs text-purple-200/80">
+          <AlertTitle className="text-xs tracking-normal text-purple-200 uppercase">Crawling web</AlertTitle>
+          <AlertDescription className="text-[11px] text-purple-200/80">
             Fetching token metadata and scanning the website for contract address and social links.
           </AlertDescription>
         </Alert>
@@ -62,8 +62,8 @@ export const VerificationStatusAlerts: React.FC = () => {
       {isExtracting && !isSprinterMode && (
         <Alert className="rounded-md border-purple-500/30 bg-purple-500/6">
           <Loader2 className="animate-spin text-purple-300" />
-          <AlertTitle className="text-sm text-purple-200">Extracting token claims</AlertTitle>
-          <AlertDescription className="text-xs text-purple-200/80">
+          <AlertTitle className="text-xs tracking-normal text-purple-200 uppercase">Extracting token claims</AlertTitle>
+          <AlertDescription className="text-[11px] text-purple-200/80">
             Gathering token metadata and social claims before verification is queued.
           </AlertDescription>
         </Alert>
@@ -71,8 +71,8 @@ export const VerificationStatusAlerts: React.FC = () => {
 
       {sseError && (
         <Alert variant="destructive" className="rounded-md border-red-500/45 bg-red-950/30 text-red-200">
-          <AlertTitle className="text-sm text-red-200">Verification failed</AlertTitle>
-          <AlertDescription className="text-xs text-red-200/90">{sseError}</AlertDescription>
+          <AlertTitle className="text-xs tracking-normal text-red-200 uppercase">Verification failed</AlertTitle>
+          <AlertDescription className="text-[11px] text-red-200/90">{sseError}</AlertDescription>
         </Alert>
       )}
     </div>
