@@ -21,13 +21,12 @@ const isLikelyBase64Blob = (value: string): boolean => {
 };
 
 /**
- * Redacts a single string value. If the key name matches a sensitive pattern,
- * the entire value is replaced. Otherwise, inline secret patterns are scrubbed
- * and large base64 blobs (screenshots, encoded data) are omitted to save space.
+ * Redacts a single string value. Inline secret patterns (Langfuse keys, Bearer
+ * tokens) are scrubbed and large base64 blobs (screenshots, encoded data)
+ * are omitted to save space. Sensitive-key redaction is handled at the object
+ * level in {@link redactSensitiveData} before this function is reached.
  */
 const sanitizeString = (value: string, key: string): string => {
-  if (SENSITIVE_KEY_PATTERN.test(key)) return `[REDACTED:${key}]`;
-
   if (key.toLowerCase() === 'data' && isLikelyBase64Blob(value)) return `[OMITTED_BASE64 length=${value.length}]`;
 
   const redacted = INLINE_SECRET_PATTERNS.reduce((acc, pattern) => acc.replace(pattern, '[REDACTED]'), value);

@@ -81,9 +81,10 @@ const config: Config = {
     '!src/verification-pipeline/verification-pipeline.dto.ts',
     // --- Other infra ---
     '!src/utils/load-env.ts',
-    '!src/utils/langfuse.ts',
     '!src/utils/sse-context.ts',
-    '!src/services/langfuse-lifecycle.service.ts',
+    // Langfuse module wiring + barrel (no logic)
+    '!src/infrastructure/langfuse/langfuse.module.ts',
+    '!src/infrastructure/langfuse/index.ts',
   ],
   coverageDirectory: 'coverage',
 };
