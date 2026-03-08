@@ -102,6 +102,7 @@ interface VerifySingleClaimOptions {
   adapterHints: string[];
   adapterDirective?: string | null; // Hard investigator directive from adapter (injected into system prompt)
   adapterRequiredProof?: string[] | null; // Proof artifacts the Judge must see before returning "verified"
+  adapterId?: string | null; // Adapter ID for Langfuse metadata (e.g., "wallet-transact-budget")
   tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
   claimIndex?: number; // 0-based claim index for Langfuse span naming
   sharedDiscovery?: SharedDiscovery | null; // Cross-claim discovery bus for sharing budget blocks between siblings
@@ -522,9 +523,13 @@ async function verifySingleClaim(
 
   // ---- Langfuse claim span ----
   // Creates a span for this claim under the root trace. Ended in the finally block.
+  // Includes lanes and adapter metadata so they're visible in the Langfuse UI.
   const tracer = options?.tracer;
   const claimIndex = options?.claimIndex ?? 0;
-  const claimSpan = tracer?.spanClaim(claimIndex, claim.claim);
+  const claimSpan = tracer?.spanClaim(claimIndex, claim.claim, {
+    lanes: claimTypes,
+    adapter: options?.adapterId ?? null,
+  });
 
   // Timeout clock starts lazily on first LLM dispatch inside the Investigator.
   // 0 means "not started yet".
@@ -1215,7 +1220,7 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
         scheduler,
         claimTimeout,
         monitors,
-        { adapterDirective, sharedDiscovery, claimLabel },
+        { adapterDirective, sharedDiscovery, claimLabel, siteHost: parsed.hostname },
         walletContext, // Thread wallet context to executeTool for connect_wallet / get_wallet_balance
         tracer, // Langfuse tracer (null when disabled)
         claimSpan, // Langfuse claim span (undefined when disabled)
@@ -1762,7 +1767,7 @@ Gather additional evidence addressing this feedback.`,
               scheduler,
               claimTimeout,
               monitors,
-              { adapterDirective, sharedDiscovery, claimLabel },
+              { adapterDirective, sharedDiscovery, claimLabel, siteHost: parsed.hostname },
               walletContext,
               tracer, // Langfuse tracer
               claimSpan, // Langfuse claim span
@@ -3023,6 +3028,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                   adapterHints,
                   adapterDirective: adapterDirectiveValue,
                   adapterRequiredProof: adapterRequiredProofValue,
+                  adapterId: claimAdapter?.id ?? null,
                   tracer, // Langfuse tracer — null when tracing is disabled
                   claimIndex: i, // 0-based claim index for Langfuse span naming
                   sharedDiscovery, // Cross-claim budget block bus
@@ -3173,18 +3179,21 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
     metrics.recordRun('failed');
 
     // Mark any unresolved claims.
-    const hardUnreachable = isHardUnreachableSiteError(err);
+    // Treat navigation timeouts the same as hard-unreachable errors (DNS, connection refused)
+    // because at this level, the timeout can only come from the initial preflight page.goto —
+    // meaning the site never even loaded. A site that can't serve a DOM is larp.
+    const siteDown = isHardUnreachableSiteError(err) || isTimeoutError(err);
     for (let i = 0; i < claims.length; i++) {
       if (!results[i]) {
-        const reason = hardUnreachable ? 'ACCESS_BLOCKED' : getFallbackReasonForError(err);
+        const reason = siteDown ? 'ACCESS_BLOCKED' : getFallbackReasonForError(err);
         results[i] = {
           claim: claims[i].claim,
-          status: (hardUnreachable ? 'site_not_functioning' : 'inconclusive') as ClaimStatus,
-          evidence: hardUnreachable
-            ? "The website couldn't be reached."
+          status: (siteDown ? 'larp' : 'inconclusive') as ClaimStatus,
+          evidence: siteDown
+            ? 'Website is not working'
             : 'Something went wrong while testing this feature.',
           reasonCode: reason,
-          confidence: hardUnreachable ? 0.65 : 0.1,
+          confidence: siteDown ? 0.65 : 0.1,
         };
         reasonCodesByIndex[i] = reason;
         evidenceByIndex[i] = [];

@@ -12,6 +12,7 @@ export enum ClaimPlatform {
   TelegramMiniApp = 'telegram_mini_app',
   MobileApp = 'mobile_app',
   DesktopApp = 'desktop_app',
+  BrowserExtension = 'browser_extension',
 }
 
 /**

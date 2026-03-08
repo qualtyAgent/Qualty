@@ -121,12 +121,36 @@ function pushEvidenceOnce(evidence: EvidenceArtifact[], artifact: EvidenceArtifa
   return true;
 }
 
+// Check whether a URL is on the same site as the website being verified.
+// Compares base domains (strips leading "www." and subdomains like "docs.", "api.", "app.").
+// Returns false for completely external domains (github.com, jup.ag, etc.).
+function isSameSite(requestUrl: string, siteHost: string): boolean {
+  try {
+    const requestHost = new URL(requestUrl).hostname.toLowerCase();
+    const normalizedSite = siteHost.toLowerCase();
+
+    // Extract base domain: "docs.molt.id" → "molt.id", "www.molt.id" → "molt.id"
+    const getBaseDomain = (host: string): string => {
+      const parts = host.split('.');
+      // For two-part domains (molt.id, github.com) return as-is
+      if (parts.length <= 2) return host;
+      // For three+ parts, return last two (e.g., docs.molt.id → molt.id)
+      return parts.slice(-2).join('.');
+    };
+
+    return getBaseDomain(requestHost) === getBaseDomain(normalizedSite);
+  } catch {
+    return true; // If URL parsing fails, don't skip (safe default)
+  }
+}
+
 function pushAutoHttpEvidence(
   source: 'http_request' | 'open_tab' | 'goto_url',
   url: string,
   resultText: string,
   evidence: EvidenceArtifact[],
   vlog: VLog,
+  siteHost: string = '', // Hostname of the website being verified (e.g., "www.molt.id")
 ): void {
   const status = parseHttpStatus(resultText);
   if (!status) return;
@@ -135,6 +159,14 @@ function pushAutoHttpEvidence(
   const fragment = `${source} ${summarizeUrl(url)}`;
 
   if (status === 404) {
+    // Skip 404 auto-evidence for off-site URLs entirely.
+    // A 404 on github.com or docs.molt.id tells us nothing about whether
+    // the feature exists in the actual product — the investigator just
+    // guessed a wrong URL on a different site.
+    if (siteHost && !isSameSite(url, siteHost)) {
+      vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP 404 SKIPPED (off-site: ${url})`);
+      return;
+    }
     const doc404 = isDocLikePath(url);
     const emitted = pushEvidenceOnce(evidence, {
       type: 'negative',
@@ -260,6 +292,7 @@ export async function executeTool(
   walletContext?: WalletToolContext, // Wallet session + scanned token address (optional — null/undefined = no wallet)
   cumulativeWaitMs?: number, // Total ms already waited during this claim (for the wait tool's per-claim cap)
   totalSteps?: number, // Total investigation steps (httpReq + uiExec) — for declare_untestable guard
+  siteHost?: string, // Hostname of the website being verified — used to skip off-site 404 auto-evidence
 ): Promise<ToolResult> {
   // Global safety net: catch any unexpected crash from tool handlers.
   // LLMs occasionally pass malformed inputs that individual handlers don't guard against.
@@ -638,7 +671,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'goto_url': {
           const result = await executeGotoUrl(page, toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('goto_url', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('goto_url', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -648,7 +681,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'http_request': {
           const result = await executeHttpRequest(toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('http_request', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('http_request', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -661,7 +694,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'open_tab': {
           const result = await executeOpenTab(context, toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('open_tab', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('open_tab', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 

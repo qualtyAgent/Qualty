@@ -220,7 +220,6 @@ export type InvestigatorStopReason =
   | 'claim_timeout'
   | 'evidence_conclusive'
   | 'no_progress'
-  | 'activation_stall'
   | 'drain_detected'
   | 'llm_error'
   | 'agent_requested_stop';
@@ -620,12 +619,14 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean
   // server 500s, dead buttons), the feature is broken or doesn't exist.
   // Only count medium/strong negatives — weak negatives (marketing text, vague
   // wording) are too speculative to warrant early termination.
-  // Threshold of 2: two independent medium+ negative observations is conclusive
-  // (e.g., "buttons disabled" + "JS confirms no game state").
+  // Threshold of 3: three independent medium+ negative observations is conclusive
+  // (e.g., "buttons disabled" + "JS confirms no game state" + "404 on feature page").
+  // Previously 2, but auto-evidence 404s from URL guesses (docs, GitHub) were
+  // prematurely killing runs before the investigator visited the actual product.
   const strongNegativeCount = evidence.filter(
     (e) => (e.type === 'negative' || e.stage === 'negative') && (e.strength === 'medium' || e.strength === 'strong'),
   ).length;
-  if (!computeActivationState(evidence).hasSuccessOrRealOutput && strongNegativeCount >= 2) {
+  if (!computeActivationState(evidence).hasSuccessOrRealOutput && strongNegativeCount >= 3) {
     vlog.log(`[EARLY_EXIT] Negative: ${strongNegativeCount} medium+ negative items, no success evidence`);
     return true;
   }
@@ -778,6 +779,7 @@ export async function runInvestigatorLoop(
     adapterDirective?: string | null; // Hard protocol from adapter — appended to system prompt
     sharedDiscovery?: SharedDiscovery | null; // Cross-claim discovery bus for budget block sharing
     claimLabel?: string; // Human-readable label like "Claim 1: Mint domain" — used to filter own discoveries
+    siteHost?: string; // Hostname of the website being verified — for off-site 404 filtering
   },
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
   tracer?: VerifyTracer | null, // Langfuse tracer — null when tracing is disabled
@@ -1376,6 +1378,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         walletContext, // Thread wallet context for connect_wallet / get_wallet_balance
         cumulativeWaitMs, // Per-claim cumulative wait budget for the wait tool
         totalSteps, // For declare_untestable premature-exit guard
+        options?.siteHost, // Skip off-site 404 auto-evidence (docs, GitHub, etc.)
       );
       vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
 
@@ -1728,17 +1731,27 @@ Feature UI exists but requires authentication.`,
     // consent/input gates re-enable and the preconditionEngine doesn't block
     // the Judge from being called.
     if (authBlocked) {
+      // Path 1: Strong execution evidence proves the feature works past auth.
       const hasStrongPostAuth = evidence.some(
         (e) =>
           e.type !== 'negative' &&
           e.strength === 'strong' &&
           (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
       );
-      if (hasStrongPostAuth) {
+      // Path 2: Wallet connected this step and the page visibly changed — the auth
+      // wall was bypassed via wallet connect. The page initially showed "sign in" text
+      // (classified as email-oauth), but the wallet connect succeeded and the app UI
+      // updated. Without this, authBlocked stays true and the final verdict reports
+      // AUTH_REQUIRED even though the LLM is actively using the feature post-connect.
+      const walletBypassedAuth = walletToolUsedThisStep && snapshotChangedThisStep;
+
+      if (hasStrongPostAuth || walletBypassedAuth) {
         authBlocked = false;
         authWasCleared = true; // Prevent re-detection from stale evidence payloads
         noProgressCount = 0; // Reset — agent is making real progress past auth
-        vlog.log('[AUTH_GATE] cleared — strong execution evidence found post-auth');
+        vlog.log(
+          `[AUTH_GATE] cleared — ${walletBypassedAuth ? 'wallet connect changed page content' : 'strong execution evidence found post-auth'}`,
+        );
       }
     }
 
@@ -2210,7 +2223,7 @@ Feature UI exists but requires authentication.`,
             goalNoProgressCount = 0;
             vlog.log(`[INPUT_GATE] deterministic unlock succeeded (source=${resolution.source})`);
             vlog.human(`Deterministic input unlock succeeded (source=${resolution.source}).`);
-          } else if (false && resolution.source !== 'llm') {
+          } else if (false && resolution!.source !== 'llm') {
             // TEMP DISABLED: Opus input gate fallback
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
@@ -2344,21 +2357,6 @@ Feature UI exists but requires authentication.`,
           continue; // Skip to next main loop iteration
         }
       }
-    }
-
-    // Auto-stop if the agent is stuck: found the feature but can't figure out
-    // how to activate it after 3 steps of no progress.
-    if (
-      goalNoProgressCount >= 3 &&
-      currentActivation.hasCapability &&
-      !currentActivation.hasAttempt
-    ) {
-      vlog.log('Activation stall: capability found but no execution attempt after 3 steps — stopping');
-      vlog.human('Activation stalled: capability found but no execution attempt after 3 steps.');
-      stopReason = 'activation_stall';
-      stopDetail = 'Activation stalled: capability found but no execution attempt after 3 steps.';
-      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-      break;
     }
 
     endStepSpan(stepSpan, 'completed', undefined, stepActionsForTrace, stepOutcomeForTrace);

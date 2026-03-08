@@ -273,8 +273,9 @@ export interface Learning {
 /** Output from the Judge agent. */
 export interface JudgeVerdict {
   /**
-   * The verdict from the LLM: verified, broken, larp, or retry.
-   * Programmatic overrides in callJudge() may also set 'untestable' (e.g., auth-gated features).
+   * The verdict: verified, broken, larp, retry, or untestable.
+   * The Judge can return 'untestable' directly (precondition the agent can't fulfill),
+   * and programmatic overrides in callJudge() may also set it (e.g., auth-gated features).
    */
   status: 'verified' | 'broken' | 'larp' | 'retry' | 'untestable';
   /** Concise evidence summary (under 150 chars). */

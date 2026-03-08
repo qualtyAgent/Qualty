@@ -62,8 +62,11 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
     // Click the page body at a safe coordinate to dismiss click-outside menus.
-    // (10, 10) targets the top-left corner — unlikely to hit an interactive element.
-    await page.mouse.click(10, 10);
+    // Click the center of the viewport to trigger "click outside" handlers.
+    // (1,1) hits the navbar on most sites — dropdowns only close when the
+    // main body receives a click, so we target the viewport center instead.
+    const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.mouse.click(viewport.width / 2, viewport.height / 2);
     await page.waitForTimeout(200);
     return { text: 'Pressed Escape and clicked page body to dismiss overlay.'};
   } catch {

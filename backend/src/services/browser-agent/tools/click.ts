@@ -74,12 +74,12 @@ export async function executeClick(
   // The nth index handles duplicate role+name combos (e.g., 14 "Copy URL" buttons).
   if (ref && activeRefMap.has(ref)) {
     const entry = activeRefMap.get(ref)!;
+    const locator = page.getByRole(entry.role as any, { name: entry.name, exact: false }).nth(entry.nth);
+
+    // First attempt — try clicking the element directly.
     try {
-      const locator = page.getByRole(entry.role as any, { name: entry.name, exact: false }).nth(entry.nth);
       await locator.click({ timeout: 3000 });
-      // Wait for the page to settle after clicking (navigation, SPA routing, etc.)
       await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
-      // Extra short wait for dynamic content that loads after DOM is ready
       await page.waitForTimeout(300);
       return {
         text: `\
@@ -87,7 +87,36 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
         updatedSnapshot,
       };
     } catch {
-      // Ref-based click failed — the element may have disappeared or the page changed.
+      // Click failed — the element may be obscured by a dropdown, modal, or overlay.
+      // Before giving up, try dismissing any overlay and retry once.
+    }
+
+    // --- Overlay dismiss + retry ---
+    // Some sites open dropdowns/popovers asynchronously (e.g. wallet auth callbacks)
+    // that obscure page elements. Playwright's click() refuses to click through
+    // overlays (it does a hit test), so no click event fires and the overlay's
+    // "click outside to close" handler never triggers. We dismiss manually with
+    // Escape + a raw mouse click at (1,1), then retry the original click once.
+    try {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+      // Click the center of the viewport to trigger "click outside" handlers.
+      // (1,1) hits the navbar on most sites — dropdowns only close when the
+      // main body receives a click, so we target the viewport center instead.
+      const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+      await page.mouse.click(viewport.width / 2, viewport.height / 2);
+      await page.waitForTimeout(200);
+      await locator.click({ timeout: 3000 });
+      await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      vlog.log(`  [click] ref ${ref} succeeded after overlay dismiss`);
+      return {
+        text: `\
+Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page updated. Current URL: ${page.url()}`,
+        updatedSnapshot,
+      };
+    } catch {
+      // Retry also failed — the element is genuinely unclickable (disabled, detached, etc.).
       // Fall through to role-based and text-based approaches below.
     }
   }
@@ -128,7 +157,39 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
     }
   }
 
-  // Build a descriptive error message showing what was tried
+  // --- Enhanced failure for present-but-unclickable elements ---
+  // If the ref resolved in the refMap but all click strategies failed, the element
+  // is in the DOM but can't be interacted with — likely obscured by an overlay,
+  // disabled via CSS, or gated behind a prerequisite interaction (e.g., selecting
+  // a scan mode before "Start Attack" becomes clickable). Tell the LLM not to retry
+  // and suggest nearby interactive elements as potential prerequisites.
+  if (ref && activeRefMap.has(ref)) {
+    const entry = activeRefMap.get(ref)!;
+    const refIndex = parseInt(ref.slice(2), 10);
+
+    // Collect nearby interactive elements — preceding refs in the refMap tend to be
+    // spatially close on the page (siblings, option buttons, required selectors).
+    const PREREQUISITE_ROLES = new Set(['button', 'link', 'radio', 'checkbox', 'tab', 'menuitem', 'option', 'switch']);
+    const nearby: string[] = [];
+    for (let i = refIndex - 1; i >= Math.max(0, refIndex - 5) && nearby.length < 3; i--) {
+      const neighbor = activeRefMap.get(`@e${i}`);
+      if (neighbor && PREREQUISITE_ROLES.has(neighbor.role)) {
+        nearby.push(`@e${i} ${neighbor.role} "${neighbor.name}"`);
+      }
+    }
+
+    let msg = `\
+Element ${ref} (${entry.role} "${entry.name}") is in the DOM but could not be clicked — \
+it may be obscured or require a prerequisite interaction. \
+Do NOT retry clicking this element.`;
+    if (nearby.length > 0) {
+      msg += `\nNearby interactive elements that may need activation first:\n${nearby.map((n) => `  ${n}`).join('\n')}`;
+    }
+
+    return { text: msg, updatedSnapshot };
+  }
+
+  // Generic failure — element not found in the DOM at all
   const tried = [ref && `ref ${ref}`, role && `role: ${role}`, text && `text: "${text}"`].filter(Boolean).join(', ');
   return {
     text: `Could not find or click element (tried: ${tried || 'no valid input'}).`,

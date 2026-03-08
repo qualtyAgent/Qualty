@@ -315,6 +315,12 @@ right now.
 - "larp" if the feature doesn't exist, is a static placeholder/mockup with no backend, or is fundamentally different \
 from the claim. Use "larp" when there's no real infrastructure behind the UI (stale/hardcoded content, no API calls).
 - "larp" if only capability_detected evidence exists (UI pages found but never tested)
+- "untestable" ONLY when ALL of these are true: (1) the feature UI/infrastructure clearly exists (real code, real \
+pages, not a placeholder), (2) the investigator attempted to use it, AND (3) a specific precondition the investigator \
+cannot fulfill blocks testing — e.g., DNS domain ownership verification, external account on another platform, \
+hardware device requirement, admin-only access. "untestable" is NOT for: features that just errored (use "broken"), \
+auth/wallet gates (handled separately), or when the investigator simply ran out of steps (use "broken" or "larp" \
+based on evidence)
 - "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide \
 SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and \
 check if output appears", "call the API endpoint with sample data"). Do NOT make domain-specific assumptions — keep \
@@ -334,6 +340,8 @@ You MUST always set the "detail" field to explain nuance:
 - "auth-gated" — feature UI found but requires authentication (wallet-connect, login, paywall). Cannot verify without \
 credentials
 - "behind auth with evidence" — gated but API/route evidence confirms existence (401 on feature endpoints)
+- "precondition not met" — feature exists and was attempted but requires a specific precondition the investigator \
+cannot fulfill (DNS ownership, external account, hardware device, admin access)
 
 EVIDENCE STAGE INTERPRETATION:
 - stage=capability_detected + weak/medium strength → feature page exists, NOT proof it works
@@ -365,7 +373,7 @@ const JUDGE_TOOLS: Anthropic.Messages.Tool[] = [
       properties: {
         status: {
           type: 'string',
-          enum: ['verified', 'broken', 'larp', 'retry'],
+          enum: ['verified', 'broken', 'larp', 'retry', 'untestable'],
           description: 'Final status for this claim.',
         },
         evidence: {
@@ -386,7 +394,7 @@ const JUDGE_TOOLS: Anthropic.Messages.Tool[] = [
   },
 ];
 
-const JUDGE_STATUS_VALUES: JudgeVerdict['status'][] = ['verified', 'broken', 'larp', 'retry'];
+const JUDGE_STATUS_VALUES: JudgeVerdict['status'][] = ['verified', 'broken', 'larp', 'retry', 'untestable'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -673,7 +681,7 @@ detail "stale ui only".`;
   // On retry, the Judge MUST decide — no more "retry" allowed
   const retryNote = isRetry
     ? '\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose ' +
-      "'verified', 'broken', or 'larp'. 'retry' is NOT allowed."
+      "'verified', 'broken', 'larp', or 'untestable'. 'retry' is NOT allowed."
     : '';
 
   // Prepend activation summary before evidence so the Judge sees it first
@@ -784,6 +792,7 @@ ${dom}${retryNote}`;
   // On retry, force a decision if Judge still tries to say "retry".
   // If the investigator at least attempted execution, the feature exists but couldn't
   // be proven working — that's "broken", not "larp". Pure UI-only → stays "larp".
+  // Note: "untestable" is a valid final answer on retry — don't override it.
   if (isRetry && verdict.status === 'retry') {
     if (activation.hasAttempt) {
       vlog.log("Judge tried 'retry' on second evaluation — forcing 'broken' (has execution attempt)");

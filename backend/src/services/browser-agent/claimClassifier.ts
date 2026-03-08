@@ -229,6 +229,10 @@ const EXTERNAL_PLATFORM_HINT_WORDS = [
   'ios\\s*app',
   'android\\s*app',
   'desktop\\s*app',
+  'chrome\\s*extension',
+  'browser\\s*extension',
+  'firefox\\s*(?:add[\\s-]*on|extension)',
+  'extension\\s*sidebar',
 ];
 
 const EXTERNAL_PLATFORM_HINTS = new RegExp(`\\b(${EXTERNAL_PLATFORM_HINT_WORDS.join('|')})\\b`, 'i');
@@ -247,6 +251,7 @@ const PLATFORM_NAMES: { pattern: RegExp; name: string }[] = [
   { pattern: /\btelegram\s*mini\s*app\b/i, name: 'a Telegram Mini App' },
   { pattern: /\bmobile\s*app\b|\bios\s*app\b|\bandroid\s*app\b/i, name: 'a mobile app' },
   { pattern: /\bdesktop\s*app\b/i, name: 'a desktop app' },
+  { pattern: /\bchrome\s*extension\b|\bbrowser\s*extension\b|\bfirefox\s*(?:add[\s-]*on|extension)\b|\bextension\s*sidebar\b/i, name: 'a browser extension' },
   { pattern: /\bgame\s*server\b|\bin[\\s-]*game\b/i, name: 'a game server' },
 ];
 
@@ -260,6 +265,7 @@ const PLATFORM_VALUE_NAMES: Partial<Record<ClaimPlatform, string>> = {
   [ClaimPlatform.TelegramMiniApp]: 'a Telegram Mini App',
   [ClaimPlatform.MobileApp]: 'a mobile app',
   [ClaimPlatform.DesktopApp]: 'a desktop app',
+  [ClaimPlatform.BrowserExtension]: 'a browser extension',
 };
 
 export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {

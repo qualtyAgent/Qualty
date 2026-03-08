@@ -194,6 +194,22 @@ const VerdictItem: React.FC<{
   );
 };
 
+/** Shows when any claim targets an external platform (game server, Discord bot, browser extension, etc.). */
+const ExternalPlatformHint: React.FC = () => (
+  <div
+    className={cn(
+      "flex items-start gap-2.5 rounded-md border border-blue-500/20 bg-blue-500/5 px-3 py-2.5",
+      "text-[11px] leading-relaxed text-blue-200/80",
+    )}
+  >
+    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-400/70" />
+    <p>
+      Qualty can only verify features accessible in a web browser. External platforms (game servers, bots, mobile apps,
+      browser extensions) are marked untestable — support for these is planned for a future version.
+    </p>
+  </div>
+);
+
 /** Shows when any claim was marked untestable due to wallet budget limits. */
 const BudgetLimitHint: React.FC = () => (
   <div
@@ -220,6 +236,7 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
   // Show the budget hint if any claim was marked untestable because the wallet couldn't afford
   // the required on-chain operation (e.g., 0.4 SOL mint fee with only 0.1 SOL available).
   const hasBudgetLimitedClaim = verification.verdicts.some((v) => v.reasonCode === "WALLET_BUDGET_EXCEEDED");
+  const hasExternalPlatformClaim = verification.verdicts.some((v) => v.reasonCode === "EXTERNAL_PLATFORM");
 
   return (
     <section
@@ -291,6 +308,7 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
       <div className="mb-3 border-t border-white/10" />
 
       <div className="space-y-4">
+        {hasExternalPlatformClaim ? <ExternalPlatformHint /> : null}
         {hasBudgetLimitedClaim ? <BudgetLimitHint /> : null}
 
         {verification.verdicts.map((claim, index) => (

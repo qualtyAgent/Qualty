@@ -25,7 +25,7 @@ export const MAX_BONUS = 10;
 export const JUDGE_RETRY_STEPS = 5;
 
 // If the Investigator produces no progress for this many consecutive steps, stop early.
-export const NO_PROGRESS_LIMIT = 3;
+export const NO_PROGRESS_LIMIT = 5;
 
 // Maximum Opus steps during INPUT UNLOCK MODE.
 // When an input gate is detected, Opus gets this many steps to fill the input

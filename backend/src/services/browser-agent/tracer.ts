@@ -146,10 +146,20 @@ export class VerifyTracer {
   // spanClaim — Wraps one claim's full pipeline (investigation + judge)
   // ============================================
   // claimIndex is 0-based, claimText is the claim string (truncated for display).
-  spanClaim(claimIndex: number, claimText: string): LangfuseSpanClient {
+  // extra: optional metadata like lanes and adapter ID for Langfuse visibility.
+  spanClaim(
+    claimIndex: number,
+    claimText: string,
+    extra?: { lanes?: string[]; adapter?: string | null },
+  ): LangfuseSpanClient {
     return this.trace.span({
       name: `claim-${claimIndex + 1}: ${claimText.slice(0, 60)}`,
-      metadata: { claimIndex, claimText },
+      metadata: {
+        claimIndex,
+        claimText,
+        ...(extra?.lanes ? { lanes: extra.lanes } : {}),
+        ...(extra?.adapter ? { adapter: extra.adapter } : {}),
+      },
     });
   }
 
