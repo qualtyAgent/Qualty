@@ -84,10 +84,15 @@ const CheckCard: React.FC<{ result: SprintCheckResult }> = ({ result }) => {
 
       {/* Link to the page where it was found */}
       {result.foundOnUrl && (
-        <div className="mt-1.5 flex items-center gap-1 text-[10px] text-white/40">
-          <ExternalLink className="h-3 w-3" />
+        <a
+          href={result.foundOnUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1.5 flex items-center gap-1 text-[10px] text-white/40 transition-colors hover:text-white/65"
+        >
+          <ExternalLink className="h-3 w-3 shrink-0" />
           <span className="truncate">{result.foundOnUrl}</span>
-        </div>
+        </a>
       )}
     </article>
   );

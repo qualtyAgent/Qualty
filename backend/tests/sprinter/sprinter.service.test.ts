@@ -1,9 +1,13 @@
 import { SprinterService } from '../../src/sprinter/sprinter.service';
+import { SprintEntity } from '../../src/sprinter/sprint.entity';
 import {
   createMockCrawlService,
+  createMockSprintRepository,
   createMockTokenMetadataService,
   createMockTokenService,
+  createMockValkeyService,
   mockToken,
+  mockTokenEntity,
 } from '../mocks/factories';
 import { ScanResult } from '../../src/sprinter/crawl.service';
 import { Token } from '../../src/types/token';
@@ -31,6 +35,8 @@ describe('SprinterService', () => {
   let tokenService: ReturnType<typeof createMockTokenService>;
   let tokenMetadataService: ReturnType<typeof createMockTokenMetadataService>;
   let crawlService: ReturnType<typeof createMockCrawlService>;
+  let sprintRepository: ReturnType<typeof createMockSprintRepository>;
+  let valkey: ReturnType<typeof createMockValkeyService>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -38,8 +44,16 @@ describe('SprinterService', () => {
     tokenService = createMockTokenService();
     tokenMetadataService = createMockTokenMetadataService();
     crawlService = createMockCrawlService();
+    sprintRepository = createMockSprintRepository();
+    valkey = createMockValkeyService();
 
-    service = new SprinterService(tokenService as any, tokenMetadataService as any, crawlService as any);
+    service = new SprinterService(
+      tokenService as any,
+      tokenMetadataService as any,
+      crawlService as any,
+      sprintRepository as any,
+      valkey as any,
+    );
   });
 
   // ── Shared test data ───────────────────────────────────────────────
@@ -66,6 +80,17 @@ describe('SprinterService', () => {
     ],
   };
 
+  /**
+   * Sets up mocks for a full crawl flow: token cached, crawl succeeds,
+   * sprint repository saves and returns the entity.
+   */
+  const setupHappyPath = () => {
+    tokenService.findCached.mockResolvedValue(defaultToken);
+    crawlService.scan.mockResolvedValue(defaultScanResult);
+    // The save mock returns a SprintEntity with an id (used for log correlation)
+    sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
+  };
+
   // ============================
   // Token resolution
   // ============================
@@ -75,7 +100,7 @@ describe('SprinterService', () => {
       tokenService.findCached.mockResolvedValue(null);
       tokenMetadataService.fetchToken.mockResolvedValue(null);
 
-      const result = await service.run('unknownAddress');
+      const result = await service.run('unknownAddress', false);
 
       expect(result.error).toContain('Token not found');
       expect(result.checks).toEqual([]);
@@ -84,10 +109,9 @@ describe('SprinterService', () => {
     });
 
     test('uses cached token when available', async () => {
-      tokenService.findCached.mockResolvedValue(defaultToken);
-      crawlService.scan.mockResolvedValue(defaultScanResult);
+      setupHappyPath();
 
-      await service.run('So1anaAddr3ss');
+      await service.run('So1anaAddr3ss', false);
 
       // Should NOT have called fetchToken since the cache hit
       expect(tokenMetadataService.fetchToken).not.toHaveBeenCalled();
@@ -98,8 +122,9 @@ describe('SprinterService', () => {
       tokenService.findCached.mockResolvedValue(null);
       tokenMetadataService.fetchToken.mockResolvedValue(defaultToken);
       crawlService.scan.mockResolvedValue(defaultScanResult);
+      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
 
-      await service.run('So1anaAddr3ss');
+      await service.run('So1anaAddr3ss', false);
 
       expect(tokenMetadataService.fetchToken).toHaveBeenCalledWith('So1anaAddr3ss');
       expect(tokenService.save).toHaveBeenCalledWith(defaultToken);
@@ -115,7 +140,7 @@ describe('SprinterService', () => {
       const noWebsiteToken = mockToken({ website: undefined });
       tokenService.findCached.mockResolvedValue(noWebsiteToken);
 
-      const result = await service.run('So1anaAddr3ss');
+      const result = await service.run('So1anaAddr3ss', false);
 
       expect(result.error).toContain('no website');
       expect(result.tokenResult).toEqual(noWebsiteToken);
@@ -126,17 +151,121 @@ describe('SprinterService', () => {
   });
 
   // ============================
+  // Cache behavior
+  // ============================
+
+  describe('cache behavior', () => {
+    test('returns cached result when available and force is false', async () => {
+      tokenService.findCached.mockResolvedValue(defaultToken);
+      const cachedEntity = Object.assign(new SprintEntity(), {
+        id: 'cached-uuid',
+        checks: defaultScanResult.checks,
+        pagesVisited: ['https://testtoken.com'],
+        siteUnreachable: false,
+        durationMs: 5000,
+        error: null,
+        domainCheckResult: { passed: true, domainType: 'custom' },
+        token: mockTokenEntity(),
+      });
+      sprintRepository.findLatestByAddress.mockResolvedValue(cachedEntity);
+
+      const result = await service.run('So1anaAddr3ss', false);
+
+      // Should return cached data without crawling
+      expect(crawlService.scan).not.toHaveBeenCalled();
+      expect(result.checks).toEqual(defaultScanResult.checks);
+      expect(result.durationMs).toBe(5000);
+      // Should have sent a user-friendly cache-hit SSE log
+      const logs = mockSendLog.mock.calls.map((c: string[]) => c[0]);
+      expect(logs).toContain('Previous scan results found');
+    });
+
+    test('bypasses cache when force is true', async () => {
+      setupHappyPath();
+
+      await service.run('So1anaAddr3ss', true);
+
+      // Should NOT have checked the sprint cache
+      expect(sprintRepository.findLatestByAddress).not.toHaveBeenCalled();
+      // Should have crawled
+      expect(crawlService.scan).toHaveBeenCalled();
+    });
+
+    test('crawls when no cached result exists', async () => {
+      tokenService.findCached.mockResolvedValue(defaultToken);
+      sprintRepository.findLatestByAddress.mockResolvedValue(null);
+      crawlService.scan.mockResolvedValue(defaultScanResult);
+      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
+
+      await service.run('So1anaAddr3ss', false);
+
+      expect(crawlService.scan).toHaveBeenCalled();
+    });
+
+    test('persists crawl result to the database', async () => {
+      setupHappyPath();
+
+      await service.run('So1anaAddr3ss', true);
+
+      expect(sprintRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          address: 'So1anaAddr3ss',
+          checks: defaultScanResult.checks,
+          pagesVisited: defaultScanResult.visitedUrls,
+          siteUnreachable: false,
+        }),
+      );
+    });
+  });
+
+  // ============================
+  // In-flight tracking (Valkey)
+  // ============================
+
+  describe('in-flight tracking', () => {
+    test('returns early when another scan is already running', async () => {
+      tokenService.findCached.mockResolvedValue(defaultToken);
+      sprintRepository.findLatestByAddress.mockResolvedValue(null);
+      // Simulate another crawl in progress
+      valkey.exists.mockResolvedValue(true);
+
+      const result = await service.run('So1anaAddr3ss', false);
+
+      expect(result.error).toContain('already in progress');
+      expect(crawlService.scan).not.toHaveBeenCalled();
+    });
+
+    test('sets Valkey key before crawling and deletes after', async () => {
+      setupHappyPath();
+
+      await service.run('So1anaAddr3ss', true);
+
+      // Should have set the running key with a TTL
+      expect(valkey.set).toHaveBeenCalledWith('sprint:running:So1anaAddr3ss', true, 120);
+      // Should have deleted the key after crawl completes
+      expect(valkey.del).toHaveBeenCalledWith('sprint:running:So1anaAddr3ss');
+    });
+
+    test('deletes Valkey key even when crawl throws', async () => {
+      tokenService.findCached.mockResolvedValue(defaultToken);
+      sprintRepository.findLatestByAddress.mockResolvedValue(null);
+      crawlService.scan.mockRejectedValue(new Error('Browser crashed'));
+
+      // The service should propagate the error but still clean up Valkey
+      await expect(service.run('So1anaAddr3ss', false)).rejects.toThrow('Browser crashed');
+      expect(valkey.del).toHaveBeenCalledWith('sprint:running:So1anaAddr3ss');
+    });
+  });
+
+  // ============================
   // Happy path
   // ============================
 
   describe('happy path', () => {
-    beforeEach(() => {
-      tokenService.findCached.mockResolvedValue(defaultToken);
-      crawlService.scan.mockResolvedValue(defaultScanResult);
-    });
+    beforeEach(setupHappyPath);
 
     test('returns full SprintResult with token, checks, and pages', async () => {
-      const result = await service.run('So1anaAddr3ss');
+      const result = await service.run('So1anaAddr3ss', true);
 
       expect(result.tokenResult).toEqual(defaultToken);
       expect(result.checks).toEqual(defaultScanResult.checks);
@@ -147,7 +276,7 @@ describe('SprinterService', () => {
     });
 
     test('runs domain check on token website', async () => {
-      await service.run('So1anaAddr3ss');
+      await service.run('So1anaAddr3ss', true);
 
       expect(mockRunDomainCheck).toHaveBeenCalledWith('https://testtoken.com');
     });
@@ -155,7 +284,7 @@ describe('SprinterService', () => {
     test('includes domain check result', async () => {
       mockRunDomainCheck.mockReturnValue({ passed: false, reason: 'Social link (x.com)', domainType: 'social' });
 
-      const result = await service.run('So1anaAddr3ss');
+      const result = await service.run('So1anaAddr3ss', true);
 
       expect(result.domainCheckResult).toEqual({
         passed: false,
@@ -165,7 +294,7 @@ describe('SprinterService', () => {
     });
 
     test('sends SSE progress logs', async () => {
-      await service.run('So1anaAddr3ss');
+      await service.run('So1anaAddr3ss', true);
 
       const logMessages = mockSendLog.mock.calls.map((call: string[]) => call[0]);
       // Should log token lookup, website info, and completion
@@ -191,8 +320,9 @@ describe('SprinterService', () => {
           { type: 'social_twitter', status: 'not_found', summary: 'Site unreachable' },
         ],
       });
+      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
 
-      const result = await service.run('So1anaAddr3ss');
+      const result = await service.run('So1anaAddr3ss', true);
 
       expect(result.siteUnreachable).toBe(true);
       expect(result.pagesVisited).toEqual([]);
@@ -201,8 +331,9 @@ describe('SprinterService', () => {
     test('sends SSE log when site is unreachable', async () => {
       tokenService.findCached.mockResolvedValue(defaultToken);
       crawlService.scan.mockResolvedValue({ pages: [], visitedUrls: [], checks: [] });
+      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
 
-      await service.run('So1anaAddr3ss');
+      await service.run('So1anaAddr3ss', true);
 
       const logMessages = mockSendLog.mock.calls.map((call: string[]) => call[0]);
       expect(logMessages).toContain('Site unreachable — skipping checks');
@@ -218,7 +349,7 @@ describe('SprinterService', () => {
       tokenService.findCached.mockResolvedValue(null);
       tokenMetadataService.fetchToken.mockResolvedValue(null);
 
-      const result = await service.run('So1anaAddr3ss');
+      const result = await service.run('So1anaAddr3ss', false);
 
       // Should be a positive number (performance.now() difference)
       expect(typeof result.durationMs).toBe('number');

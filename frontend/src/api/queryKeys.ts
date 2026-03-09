@@ -26,4 +26,7 @@ export const queryKeys = {
 
   /** Full queue status for the dashboard queue section. */
   queueStatus: () => ["queue-status"] as const,
+
+  /** Cached sprint result for a token address. */
+  sprintResult: (address: string) => ["sprint-result", address] as const,
 };

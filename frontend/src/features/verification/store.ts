@@ -3,31 +3,28 @@ import { create } from "zustand";
 import type {
   DomainCheckResult,
   QueueJobSummary,
-  SprintResult,
   Token,
   TwitterAnalysis,
   VerificationResult,
   VerificationStatusResponse,
 } from "../../api/types";
-import type { ScanMode, VerificationPhase } from "./types";
+import type { VerificationPhase } from "./types";
 
 // ====================================================================
 // Verification store — Zustand-powered global state for the
 // verification lifecycle. Components subscribe to individual slices
 // via selectors, so only the fields they care about trigger re-renders.
 //
-// The store is populated by `useVerificationLifecycle` which calls
-// `sync()` inside a `useLayoutEffect` to batch-update all values
-// before the browser paints.
+// The store is populated by the lifecycle hook on each page
+// (`useVerificationLifecycle` for full scan, or QuickScanPage's
+// layout effect for sprinter) which calls `sync()` inside a
+// `useLayoutEffect` to batch-update all values before paint.
+// Sprint-specific data (SprintResult) stays local to QuickScanPage —
+// it never enters the store.
 // ====================================================================
 
 /** All state fields + the `sync` action used by the lifecycle hook. */
 export interface VerificationState {
-  // --- Scan mode ---
-
-  /** Whether the user selected Full Scan or Qualty Sprinter. */
-  mode: ScanMode;
-
   // --- Merged data (SSE result takes priority over status endpoint) ---
 
   /** Token metadata from DexScreener / pump.fun. */
@@ -38,11 +35,6 @@ export interface VerificationState {
   twitterResult: TwitterAnalysis | null;
   /** Browser agent verification result (verdicts + metadata). */
   verificationResult: VerificationResult | null;
-
-  // --- Sprinter-specific data ---
-
-  /** Full result from a Sprinter scan (null when not in sprinter mode or not yet completed). */
-  sprintResult: SprintResult | null;
 
   // --- Raw lifecycle hook outputs ---
 
@@ -75,16 +67,11 @@ export interface VerificationState {
   isJobFailed: boolean;
   /** True when another client is extracting and this client didn't start it. */
   showRemoteProcessingNotice: boolean;
-  /** Phase to show in the verification form (simplified to idle/queued/completed). */
-  formPhase: VerificationPhase;
 
   // --- Actions ---
 
-  /** Navigate to a different token or force-reverify the current one. Set by the lifecycle hook. */
-  handleVerify: (nextAddress: string, nextForce: boolean) => void;
-
   /**
-   * Batch-update all store fields at once. Called by `useVerificationLifecycle`
+   * Batch-update all store fields at once. Called by the lifecycle hook
    * inside a `useLayoutEffect` so children see fresh data before paint.
    */
   sync: (state: Partial<Omit<VerificationState, "sync" | "reset">>) => void;
@@ -95,14 +82,10 @@ export interface VerificationState {
 
 /** Safe defaults — used at store creation and on `reset()`. */
 const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
-  mode: "full",
-
   tokenResult: undefined,
   domainCheckResult: null,
   twitterResult: null,
   verificationResult: null,
-
-  sprintResult: null,
 
   statusLoading: false,
   statusData: undefined,
@@ -118,10 +101,6 @@ const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
   isCompleted: false,
   isJobFailed: false,
   showRemoteProcessingNotice: false,
-  formPhase: "idle",
-
-  // No-op until the lifecycle hook writes a real function via sync()
-  handleVerify: () => {},
 };
 
 /**
@@ -142,5 +121,5 @@ export const useVerificationStore = create<VerificationState>((set) => ({
 
   sync: (partial) => set(partial),
 
-  reset: () => set((state) => ({ ...INITIAL_STATE, mode: state.mode })),
+  reset: () => set(INITIAL_STATE),
 }));

@@ -4,10 +4,16 @@
  * Orchestrates the Sprinter flow: fetch token metadata (cached or fresh),
  * scan the website for CA presence and Twitter/X link consistency, and
  * return a SprintResult with traffic-light verdicts.
+ *
+ * Results are cached in PostgreSQL via {@link SprintRepository}. Repeat
+ * scans return the cached result instantly unless `force` is true.
+ * Concurrent crawls for the same token are prevented via a Valkey key
+ * (`sprint:running:{address}`) that acts as a lightweight lock.
  */
 
 import { Injectable, Logger } from '@nestjs/common';
 
+import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { SprintResult } from '../types/sprinter';
@@ -15,6 +21,13 @@ import { Token } from '../types/token';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
 import { CrawlService } from './crawl.service';
+import { SprintRepository } from './sprint.repository';
+
+/** Valkey key prefix for tracking in-flight sprinter crawls. */
+const SPRINT_RUNNING_PREFIX = 'sprint:running:';
+
+/** TTL for the sprint tracking key (2 minutes safety net). */
+const SPRINT_RUNNING_TTL_SECONDS = 120;
 
 @Injectable()
 export class SprinterService {
@@ -24,16 +37,26 @@ export class SprinterService {
     private readonly tokenService: TokenService,
     private readonly tokenMetadataService: TokenMetadataService,
     private readonly crawlService: CrawlService,
+    private readonly sprintRepository: SprintRepository,
+    private readonly valkey: ValkeyService,
   ) {}
 
   /**
    * Full sprinter flow: fetch token metadata, scan the website,
    * and return traffic-light verdicts for CA and Twitter checks.
    *
+   * Checks the database for a cached result first. If one exists and
+   * `force` is false, returns it immediately. Otherwise crawls the
+   * website and persists the result for future use.
+   *
+   * Uses a Valkey key to prevent duplicate crawls when multiple users
+   * scan the same token simultaneously.
+   *
    * @param address - Solana token contract address.
+   * @param force - When true, bypasses the cache and re-crawls.
    * @returns SprintResult with traffic-light verdicts.
    */
-  async run(address: string): Promise<SprintResult> {
+  async run(address: string, force: boolean): Promise<SprintResult> {
     const start = performance.now();
     const sse = SseContext.getInstance();
 
@@ -64,7 +87,56 @@ export class SprinterService {
       };
     }
 
-    const domainCheckResult = runDomainCheck(token.website);
+    // --- Cache check ---
+    if (!force) {
+      const cached = await this.sprintRepository.findLatestByAddress(address);
+      if (cached) {
+        sse.sendLog('Previous scan results found');
+        this.logger.log(`Cache hit for ${address}`);
+        return cached.toSprintResult();
+      }
+    }
+
+    // --- In-flight check (Valkey) ---
+    const runningKey = `${SPRINT_RUNNING_PREFIX}${address}`;
+    const isRunning = await this.valkey.exists(runningKey);
+    if (isRunning) {
+      sse.sendLog('Scan already in progress');
+      this.logger.log(`Scan already in progress for ${address}`);
+      return {
+        tokenResult: token,
+        domainCheckResult: runDomainCheck(token.website),
+        checks: [],
+        pagesVisited: [],
+        durationMs: performance.now() - start,
+        siteUnreachable: false,
+        error: 'Another scan is already in progress for this token',
+      };
+    }
+
+    // --- Mark as running + crawl ---
+    await this.valkey.set(runningKey, true, SPRINT_RUNNING_TTL_SECONDS);
+
+    try {
+      return await this.crawlAndPersist(token, start);
+    } finally {
+      // Always clean up the tracking key when the crawl finishes (or errors)
+      await this.valkey.del(runningKey);
+    }
+  }
+
+  // ====================================================================
+  // Private methods
+  // ====================================================================
+
+  /**
+   * Runs the actual crawl and persists the result to the database.
+   * Separated from `run()` so the Valkey lock cleanup in `finally`
+   * doesn't wrap the cache-hit / early-return paths.
+   */
+  private async crawlAndPersist(token: Token, start: number): Promise<SprintResult> {
+    const sse = SseContext.getInstance();
+    const domainCheckResult = runDomainCheck(token.website!);
     sse.sendLog(`Website: ${token.website} (${domainCheckResult.domainType})`);
 
     // --- Stage 2: Scan website + run checks ---
@@ -75,6 +147,22 @@ export class SprinterService {
 
     const durationMs = performance.now() - start;
     sse.sendLog(`Sprint complete in ${(durationMs / 1000).toFixed(1)}s — ${pages.length} page(s) scanned`);
+
+    // --- Persist result ---
+    const entity = await this.sprintRepository.save({
+      address: token.address,
+      checks,
+      pagesVisited: visitedUrls,
+      siteUnreachable,
+      durationMs,
+      domainCheckResult,
+      error: undefined,
+    });
+
+    const duration = (durationMs / 1000).toFixed(1);
+    this.logger.log(
+      `[sprint:${entity.id}] Crawl complete for ${token.address}` + ` — ${pages.length} pages in ${duration}s`,
+    );
 
     return {
       tokenResult: token,

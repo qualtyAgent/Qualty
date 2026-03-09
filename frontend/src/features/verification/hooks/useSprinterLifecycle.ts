@@ -7,8 +7,8 @@ import type { VerificationPhase } from "../types";
 
 /** Hook return type — ordered by lifecycle: action → status → output. */
 interface UseSprinterLifecycleReturn {
-  /** Triggers the sprinter scan via SSE. */
-  runSprint: (address: string) => void;
+  /** Triggers the sprinter scan via SSE. Pass `force: true` to bypass the cache. */
+  runSprint: (address: string, force?: boolean) => void;
   /** Clears local lifecycle state (used on route/input changes). */
   reset: () => void;
 
@@ -50,8 +50,8 @@ export const useSprinterLifecycle = (): UseSprinterLifecycleReturn => {
 
   // TanStack Query mutation wrapping the SSE sprint call
   const mutation = useMutation({
-    mutationFn: ({ address }: { address: string; runId: number }) =>
-      sprintToken(address, (message) => {
+    mutationFn: ({ address, force }: { address: string; force: boolean; runId: number }) =>
+      sprintToken(address, force, (message) => {
         appendLog(message);
       }),
     onSuccess: (data, variables) => {
@@ -77,7 +77,7 @@ export const useSprinterLifecycle = (): UseSprinterLifecycleReturn => {
   }, []);
 
   /** Kick off the sprinter scan for the given address. */
-  const runSprint = (address: string): void => {
+  const runSprint = (address: string, force = false): void => {
     const trimmed = address.trim();
     if (!trimmed) return;
 
@@ -90,7 +90,7 @@ export const useSprinterLifecycle = (): UseSprinterLifecycleReturn => {
     setResult(null);
     setLogs([]);
 
-    mutation.mutate({ address: trimmed, runId });
+    mutation.mutate({ address: trimmed, force, runId });
   };
 
   return {

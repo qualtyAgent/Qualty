@@ -35,6 +35,12 @@ export interface SprintCheckResult {
   foundOnUrl?: string;
 }
 
+/**
+ * Response from `GET /api/v1/sprint/:address`.
+ * Tells the frontend whether a scan is completed, in progress, or not found (404).
+ */
+export type SprintStatusResponse = { status: 'completed'; result: SprintResult } | { status: 'in_progress' };
+
 /** Full result payload from a Sprinter scan. */
 export interface SprintResult {
   /** Token metadata fetched from DexScreener / pump.fun (absent when token not found). */

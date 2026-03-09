@@ -16,6 +16,8 @@ import { VerificationService } from '../../src/verification/verification.service
 import { LlmService } from '../../src/llm';
 import { TwitterAgentService, SocialDataService } from '../../src/twitter-agent';
 import { CrawlService } from '../../src/sprinter/crawl.service';
+import { SprintRepository } from '../../src/sprinter/sprint.repository';
+import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import { ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
@@ -304,3 +306,22 @@ export const createMockCrawlService = () =>
   ({
     scan: jest.fn(),
   }) as unknown as jest.Mocked<CrawlService>;
+
+/** Stub for SprintRepository — cached sprint result lookups and saves. */
+export const createMockSprintRepository = () =>
+  ({
+    findLatestByAddress: jest.fn(),
+    save: jest.fn(),
+  }) as unknown as jest.Mocked<SprintRepository>;
+
+/**
+ * Stub for ValkeyService — in-memory key-value operations.
+ * `exists` defaults to false (no key present).
+ */
+export const createMockValkeyService = () =>
+  ({
+    get: jest.fn().mockResolvedValue(null),
+    set: jest.fn().mockResolvedValue(undefined),
+    del: jest.fn().mockResolvedValue(undefined),
+    exists: jest.fn().mockResolvedValue(false),
+  }) as unknown as jest.Mocked<ValkeyService>;
