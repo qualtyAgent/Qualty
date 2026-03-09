@@ -368,7 +368,7 @@ export async function executeConnectWallet(
         vlog.log(`  [connect_wallet] JS connect failed: ${jsResult.error}`);
         return {
           text: `Wallet connect failed: ${jsResult.error}`,
-            };
+        };
       }
       connectResult = jsResult;
       connectedVia = walletOptionClicked ? 'adapter-then-js' : 'js-connect';

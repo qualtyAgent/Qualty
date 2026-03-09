@@ -154,7 +154,7 @@ export const closePage = async (context: BrowserContext): Promise<void> => {
 
 /**
  * Shut down the shared Chromium process entirely. Called on SIGTERM/SIGINT
- * by {@link BrowserLifecycleService} to free system resources.
+ * by {@link AppLifecycleService} to free system resources.
  */
 export const closeBrowser = async (): Promise<void> => {
   if (browser) {

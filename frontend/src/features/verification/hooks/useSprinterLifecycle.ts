@@ -50,7 +50,7 @@ export const useSprinterLifecycle = (): UseSprinterLifecycleReturn => {
 
   // TanStack Query mutation wrapping the SSE sprint call
   const mutation = useMutation({
-    mutationFn: ({ address, runId: _runId }: { address: string; runId: number }) =>
+    mutationFn: ({ address }: { address: string; runId: number }) =>
       sprintToken(address, (message) => {
         appendLog(message);
       }),

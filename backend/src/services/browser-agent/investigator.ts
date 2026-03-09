@@ -807,7 +807,6 @@ export async function runInvestigatorLoop(
     realtimeConnectionProbes: number;
   };
 }> {
-
   // ---- Langfuse investigation span ----
   // Creates a span for this investigator run under the claim span.
   // Each step gets a child span with LLM generation and tool spans.
@@ -1341,7 +1340,8 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     let waitUsedThisStep = false; // Set when the agent calls the wait tool (exempt from no-progress)
     let nonVisualOnlyThisStep = true; // True if ALL tools this step are non-visual + succeeded
     let walletToolUsedThisStep = false; // Set when swap_tokens/get_wallet_balance/connect_wallet used
-    let typeTextUsedThisStep = false; // Set when type_text is used (exempt from no-progress — input values don't change snapshot hash)
+    // Set when type_text is used (exempt from no-progress — input values don't change snapshot hash)
+    let typeTextUsedThisStep = false;
 
     for (const toolUse of toolUses) {
       vlog.human(`Planned tool: ${toolUse.name}`);
@@ -1750,7 +1750,8 @@ Feature UI exists but requires authentication.`,
         authWasCleared = true; // Prevent re-detection from stale evidence payloads
         noProgressCount = 0; // Reset — agent is making real progress past auth
         vlog.log(
-          `[AUTH_GATE] cleared — ${walletBypassedAuth ? 'wallet connect changed page content' : 'strong execution evidence found post-auth'}`,
+          '[AUTH_GATE] cleared — ' +
+            (walletBypassedAuth ? 'wallet connect changed page content' : 'strong execution evidence found post-auth'),
         );
       }
     }

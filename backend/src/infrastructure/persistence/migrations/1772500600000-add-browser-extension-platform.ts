@@ -15,9 +15,7 @@ export class AddBrowserExtensionPlatform1772500600000 implements MigrationInterf
   name = 'AddBrowserExtensionPlatform1772500600000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `ALTER TYPE "public"."claims_platform_enum" ADD VALUE IF NOT EXISTS 'browser_extension'`,
-    );
+    await queryRunner.query(`ALTER TYPE "public"."claims_platform_enum" ADD VALUE IF NOT EXISTS 'browser_extension'`);
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

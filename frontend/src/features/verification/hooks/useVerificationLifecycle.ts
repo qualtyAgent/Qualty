@@ -108,7 +108,7 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
     resetExtractionState();
     resetSprinter();
     reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- forceFromUrl excluded: URL cleanup must not reset pipeline
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- no forceFromUrl: URL cleanup must not reset pipeline
   }, [address, resetExtractionState, resetSprinter, reset]);
 
   // Auto-start scan when there's nothing cached (`not_found`) or when force
@@ -164,9 +164,7 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
   const isSprinterMode = mode === "sprinter";
 
   // Merge data from status endpoint and SSE result (SSE takes priority when present)
-  const tokenResult = isSprinterMode
-    ? sprintResult?.tokenResult
-    : (sseResult?.tokenResult ?? statusData?.tokenResult);
+  const tokenResult = isSprinterMode ? sprintResult?.tokenResult : (sseResult?.tokenResult ?? statusData?.tokenResult);
   const domainCheckResult = isSprinterMode
     ? (sprintResult?.domainCheckResult ?? null)
     : (sseResult?.domainCheckResult ?? statusData?.domainCheckResult ?? null);

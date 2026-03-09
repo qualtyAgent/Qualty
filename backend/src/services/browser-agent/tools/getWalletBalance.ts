@@ -42,10 +42,7 @@ const LAMPORTS_PER_SOL = 1_000_000_000;
 //   3. If scannedTokenAddress is set, query SPL token balances
 //   4. Filter to ONLY the scanned token (dust protection)
 //   5. Format and return human-readable balance text
-export async function executeGetWalletBalance(
-  walletContext: WalletToolContext,
-  vlog: VLog,
-): Promise<{ text: string }> {
+export async function executeGetWalletBalance(walletContext: WalletToolContext, vlog: VLog): Promise<{ text: string }> {
   // --- 1. No wallet guard ---
   // If the wallet session is null, the scan is running without wallet capabilities.
   // This happens when the funder wallet is not configured or funding failed.

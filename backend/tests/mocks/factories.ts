@@ -15,6 +15,7 @@ import { TokenService } from '../../src/token/token.service';
 import { VerificationService } from '../../src/verification/verification.service';
 import { LlmService } from '../../src/llm';
 import { TwitterAgentService, SocialDataService } from '../../src/twitter-agent';
+import { CrawlService } from '../../src/sprinter/crawl.service';
 import { ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
@@ -207,7 +208,6 @@ export const createMockTokenMetadataService = () =>
 /** Stub for ClaimService — findByToken and findBestVerdicts default to empty arrays. */
 export const createMockClaimService = () =>
   ({
-    extractClaims: jest.fn(),
     saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
     saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
     findByToken: jest.fn().mockResolvedValue([]),
@@ -298,3 +298,9 @@ export const createMockLlmService = () =>
   ({
     callStructured: jest.fn(),
   }) as unknown as jest.Mocked<LlmService>;
+
+/** Stub for CrawlService — website scanning. */
+export const createMockCrawlService = () =>
+  ({
+    scan: jest.fn(),
+  }) as unknown as jest.Mocked<CrawlService>;

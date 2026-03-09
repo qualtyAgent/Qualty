@@ -2,26 +2,19 @@
  * @module sprinter/sprinter.service
  *
  * Orchestrates the Sprinter flow: fetch token metadata (cached or fresh),
- * crawl the website for CA presence and Twitter/X link consistency, and
+ * scan the website for CA presence and Twitter/X link consistency, and
  * return a SprintResult with traffic-light verdicts.
- *
- * Uses incremental checking — runs checks after each newly extracted page
- * and signals the crawler to stop early once everything is resolved.
  */
 
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
-import { closePage, getContext } from '../services/browser/browser.runtime';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
-import { SprintCheckResult, SprintResult } from '../types/sprinter';
+import { SprintResult } from '../types/sprinter';
 import { Token } from '../types/token';
-import { DomainCheckResult } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
-import { PageData, runCaCheck } from './checks/ca-check';
-import { runTwitterCheck } from './checks/social-check';
-import { crawlSite, SPRINT_TIMEOUT_MS } from './utils/crawl';
+import { CrawlService } from './crawl.service';
 
 @Injectable()
 export class SprinterService {
@@ -30,26 +23,34 @@ export class SprinterService {
   constructor(
     private readonly tokenService: TokenService,
     private readonly tokenMetadataService: TokenMetadataService,
+    private readonly crawlService: CrawlService,
   ) {}
 
   /**
-   * Full sprinter flow: fetch token metadata, crawl the website,
-   * and check for CA presence + Twitter/X link consistency.
-   *
-   * Checks run incrementally as pages are crawled. When the CA is found
-   * (match or mismatch) and the Twitter check is resolved, the crawler
-   * stops early to save time.
+   * Full sprinter flow: fetch token metadata, scan the website,
+   * and return traffic-light verdicts for CA and Twitter checks.
    *
    * @param address - Solana token contract address.
    * @returns SprintResult with traffic-light verdicts.
    */
   async run(address: string): Promise<SprintResult> {
-    const start = Date.now();
-    const sendLog = (msg: string) => SseContext.getInstance().sendLog(msg);
+    const start = performance.now();
+    const sse = SseContext.getInstance();
 
     // --- Stage 1: Token metadata ---
-    sendLog('Fetching token metadata...');
+    sse.sendLog('Looking up token info...');
     const token = await this.resolveToken(address);
+
+    if (!token) {
+      return {
+        domainCheckResult: null,
+        checks: [],
+        pagesVisited: [],
+        durationMs: performance.now() - start,
+        siteUnreachable: false,
+        error: 'Token not found — only Solana tokens are supported',
+      };
+    }
 
     if (!token.website) {
       return {
@@ -57,96 +58,23 @@ export class SprinterService {
         domainCheckResult: null,
         checks: [],
         pagesVisited: [],
-        durationMs: Date.now() - start,
+        durationMs: performance.now() - start,
         siteUnreachable: false,
         error: 'Token has no website linked — nothing to scan',
       };
     }
 
-    const domainCheckResult: DomainCheckResult = runDomainCheck(token.website);
-    sendLog(`Website: ${token.website} (${domainCheckResult.domainType})`);
+    const domainCheckResult = runDomainCheck(token.website);
+    sse.sendLog(`Website: ${token.website} (${domainCheckResult.domainType})`);
 
-    // --- Stage 2: Crawl with incremental checking ---
-    // Shared page array — the onPage callback and shouldStop both read
-    // from this to run incremental checks during the crawl.
-    const pages: PageData[] = [];
-    let visitedUrls: string[] = [];
-    let siteUnreachable = false;
-    let context;
-    let earlyExit = false;
+    // --- Stage 2: Scan website + run checks ---
+    const { pages, visitedUrls, checks } = await this.crawlService.scan(token);
+    const siteUnreachable = pages.length === 0;
 
-    /**
-     * Called by the crawler each time a new page is extracted. Runs
-     * checks on the accumulated pages and flips earlyExit when the
-     * CA is found and twitter is resolved.
-     */
-    const onPage = (page: PageData): void => {
-      if (earlyExit) return;
-      pages.push(page);
+    if (siteUnreachable) sse.sendLog('Site unreachable — skipping checks');
 
-      const ca = runCaCheck(pages, address);
-      const caResolved = ca.flag === 'match' || ca.flag === 'mismatch';
-      if (!caResolved) return;
-
-      // CA found — check if twitter is also resolved
-      const tw = runTwitterCheck(pages, token.twitter);
-      const twResolved = tw.flag !== 'not_found' || !token.twitter;
-
-      if (twResolved) {
-        earlyExit = true;
-        sendLog('All checks resolved — stopping crawl early');
-      }
-    };
-
-    try {
-      context = await getContext();
-      const deadline = Date.now() + SPRINT_TIMEOUT_MS;
-
-      const crawlResult = await crawlSite(context, token.website, {
-        sendLog,
-        deadline,
-        shouldStop: () => earlyExit,
-        onPage,
-      });
-
-      visitedUrls = crawlResult.visitedUrls;
-
-      if (pages.length === 0) {
-        siteUnreachable = true;
-      }
-    } catch (err) {
-      this.logger.error(`Browser crawl failed: ${err instanceof Error ? err.message : String(err)}`);
-      siteUnreachable = true;
-    } finally {
-      if (context) {
-        await closePage(context);
-      }
-    }
-
-    // --- Stage 3: Final checks ---
-    const checks: SprintCheckResult[] = [];
-
-    if (siteUnreachable) {
-      sendLog('Site unreachable — skipping checks');
-      checks.push({
-        check: 'ca',
-        flag: 'not_found',
-        summary: 'Site unreachable — could not check for contract address',
-        expected: address,
-      });
-      checks.push({
-        check: 'social_twitter',
-        flag: 'not_found',
-        summary: 'Site unreachable — could not check Twitter/X links',
-      });
-    } else {
-      // Final check pass on the complete page set
-      checks.push(runCaCheck(pages, address));
-      checks.push(runTwitterCheck(pages, token.twitter));
-    }
-
-    const durationMs = Date.now() - start;
-    sendLog(`Sprint complete in ${(durationMs / 1000).toFixed(1)}s — ${pages.length} page(s) scanned`);
+    const durationMs = performance.now() - start;
+    sse.sendLog(`Sprint complete in ${(durationMs / 1000).toFixed(1)}s — ${pages.length} page(s) scanned`);
 
     return {
       tokenResult: token,
@@ -161,21 +89,20 @@ export class SprinterService {
   /**
    * Resolves token metadata: checks DB cache first, then fetches from
    * DexScreener / pump.fun and persists for future use.
-   *
-   * @throws HttpException if the token can't be found from any source.
+   * Returns null if the token can't be found from any source.
    */
-  private async resolveToken(address: string): Promise<Token> {
+  private async resolveToken(address: string): Promise<Token | null> {
+    const sse = SseContext.getInstance();
+
     const cached = await this.tokenService.findCached(address);
     if (cached) {
-      SseContext.getInstance().sendLog('Token found in cache');
+      sse.sendLog('Token info loaded');
       return cached;
     }
 
-    SseContext.getInstance().sendLog('Token not cached — fetching from DexScreener / pump.fun...');
+    sse.sendLog('Fetching token info...');
     const token = await this.tokenMetadataService.fetchToken(address);
-    if (!token) {
-      throw new HttpException('Token not found on DexScreener or pump.fun', HttpStatus.NOT_FOUND);
-    }
+    if (!token) return null;
 
     await this.tokenService.save(token);
     return token;

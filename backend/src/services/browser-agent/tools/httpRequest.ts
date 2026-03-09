@@ -6,9 +6,7 @@ import { HTTP_TIMEOUT } from '../config';
 
 // Execute the "http_request" tool — make an HTTP request.
 // Returns status code + response body (truncated to 8KB).
-export async function executeHttpRequest(
-  toolInput: Record<string, unknown>,
-): Promise<{ text: string }> {
+export async function executeHttpRequest(toolInput: Record<string, unknown>): Promise<{ text: string }> {
   const url = toolInput.url as string;
   const method = (toolInput.method as string) || 'GET';
   const body = toolInput.body as string | undefined;
@@ -21,7 +19,7 @@ export async function executeHttpRequest(
   try {
     const parsed = new URL(url);
     if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return { text: `Invalid URL scheme. Only http/https allowed.`};
+      return { text: `Invalid URL scheme. Only http/https allowed.` };
     }
     const controller = new AbortController();
     timeout = setTimeout(() => controller.abort(), HTTP_TIMEOUT);
@@ -43,7 +41,7 @@ Headers: content-type=${res.headers.get('content-type') || 'unknown'}
 Body (${responseBody.length} chars, truncated to 8KB):\n${truncated}`,
     };
   } catch (err: any) {
-    return { text: `HTTP ${method} failed for ${url}: ${err.message}`};
+    return { text: `HTTP ${method} failed for ${url}: ${err.message}` };
   } finally {
     // Always clear the abort timeout — even if fetch() threw, the timer must
     // be cleaned up to prevent event loop leaks across many endpoint probes.

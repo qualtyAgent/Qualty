@@ -233,8 +233,8 @@ describe('TwitterAgentService', () => {
       // Verify that user-facing SSE logs were sent at key stages
       const logMessages = mockSendLog.mock.calls.map((call: string[]) => call[0]);
       expect(logMessages).toContain('Checking social sources');
-      expect(logMessages).toContain('Sending tweets for analysis');
-      expect(logMessages).toContain('Analysis response received');
+      expect(logMessages).toContain('Extracting claims...');
+      expect(logMessages).toContain('Analysis complete');
       // Should contain the tweet count log
       expect(logMessages.some((msg: string) => msg.includes('Fetched') && msg.includes('tweets'))).toBe(true);
     });
@@ -280,7 +280,7 @@ describe('TwitterAgentService', () => {
 
       const logMessages = mockSendLog.mock.calls.map((call: string[]) => call[0]);
       expect(logMessages).toContain('Fetched 1 tweet');
-      expect(logMessages).toContain('Prepared 1 unique tweet for analysis');
+      expect(logMessages).toContain('Analyzing 1 tweet');
     });
 
     test('proceeds when tweets exist but bio is missing', async () => {

@@ -9,25 +9,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { LangfuseSpanClient } from 'langfuse';
 
 // Config constants
-import {
-  OPUS_MODEL,
-  OPUS_TIMEOUT,
-  SONNET_JUDGE_TEMPERATURE,
-  SONNET_MODEL,
-} from './config';
+import { SONNET_JUDGE_TEMPERATURE, SONNET_MODEL } from './config';
 // LLM scheduler — all API calls go through this for rate limiting
 import { LLMScheduler } from './llmScheduler';
 // Logger for debug output — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
 import { VerifyTracer } from './tracer';
 // Internal types — includes computeActivationState for deterministic Judge overrides
-import {
-  computeActivationState,
-  EvidenceArtifact,
-  ExtractedClaim,
-  InteractivityAnalysis,
-  JudgeVerdict,
-} from './types';
+import { computeActivationState, EvidenceArtifact, ExtractedClaim, InteractivityAnalysis, JudgeVerdict } from './types';
 
 // ============================================
 // System prompts for each agent
@@ -519,8 +508,14 @@ export function parseJSON<T>(raw: string): T {
 // the Judge MUST see real_output_observed evidence to say "verified". Without it,
 // the verdict is forced to "larp" with detail "overridden — expected output not captured".
 // This catches claims like "Copy URL", "generate embed code", "export ZIP", etc.
-const OUTPUT_EXPECTED_PATTERN =
-  /copy url|generate\s+(embed|code|report|image|link|url|file|pdf|csv|json|key|qr)|export|download|embed|browser\.source|output|zip|clipboard/i;
+const OUTPUT_EXPECTED_PATTERN = new RegExp(
+  [
+    'copy url',
+    'generate\\s+(embed|code|report|image|link|url|file|pdf|csv|json|key|qr)',
+    'export|download|embed|browser\\.source|output|zip|clipboard',
+  ].join('|'),
+  'i',
+);
 
 // Check if a claim's pass condition suggests an observable output artifact is expected.
 // Called by orchestrator before passing to callJudge().
@@ -896,4 +891,3 @@ ${dom}${retryNote}`;
     outputTokens: response.usage?.output_tokens || 0,
   };
 }
-

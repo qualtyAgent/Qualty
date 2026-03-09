@@ -6,17 +6,17 @@ import type { DomainCheckResult } from "./verification-pipeline";
 // ====================================================================
 
 /** Traffic-light verdict for a single sprinter check. */
-export type SprintCheckFlag = "match" | "mismatch" | "not_found";
+export type SprintCheckStatus = "match" | "mismatch" | "not_found";
 
 /** Which aspect of the website is being checked. */
 export type SprintCheckType = "ca" | "social_twitter";
 
 /** Result of a single sprinter check (CA presence, social link match, etc.). */
 export interface SprintCheckResult {
-  /** Which check this result belongs to. */
-  check: SprintCheckType;
+  /** Which check this result belongs to (e.g. 'ca' or 'social_twitter'). */
+  type: SprintCheckType;
   /** Traffic-light verdict: match (green), mismatch (red), or not_found (yellow). */
-  flag: SprintCheckFlag;
+  status: SprintCheckStatus;
   /** Human-readable explanation of what was found (or not found). */
   summary: string;
   /** What we expected to find (e.g. the token's CA or twitter handle). */

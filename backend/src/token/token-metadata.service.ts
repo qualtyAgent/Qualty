@@ -4,7 +4,7 @@ import { DexScreenerPair, DexScreenerResponseSchema } from '../types/dexscreener
 import { PumpFunCoinSchema } from '../types/pumpfun';
 import { Token } from '../types/token';
 import { rewriteIpfsUrl } from '../utils/ipfs';
-import { isTwitterProfileUrl, NON_HANDLE_PATHS } from '../utils/twitter';
+import { extractTwitterHandle } from '../utils/twitter';
 
 const DEXSCREENER_API = 'https://api.dexscreener.com/tokens/v1';
 const PUMPFUN_API = 'https://frontend-api-v3.pump.fun/coins-v2';
@@ -46,7 +46,7 @@ const mergeTokenData = (dex: Token | null, pump: Token | null): Token | null => 
     // Socials: fill from pump.fun if DexScreener is missing.
     // DexScreener sometimes returns community URLs (x.com/i/communities/...) instead
     // of profile URLs — treat those as missing so we fall through to pump.fun.
-    twitter: (dex.twitter && isTwitterProfileUrl(dex.twitter) ? dex.twitter : undefined) ?? pump.twitter,
+    twitter: (dex.twitter && extractTwitterHandle(dex.twitter) !== null ? dex.twitter : undefined) ?? pump.twitter,
     telegram: dex.telegram ?? pump.telegram,
   };
 };
@@ -115,7 +115,7 @@ export class TokenMetadataService {
 
       // Warn when DexScreener returns a non-profile twitter URL (e.g. community URL)
       // so we can monitor how often this happens in production logs.
-      if (twitter && !isTwitterProfileUrl(twitter)) {
+      if (twitter && extractTwitterHandle(twitter) === null) {
         this.logger.warn(`DexScreener returned non-profile twitter URL for ${address}: ${twitter}`);
       }
 
@@ -170,21 +170,11 @@ export class TokenMetadataService {
       const data = parsed.data;
 
       // Normalize the twitter field into a clean x.com URL.
-      // pump.fun sometimes stores it as a full URL, sometimes just a handle.
-      let twitter = '';
-      if (data.twitter) {
-        const handleMatch = data.twitter.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
-        if (handleMatch) {
-          const handle = handleMatch[1].replace(/^@/, '');
-          // Skip platform pages like x.com/i/communities/... — the extracted
-          // segment (e.g. "i") is not a real handle, so leave twitter as ''.
-          if (!NON_HANDLE_PATHS.has(handle.toLowerCase())) {
-            twitter = `https://x.com/${handle}`;
-          }
-        } else {
-          twitter = data.twitter;
-        }
-      }
+      // pump.fun stores it as a full URL, a raw handle, or sometimes a
+      // non-profile URL (x.com/i/communities/...). extractTwitterHandle
+      // handles all cases and filters out platform pages.
+      const handle = data.twitter ? extractTwitterHandle(data.twitter) : null;
+      const twitter = handle ? `https://x.com/${handle}` : '';
 
       return {
         address: data.mint,

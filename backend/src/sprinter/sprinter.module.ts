@@ -9,13 +9,14 @@
 import { Module } from '@nestjs/common';
 
 import { TokenModule } from '../token';
+import { CrawlService } from './crawl.service';
 import { SprinterController } from './sprinter.controller';
 import { SprinterService } from './sprinter.service';
 
 @Module({
   imports: [TokenModule],
   controllers: [SprinterController],
-  providers: [SprinterService],
+  providers: [CrawlService, SprinterService],
   exports: [SprinterService],
 })
 export class SprinterModule {}

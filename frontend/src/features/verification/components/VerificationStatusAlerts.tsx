@@ -32,7 +32,9 @@ export const VerificationStatusAlerts: React.FC = () => {
       {statusLoading && !hasStatusData && (
         <Alert className="rounded-md border-white/15 bg-[#111111]">
           <Loader2 className="animate-spin text-white/70" />
-          <AlertTitle className="text-xs tracking-normal text-white/90 uppercase">Checking existing verification state</AlertTitle>
+          <AlertTitle className="text-xs tracking-normal text-white/90 uppercase">
+            Checking existing verification state
+          </AlertTitle>
           <AlertDescription className="text-[11px] text-white/55">
             Looking up cached metadata, claims, and queue status for this token.
           </AlertDescription>
@@ -42,7 +44,9 @@ export const VerificationStatusAlerts: React.FC = () => {
       {showRemoteProcessingNotice && (
         <Alert className="rounded-md border-white/15 bg-[#111111]">
           <Clock3 className="text-white/70" />
-          <AlertTitle className="text-xs tracking-normal text-white/90 uppercase">Claim extraction in progress</AlertTitle>
+          <AlertTitle className="text-xs tracking-normal text-white/90 uppercase">
+            Claim extraction in progress
+          </AlertTitle>
           <AlertDescription className="text-[11px] text-white/55">
             Another request is currently extracting claims for this token. This page updates automatically.
           </AlertDescription>

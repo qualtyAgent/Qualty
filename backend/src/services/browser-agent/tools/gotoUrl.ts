@@ -8,10 +8,7 @@ import { Page } from 'playwright';
 import { PAGE_LOAD_TIMEOUT } from '../config';
 
 // Execute the "goto_url" tool — navigate to a specific URL.
-export async function executeGotoUrl(
-  page: Page,
-  toolInput: Record<string, unknown>,
-): Promise<{ text: string }> {
+export async function executeGotoUrl(page: Page, toolInput: Record<string, unknown>): Promise<{ text: string }> {
   const url = toolInput.url as string;
   try {
     const parsed = new URL(url);

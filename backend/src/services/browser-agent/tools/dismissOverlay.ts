@@ -26,7 +26,7 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string 
       if ((await loc.count()) > 0) {
         await loc.click({ timeout: 1000 });
         await page.waitForTimeout(200);
-        return { text: `Dismissed overlay by clicking "${text}".`};
+        return { text: `Dismissed overlay by clicking "${text}".` };
       }
     } catch {
       continue;
@@ -48,7 +48,7 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string 
       if ((await loc.count()) > 0) {
         await loc.click({ timeout: 1000 });
         await page.waitForTimeout(200);
-        return { text: `Dismissed overlay using selector "${sel}".`};
+        return { text: `Dismissed overlay using selector "${sel}".` };
       }
     } catch {
       continue;
@@ -68,10 +68,10 @@ export async function executeDismissOverlay(page: Page): Promise<{ text: string 
     const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
     await page.mouse.click(viewport.width / 2, viewport.height / 2);
     await page.waitForTimeout(200);
-    return { text: 'Pressed Escape and clicked page body to dismiss overlay.'};
+    return { text: 'Pressed Escape and clicked page body to dismiss overlay.' };
   } catch {
     // Escape/click failed — nothing more we can do
   }
 
-  return { text: 'No overlay found to dismiss.'};
+  return { text: 'No overlay found to dismiss.' };
 }

@@ -1,52 +1,17 @@
 import { ClaimEntity } from '../../src/claim/claim.entity';
 import { ClaimService } from '../../src/claim/claim.service';
 import { ClaimPlatform } from '../../src/types/claim';
-import {
-  createMockClaimRepository,
-  createMockClaimVerdictRepository,
-  createMockTwitterAgentService,
-} from '../mocks/factories';
+import { createMockClaimRepository, createMockClaimVerdictRepository } from '../mocks/factories';
 
 describe('ClaimService', () => {
   const createService = () => {
-    const twitterAgentService = createMockTwitterAgentService();
     const claimRepository = createMockClaimRepository();
     const claimVerdictRepository = createMockClaimVerdictRepository();
 
-    const service = new ClaimService(twitterAgentService, claimRepository, claimVerdictRepository);
+    const service = new ClaimService(claimRepository, claimVerdictRepository);
 
-    return { service, twitterAgentService, claimRepository, claimVerdictRepository };
+    return { service, claimRepository, claimVerdictRepository };
   };
-
-  // ============================
-  // extractClaims()
-  // ============================
-
-  describe('extractClaims()', () => {
-    test('delegates to twitterAgentService.analyze', async () => {
-      const { service, twitterAgentService } = createService();
-      const fakeResult = { profile: { handle: 'test' }, claims: [], tweetsUsed: [], cost: undefined };
-      twitterAgentService.analyze.mockResolvedValue(fakeResult);
-
-      const result = await service.extractClaims('https://x.com/test');
-
-      expect(twitterAgentService.analyze).toHaveBeenCalledWith('https://x.com/test');
-      expect(result).toBe(fakeResult);
-    });
-
-    test('returns null when agent returns null', async () => {
-      const { service, twitterAgentService } = createService();
-      twitterAgentService.analyze.mockResolvedValue(null);
-
-      const result = await service.extractClaims('https://x.com/test');
-
-      expect(result).toBeNull();
-    });
-  });
-
-  // ============================
-  // findByToken()
-  // ============================
 
   describe('findByToken()', () => {
     test('returns mapped ExtractedClaim[] from ClaimEntity[]', async () => {
