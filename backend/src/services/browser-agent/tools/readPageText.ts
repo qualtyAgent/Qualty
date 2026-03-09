@@ -7,10 +7,7 @@ import { Page } from 'playwright';
 // Execute the "read_page_text" tool — read visible text.
 // Without 'near', returns full page text (truncated).
 // With 'near', returns text from the container element matching that fragment.
-export async function executeReadPageText(
-  page: Page,
-  toolInput: Record<string, unknown>,
-): Promise<{ text: string; guidanceRequested: boolean }> {
+export async function executeReadPageText(page: Page, toolInput: Record<string, unknown>): Promise<{ text: string }> {
   const near = toolInput.near as string | undefined;
   try {
     // JSON.stringify escapes quotes and control characters, but does NOT escape
@@ -32,8 +29,8 @@ export async function executeReadPageText(
         return "Could not find text containing " + JSON.stringify(near) + " on the page.";
       })()
     `)) as string;
-    return { text, guidanceRequested: false };
+    return { text };
   } catch (err: any) {
-    return { text: `Failed to read text: ${err.message}`, guidanceRequested: false };
+    return { text: `Failed to read text: ${err.message}` };
   }
 }

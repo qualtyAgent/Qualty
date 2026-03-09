@@ -54,15 +54,6 @@ describe("initial state", () => {
     expect(state.isCompleted).toBe(false);
     expect(state.isJobFailed).toBe(false);
     expect(state.showRemoteProcessingNotice).toBe(false);
-    expect(state.formPhase).toBe("idle");
-  });
-
-  test("handleVerify is a no-op function", () => {
-    const { handleVerify } = getState();
-
-    // Should be a function that does nothing (doesn't throw)
-    expect(typeof handleVerify).toBe("function");
-    expect(() => handleVerify("someAddress", true)).not.toThrow();
   });
 });
 
@@ -105,18 +96,6 @@ describe("sync()", () => {
     expect(getState().phase).toBe("queued");
   });
 
-  test("can sync handleVerify with a real function", () => {
-    const calls: Array<{ address: string; force: boolean }> = [];
-    const mockVerify = (address: string, force: boolean) => {
-      calls.push({ address, force });
-    };
-
-    getState().sync({ handleVerify: mockVerify });
-    getState().handleVerify("abc123", true);
-
-    expect(calls).toEqual([{ address: "abc123", force: true }]);
-  });
-
   test("can sync complex data objects", () => {
     const token = { address: "So1ana", name: "Test", symbol: "TST", marketCap: 100, liquidity: 50, websites: [] };
     const logs = ["Step 1", "Step 2", "Step 3"];
@@ -153,7 +132,6 @@ describe("reset()", () => {
       jobId: "job-456",
       isProcessing: true,
       isCompleted: true,
-      formPhase: "completed",
     });
 
     // Verify the sync took effect
@@ -171,23 +149,6 @@ describe("reset()", () => {
     expect(state.jobId).toBeNull();
     expect(state.isProcessing).toBe(false);
     expect(state.isCompleted).toBe(false);
-    expect(state.formPhase).toBe("idle");
-  });
-
-  test("handleVerify reverts to a no-op after reset", () => {
-    const calls: string[] = [];
-    getState().sync({ handleVerify: (addr) => calls.push(addr) });
-
-    // Real function works before reset
-    getState().handleVerify("token1", false);
-    expect(calls).toEqual(["token1"]);
-
-    // After reset, handleVerify is back to the no-op
-    getState().reset();
-    getState().handleVerify("token2", false);
-
-    // No new call recorded — the no-op replaced the real function
-    expect(calls).toEqual(["token1"]);
   });
 
   test("sync and reset actions themselves survive a reset", () => {

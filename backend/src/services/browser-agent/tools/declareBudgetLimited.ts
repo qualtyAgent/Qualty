@@ -52,7 +52,6 @@ export const executeDeclareBudgetLimited = (
         `Cannot declare budget-limited yet — investigate further before giving up. ` +
         `Try connecting wallet, checking balances, or observing the UI first. ` +
         `You need at least ${MIN_EVIDENCE_BEFORE_DECLARE} evidence artifact(s) before calling this tool.`,
-      guidanceRequested: false,
     };
   }
 
@@ -78,7 +77,6 @@ export const executeDeclareBudgetLimited = (
     text:
       `Claim declared untestable due to insufficient wallet budget. Action: ${requiredAction}. ` +
       `The Judge will receive your reasoning and mark this claim as untestable (WALLET_BUDGET_EXCEEDED).`,
-    guidanceRequested: false,
     stopRequested: true, // Immediately end investigation for this claim
   };
 };

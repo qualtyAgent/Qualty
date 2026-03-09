@@ -105,7 +105,12 @@ export class BrowserAgentTracer {
    * Returns a {@link LangfuseTraceClient} that serves as the root parent for all
    * investigation spans, LLM generations, and tool calls within this claim.
    */
-  createClaimVerificationTrace(claimIndex: number, claimText: string, passCondition: string): LangfuseTraceClient {
+  createClaimVerificationTrace(
+    claimIndex: number,
+    claimText: string,
+    passCondition: string,
+    extra?: { lanes?: string[]; adapter?: string | null },
+  ): LangfuseTraceClient {
     return this.langfuse.trace({
       name: `claim-${claimIndex + 1}: ${claimText.slice(0, 60)}`,
       sessionId: this.sessionId,
@@ -117,7 +122,13 @@ export class BrowserAgentTracer {
         claim: claimText,
         passCondition,
       },
-      metadata: { ...this.metadata, claimIndex, claimText },
+      metadata: {
+        ...this.metadata,
+        claimIndex,
+        claimText,
+        ...(extra?.lanes ? { lanes: extra.lanes } : {}),
+        ...(extra?.adapter ? { adapter: extra.adapter } : {}),
+      },
       tags: ['verification', 'claim'],
     });
   }

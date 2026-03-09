@@ -431,7 +431,6 @@ const FILE_CONFIGS = {
 /** Result type for the upload_file tool. */
 export interface UploadFileResult {
   text: string;
-  guidanceRequested: boolean;
   updatedSnapshot?: SnapshotResult;
 }
 
@@ -457,7 +456,7 @@ export async function executeUploadFile(
   const fileType = ((toolInput.file_type as string) || 'png').toLowerCase() as 'png' | 'jpeg';
 
   if (fileType !== 'png' && fileType !== 'jpeg') {
-    return { text: 'Error: file_type must be "png" or "jpeg"', guidanceRequested: false };
+    return { text: 'Error: file_type must be "png" or "jpeg"' };
   }
 
   const fileConfig = FILE_CONFIGS[fileType];
@@ -498,7 +497,6 @@ export async function executeUploadFile(
           vlog.log('  [upload_file] Direct setInputFiles on ref ' + ref);
           return {
             text: 'Uploaded ' + fileConfig.name + ' (' + fileType.toUpperCase() + ', 200x200px) via ref ' + ref + '.',
-            guidanceRequested: false,
             updatedSnapshot,
           };
         }
@@ -534,7 +532,6 @@ export async function executeUploadFile(
               ', 200x200px) via selector "' +
               selector +
               '".',
-            guidanceRequested: false,
             updatedSnapshot,
           };
         }
@@ -564,7 +561,6 @@ export async function executeUploadFile(
       return {
         text:
           'Uploaded ' + fileConfig.name + ' (' + fileType.toUpperCase() + ', 200x200px) to first file input on page.',
-        guidanceRequested: false,
         updatedSnapshot,
       };
     }
@@ -573,14 +569,12 @@ export async function executeUploadFile(
       text:
         'Could not find a file input element on the page. ' +
         'Try using a CSS selector or ref to target the upload area.',
-      guidanceRequested: false,
       updatedSnapshot,
     };
   } catch (err: any) {
     vlog.log('  [upload_file] Error: ' + err.message);
     return {
       text: 'Upload failed: ' + err.message,
-      guidanceRequested: false,
       updatedSnapshot,
     };
   }
@@ -617,7 +611,6 @@ async function uploadViaFileChooser(
     return {
       text:
         'Uploaded ' + fileConfig.name + ' (' + typeLabel + ', 200x200px) via filechooser on ' + targetDescription + '.',
-      guidanceRequested: false,
       updatedSnapshot,
     };
   } catch {
@@ -626,7 +619,6 @@ async function uploadViaFileChooser(
         'Element at ' +
         targetDescription +
         ' exists but did not trigger a file picker. Try targeting the actual <input type="file"> element instead.',
-      guidanceRequested: false,
       updatedSnapshot,
     };
   }

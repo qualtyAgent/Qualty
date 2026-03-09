@@ -1,6 +1,7 @@
 import { Column, CreateDateColumn, Entity, OneToMany, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 
 import { ClaimEntity } from '../claim/claim.entity';
+import { SprintEntity } from '../sprinter/sprint.entity';
 import { Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
 import { VerificationEntity } from '../verification/verification.entity';
@@ -86,6 +87,10 @@ export class TokenEntity {
   /** All verification runs for this token (ordered by `createdAt` in queries). */
   @OneToMany(() => VerificationEntity, (verification) => verification.token)
   verifications!: VerificationEntity[];
+
+  /** Cached sprinter scan results for this token. */
+  @OneToMany(() => SprintEntity, (sprint) => sprint.token)
+  sprints!: SprintEntity[];
 
   // ============================
   // Computed properties

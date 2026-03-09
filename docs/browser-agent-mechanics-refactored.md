@@ -1057,7 +1057,6 @@ always use the latest run. This is because:
 
 | Flag | Default | What It Does |
 |------|---------|-------------|
-| `SKIP_STRATEGIST` | `true` | Skip the Strategist agent (saves ~$0.02 + 12s per claim) |
 | `WALLET_ENABLED` | depends on env | Requires both `HELIUS_RPC_URL` + `FUNDER_PRIVATE_KEY` |
 | `AUTH_ENABLED` | same as wallet | Enable auto-bypass of wallet-connect auth gates |
 
@@ -1065,7 +1064,6 @@ always use the latest run. This is because:
 
 | Agent | Model | Temperature | Purpose |
 |-------|-------|-------------|---------|
-| Strategist | Sonnet 4.6 | 0.15 | Planning (disabled) |
 | Investigator | Sonnet 4.6 | 0.2 | Browser control + evidence gathering |
 | Judge | Sonnet 4.6 | 0 | Deterministic verdict |
 | Opus Advisor | Opus 4.6 | 0.2 | Creative problem-solving |

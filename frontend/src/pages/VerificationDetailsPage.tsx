@@ -1,5 +1,6 @@
-import { useParams, useSearch } from "@tanstack/react-router";
-import { useCallback, useRef, useState } from "react";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Clock3, Loader2 } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { SectionPanel } from "../components/SectionPanel";
 import { DashboardActivityPanel } from "../features/dashboard/components/DashboardActivityPanel";
@@ -8,11 +9,13 @@ import { DrainerWarning } from "../features/verification/components/DrainerWarni
 import { ExportReportDialog } from "../features/verification/components/ExportReportDialog";
 import { JobStatusCard } from "../features/verification/components/JobStatusCard";
 import { NoSocialsNotice } from "../features/verification/components/NoSocialsNotice";
+import { ScanModeToggle } from "../features/verification/components/ScanModeToggle";
+import type { StatusAlert } from "../features/verification/components/StatusAlerts";
+import { StatusAlerts } from "../features/verification/components/StatusAlerts";
+import { TokenAddressForm } from "../features/verification/components/TokenAddressForm";
 import { TokenCard } from "../features/verification/components/TokenCard";
 import { TwitterClaims } from "../features/verification/components/TwitterClaims";
-import { VerificationForm } from "../features/verification/components/VerificationForm";
 import { VerificationResultsPanel } from "../features/verification/components/VerificationResultsPanel";
-import { VerificationStatusAlerts } from "../features/verification/components/VerificationStatusAlerts";
 import { useVerificationLifecycle } from "../features/verification/hooks/useVerificationLifecycle";
 import { useVerificationStore } from "../features/verification/store";
 import { getReportImageUrl } from "../features/verification/utils/reportImage";
@@ -28,16 +31,13 @@ import { getReportImageUrl } from "../features/verification/utils/reportImage";
 export const VerificationDetailsPage: React.FC = () => {
   const { address } = useParams({ from: "/dashboard/$address" });
   const { force: forceFromUrl } = useSearch({ from: "/dashboard/$address" });
+  const navigate = useNavigate();
 
-  // Side-effect hook — syncs all lifecycle state to the Zustand store.
-  // Returns nothing; child components read from the store directly.
-  useVerificationLifecycle({ address, forceFromUrl: forceFromUrl === true });
+  // Lifecycle hook — syncs all state to the Zustand store.
+  // Returns handleVerify directly (not via store) to avoid re-render loops.
+  const { handleVerify } = useVerificationLifecycle({ address, forceFromUrl: forceFromUrl === true });
 
-  // --- Store fields needed for conditional layout decisions ---
-  // Only fields that determine WHICH component to render in each slot.
-  // Components that can self-manage (VerificationForm, VerificationStatusAlerts,
-  // JobStatusCard, DashboardActivityPanel) read from the store internally.
-
+  // --- Store fields needed for layout + alerts ---
   const tokenResult = useVerificationStore((s) => s.tokenResult);
   const domainCheckResult = useVerificationStore((s) => s.domainCheckResult);
   const twitterResult = useVerificationStore((s) => s.twitterResult);
@@ -47,10 +47,116 @@ export const VerificationDetailsPage: React.FC = () => {
   const isQueued = useVerificationStore((s) => s.isQueued);
   const isCompleted = useVerificationStore((s) => s.isCompleted);
   const isJobFailed = useVerificationStore((s) => s.isJobFailed);
+  const statusLoading = useVerificationStore((s) => s.statusLoading);
+  const statusData = useVerificationStore((s) => s.statusData);
+  const showRemoteProcessingNotice = useVerificationStore((s) => s.showRemoteProcessingNotice);
+  const sseError = useVerificationStore((s) => s.sseError);
+  const phase = useVerificationStore((s) => s.phase);
+  const logs = useVerificationStore((s) => s.logs);
+  const jobData = useVerificationStore((s) => s.jobData);
 
-  // Derived locally — only this page needs these
   const showProcessingResultsPlaceholder = !verificationResult && (isExtracting || isQueued || isProcessing);
   const showFinalResults = isCompleted && Boolean(verificationResult);
+
+  // --- Form button state (derived from lifecycle phase) ---
+  const isVerifying = isExtracting || isQueued;
+  const formDisabled = isVerifying;
+  const formButtonLabel = isVerifying ? "Verifying Token" : isCompleted ? "Already Verified" : "Verify Token";
+
+  // --- Build alerts for the pure StatusAlerts component ---
+  const alerts = useMemo<StatusAlert[]>(() => {
+    const result: StatusAlert[] = [];
+
+    if (statusLoading && !statusData) {
+      result.push({
+        variant: "neutral",
+        icon: <Loader2 className="animate-spin text-white/70" />,
+        title: "Checking existing verification state",
+        description: "Looking up cached metadata, claims, and queue status for this token.",
+      });
+    }
+
+    if (showRemoteProcessingNotice) {
+      result.push({
+        variant: "neutral",
+        icon: <Clock3 className="text-white/70" />,
+        title: "Claim extraction in progress",
+        description: "Another request is currently extracting claims for this token. This page updates automatically.",
+      });
+    }
+
+    if (isExtracting) {
+      result.push({
+        variant: "purple",
+        icon: <Loader2 className="animate-spin text-purple-300" />,
+        title: "Extracting token claims",
+        description: "Gathering token metadata and social claims before verification is queued.",
+      });
+    }
+
+    if (sseError) {
+      result.push({
+        variant: "error",
+        title: "Verification failed",
+        description: sseError,
+      });
+    }
+
+    return result;
+  }, [statusLoading, statusData, showRemoteProcessingNotice, isExtracting, sseError]);
+
+  // --- Build activity log updates for DashboardActivityPanel ---
+  const { activityUpdates, isActivityLive } = useMemo(() => {
+    const verificationStatus = statusData?.status;
+    const jobStatus = jobData?.status ?? null;
+
+    // Derived flags specific to the activity panel — slightly different from
+    // the store flags because they combine phase + status + job state.
+    const panelExtracting = phase === "extracting" || verificationStatus === "processing";
+    const panelQueued = phase === "queued" || verificationStatus === "queued" || jobStatus === "waiting";
+    const panelRunning = jobStatus === "active";
+    const panelCompleted = verificationStatus === "completed" || jobStatus === "completed";
+
+    const updates: string[] = [];
+
+    // SSE logs from the extraction pipeline — deduplicate consecutive identical lines
+    for (const line of logs) {
+      const trimmed = line.trim();
+      if (trimmed && updates[updates.length - 1] !== trimmed) updates.push(trimmed);
+    }
+
+    // Whether this page load ran SSE extraction (logs exist) or a job is in progress.
+    // Used to decide between showing job progress vs. "loaded from DB" messages.
+    const hasActiveWork = logs.length > 0 || panelQueued || panelRunning;
+
+    // Stage 3 (browser verification) runs as a BullMQ job after the SSE stream ends,
+    // so its status comes from polling — not SSE.
+    if (hasActiveWork) {
+      if (panelQueued) updates.push("Queued for verification");
+      if (panelRunning) updates.push("Verification in progress");
+      if (panelCompleted) updates.push("Verification complete");
+    } else if (panelCompleted) {
+      // No SSE logs and no active job — data was loaded from the database
+      updates.push("Loading verification data");
+      updates.push("Verification data loaded");
+    }
+
+    if (sseError) updates.push("Verification failed");
+
+    return {
+      activityUpdates: updates,
+      isActivityLive: panelExtracting || panelQueued || panelRunning,
+    };
+  }, [phase, logs, statusData, jobData, sseError]);
+
+  // --- Mode toggle: navigate to the sprinter route ---
+  const handleModeChange = useCallback(() => {
+    void navigate({
+      to: "/dashboard/quick-scan/$address",
+      params: { address },
+      search: { force: false },
+    });
+  }, [navigate, address]);
 
   // --- Export dialog: preload image, then open ---
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -103,11 +209,22 @@ export const VerificationDetailsPage: React.FC = () => {
   return (
     <section className="flex min-h-screen flex-col">
       <DashboardSurface
-        inputPanel={<VerificationForm key={address} initialAddress={address} />}
+        inputPanel={
+          <div className="space-y-3">
+            <ScanModeToggle currentMode="full" onModeChange={handleModeChange} />
+            <TokenAddressForm
+              key={address}
+              initialAddress={address}
+              onSubmit={handleVerify}
+              disabled={formDisabled}
+              completed={isCompleted}
+              buttonLabel={formButtonLabel}
+            />
+          </div>
+        }
         mainPanel={
           <div className="space-y-4 font-mono">
-            <VerificationStatusAlerts />
-
+            <StatusAlerts alerts={alerts} />
             <JobStatusCard />
 
             <div className="grid gap-4">
@@ -117,7 +234,7 @@ export const VerificationDetailsPage: React.FC = () => {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-[minmax(0,0.34fr)_minmax(0,0.66fr)] lg:items-stretch lg:gap-5">
-                <DashboardActivityPanel className="h-full min-w-0" />
+                <DashboardActivityPanel updates={activityUpdates} isLive={isActivityLive} className="h-full min-w-0" />
 
                 <div className="h-full min-w-0">
                   <div className="flex h-full min-w-0 flex-col gap-3">

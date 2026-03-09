@@ -51,7 +51,6 @@ export const executeWait = async (
         text:
           `Wait budget exhausted (${cumulativeWaitMs}ms used of ${MAX_CUMULATIVE_WAIT_MS}ms max). ` +
           `Proceed with investigation — take a snapshot to see current page state.`,
-        guidanceRequested: false,
       },
       waitedMs: 0,
     };
@@ -67,7 +66,6 @@ export const executeWait = async (
     return {
       result: {
         text: 'Wait skipped (0ms). Take a snapshot to see current page state.',
-        guidanceRequested: false,
       },
       waitedMs: 0,
     };
@@ -86,7 +84,6 @@ export const executeWait = async (
       text:
         `Waited ${clampedMs}ms. Take a snapshot to see updated content. ` +
         `Wait budget: ${newCumulative}/${MAX_CUMULATIVE_WAIT_MS}ms used.`,
-      guidanceRequested: false,
     },
     waitedMs: clampedMs,
   };

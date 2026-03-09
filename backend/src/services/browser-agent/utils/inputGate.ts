@@ -125,7 +125,7 @@ const FEATURE_FLOW_PATTERNS = [
 const CLASSIFICATION_RULES: [RegExp, InputType][] = [
   [/(token|mint|address|contract|solana|sol)/i, 'solana_address'],
   [/(0x|ethereum|eth|evm|wallet)/i, 'evm_address'],
-  [/(url|link|website|http|embed)/i, 'url'],
+  [/(url|link|website|http|embed|\.com|\.io|\.org|\.net|\.xyz|domain)/i, 'url'],
   [/(email|@)/i, 'email'],
   [/(username|handle|name|user)/i, 'username'],
   [/(search|find|query|filter)/i, 'search'],
@@ -141,7 +141,7 @@ const CLASSIFICATION_RULES: [RegExp, InputType][] = [
 const SAFE_DEFAULTS: Record<InputType, string> = {
   solana_address: 'So11111111111111111111111111111111111111112', // Wrapped SOL — always valid on-chain
   evm_address: '0x0000000000000000000000000000000000000000', // Zero address — syntactically valid
-  url: 'https://example.com',
+  url: 'https://qualty.io',
   email: 'test@example.com',
   search: 'test',
   chat: 'hello',

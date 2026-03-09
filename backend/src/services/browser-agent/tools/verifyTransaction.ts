@@ -28,7 +28,7 @@ import { address } from '@solana/kit';
 import { VLog } from '../logger';
 import { getSolanaRpc } from '../wallet/wallet-rpc';
 // Import ToolResult and WalletToolContext from the dispatcher module.
-// ToolResult: the { text, guidanceRequested } return shape all tool handlers use
+// ToolResult: the { text } return shape all tool handlers use
 // WalletToolContext: carries the wallet session, scanned token, and spending tracker
 import { ToolResult, WalletToolContext } from './executeTool';
 
@@ -201,7 +201,7 @@ function findTokenMintInTransaction(txResult: any, ownerAddress: string): string
 // @param toolInput - The LLM's tool call input: { signature, expected_balance_direction?, check_accounts? }
 // @param walletContext - Wallet session, scanned token address, and spending tracker
 // @param vlog - Logger instance for structured log output
-// @returns ToolResult with VERIFIED/DISPROVEN text and guidanceRequested: false
+// @returns ToolResult with VERIFIED/DISPROVEN text
 export async function executeVerifyTransaction(
   toolInput: Record<string, unknown>,
   walletContext: WalletToolContext,
@@ -213,7 +213,6 @@ export async function executeVerifyTransaction(
   if (!walletContext.session) {
     return {
       text: 'No wallet available for this scan.',
-      guidanceRequested: false,
     };
   }
 
@@ -224,7 +223,6 @@ export async function executeVerifyTransaction(
   if (!sig) {
     return {
       text: 'Error: signature is required for verify_transaction.',
-      guidanceRequested: false,
     };
   }
 
@@ -258,7 +256,6 @@ export async function executeVerifyTransaction(
     vlog.log(`  [verify_transaction] getTransaction RPC error: ${err.message}`);
     return {
       text: `DISPROVEN: Failed to query transaction ${sig}. RPC error: ${err.message}`,
-      guidanceRequested: false,
     };
   }
 
@@ -281,7 +278,6 @@ export async function executeVerifyTransaction(
       vlog.log(`  [verify_transaction] Retry getTransaction RPC error: ${err.message}`);
       return {
         text: `DISPROVEN: Transaction ${sig} not found on-chain after retry. RPC error: ${err.message}`,
-        guidanceRequested: false,
       };
     }
   }
@@ -293,7 +289,6 @@ export async function executeVerifyTransaction(
       text:
         `DISPROVEN: Transaction ${sig} not found on-chain after retry. ` +
         `The transaction was submitted but never confirmed within the expected window.`,
-      guidanceRequested: false,
     };
   }
 
@@ -308,7 +303,6 @@ export async function executeVerifyTransaction(
     vlog.log(`  [verify_transaction] Transaction failed on-chain: ${errorDetail}`);
     return {
       text: `DISPROVEN: Transaction ${sig} failed on-chain.\n` + `Error: ${errorDetail}\n` + `Slot: ${txResult.slot}`,
-      guidanceRequested: false,
     };
   }
 
@@ -588,6 +582,5 @@ export async function executeVerifyTransaction(
 
   return {
     text: resultText,
-    guidanceRequested: false,
   };
 }

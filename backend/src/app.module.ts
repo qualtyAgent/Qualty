@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 
 import { ClaimModule } from './claim';
+import { AppLifecycleService } from './infrastructure/app-lifecycle.service';
 import { HealthController, MetricsController } from './infrastructure/controllers';
 import { DynamoDBModule } from './infrastructure/dynamodb';
 import { LangfuseModule } from './infrastructure/langfuse';
@@ -9,7 +10,7 @@ import { PersistenceModule } from './infrastructure/persistence/persistence.modu
 import { LearningModule } from './learning';
 import { LlmModule } from './llm';
 import { QueueModule } from './queue/queue.module';
-import { BrowserLifecycleService } from './services/browser/browser-lifecycle.service';
+import { SprinterModule } from './sprinter';
 import { TokenModule } from './token';
 import { TwitterAgentModule } from './twitter-agent';
 import { VerificationModule } from './verification';
@@ -28,11 +29,12 @@ import { VerificationPipelineModule } from './verification-pipeline';
     ClaimModule,
     VerificationModule,
     VerificationPipelineModule,
+    SprinterModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints
     // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
   ],
   controllers: [HealthController, MetricsController],
-  providers: [BrowserLifecycleService],
+  providers: [AppLifecycleService],
 })
 export class AppModule {}

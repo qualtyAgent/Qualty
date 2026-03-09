@@ -51,7 +51,6 @@ export const executeDeclareCredentialBlocked = (
         `Cannot declare credential-blocked yet — investigate further before giving up. ` +
         `Check for demo modes, public features, or other testable parts first. ` +
         `You need at least ${MIN_EVIDENCE_BEFORE_DECLARE} evidence artifact(s) before calling this tool.`,
-      guidanceRequested: false,
     };
   }
 
@@ -77,7 +76,6 @@ export const executeDeclareCredentialBlocked = (
     text:
       `Claim declared untestable. Provider: ${provider}, credential: ${credentialType}. ` +
       `The Judge will receive your reasoning and mark this claim as untestable (THIRD_PARTY_CREDENTIALS).`,
-    guidanceRequested: false,
     stopRequested: true, // Immediately end investigation for this claim
   };
 };

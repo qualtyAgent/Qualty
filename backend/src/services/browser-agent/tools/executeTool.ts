@@ -2,8 +2,8 @@
 // tools/executeTool.ts — Tool execution dispatcher
 // ============================================
 // Routes the Investigator's chosen tool to the correct handler.
-// Returns the tool result text, whether guidance was requested,
-// and optionally an updated SnapshotResult (from snapshot_interactive).
+// Returns the tool result text and optionally an updated
+// SnapshotResult (from snapshot_interactive).
 
 import { BrowserContext, Page } from 'playwright';
 
@@ -28,7 +28,6 @@ import { executeOpenTab } from './openTab';
 import { isActionLabel, runPostActionProbe } from './postActionProbe';
 import { executeReadPageText } from './readPageText';
 import { executeReportEvidence } from './reportEvidence';
-import { executeRequestGuidance } from './requestGuidance';
 import { executeRunJavascript } from './runJavascript';
 import { executeScrollDown } from './scrollDown';
 import { executeSnapshotInteractive } from './snapshotInteractive';
@@ -42,7 +41,6 @@ import { executeWait } from './wait';
 // When present, the investigator loop should update its current refs and hash.
 export interface ToolResult {
   text: string;
-  guidanceRequested: boolean;
   updatedSnapshot?: SnapshotResult; // Only set by snapshot_interactive tool
   drainDetected?: boolean; // Set to true when checkForDrain finds unauthorized outflow
   drainReport?: DrainReport; // The drain report — only present when drainDetected is true
@@ -123,12 +121,36 @@ function pushEvidenceOnce(evidence: EvidenceArtifact[], artifact: EvidenceArtifa
   return true;
 }
 
+// Check whether a URL is on the same site as the website being verified.
+// Compares base domains (strips leading "www." and subdomains like "docs.", "api.", "app.").
+// Returns false for completely external domains (github.com, jup.ag, etc.).
+function isSameSite(requestUrl: string, siteHost: string): boolean {
+  try {
+    const requestHost = new URL(requestUrl).hostname.toLowerCase();
+    const normalizedSite = siteHost.toLowerCase();
+
+    // Extract base domain: "docs.molt.id" → "molt.id", "www.molt.id" → "molt.id"
+    const getBaseDomain = (host: string): string => {
+      const parts = host.split('.');
+      // For two-part domains (molt.id, github.com) return as-is
+      if (parts.length <= 2) return host;
+      // For three+ parts, return last two (e.g., docs.molt.id → molt.id)
+      return parts.slice(-2).join('.');
+    };
+
+    return getBaseDomain(requestHost) === getBaseDomain(normalizedSite);
+  } catch {
+    return true; // If URL parsing fails, don't skip (safe default)
+  }
+}
+
 function pushAutoHttpEvidence(
   source: 'http_request' | 'open_tab' | 'goto_url',
   url: string,
   resultText: string,
   evidence: EvidenceArtifact[],
   vlog: VLog,
+  siteHost: string = '', // Hostname of the website being verified (e.g., "www.molt.id")
 ): void {
   const status = parseHttpStatus(resultText);
   if (!status) return;
@@ -137,6 +159,14 @@ function pushAutoHttpEvidence(
   const fragment = `${source} ${summarizeUrl(url)}`;
 
   if (status === 404) {
+    // Skip 404 auto-evidence for off-site URLs entirely.
+    // A 404 on github.com or docs.molt.id tells us nothing about whether
+    // the feature exists in the actual product — the investigator just
+    // guessed a wrong URL on a different site.
+    if (siteHost && !isSameSite(url, siteHost)) {
+      vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP 404 SKIPPED (off-site: ${url})`);
+      return;
+    }
     const doc404 = isDocLikePath(url);
     const emitted = pushEvidenceOnce(evidence, {
       type: 'negative',
@@ -262,6 +292,7 @@ export async function executeTool(
   walletContext?: WalletToolContext, // Wallet session + scanned token address (optional — null/undefined = no wallet)
   cumulativeWaitMs?: number, // Total ms already waited during this claim (for the wait tool's per-claim cap)
   totalSteps?: number, // Total investigation steps (httpReq + uiExec) — for declare_untestable guard
+  siteHost?: string, // Hostname of the website being verified — used to skip off-site 404 auto-evidence
 ): Promise<ToolResult> {
   // Global safety net: catch any unexpected crash from tool handlers.
   // LLMs occasionally pass malformed inputs that individual handlers don't guard against.
@@ -640,7 +671,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'goto_url': {
           const result = await executeGotoUrl(page, toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('goto_url', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('goto_url', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -650,7 +681,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'http_request': {
           const result = await executeHttpRequest(toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('http_request', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('http_request', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -663,7 +694,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'open_tab': {
           const result = await executeOpenTab(context, toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('open_tab', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('open_tab', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -673,9 +704,6 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'report_evidence':
           return await executeReportEvidence(toolInput, evidence, vlog);
 
-        case 'request_guidance':
-          return await executeRequestGuidance(toolInput, vlog);
-
         // stop_investigation — agent explicitly signals it's done investigating.
         // Returns stopRequested=true so the investigator loop breaks cleanly.
         case 'stop_investigation': {
@@ -683,7 +711,6 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
           vlog.log(`  [stop_investigation] Agent requested stop: ${reason}`);
           return {
             text: 'Investigation stop acknowledged. The Judge will now evaluate your collected evidence.',
-            guidanceRequested: false,
             stopRequested: true,
           };
         }
@@ -847,7 +874,7 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
         }
 
         default:
-          return { text: `Unknown tool: ${toolName}`, guidanceRequested: false };
+          return { text: `Unknown tool: ${toolName}` };
       }
     })(); // End of tool dispatch IIFE
 
@@ -878,7 +905,6 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
               `DRAIN DETECTED: Unauthorized balance decrease of ` +
               `${drainResult.report!.amountDrainedLamports} lamports detected after ${toolName}. ` +
               `Investigation aborted immediately.`,
-            guidanceRequested: false,
             drainDetected: true,
             drainReport: drainResult.report, // Carry drain report on the ToolResult for the caller to read
           };
@@ -895,6 +921,6 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
     // Safety net: log the crash and return a graceful error instead of crashing the run.
     // This prevents a single malformed tool input from killing a $0.50+ verification.
     vlog.log(`  [TOOL_CRASH] ${toolName}: ${err.message}`);
-    return { text: `Tool crash (${toolName}): ${err.message}`, guidanceRequested: false };
+    return { text: `Tool crash (${toolName}): ${err.message}` };
   }
 }

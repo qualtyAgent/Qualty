@@ -8,7 +8,6 @@
 // Used by the Investigator loop to optimize API calls (fewer screenshots = smaller payloads).
 export const NON_VISUAL_TOOLS = new Set([
   'report_evidence',
-  'request_guidance',
   'stop_investigation',
   'http_request',
   'run_javascript',

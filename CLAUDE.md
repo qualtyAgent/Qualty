@@ -187,6 +187,8 @@ Cache lookup order:
 
 A `?force=true` query parameter bypasses the cache and runs everything from scratch.
 
+**Qualty Sprinter (quick scan):** A separate, lighter pipeline that only crawls the token's website (via Playwright) to check for CA presence and Twitter/X link consistency. No claim extraction, no browser agent verification. Results are cached in the `sprints` table (PostgreSQL). Concurrent crawls for the same token are prevented via a Valkey key (`sprint:running:{address}`) with a 120s TTL. The frontend has a dedicated route (`/dashboard/quick-scan/$address`) with its own page and lifecycle, fully decoupled from the full-scan pipeline.
+
 **Best verdicts:** When returning results, the pipeline checks all previous verification runs for the same token. If any historical run returned `verified` for a claim, that verdict is shown instead of the latest run's potentially flaky result. Only `verified` is sticky — `larp` and other statuses always use the latest run. The `allClaimsVerified` check uses the latest run only.
 
 **SSE protocol:** Stages 1+2 stream responses as Server-Sent Events. The backend `withSse()` helper (in `utils/sse.ts`) sends events in this format:
@@ -213,10 +215,11 @@ NestJS with dependency injection. The backend uses a **feature module** architec
 - `llm/` — Provider-agnostic LLM service layer. `types.ts` defines the abstract `LlmService` class (doubles as a NestJS DI token), `TokenUsage`, `LlmStructuredCallOptions`, and `LlmStructuredResult` interfaces. `llm.module.ts` maps `LlmService` → `AnthropicLlmService` (swap `useClass` to switch providers). `anthropic/anthropic-llm.service.ts` implements structured output via `messages.parse()` + `zodOutputFormat()`, with SDK-level retry and timeout. `anthropic/pricing.ts` has a model pricing registry (`MODEL_PRICING`) and `computeCost()` for USD cost computation from raw API usage (handles cache write/read tokens). Barrel export via `index.ts`.
 - `twitter-agent/` — NestJS module for the claim extraction pipeline. Imports `LlmModule` for the LLM dependency. `twitter-agent.service.ts` orchestrates: extract handle → `SocialDataService.fetchProfile()` → `SocialDataService.fetchAllTweets()` → `LlmService.callStructured()` with `ClaimExtractionResponseSchema`. `social-data.service.ts` wraps the SocialData.tools API using axios + axios-retry. `claim-extraction.prompt.ts` exports the system prompt and `buildUserMessage()`. `utils.ts` has pure helpers: `extractHandle()` and `deduplicateTweets()`. `types.ts` defines SocialData response types and the `ClaimExtractionResponseSchema` Zod schema.
 - `learning/` — Browser agent learnings (DynamoDB-backed). `learning.module.ts` imports `DynamoDBModule.forFeature()`, provides `LearningService`, exports `LearningService`. `learning.service.ts` wraps DynamoDB CRUD operations for cross-claim knowledge.
+- `sprinter/` — Fast website scanner (Qualty Sprinter). Crawls a token's website with Playwright to check for CA presence and Twitter/X link consistency. Results are cached in PostgreSQL (`SprintEntity` with UUID PK). `sprinter.module.ts` registers `SprintEntity` with `TypeORM.forFeature()`, imports `TokenModule` + `ValkeyModule`, provides `CrawlService`, `SprinterService`, `SprintRepository`. `sprinter.service.ts` orchestrates: resolve token → check cache → check Valkey in-flight lock → crawl → persist. `crawl.service.ts` manages the Playwright browser lifecycle and parallel tab crawling. `sprint.entity.ts` defines the `sprints` table (UUID PK doubles as log correlation ID). `sprint.repository.ts` wraps `findLatestByAddress()` and `save()`. Pure crawl helpers live in `sprinter/utils/` (`crawl-helpers.ts`, `normalize.ts`). `sprinter.controller.ts` handles `POST /api/v1/sprint/:address?force=true` (SSE).
 
 **Non-module services (still in `services/`):**
 
-- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Strategist → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, wallet integration, and learning persistence. Logger (`logger.ts`) provides `VLog` interface with `log()`, `section()`, `logStructured()` methods — `VerifyLogger` for run-level logging, `ClaimLogger` for per-claim `[CN]`-prefixed logging. When running inside a queue job, `VerifyLogger` receives a `jobId` and prefixes all lines with `[job:<id>]` for log correlation across concurrent jobs.
+- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Preflight → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, wallet integration, and learning persistence. Logger (`logger.ts`) provides `VLog` interface with `log()`, `section()`, `logStructured()` methods — `VerifyLogger` for run-level logging, `ClaimLogger` for per-claim `[CN]`-prefixed logging. When running inside a queue job, `VerifyLogger` receives a `jobId` and prefixes all lines with `[job:<id>]` for log correlation across concurrent jobs.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
 - `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium + wallet recovery.
 - `services/langfuse-lifecycle.service.ts` — Langfuse observability initialization and graceful shutdown.
@@ -258,6 +261,8 @@ Entities and repositories live in their feature modules (not in `infrastructure/
 - `verification/verification.repository.ts` — `findLatestByAddress()`, `createForToken()`, `saveVerificationMetadata()`.
 - `claim/claim.repository.ts` — `updateClaimVerdicts()`.
 - `claim/claim-verdict.repository.ts` — `findAllForToken()` (used by best-verdict aggregation).
+- `sprinter/sprint.entity.ts` — `sprints` table: id (UUID PK, doubles as log correlation ID), checks (jsonb), pagesVisited (jsonb), siteUnreachable, durationMs, error, domainCheckResult (jsonb). Many-to-one FK to tokens (CASCADE delete). Has `toSprintResult()` conversion method.
+- `sprinter/sprint.repository.ts` — `findLatestByAddress()`, `save()`.
 
 Connection config remains in `infrastructure/persistence/`:
 - `typeorm.config.ts` — DB connection config. Entity imports point to feature module paths (`../../token/token.entity`, etc.).
@@ -273,22 +278,25 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `routes/__root.tsx` — Root route, renders `RootLayout`
   - `routes/index.tsx` — Landing page (renders `LandingPage`)
   - `routes/dashboard/index.tsx` — Dashboard home page
-  - `routes/dashboard/$address.tsx` — Verification details for a token (supports `?force=true` query param via `validateSearch`)
+  - `routes/dashboard/$address.tsx` — Full scan verification details for a token (supports `?force=true` query param via `validateSearch`)
+  - `routes/dashboard/quick-scan/$address.tsx` — Qualty Sprinter quick scan for a token (supports `?force=true` query param via `validateSearch`)
   - `routes/docs.tsx` — Documentation page
 - **Layouts:** `layouts/RootLayout.tsx` — Shared layout with top nav, footer, background spheres
 - **Pages:**
   - `pages/LandingPage.tsx` — Marketing landing page with address input CTA
-  - `pages/DashboardPage.tsx` — Dashboard home: queue section + recent activity
-  - `pages/VerificationDetailsPage.tsx` — Verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling). Includes export dialog that displays a server-generated PNG report card (preloaded before dialog opens), with copy-to-clipboard and blob-based download.
+  - `pages/DashboardPage.tsx` — Dashboard home: mode toggle + address input, navigates to `/dashboard/$address` (full scan) or `/dashboard/quick-scan/$address` (sprinter)
+  - `pages/VerificationDetailsPage.tsx` — Full scan verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling). Includes export dialog that displays a server-generated PNG report card (preloaded before dialog opens), with copy-to-clipboard and blob-based download.
+  - `pages/QuickScanPage.tsx` — Qualty Sprinter quick scan page. Runs the sprinter lifecycle independently (no queue, no browser verification). Displays TokenCard + SprintResultsPanel + activity logs.
   - `pages/DocsPage.tsx` — Documentation viewer
 - **Features:** Feature-based organization under `features/`:
   - `features/verification/` — Verification pipeline components, hooks, and state:
-    - `store.ts` — Zustand global store for verification lifecycle state. The lifecycle hook syncs all computed state here via `sync()`; components read individual fields via selectors (`useVerificationStore(s => s.field)`) to avoid unnecessary re-renders. `reset()` clears state on address change.
-    - `hooks/useVerificationLifecycle.ts` — Orchestrates the full verification lifecycle. Wires status polling, SSE extraction, and job polling into one hook. Manages side effects (URL cleanup, SSE triggering, cache patching) and syncs all derived state to the Zustand store. Returns `void` — components read from the store.
+    - `store.ts` — Zustand global store for verification lifecycle state. Both the full-scan lifecycle hook and QuickScanPage sync their computed state here via `sync()`; components read individual fields via selectors (`useVerificationStore(s => s.field)`) to avoid unnecessary re-renders. `reset()` clears state on address change. Scan mode is implicit from the route (no `mode` field in the store).
+    - `hooks/useVerificationLifecycle.ts` — Orchestrates the full-scan verification lifecycle. Wires status polling, SSE extraction, and job polling into one hook. Manages side effects (URL cleanup, SSE triggering, cache patching) and syncs all derived state to the Zustand store. Returns `void` — components read from the store.
+    - `hooks/useSprinterLifecycle.ts` — Independent sprinter lifecycle hook. Runs the quick scan via SSE (no queue, no job polling). Used by `QuickScanPage`. Accepts `force` parameter to bypass server-side cache.
     - `hooks/useExtractAndEnqueue.ts` — Runs stages 1+2 (SSE mutation), returns pipeline result with `jobId`
     - `hooks/useJobStatus.ts` — Polls a BullMQ job by ID until completion
     - `hooks/useVerificationStatus.ts` — Polls `GET /verifications/:address/status` for lifecycle state
-    - `components/VerificationForm.tsx` — Address input with force re-verify option. Reads `formPhase` and `handleVerify` from the store; accepts optional `onVerify` prop for pages without the lifecycle hook (e.g. `DashboardPage`).
+    - `components/VerificationForm.tsx` — Address input with mode toggle (Full Scan / Qualty Sprinter) and force re-verify option. Mode toggle navigates between routes (`/dashboard/$address` ↔ `/dashboard/quick-scan/$address`). Accepts `currentMode` prop from the page, optional `onVerify` for pages without a lifecycle hook, and optional `onModeChange` for the dashboard home (where there's no address to navigate with yet).
     - `components/VerificationStatusAlerts.tsx` — Contextual alert banners (loading, remote processing, SSE errors). Reads directly from the store.
     - `components/JobStatusCard.tsx` — Queue job progress card. Reads `jobId`, `jobData`, `isQueued`, `isCompleted` from the store. Self-manages visibility.
     - `components/TokenCard.tsx`, `TwitterClaims.tsx`, `VerificationResultsPanel.tsx`, `DomainBadge.tsx`, `DrainerWarning.tsx`, `NoSocialsNotice.tsx`
@@ -305,7 +313,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `components/TokenImage.tsx` — Token avatar with automatic fallback to symbol initials. Size presets: `"sm"` (32px) and `"md"` (44px). Handles broken image URLs via `onError`.
   - `components/StatusBadge.tsx` — Pill-shaped status badge with color variants (`success`, `danger`, `muted`, `purple`, `purple-active`). Used by `DashboardQueueSection` (queue job statuses) and `VerificationResultsPanel` (claim verdict statuses).
   - `components/SectionPanel.tsx` — Reusable section card with dot + uppercase title + optional divider. Props: `title`, `dotColor` (`"muted"` | `"purple"`), `hasDivider`. Used for placeholder/empty states across dashboard and verification pages.
-- **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts`, `api/endpoints/queue.ts` (`fetchQueueStatus`, `fetchJobStatus`), `api/endpoints/verification-status.ts` (`fetchVerificationStatus`), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `queue.ts`). Barrel export from `api/index.ts`.
+- **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts`, `api/endpoints/sprint.ts` (`sprintToken(address, force, onLog)`), `api/endpoints/queue.ts` (`fetchQueueStatus`, `fetchJobStatus`), `api/endpoints/verification-status.ts` (`fetchVerificationStatus`), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `queue.ts`, `sprinter.ts`). Barrel export from `api/index.ts`.
 - **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
 - **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd, formatDuration)
 - **Styles:** `index.css` — Tailwind v4 `@import` + `@theme` with brand colors and animations
@@ -355,7 +363,7 @@ Match the commenting style already present in the codebase — use JSDoc (`/** *
 **Database conventions:**
 - TypeORM with PostgreSQL. SnakeNamingStrategy auto-converts camelCase to snake_case.
 - Entities and repositories live in their feature module folders (e.g. `token/token.entity.ts`, `claim/claim.repository.ts`). Each feature module registers its entities via `TypeORM.forFeature([Entity])`. `PersistenceModule` only handles `TypeORM.forRoot()`.
-- Generate migrations with `npm run migration:generate`, run with `npm run migration:run`. **Exception: enum value additions.** TypeORM's auto-generator produces destructive drop+recreate SQL for enum changes. Hand-write these migrations using `ALTER TYPE ... ADD VALUE IF NOT EXISTS` instead — it's non-destructive and idempotent. See `1772500000000-add-broken-status.ts` for the pattern.
+- **Always auto-generate migrations** with `npm run migration:generate`, then hand-edit on top only if the generated SQL needs adjustment (e.g. enum additions). Never hand-write migrations from scratch. Run with `npm run migration:run`. **Enum exception:** TypeORM's auto-generator produces destructive drop+recreate SQL for enum changes. After auto-generating, replace the enum SQL with `ALTER TYPE ... ADD VALUE IF NOT EXISTS` — it's non-destructive and idempotent. See `1772500000000-add-broken-status.ts` for the pattern.
 - Migration timestamps must reflect actual execution order. A migration that adds an enum value must have a timestamp *after* the migration that creates that enum.
 - All new nullable columns should use `nullable: true` in the `@Column` decorator and `?: T | null` in TypeScript.
 - Entities have conversion methods (`toToken()`, `toTwitterProfile()`, `toClaimVerdict()`, `toVerificationResult()`) to map nullable DB columns to clean optional interfaces. Use `?? undefined` for nullable → optional, `?? []` for nullable arrays.
@@ -386,6 +394,7 @@ AppModule
 ├── QueueModule → TokenModule
 ├── VerificationModule → ClaimModule, LearningModule
 ├── ValkeyModule
+├── SprinterModule → TokenModule, ValkeyModule, TypeORM.forFeature([SprintEntity])
 ├── VerificationPipelineModule → TokenModule, ClaimModule, VerificationModule, QueueModule, ValkeyModule
 └── ThrottlerModule
 ```

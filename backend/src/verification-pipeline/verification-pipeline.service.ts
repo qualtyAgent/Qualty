@@ -5,6 +5,7 @@ import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { QueueService } from '../queue/queue.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
+import { TwitterAgentService } from '../twitter-agent';
 import { VerificationResult } from '../types/verification';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
@@ -39,6 +40,7 @@ export class VerificationPipelineService {
   constructor(
     private readonly tokenService: TokenService,
     private readonly tokenMetadataService: TokenMetadataService,
+    private readonly twitterAgentService: TwitterAgentService,
     private readonly claimService: ClaimService,
     private readonly verificationService: VerificationService,
     private readonly queueService: QueueService,
@@ -160,9 +162,8 @@ export class VerificationPipelineService {
     if (address !== STICKY_VERIFIED_TOKEN_ADDRESS) return result;
 
     const bestVerdicts = await this.claimService.findBestVerdicts(address);
-    if (bestVerdicts.length > 0) {
-      return { ...result, verdicts: bestVerdicts };
-    }
+    if (bestVerdicts.length > 0) return { ...result, verdicts: bestVerdicts };
+
     return result;
   }
 
@@ -180,7 +181,7 @@ export class VerificationPipelineService {
     if (token) {
       cacheStatus = 'token_cached';
     } else {
-      sse.sendLog('Preparing token data');
+      sse.sendLog('Extracting token data');
       token = await this.tokenMetadataService.fetchToken(address);
 
       if (!token) {
@@ -193,7 +194,7 @@ export class VerificationPipelineService {
         };
       }
 
-      sse.sendLog('Token data ready');
+      sse.sendLog('Token data extracted');
       await this.tokenService.save(token);
     }
 
@@ -239,7 +240,7 @@ export class VerificationPipelineService {
       }
     } else {
       // Run fresh claim extraction via Twitter agent
-      twitterResult = await this.claimService.extractClaims(token.twitter);
+      twitterResult = await this.twitterAgentService.analyze(token.twitter);
 
       if (!twitterResult || twitterResult.claims.length === 0) {
         sse.sendLog('No claims extracted');
@@ -296,7 +297,7 @@ export class VerificationPipelineService {
 
     // Need a website URL to verify claims against
     if (!token.website) {
-      sse.sendLog('No website found, browser verification skipped');
+      sse.sendLog('No website found, verification skipped');
       return {
         tokenResult: token,
         domainCheckResult,

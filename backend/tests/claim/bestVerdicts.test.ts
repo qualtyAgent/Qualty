@@ -40,15 +40,8 @@ const createService = (findAllForTokenResult: ClaimVerdictEntity[]): ClaimServic
     findByTokenAddress: jest.fn().mockResolvedValue([]),
     saveClaimsForToken: jest.fn(),
   };
-  const mockTwitterAgent = { analyze: jest.fn() };
-
   // Bypass DI — construct manually with mocked dependencies
-  const service = Object.create(ClaimService.prototype) as ClaimService;
-  Object.assign(service, {
-    twitterAgentService: mockTwitterAgent,
-    claimRepository: mockClaimRepo,
-    claimVerdictRepository: mockClaimVerdictRepo,
-  });
+  const service = new ClaimService(mockClaimRepo as any, mockClaimVerdictRepo as any);
 
   return service;
 };

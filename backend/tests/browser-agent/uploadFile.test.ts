@@ -92,7 +92,6 @@ describe('executeUploadFile', () => {
 
     const result = await executeUploadFile(mockPage, { file_type: 'gif' }, emptyRefMap, mockVlog);
     expect(result.text).toContain('file_type must be "png" or "jpeg"');
-    expect(result.guidanceRequested).toBe(false);
   });
 
   test('returns "not found" when page has no file inputs', async () => {
@@ -108,7 +107,6 @@ describe('executeUploadFile', () => {
 
     const result = await executeUploadFile(mockPage, {}, emptyRefMap, mockVlog);
     expect(result.text).toContain('Could not find a file input');
-    expect(result.guidanceRequested).toBe(false);
   });
 
   test('defaults to png when file_type is not provided', async () => {

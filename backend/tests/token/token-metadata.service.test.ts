@@ -155,6 +155,54 @@ describe('TokenMetadataService', () => {
       expect(result!.marketCap).toBe(80000);
     });
 
+    test('falls back to pump.fun twitter when DexScreener returns community URL', async () => {
+      // DexScreener has a community URL (x.com/i/communities/...) — not a profile
+      const dexWithCommunityUrl = makeDexScreenerResponse({
+        info: {
+          imageUrl: 'https://img.test/a.png',
+          websites: [],
+          socials: [{ url: 'https://x.com/i/communities/1234567890', type: 'twitter' }],
+        },
+      });
+      fetchSpy.mockImplementation((url: string) => {
+        if (url.includes('dexscreener')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(dexWithCommunityUrl) });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+      });
+
+      const result = await service.fetchToken('addr123');
+
+      // Community URL should be skipped → falls back to pump.fun's profile URL
+      expect(result!.twitter).toBe('https://x.com/pumptoken');
+    });
+
+    test('twitter stays empty when both sources have non-profile URLs', async () => {
+      // DexScreener has a community URL, pump.fun also has a community URL
+      const dexWithCommunityUrl = makeDexScreenerResponse({
+        info: {
+          imageUrl: 'https://img.test/a.png',
+          websites: [],
+          socials: [{ url: 'https://x.com/i/communities/1234567890', type: 'twitter' }],
+        },
+      });
+      fetchSpy.mockImplementation((url: string) => {
+        if (url.includes('dexscreener')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(dexWithCommunityUrl) });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(makePumpFunResponse({ twitter: 'https://x.com/i/communities/9999' })),
+        });
+      });
+
+      const result = await service.fetchToken('addr123');
+
+      // Both sources have non-profile URLs → twitter should be empty string
+      // (pump.fun normalization strips the community path to '')
+      expect(result!.twitter).toBe('');
+    });
+
     test('fills twitter from pump.fun when DexScreener has no socials', async () => {
       const dexWithoutSocials = makeDexScreenerResponse({ info: { imageUrl: 'https://img.test/a.png' } });
       fetchSpy.mockImplementation((url: string) => {
@@ -362,7 +410,7 @@ describe('TokenMetadataService', () => {
       expect(result!.twitter).toBe('https://x.com/mytoken');
     });
 
-    test('passes through raw twitter string when not a URL', async () => {
+    test('normalizes raw twitter handle into x.com URL', async () => {
       fetchSpy.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
           return Promise.resolve({ ok: false });
@@ -375,7 +423,25 @@ describe('TokenMetadataService', () => {
 
       const result = await service.fetchToken('addr123');
 
-      expect(result!.twitter).toBe('just_a_handle');
+      // Raw handles are now normalized to x.com URLs via extractTwitterHandle
+      expect(result!.twitter).toBe('https://x.com/just_a_handle');
+    });
+
+    test('strips community URL during pump.fun normalization', async () => {
+      fetchSpy.mockImplementation((url: string) => {
+        if (url.includes('dexscreener')) {
+          return Promise.resolve({ ok: false });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(makePumpFunResponse({ twitter: 'https://x.com/i/communities/1234567890' })),
+        });
+      });
+
+      const result = await service.fetchToken('addr123');
+
+      // Community URL's first segment "i" is in NON_HANDLE_PATHS → twitter stays empty
+      expect(result!.twitter).toBe('');
     });
 
     test('handles empty twitter field', async () => {

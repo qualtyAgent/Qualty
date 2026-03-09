@@ -24,7 +24,6 @@ import { extractDOM } from '../utils/domSummary';
 // TypeText result type — extends the base tool result with optional updatedSnapshot.
 export interface TypeTextResult {
   text: string;
-  guidanceRequested: boolean;
   updatedSnapshot?: SnapshotResult; // Set when stale-ref recovery triggered a refresh
 }
 
@@ -50,7 +49,7 @@ export async function executeTypeText(
   // Without this, locator.fill(undefined) crashes and — combined with the
   // executeTool safety net — would kill the investigation instead of recovering.
   if (!text) {
-    return { text: "Error: type_text requires a 'text' parameter with the value to type", guidanceRequested: false };
+    return { text: "Error: type_text requires a 'text' parameter with the value to type" };
   }
 
   // Track whether we refreshed the snapshot (for returning updatedSnapshot)
@@ -134,12 +133,11 @@ export async function executeTypeText(
 
     const target = ref ? `ref ${ref}` : `field "${field}"`;
     const submitSuffix = toolInput.submit ? ' and pressed Enter' : '';
-    return { text: `Typed "${text}" into ${target}${submitSuffix}.`, guidanceRequested: false, updatedSnapshot };
+    return { text: `Typed "${text}" into ${target}${submitSuffix}.`, updatedSnapshot };
   } catch {
     const tried = [ref && `ref ${ref}`, role && `role: ${role}`, `field: "${field}"`].filter(Boolean).join(', ');
     return {
       text: `Could not find input field (tried: ${tried}).`,
-      guidanceRequested: false,
       updatedSnapshot,
     };
   }
