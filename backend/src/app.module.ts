@@ -7,7 +7,6 @@ import { HealthController, MetricsController } from './infrastructure/controller
 import { DynamoDBModule } from './infrastructure/dynamodb';
 import { LangfuseModule } from './infrastructure/langfuse';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
-import { LearningModule } from './learning';
 import { LlmModule } from './llm';
 import { QueueModule } from './queue/queue.module';
 import { SprinterModule } from './sprinter';
@@ -23,7 +22,6 @@ import { VerificationPipelineModule } from './verification-pipeline';
     PersistenceModule,
     QueueModule,
     LlmModule,
-    LearningModule,
     TwitterAgentModule,
     TokenModule,
     ClaimModule,

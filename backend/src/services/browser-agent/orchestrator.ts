@@ -13,7 +13,6 @@ import type { Langfuse } from 'langfuse';
 import { BrowserContext, Page } from 'playwright';
 
 import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
-import { LearningService } from '../../learning';
 import { ProgressFn } from '../../types/common';
 import { randomId } from '../../utils/random';
 // withTiming — centralized async timing wrapper (Phase 10 instrumentation).
@@ -45,7 +44,6 @@ import { applyDependencyAwareVerdicts, ClaimDependencyContext } from './dependen
 import { evaluateEvidenceGate, hasMediumOrStrongEvidenceDelta } from './evidenceGate';
 import { evaluateIngressProof, IngressProofState, summarizeIngressProof } from './ingressProof';
 import { runInvestigatorLoop } from './investigator';
-import { findRelevantLearnings } from './learnings';
 // LLM scheduler — all API calls go through this for rate limiting
 import { createScheduler, LLMScheduler } from './llmScheduler';
 import { ClaimLogger, VerifyLogger, VLog } from './logger';
@@ -68,7 +66,6 @@ import {
   EvidenceArtifact,
   ExtractedClaim,
   InvestigationStats,
-  Learning,
   PreflightReport,
   SingleClaimResult,
   VerificationResult,
@@ -499,7 +496,6 @@ async function verifySingleClaim(
   context: BrowserContext,
   claim: ExtractedClaim,
   baseUrl: string,
-  learnings: Learning[],
   vlog: VLog, // Accepts both VerifyLogger (unprefixed) and ClaimLogger (auto-prefixed with [CN])
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   cachedPreflight?: PreflightReport, // Hoisted preflight from verifyClaims — skip re-running if provided
@@ -551,8 +547,6 @@ async function verifySingleClaim(
   let reasonCode: ClaimReasonCode = 'SYSTEM_ERROR';
   let confidence = 0.2;
   let claimEndLogged = false;
-
-  let usedLearningIds: string[] = [];
 
   // Drain detection — set when the investigator detects a wallet drain (Phase 8).
   // Propagated to SingleClaimResult so the orchestrator can read it from pool results.
@@ -686,7 +680,6 @@ async function verifySingleClaim(
       opusUnlockInputTokens,
       opusUnlockOutputTokens,
       opusUnlockCalls,
-      usedLearningIds,
       authBlocked: authBlocked || undefined,
       authType: authType || undefined,
       drainReport: claimDrainReport, // Phase 8: propagate drain report if detected
@@ -1079,14 +1072,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       }
     }
 
-    // ---- 4. Find relevant learnings ----
-    const relevantLearnings = findRelevantLearnings(claim.claim, learnings);
-    usedLearningIds = relevantLearnings.map((l) => l.id);
-    if (relevantLearnings.length > 0) {
-      vlog.log(`Relevant learnings: ${relevantLearnings.map((l) => l.site_pattern).join(', ')}`);
-    }
-
-    // ---- 4a. Stuck-loading detection ----
+    // ---- 4. Stuck-loading detection ----
     // Catches SPAs where the HTML shell loaded (DOMContentLoaded fired, tech signals present)
     // but the JS app never hydrated — the page is stuck on a loading spinner/bar.
     // This runs BEFORE the stale UI check because stuck-loading pages have tech signals
@@ -1183,7 +1169,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         strength: 'strong',
       });
     } else {
-      // ---- 5. Build strategy from raw preflight + learnings ----
+      // ---- 5. Build strategy from raw preflight ----
       // The Investigator's system prompt already contains detailed activation instructions,
       // input acquisition ladder, and evidence rules — it just needs the site-specific
       // context (nav links, endpoints, patterns) which preflight provides.
@@ -1196,21 +1182,15 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         `Cloudflare: ${preflight.cloudflare ? 'YES — may be blocked' : 'no'}`,
       ].join('\n');
 
-      const learningsText =
-        relevantLearnings.length > 0
-          ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join('\n')
-          : 'No relevant learnings.';
-
       const laneText = `CLAIM LANES: ${claimTypes.join(', ')}`;
       const adapterText =
         adapterHints.length > 0
           ? `ADAPTER HINTS:\n${adapterHints.map((h) => `- ${h}`).join('\n')}`
           : 'ADAPTER HINTS:\n- none';
 
-      strategy = `\
-PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneText}\n\n${adapterText}`;
+      strategy = `PREFLIGHT REPORT:\n${preflightText}\n\n${laneText}\n\n${adapterText}`;
       vlog.section('STRATEGY (raw preflight)');
-      vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
+      vlog.log('Passing raw preflight directly to Investigator');
 
       // ---- 6. Investigator loop (first run) ----
       vlog.section('INVESTIGATOR (first run)');
@@ -2300,7 +2280,7 @@ async function runCleanup(
 //      - Each claim gets its own page via setupClaimPage()
 //      - Each claim runs verifySingleClaim() independently
 //      - All LLM calls go through the shared scheduler
-//   5. Aggregate results, save learnings (sequentially — no race conditions)
+//   5. Aggregate results
 // @param tokenAddress — Optional Solana mint address of the token being scanned.
 //   Passed to walletContext.scannedTokenAddress so swap_tokens can default to
 //   the scanned token and get_wallet_balance can highlight it. When omitted (e.g.,
@@ -2312,7 +2292,6 @@ async function runCleanup(
 export async function verifyClaims(
   claims: ExtractedClaim[],
   websiteUrl: string,
-  learningService: LearningService,
   langfuse: Langfuse | null,
   tokenAddress?: string,
   onProgress?: ProgressFn,
@@ -2380,10 +2359,6 @@ export async function verifyClaims(
   //   'on-demand' — funding was skipped initially but a tool handler discovered it was needed mid-scan
   // Included in the pipeline_summary log line for observability.
   let fundingMode: 'upfront' | 'skipped' | 'on-demand' = 'skipped';
-
-  // Load learnings from DynamoDB (read-only during parallel execution — saves happen after)
-  const learnings = await learningService.findAll();
-  vlog.log(`Loaded ${learnings.length} learnings from past runs`);
 
   // Browser management — context-level (pages created per-claim)
   let browserContext: BrowserContext | null = null;
@@ -3034,7 +3009,6 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                 browserContext!,
                 claim,
                 parsed.href,
-                learnings,
                 cvlog,
                 scheduler!,
                 cachedPreflight,
@@ -3086,7 +3060,6 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
     // Pool results are in pool order (matching poolClaimIndices), NOT original claim order.
     // We use poolClaimIndices[j] to map each pool result back to its original claim index.
     // Claims pre-resolved in degraded mode (wallet-only skips) already have results[i] set.
-    // Learning saves happen sequentially here to avoid file write race conditions.
     for (let j = 0; j < poolResults.length; j++) {
       const poolResult = poolResults[j];
       // Map pool result index back to the original claim index
@@ -3128,12 +3101,6 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
       totalOpusUnlockCalls += claimResult.opusUnlockCalls;
       const claimLlmCallsForSteps = claimResult.sonnetCalls + claimResult.opusUnlockCalls;
       totalSteps += claimLlmCallsForSteps;
-
-      // Update learning scores for used learnings
-      const success = claimResult.result.status === 'verified';
-      for (const learningId of claimResult.usedLearningIds) {
-        await learningService.updateScore(learningId, success);
-      }
     }
 
     // ---- Check for drain report from per-claim results (Phase 8) ----

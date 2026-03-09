@@ -59,7 +59,6 @@ export interface AwsConfig {
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
-  dynamoLearningsTable: string;
 }
 
 export interface ValkeyConfig {
@@ -154,7 +153,6 @@ export const CONFIG: Config = {
     region: process.env.AWS_REGION ?? 'eu-central-1',
     accessKeyId: requireEnv('AWS_ACCESS_KEY_ID'),
     secretAccessKey: requireEnv('AWS_SECRET_ACCESS_KEY'),
-    dynamoLearningsTable: process.env.DYNAMODB_LEARNINGS_TABLE ?? 'qualty-learnings',
   },
 
   valkey: {

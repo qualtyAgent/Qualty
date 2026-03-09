@@ -2,7 +2,6 @@ import { ClaimPlatform } from '../../src/types/claim';
 import { VerificationService } from '../../src/verification/verification.service';
 import {
   createMockClaimService,
-  createMockLearningService,
   createMockVerificationRepository,
   mockVerificationEntity,
   mockVerificationResult,
@@ -20,7 +19,6 @@ describe('VerificationService', () => {
   const createService = () => {
     const verificationRepository = createMockVerificationRepository();
     const claimService = createMockClaimService();
-    const learningService = createMockLearningService();
 
     // Mock LangfuseClientService — tracing is disabled in tests
     const langfuseClientService = { getClient: () => null } as any;
@@ -28,11 +26,10 @@ describe('VerificationService', () => {
     const service = new VerificationService(
       verificationRepository,
       claimService,
-      learningService,
       langfuseClientService,
     );
 
-    return { service, verificationRepository, claimService, learningService };
+    return { service, verificationRepository, claimService };
   };
 
   // Suppress logger output during tests
@@ -159,7 +156,7 @@ describe('VerificationService', () => {
 
   describe('verify()', () => {
     test('delegates to browser-agent verifyClaims orchestrator', async () => {
-      const { service, learningService } = createService();
+      const { service } = createService();
       const claims = [{ claim: 'Test claim', passCondition: 'Pass if it works', platform: ClaimPlatform.Web }];
 
       const result = await service.verify('https://example.com', claims, 'addr123');
@@ -172,7 +169,6 @@ describe('VerificationService', () => {
       expect(verifyClaims).toHaveBeenCalledWith(
         claims,
         'https://example.com',
-        learningService,
         null, // langfuse client (disabled in tests)
         'addr123',
         undefined,

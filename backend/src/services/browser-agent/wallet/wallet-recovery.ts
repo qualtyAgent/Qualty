@@ -11,12 +11,10 @@
 //   3. removeSession(address)      — Remove an entry after successful reclaim
 //   4. recoverOrphanedWallets()    — On startup: find + reclaim all orphaned wallets
 //
-// CRITICAL DIFFERENCE from learnings.ts:
 // Wallet recovery involves real money (SOL). We use `write-file-atomic` for
 // crash-safe writes — it writes to a temp file first, then atomically renames.
 // If the process crashes mid-write, you get either the old file or the new file,
-// never a corrupted half-written file. Learnings uses plain writeFileSync because
-// losing a learning is annoying but not costly.
+// never a corrupted half-written file.
 
 import { createKeyPairFromBytes, createSignerFromKeyPair, getBase58Encoder } from '@solana/kit';
 // Import transaction building helpers from @solana/kit for the reclaim transfer

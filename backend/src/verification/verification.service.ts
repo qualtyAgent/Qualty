@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { ClaimService } from '../claim/claim.service';
 import { LangfuseClientService } from '../infrastructure/langfuse';
-import { LearningService } from '../learning';
 import { verifyClaims } from '../services/browser-agent/orchestrator';
 import { ExtractedClaim } from '../types/claim';
 import { ProgressFn } from '../types/common';
@@ -26,7 +25,6 @@ export class VerificationService {
   constructor(
     private readonly verificationRepository: VerificationRepository,
     private readonly claimService: ClaimService,
-    private readonly learningService: LearningService,
     private readonly langfuseClientService: LangfuseClientService,
   ) {}
 
@@ -124,14 +122,6 @@ export class VerificationService {
     jobId?: string,
   ): Promise<VerificationResult> {
     this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url} [job:${jobId ?? 'inline'}]`);
-    return verifyClaims(
-      claims,
-      url,
-      this.learningService,
-      this.langfuseClientService.getClient(),
-      tokenAddress,
-      onProgress,
-      jobId,
-    );
+    return verifyClaims(claims, url, this.langfuseClientService.getClient(), tokenAddress, onProgress, jobId);
   }
 }

@@ -243,33 +243,6 @@ export interface PreflightReport {
   cloudflare: boolean;
 }
 
-/**
- * A persisted learning from a past investigation.
- * Loaded from DynamoDB to inform future investigations.
- * Scored with decay on failure, pruned when score drops too low.
- */
-export interface Learning {
-  id: string;
-  /** ISO timestamp of when this learning was created. */
-  created: string;
-  /** Quality score — starts at 1.0, decays on failure. */
-  score: number;
-  /** Generic pattern description (not site-specific). */
-  site_pattern: string;
-  /** What problem was encountered. */
-  obstacle: string;
-  /** How it was solved. */
-  solution: string;
-  /** Concrete proof that the solution worked. */
-  proof_sketch: string;
-  /** Keywords for matching against future claims. */
-  claim_keywords: string[];
-  /** How many times this learning was retrieved. */
-  times_used: number;
-  /** How many times it led to a successful verdict. */
-  times_succeeded: number;
-}
-
 /** Output from the Judge agent. */
 export interface JudgeVerdict {
   /**
@@ -319,8 +292,6 @@ export interface SingleClaimResult {
   /** Number of Sonnet API calls. */
   sonnetCalls: number;
 
-  /** Which learning IDs were used during investigation. */
-  usedLearningIds: string[];
   /** Whether the feature was behind an auth wall. */
   authBlocked?: boolean;
   /** Type of auth wall: "wallet-connect", "email-oauth", "paywall", "unknown". */

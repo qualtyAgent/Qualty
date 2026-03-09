@@ -59,11 +59,9 @@ const config: Config = {
     // NestJS module wiring (decorators only, no logic)
     '!src/twitter-agent/twitter-agent.module.ts',
     '!src/llm/llm.module.ts',
-    '!src/learning/learning.module.ts',
     // Barrel re-exports (no logic)
     '!src/twitter-agent/index.ts',
     '!src/llm/index.ts',
-    '!src/learning/index.ts',
     '!src/token/index.ts',
     '!src/claim/index.ts',
     '!src/verification/index.ts',
