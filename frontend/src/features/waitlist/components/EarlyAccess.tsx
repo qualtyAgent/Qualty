@@ -299,7 +299,7 @@ export const EarlyAccess: React.FC = () => {
                   onChange={(e) => handleFieldChange("project", e.target.value)}
                   onBlur={() => handleBlur("project", formData.project)}
                   aria-invalid={!!errorFor("project")}
-                  placeholder="e.g. Acme Corp"
+                  placeholder="e.g. Qualty"
                   className={cn(
                     "h-12 w-full rounded-lg bg-[#111111]/55 px-4 text-white placeholder:text-white/40",
                     inputBorder(!!errorFor("project")),

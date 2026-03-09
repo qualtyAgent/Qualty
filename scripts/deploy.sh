@@ -20,6 +20,7 @@ docker buildx build \
   --provenance=false \
   --sbom=false \
   --build-arg VITE_API_BASE_URL=/api/v1 \
+  --build-arg VITE_GOOGLE_SHEETS_WEBHOOK_URL=https://script.google.com/macros/s/***REMOVED***/exec \
   -t "${REGISTRY}/qualty-frontend:prod" \
   -f frontend/Dockerfile frontend --push
 
