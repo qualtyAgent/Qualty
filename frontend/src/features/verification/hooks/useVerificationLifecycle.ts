@@ -164,9 +164,7 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
   const isSprinterMode = mode === "sprinter";
 
   // Merge data from status endpoint and SSE result (SSE takes priority when present)
-  const tokenResult = isSprinterMode
-    ? sprintResult?.tokenResult
-    : (sseResult?.tokenResult ?? statusData?.tokenResult);
+  const tokenResult = isSprinterMode ? sprintResult?.tokenResult : (sseResult?.tokenResult ?? statusData?.tokenResult);
   const domainCheckResult = isSprinterMode
     ? (sprintResult?.domainCheckResult ?? null)
     : (sseResult?.domainCheckResult ?? statusData?.domainCheckResult ?? null);

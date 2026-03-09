@@ -112,7 +112,7 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 md:flex-row md:items-stretch">
+      <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-2.5 md:flex-row md:items-stretch">
         <div className="relative flex-1">
           <label htmlFor={TOKEN_ADDRESS_FIELD_ID} className="sr-only">
             Token contract address
@@ -129,7 +129,6 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
             spellCheck={false}
             inputMode="text"
             enterKeyHint="search"
-            required
             className="h-12 rounded-md border border-white/16 bg-[#111111]/80 pl-10 font-mono text-sm tracking-[0.015em]
               text-white placeholder:text-white/35 focus:border-purple-400/75 focus-visible:ring-2
               focus-visible:ring-purple-400/35"

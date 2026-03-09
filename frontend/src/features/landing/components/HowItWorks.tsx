@@ -12,17 +12,19 @@ interface TerminalLine {
 
 const CAPABILITIES: Capability[] = [
   {
-    title: "Human-Like Navigation",
-    description: "Opens websites, clicks through flows, and walks the product end-to-end in a live, isolated browser.",
-  },
-  {
-    title: "Tool Access",
-    description: "Connects wallets, signs actions, executes transactions, and analyzes on-chain state in real time.",
-  },
-  {
-    title: "Adaptive Reasoning",
+    title: "Claims into objectives",
     description:
-      "Reasons about what it sees, adjusts to UI changes, and self-corrects to finish verification tasks autonomously.",
+      "Qualty extracts public claims from the project's X profile and website, then converts them into testable verification objectives.",
+  },
+  {
+    title: "Real product interaction",
+    description:
+      "The agent navigates the live product, clicks through flows, checks pages and endpoints, and gathers evidence from what it actually observes.",
+  },
+  {
+    title: "Evidence Backed Verdicts",
+    description:
+      "Each claim is marked Verified, Disproved, Untestable, or Inconclusive, with a receipt showing what was tested and why the verdict was reached.",
   },
 ];
 
@@ -49,8 +51,8 @@ const LINE_TONE_CLASS: Record<LogTone, string> = {
 const SECTION_CLASS = "mx-auto w-full max-w-7xl px-4 pt-16 pb-20 sm:px-6 md:px-8 md:pt-20 lg:pt-24 lg:pb-24";
 
 const HEADING_CLASS = [
-  "site-display-font text-[clamp(1.65rem,2.25vw,2.75rem)] leading-[1.08]",
-  "tracking-[0.15em] text-white uppercase",
+  "site-display-font text-[clamp(1.65rem,2.25vw,2.75rem)] leading-[1.12] font-semibold",
+  "tracking-[-0.01em] text-white",
 ].join(" ");
 
 const SUBHEADING_CLASS =
@@ -68,9 +70,10 @@ export const HowItWorks: React.FC = () => {
   return (
     <section className={SECTION_CLASS}>
       <div className="max-w-[900px]">
-        <h2 className={HEADING_CLASS}>How the Agent Works</h2>
+        <h2 className={HEADING_CLASS}>How It Works</h2>
         <h3 className={SUBHEADING_CLASS}>
-          Not a scanner. Not a scraper. A real agent that uses crypto products like a user would.
+          Not a scanner. Not a sentiment tool. Qualty verifies utility by interacting with the product like a real
+          user.
         </h3>
       </div>
 

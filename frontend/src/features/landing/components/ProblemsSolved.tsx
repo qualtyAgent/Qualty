@@ -1,3 +1,6 @@
+import { Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+
 interface UseCase {
   title: string;
   problem: string;
@@ -12,15 +15,19 @@ const USE_CASES: UseCase[] = [
     agentOutcome: "Flags fake utility, broken features, and larp signals instantly.",
   },
   {
-    title: "Developer Testing",
-    problem: "Run real user workflows on your app automatically.",
-    agentOutcome: "Catch broken flows, wallet issues, and UX failures before users do.",
+    title: "Qualty Monitor",
+    problem:
+      "Continuously scan newly launched utility tokens, store their verification receipts, and refresh results over time as projects evolve.",
+    agentOutcome:
+      "Live stream of scanned tokens with stored receipts, updated claim statuses, and faster “instant” results for previously indexed projects.",
     comingSoon: true,
   },
   {
-    title: "Continuous QA",
-    problem: "Continuously watch critical product flows for outages or regressions.",
-    agentOutcome: "Re-runs verification on schedule and alerts instantly when something breaks.",
+    title: "Qualty for Developers",
+    problem:
+      "Re-test critical product workflows on a schedule to provide continuous QA for builders and detect regressions in live systems.",
+    agentOutcome:
+      "Ongoing verification history, regression alerts, and evidence-backed reports showing what changed and what broke.",
     comingSoon: true,
   },
 ];
@@ -29,8 +36,8 @@ const SECTION_CLASS =
   "mx-auto mt-8 w-full max-w-7xl px-4 pb-20 sm:px-6 md:mt-10 md:px-8 md:pb-24 " + "lg:mt-12 lg:pb-28";
 
 const HEADING_CLASS = [
-  "site-display-font text-[clamp(1.65rem,2.15vw,2.65rem)] leading-[1.08]",
-  "tracking-[0.15em] text-white uppercase",
+  "site-display-font text-[clamp(1.65rem,2.25vw,2.75rem)] leading-[1.12] font-semibold",
+  "tracking-[-0.01em] text-white",
 ].join(" ");
 
 const SUBHEADING_CLASS =
@@ -81,6 +88,18 @@ export const ProblemsSolved: React.FC = () => {
               <p className="site-body-font text-sm leading-relaxed text-white/75">
                 <span className="font-semibold text-white/92">Agent output:</span> {useCase.agentOutcome}
               </p>
+
+              {useCase.title === "Qualty for Developers" ? (
+                <Link
+                  to="/waitlist"
+                  className="site-header-font mt-4 inline-flex w-fit items-center gap-2 text-[11px] font-semibold
+                    tracking-[0.12em] text-white/84 uppercase transition-colors duration-200 hover:text-white
+                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                >
+                  Get Developer Access
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              ) : null}
             </div>
           </article>
         ))}
