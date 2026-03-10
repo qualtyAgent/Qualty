@@ -34,6 +34,12 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - letsencrypt:/letsencrypt
+    # Expose qualty.io as a DNS alias on the Docker network so backend containers
+    # can reach our own website via Traefik (avoids hairpin NAT timeout).
+    networks:
+      default:
+        aliases:
+          - qualty.io
 
   db:
     image: postgres:17-alpine
@@ -96,11 +102,6 @@ services:
       - LANGFUSE_BASE_URL=http://langfuse-web:3000
       - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
       - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
-    # Allow the backend to reach qualty.io via the Docker host gateway instead
-    # of the VPS public IP. Without this, Playwright times out on hairpin NAT
-    # when the sprinter crawls our own website (e.g. a token that lists qualty.io).
-    extra_hosts:
-      - "qualty.io:host-gateway"
     depends_on:
       db:
         condition: service_healthy
