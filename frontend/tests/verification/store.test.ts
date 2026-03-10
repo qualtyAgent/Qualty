@@ -1,5 +1,5 @@
-import { useVerificationStore } from "../../src/features/verification/store";
 import type { VerificationState } from "../../src/features/verification/store";
+import { useVerificationStore } from "../../src/features/verification/store";
 
 // ====================================================================
 // Zustand verification store tests.
@@ -39,7 +39,6 @@ describe("initial state", () => {
     expect(state.statusLoading).toBe(false);
     expect(state.statusData).toBeUndefined();
     expect(state.phase).toBe("idle");
-    expect(state.extractionLoading).toBe(false);
     expect(state.sseError).toBeNull();
     expect(state.logs).toEqual([]);
     expect(state.jobId).toBeNull();
@@ -53,16 +52,8 @@ describe("initial state", () => {
     expect(state.isExtracting).toBe(false);
     expect(state.isQueued).toBe(false);
     expect(state.isCompleted).toBe(false);
+    expect(state.isJobFailed).toBe(false);
     expect(state.showRemoteProcessingNotice).toBe(false);
-    expect(state.formPhase).toBe("idle");
-  });
-
-  test("handleVerify is a no-op function", () => {
-    const { handleVerify } = getState();
-
-    // Should be a function that does nothing (doesn't throw)
-    expect(typeof handleVerify).toBe("function");
-    expect(() => handleVerify("someAddress", true)).not.toThrow();
   });
 });
 
@@ -73,12 +64,12 @@ describe("initial state", () => {
 
 describe("sync()", () => {
   test("updates only the fields provided, leaves others at defaults", () => {
-    getState().sync({ phase: "extracting", extractionLoading: true });
+    getState().sync({ phase: "extracting", isExtracting: true });
 
     const state = getState();
     // Updated fields
     expect(state.phase).toBe("extracting");
-    expect(state.extractionLoading).toBe(true);
+    expect(state.isExtracting).toBe(true);
     // Untouched fields stay at defaults
     expect(state.tokenResult).toBeUndefined();
     expect(state.isCompleted).toBe(false);
@@ -103,18 +94,6 @@ describe("sync()", () => {
     getState().sync({ phase: "queued" });
 
     expect(getState().phase).toBe("queued");
-  });
-
-  test("can sync handleVerify with a real function", () => {
-    const calls: Array<{ address: string; force: boolean }> = [];
-    const mockVerify = (address: string, force: boolean) => {
-      calls.push({ address, force });
-    };
-
-    getState().sync({ handleVerify: mockVerify });
-    getState().handleVerify("abc123", true);
-
-    expect(calls).toEqual([{ address: "abc123", force: true }]);
   });
 
   test("can sync complex data objects", () => {
@@ -148,13 +127,11 @@ describe("reset()", () => {
         websites: [],
       } as VerificationState["tokenResult"],
       phase: "completed",
-      extractionLoading: true,
       sseError: "something broke",
       logs: ["log1", "log2"],
       jobId: "job-456",
       isProcessing: true,
       isCompleted: true,
-      formPhase: "completed",
     });
 
     // Verify the sync took effect
@@ -167,29 +144,11 @@ describe("reset()", () => {
     const state = getState();
     expect(state.tokenResult).toBeUndefined();
     expect(state.phase).toBe("idle");
-    expect(state.extractionLoading).toBe(false);
     expect(state.sseError).toBeNull();
     expect(state.logs).toEqual([]);
     expect(state.jobId).toBeNull();
     expect(state.isProcessing).toBe(false);
     expect(state.isCompleted).toBe(false);
-    expect(state.formPhase).toBe("idle");
-  });
-
-  test("handleVerify reverts to a no-op after reset", () => {
-    const calls: string[] = [];
-    getState().sync({ handleVerify: (addr) => calls.push(addr) });
-
-    // Real function works before reset
-    getState().handleVerify("token1", false);
-    expect(calls).toEqual(["token1"]);
-
-    // After reset, handleVerify is back to the no-op
-    getState().reset();
-    getState().handleVerify("token2", false);
-
-    // No new call recorded — the no-op replaced the real function
-    expect(calls).toEqual(["token1"]);
   });
 
   test("sync and reset actions themselves survive a reset", () => {

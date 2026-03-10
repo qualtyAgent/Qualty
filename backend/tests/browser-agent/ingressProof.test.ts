@@ -1,6 +1,7 @@
 import { ClaimDataDependency } from '../../src/services/browser-agent/dataDependency';
 import { evaluateIngressProof } from '../../src/services/browser-agent/ingressProof';
 import { PreflightReport } from '../../src/services/browser-agent/types';
+import { ClaimPlatform } from '../../src/types/claim';
 
 const preflight: PreflightReport = {
   techSignals: ['React'],
@@ -26,7 +27,7 @@ const realtimeRequiredDependency: ClaimDataDependency = {
 describe('evaluateIngressProof', () => {
   test('marks producer path unavailable for required-empty case without broken proof', () => {
     const state = evaluateIngressProof({
-      claim: { claim: 'Diff viewer', passCondition: 'Pass if commit diff is shown' },
+      claim: { claim: 'Diff viewer', passCondition: 'Pass if commit diff is shown', platform: ClaimPlatform.Web },
       claimTypes: ['ui'],
       dataDependency: requiredDependency,
       evidence: [
@@ -54,7 +55,11 @@ describe('evaluateIngressProof', () => {
 
   test('marks producer path broken for repeated api 404 negatives', () => {
     const state = evaluateIngressProof({
-      claim: { claim: 'Commit API', passCondition: 'Pass if POST commit endpoint returns success' },
+      claim: {
+        claim: 'Commit API',
+        passCondition: 'Pass if POST commit endpoint returns success',
+        platform: ClaimPlatform.Web,
+      },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
       evidence: [
@@ -90,7 +95,11 @@ describe('evaluateIngressProof', () => {
 
   test('marks producer path blocked by auth when 401/403 evidence exists', () => {
     const state = evaluateIngressProof({
-      claim: { claim: 'Private API', passCondition: 'Pass if private endpoint works with token' },
+      claim: {
+        claim: 'Private API',
+        passCondition: 'Pass if private endpoint works with token',
+        platform: ClaimPlatform.Web,
+      },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
       evidence: [
@@ -123,7 +132,11 @@ describe('evaluateIngressProof', () => {
     };
 
     const state = evaluateIngressProof({
-      claim: { claim: 'Agent API for creating repos and commits', passCondition: 'Pass if POST returns repo id' },
+      claim: {
+        claim: 'Agent API for creating repos and commits',
+        passCondition: 'Pass if POST returns repo id',
+        platform: ClaimPlatform.Web,
+      },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
       evidence: [
@@ -161,7 +174,11 @@ describe('evaluateIngressProof', () => {
 
   test('does not mark producer path broken from docs 404 alone when docs entrypoint is not advertised', () => {
     const state = evaluateIngressProof({
-      claim: { claim: 'Agent API for creating repos and commits', passCondition: 'Pass if POST returns repo id' },
+      claim: {
+        claim: 'Agent API for creating repos and commits',
+        passCondition: 'Pass if POST returns repo id',
+        platform: ClaimPlatform.Web,
+      },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
       evidence: [
@@ -199,7 +216,11 @@ describe('evaluateIngressProof', () => {
 
   test('does not mark producer path found from probe attempt counts alone', () => {
     const state = evaluateIngressProof({
-      claim: { claim: 'Live feed', passCondition: 'Pass if live activity appears in feed' },
+      claim: {
+        claim: 'Live feed',
+        passCondition: 'Pass if live activity appears in feed',
+        platform: ClaimPlatform.Web,
+      },
       claimTypes: ['realtime', 'ui'],
       dataDependency: realtimeRequiredDependency,
       evidence: [

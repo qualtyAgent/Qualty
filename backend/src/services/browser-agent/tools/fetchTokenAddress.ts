@@ -19,9 +19,7 @@ import { fetchTokens, getAvailableSources, TokenResult } from '../utils/tokenPro
 // Extracts source + limit from the LLM's tool input, calls the
 // provider registry, and formats the result as readable text.
 // Follows the same return pattern as httpRequest.ts.
-export async function executeFetchTokenAddress(
-  toolInput: Record<string, unknown>,
-): Promise<{ text: string; guidanceRequested: boolean }> {
+export async function executeFetchTokenAddress(toolInput: Record<string, unknown>): Promise<{ text: string }> {
   // Extract params from the LLM's tool call
   const source = toolInput.source as string;
   const limit = (toolInput.limit as number) || 1; // Default to 1 token
@@ -30,7 +28,6 @@ export async function executeFetchTokenAddress(
   if (!source) {
     return {
       text: `Missing "source" parameter. Available sources: ${getAvailableSources().join(', ')}`,
-      guidanceRequested: false,
     };
   }
 
@@ -45,12 +42,10 @@ export async function executeFetchTokenAddress(
       if (!available.includes(source)) {
         return {
           text: `Unknown source "${source}". Available sources: ${available.join(', ')}`,
-          guidanceRequested: false,
         };
       }
       return {
         text: `No tokens returned from source "${source}". The API may be temporarily unavailable.`,
-        guidanceRequested: false,
       };
     }
 
@@ -62,13 +57,11 @@ export async function executeFetchTokenAddress(
       text:
         `Fetched ${tokens.length} token(s) from ${source}:\n${lines.join('\n')}\n\n` +
         'Use the mint address above with type_text to fill input fields.',
-      guidanceRequested: false,
     };
   } catch (err: any) {
     // Network error, timeout, or API failure — tell the LLM what happened
     return {
       text: `fetch_token_address failed (source="${source}"): ${err.message}`,
-      guidanceRequested: false,
     };
   }
 }

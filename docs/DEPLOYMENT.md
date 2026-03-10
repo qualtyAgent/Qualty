@@ -51,25 +51,27 @@ Watchtower picks up new images within 30 seconds automatically.
 docker logs -f watchtower
 ```
 
-You should see something like:
+You should see something like (with `--rolling-restart`, replicas restart one at a time):
 
 ```
 level=info msg="Found new ghcr.io/qualtyagent/larpscan/qualty-backend:prod image"
-level=info msg="Stopping /qualty-backend ..."
-level=info msg="Creating /qualty-backend"
+level=info msg="Stopping /qualty-backend-1 ..."
+level=info msg="Creating /qualty-backend-1"
+level=info msg="Stopping /qualty-backend-2 ..."
+level=info msg="Creating /qualty-backend-2"
 ```
 
 ### 2. Check Containers (on VPS)
 
 ```bash
-# Verify containers are running
+# Verify containers are running (2 replicas each for backend + frontend)
 docker ps --filter name=qualty
 
-# Check backend logs for startup errors
-docker logs qualty-backend --tail 30
+# Check backend logs for startup errors (pick a replica)
+docker logs qualty-backend-1 --tail 30
 
 # Check frontend logs
-docker logs qualty-frontend --tail 30
+docker logs qualty-frontend-1 --tail 30
 ```
 
 ### 3. Hit the Endpoints
@@ -104,7 +106,17 @@ This saves credentials to `~/.docker/config.json`, which Watchtower uses to auth
 
 The repo is cloned on the VPS — run `git pull` to get the latest compose files and config. Copy `.env` from your local machine (see `docs/vps-setup.md` for the `scp` command). Make sure it includes all the env vars from `.env.example` (wallet auth, Langfuse, Grafana).
 
-### 4. Start Everything
+### 4. Set Docker GID
+
+Prometheus needs read access to the Docker socket for auto-discovery (`docker_sd_configs`). The socket's group ID varies across machines, so it's read from `.env`:
+
+```bash
+echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env
+```
+
+This only needs to be done once per VPS. If `DOCKER_GID` is missing, `docker compose up` will fail with a clear error message.
+
+### 5. Start Everything
 
 ```bash
 cd /home/qualty/larpscan
@@ -120,11 +132,13 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
 
   traefik            — Reverse proxy, handles HTTPS via Let's Encrypt
   db                 — PostgreSQL 17 (data persisted in pgdata volume)
-  backend            — NestJS API at /api/v1/* (image from GHCR, port 3000 internal)
-  frontend           — Nginx SPA at /* (image from GHCR, port 80 internal)
-  watchtower         — Auto-updates backend + frontend when new images are pushed
+  backend (x2)       — NestJS API at /api/v1/* (image from GHCR, port 3000 internal, 2 replicas)
+  frontend (x2)      — Nginx SPA at /* (image from GHCR, port 80 internal, 2 replicas)
+  watchtower         — Auto-updates backend + frontend with rolling restart
   prometheus         — Metrics collection (127.0.0.1:9090, SSH tunnel only)
-  grafana            — Dashboards (127.0.0.1:3001, SSH tunnel only)
+  grafana            — Dashboards + log exploration (127.0.0.1:3001, SSH tunnel only)
+  loki               — Log aggregation (127.0.0.1:3100, SSH tunnel only)
+  alloy              — Ships Docker container logs to Loki (replaces Promtail)
   postgres-exporter  — Exports DB metrics to Prometheus
   langfuse-web       — LLM trace UI (127.0.0.1:3002, SSH tunnel only)
   langfuse-worker    — Background trace ingestion
@@ -136,7 +150,7 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
 
 Docker Compose files are modular using the `include` directive (v2.20+):
 - `docker-compose.prod.yml` — core services + includes the other two files
-- `docker-compose.observability.yml` — Prometheus + Grafana + postgres-exporter
+- `docker-compose.observability.yml` — Prometheus + Grafana + Loki + Alloy + postgres-exporter
 - `docker-compose.langfuse.yml` — Langfuse v3 stack (6 services)
 
 All included services share the same Docker network and `.env` file automatically.
@@ -146,21 +160,24 @@ All included services share the same Docker network and `.env` file automaticall
 - Traefik routes `qualty.io/*` → frontend:80 (Host match, lower priority)
 - HTTP automatically redirects to HTTPS
 - TLS certificates are auto-provisioned via Let's Encrypt
+- Backend and frontend each run 2 replicas behind Traefik's load balancer
+- Watchtower uses `--rolling-restart` to restart replicas one at a time (zero-downtime deploys)
 - Watchtower watches containers with the `com.centurylinklabs.watchtower.enable=true` label (backend + frontend)
-- Observability ports (Grafana, Prometheus, Langfuse) are bound to `127.0.0.1` — not publicly routable
+- Observability ports (Grafana, Prometheus, Loki, Langfuse) are bound to `127.0.0.1` — not publicly routable
 
 ## Accessing Observability Tools
 
 Grafana, Prometheus, and Langfuse are bound to `127.0.0.1` on the VPS (not publicly routable). Access them via SSH tunnel:
 
 ```bash
-ssh -L 3001:localhost:3001 -L 3002:localhost:3002 -L 9090:localhost:9090 user@your-vps
+ssh -L 3001:localhost:3001 -L 3002:localhost:3002 -L 3100:localhost:3100 -L 9090:localhost:9090 user@your-vps
 ```
 
 Then open locally:
 - **Grafana:** http://localhost:3001 (login with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`)
 - **Langfuse:** http://localhost:3002 (create account on first login, then generate API keys in Settings → API Keys)
 - **Prometheus:** http://localhost:9090
+- **Loki API:** http://localhost:3100 (direct API access; usually queried via Grafana instead)
 
 ### Local Dev → VPS Langfuse
 
@@ -186,11 +203,11 @@ If you see `client version 1.25 is too old`, add `DOCKER_API_VERSION=1.44` to th
 ### Backend won't start
 
 ```bash
-# Check logs for errors
-docker logs qualty-backend --tail 50
+# Check logs for errors (pick a replica)
+docker logs qualty-backend-1 --tail 50
 
 # Verify env vars are loaded
-docker exec qualty-backend env | grep DB_
+docker exec qualty-backend-1 env | grep DB_
 ```
 
 ### Database connection issues

@@ -53,7 +53,7 @@ export class CostGovernor {
     };
   }
 
-  shouldBlockOpusAndRetry(): boolean {
+  shouldBlockOpus(): boolean {
     return this.snapshot().softCapReached;
   }
 

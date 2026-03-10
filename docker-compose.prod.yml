@@ -76,8 +76,10 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     image: ghcr.io/qualtyagent/larpscan/qualty-backend:prod
-    container_name: qualty-backend
+    # No container_name — required for deploy.replicas to create multiple instances.
     restart: always
+    deploy:
+      replicas: 2
     expose:
       - "3000"
     env_file:
@@ -105,20 +107,35 @@ services:
       - "traefik.http.routers.backend.entrypoints=websecure"
       - "traefik.http.routers.backend.tls.certresolver=letsencrypt"
       - "traefik.http.services.backend.loadbalancer.server.port=3000"
+      # Block public access to /api/v1/metrics — only Prometheus (via Docker
+      # network) should scrape it. This router has higher priority than the
+      # general /api/v1 PathPrefix router, so it matches first. The ipAllowList
+      # middleware rejects any IP that isn't localhost (returns 403).
+      - "traefik.http.routers.backend-metrics.rule=Host(`${DOMAIN}`) && Path(`/api/v1/metrics`)"
+      - "traefik.http.routers.backend-metrics.entrypoints=websecure"
+      - "traefik.http.routers.backend-metrics.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.backend-metrics.priority=200"
+      - "traefik.http.routers.backend-metrics.middlewares=metrics-block"
+      - "traefik.http.routers.backend-metrics.service=backend"
+      - "traefik.http.middlewares.metrics-block.ipallowlist.sourcerange=127.0.0.1/32"
       - "com.centurylinklabs.watchtower.enable=true"
       # Prometheus auto-discovery — Prometheus scrapes containers with these labels
       # instead of needing static target config. See docker_sd_configs in prometheus.yml.
       - "prometheus.scrape=true"
       - "prometheus.port=3000"
       - "prometheus.path=/api/v1/metrics"
+      # Loki log collection — Alloy only tails containers with this label.
+      - "loki.collect=true"
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     image: ghcr.io/qualtyagent/larpscan/qualty-frontend:prod
-    container_name: qualty-frontend
+    # No container_name — required for deploy.replicas to create multiple instances.
     restart: always
+    deploy:
+      replicas: 2
     expose:
       - "80"
     depends_on:
@@ -142,6 +159,9 @@ services:
       - "--interval"
       - "30"
       - "--cleanup"
+      # Restart replicas one at a time so at least one instance stays up during deploys.
+      # Combined with deploy.replicas: 2, this gives zero-downtime API + reduces queue job interruption.
+      - "--rolling-restart"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ~/.docker/config.json:/config.json:ro

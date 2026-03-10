@@ -9,9 +9,12 @@
  * @module
  */
 
+import { Logger } from '@nestjs/common';
 import { Browser, BrowserContext, BrowserContextOptions, chromium, Page } from 'playwright';
 
 import { CONFIG } from '../../config';
+
+const logger = new Logger('Browser');
 
 /**
  * Debug mode — set `BROWSER_VISIBLE=true` in `.env` to open a visible Chromium
@@ -58,12 +61,12 @@ export const getPage = async (): Promise<{ page: Page; context: BrowserContext }
   // work. slowMo adds a delay (in ms) between every Playwright action — clicks,
   // scrolls, typing — so they're slow enough to follow visually.
   if (!browser) {
-    console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
+    logger.log(`Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
     browser = await chromium.launch({
       headless: !VISIBLE, // false = visible window, true = invisible background
       slowMo: VISIBLE ? 500 : 0, // 500 ms delay between actions when visible
     });
-    console.log('[Browser] Chromium ready');
+    logger.log('Chromium ready');
   }
 
   // Create a new BrowserContext — like opening a new incognito/private browsing
@@ -84,7 +87,7 @@ export const getPage = async (): Promise<{ page: Page; context: BrowserContext }
   });
 
   if (VISIBLE) {
-    console.log('[Browser] Stealth patches applied (webdriver=false, viewport=1920x1080)');
+    logger.log('Stealth patches applied (webdriver=false, viewport=1920x1080)');
   }
 
   const page = await context.newPage();
@@ -108,12 +111,12 @@ export const getPage = async (): Promise<{ page: Page; context: BrowserContext }
  */
 export const getContext = async (): Promise<BrowserContext> => {
   if (!browser) {
-    console.log(`[Browser] Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
+    logger.log(`Launching Chromium (${VISIBLE ? 'visible' : 'headless'})...`);
     browser = await chromium.launch({
       headless: !VISIBLE,
       slowMo: VISIBLE ? 500 : 0,
     });
-    console.log('[Browser] Chromium ready');
+    logger.log('Chromium ready');
   }
 
   const context = await browser.newContext(buildContextOptions());
@@ -131,7 +134,7 @@ export const getContext = async (): Promise<BrowserContext> => {
   });
 
   if (VISIBLE) {
-    console.log('[Browser] Stealth patches applied (webdriver=false, viewport=1920x1080)');
+    logger.log('Stealth patches applied (webdriver=false, viewport=1920x1080)');
   }
 
   return context;
@@ -151,13 +154,13 @@ export const closePage = async (context: BrowserContext): Promise<void> => {
 
 /**
  * Shut down the shared Chromium process entirely. Called on SIGTERM/SIGINT
- * by {@link BrowserLifecycleService} to free system resources.
+ * by {@link AppLifecycleService} to free system resources.
  */
 export const closeBrowser = async (): Promise<void> => {
   if (browser) {
-    console.log('[Browser] Shutting down Chromium...');
+    logger.log('Shutting down Chromium...');
     await browser.close();
     browser = null; // Reset so getPage() would re-launch if needed
-    console.log('[Browser] Chromium closed');
+    logger.log('Chromium closed');
   }
 };

@@ -1,4 +1,5 @@
 import { classifyClaimDataDependency } from '../../src/services/browser-agent/dataDependency';
+import { ClaimPlatform } from '../../src/types/claim';
 
 describe('classifyClaimDataDependency', () => {
   test('classifies realtime/live claims as required dependency', () => {
@@ -6,6 +7,7 @@ describe('classifyClaimDataDependency', () => {
       {
         claim: 'Live feed',
         passCondition: 'Pass if live feed updates in real-time with new commits',
+        platform: ClaimPlatform.Web,
       },
       ['realtime', 'ui'],
     );
@@ -19,6 +21,7 @@ describe('classifyClaimDataDependency', () => {
       {
         claim: 'Commit API',
         passCondition: 'Pass if POST /api/agent/repos/{id}/commit returns successful commit ID',
+        platform: ClaimPlatform.Web,
       },
       ['api'],
     );
@@ -31,6 +34,7 @@ describe('classifyClaimDataDependency', () => {
       {
         claim: 'Documentation link',
         passCondition: 'Pass if docs link exists and opens manual page',
+        platform: ClaimPlatform.Web,
       },
       ['ui'],
     );
@@ -43,6 +47,7 @@ describe('classifyClaimDataDependency', () => {
       {
         claim: 'Analytics dashboard',
         passCondition: 'Pass if dashboard page renders overview widgets',
+        platform: ClaimPlatform.Web,
       },
       ['ui'],
     );

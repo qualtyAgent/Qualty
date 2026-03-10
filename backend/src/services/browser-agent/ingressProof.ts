@@ -74,7 +74,7 @@ function preflightAdvertisesDocEntrypoint(preflight: PreflightReport): boolean {
 }
 
 function summarizeArtifact(artifact: EvidenceArtifact): string {
-  return `${artifact.stage}:${artifact.payload.slice(0, 120)}`;
+  return artifact.payload.slice(0, 120);
 }
 
 export function evaluateIngressProof(input: EvaluateIngressProofInput): IngressProofState {
@@ -83,7 +83,16 @@ export function evaluateIngressProof(input: EvaluateIngressProofInput): IngressP
   const brokenSignals: string[] = [];
   const attemptSignals: string[] = [];
 
-  const hasAuthBlockEvidence = evidence.some((e) => AUTH_HINT.test(`${e.location} ${e.payload}`));
+  // Only check auth hints in negative or early-stage evidence — NOT in successful
+  // execution evidence. When the agent successfully authenticates (e.g. Phantom wallet),
+  // the success artifacts contain auth-related URLs like "/platform/auth/verify → 200".
+  // The word "auth" in those URL paths would false-positive the regex. By restricting
+  // to negative/interaction_possible evidence, we only flag auth when the agent was
+  // actually BLOCKED by it (e.g. "401 Unauthorized", "requires authentication").
+  const hasAuthBlockEvidence = evidence.some(
+    (e) =>
+      (e.type === 'negative' || e.stage === 'interaction_possible') && AUTH_HINT.test(`${e.location} ${e.payload}`),
+  );
   const producerPathBlockedByAuth = hasAuthBlockEvidence;
 
   const hasEmptyDatasetSignal = evidence.some((e) => EMPTY_DATASET_HINT.test(`${e.location} ${e.payload}`));
@@ -174,9 +183,7 @@ export function evaluateIngressProof(input: EvaluateIngressProofInput): IngressP
         producerPathBroken = true;
         brokenSignals.push(summarizeArtifact(doc404Artifact));
         if (docsCoupledToApiIngress && !docsRequiredByClaim) {
-          brokenSignals.push(
-            'negative:Advertised docs/onboarding entrypoint is unavailable and no alternative producer path was found',
-          );
+          brokenSignals.push("The advertised documentation page doesn't exist, and no alternative was found.");
         }
       }
     }

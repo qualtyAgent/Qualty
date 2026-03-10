@@ -1,10 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import { queryKeys } from "../../../api/queryKeys";
 import type { VerificationStatusResponse } from "../../../api/types";
-import type { VerificationPhase } from "../types";
 import { useVerificationStore } from "../store";
 import { useExtractAndEnqueue } from "./useExtractAndEnqueue";
 import { useJobStatus } from "./useJobStatus";
@@ -24,10 +23,14 @@ interface UseVerificationLifecycleParams {
  * Manages all side effects (URL cleanup, SSE triggering, cache patching)
  * and syncs all computed state into the Zustand verification store.
  *
- * Components read state from the store via selectors — this hook
- * returns nothing.
+ * Components read state from the store via selectors. The only return
+ * value is `handleVerify` — returned directly to avoid syncing a
+ * function through the store (new references would cause re-render loops).
  */
-export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificationLifecycleParams): void => {
+export const useVerificationLifecycle = ({
+  address,
+  forceFromUrl,
+}: UseVerificationLifecycleParams): { handleVerify: (address: string, force: boolean) => void } => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -42,8 +45,10 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
     forceConsumed.current = forceFromUrl === true;
   }
 
-  // Track whether we've already triggered SSE to avoid double-firing
-  const hasTriggeredSse = useRef(false);
+  // Tracks the address we've already triggered SSE extraction for. Using the
+  // address instead of a boolean prevents React Strict Mode from double-firing
+  // (Strict Mode re-runs effects, but the ref value persists across re-runs).
+  const triggeredSseAddress = useRef<string | null>(null);
 
   // --- Data hooks ---
 
@@ -55,7 +60,6 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
     extractAndEnqueue,
     reset: resetExtractionState,
     phase,
-    loading: extractionLoading,
     result: sseResult,
     error: sseError,
     logs,
@@ -76,23 +80,38 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally run once on mount
   }, []);
 
-  // Route/input change: reset the store to defaults and clear SSE state so old
-  // reports/logs never bleed into the next token verification.
+  // Route/address change: reset the store to defaults and clear SSE state so
+  // old reports/logs never bleed into the next token verification.
+  // Skips on first mount (nothing to reset) and Strict Mode remounts (same address).
+  //
+  // `forceFromUrl` is intentionally NOT in the deps array — the URL cleanup
+  // effect changes it from true→false on the same address, and that cosmetic
+  // change must not reset the pipeline or clear `forceConsumed`.
   useEffect(() => {
-    hasTriggeredSse.current = false;
+    if (triggeredSseAddress.current === null) return;
+    if (triggeredSseAddress.current === address) return;
+
+    forceConsumed.current = forceFromUrl === true;
     resetExtractionState();
     reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- no forceFromUrl: URL cleanup must not reset pipeline
   }, [address, resetExtractionState, reset]);
 
-  // Kick off SSE extraction when there's nothing cached, or when force re-verify is requested.
-  // `not_found` = no data exists yet; `forceConsumed` = user navigated here with "Force Reverify" checked.
+  // Auto-start extraction when there's nothing cached (`not_found`) or when force
+  // re-verify was requested via `?force=true`.
   useEffect(() => {
-    const shouldTrigger =
-      statusData?.status === "not_found" || (forceConsumed.current && statusData?.status !== undefined);
-    if (shouldTrigger && !hasTriggeredSse.current) {
-      hasTriggeredSse.current = true;
-      extractAndEnqueue(address, forceConsumed.current ?? false);
-    }
+    if (statusData?.status === undefined) return;
+
+    const force = forceConsumed.current ?? false;
+    const shouldTrigger = statusData.status === "not_found" || force;
+    if (!shouldTrigger) return;
+
+    // Consume force — it's a one-shot signal
+    forceConsumed.current = false;
+
+    if (triggeredSseAddress.current === address) return;
+    triggeredSseAddress.current = address;
+    extractAndEnqueue(address, force);
   }, [statusData?.status, address, extractAndEnqueue]);
 
   // When SSE returns a jobId, the status query cache may still hold a stale
@@ -123,44 +142,51 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
   // Overall page state flags
   const isProcessing = statusData?.status === "processing";
   const isExtracting = phase === "extracting";
-  const isQueued = phase === "queued" || statusData?.status === "queued";
-  const isCompleted = statusData?.status === "completed" || (phase === "completed" && verificationResult !== null);
-  const isJobDone = jobData?.status === "completed" || jobData?.status === "failed";
-  const showRemoteProcessingNotice = isProcessing && !hasTriggeredSse.current;
-  const formPhase: VerificationPhase =
-    isCompleted || isJobDone || Boolean(sseError)
-      ? "completed"
-      : isExtracting || isQueued || isProcessing
-        ? "queued"
-        : "idle";
+  const isJobFailed = jobData?.status === "failed";
+
+  // A failed job is no longer "queued" — stop showing the processing UI
+  const isQueued = (phase === "queued" || statusData?.status === "queued") && !isJobFailed;
+
+  const isCompleted =
+    !isJobFailed && (statusData?.status === "completed" || (phase === "completed" && verificationResult !== null));
+
+  const showRemoteProcessingNotice = isProcessing && triggeredSseAddress.current !== address;
 
   // --- Actions ---
 
-  /** Navigate to a (possibly different) token's dashboard page, or force-reverify the current one in-place. */
-  const handleVerify = (nextAddress: string, nextForce: boolean): void => {
-    const trimmed = nextAddress.trim();
-    if (!trimmed) return;
+  /**
+   * Navigate to a (possibly different) token's dashboard page, or
+   * force-reverify the current one.
+   */
+  const handleVerify = useCallback(
+    (nextAddress: string, nextForce: boolean): void => {
+      const trimmed = nextAddress.trim();
+      if (!trimmed) return;
 
-    // Same token → handle in-place to avoid navigation edge cases where the
-    // component doesn't re-mount so the ref-based force consumption won't re-fire.
-    if (trimmed === address) {
-      // Without force there's nothing to do — the page already shows results for this address.
-      if (!nextForce) return;
+      // Same address: start extraction if not yet started,
+      // or force re-verify if force is set.
+      if (trimmed === address) {
+        // Already completed and no force → nothing to do
+        if (isCompleted && !nextForce) return;
+        // Already extracting/queued → nothing to do
+        if (triggeredSseAddress.current === trimmed && !nextForce) return;
 
-      // Force re-verify: reset SSE state and kick off a fresh extraction directly.
-      hasTriggeredSse.current = true;
-      resetExtractionState();
-      extractAndEnqueue(trimmed, true);
-      return;
-    }
+        // Start (or force-restart) extraction
+        triggeredSseAddress.current = trimmed;
+        resetExtractionState();
+        extractAndEnqueue(trimmed, nextForce);
+        return;
+      }
 
-    // Different token → navigate, passing force in the query string.
-    void navigate({
-      to: "/dashboard/$address",
-      params: { address: trimmed },
-      search: { force: nextForce },
-    });
-  };
+      // Different token → navigate, passing force in the query string.
+      void navigate({
+        to: "/dashboard/$address",
+        params: { address: trimmed },
+        search: { force: nextForce },
+      });
+    },
+    [address, isCompleted, resetExtractionState, extractAndEnqueue, navigate],
+  );
 
   // --- Sync all computed state to the Zustand store ---
   // useLayoutEffect runs synchronously after DOM mutations but before paint,
@@ -172,11 +198,9 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
       domainCheckResult,
       twitterResult,
       verificationResult,
-
       statusLoading,
       statusData,
       phase,
-      extractionLoading,
       sseError,
       logs,
       jobId,
@@ -186,10 +210,10 @@ export const useVerificationLifecycle = ({ address, forceFromUrl }: UseVerificat
       isExtracting,
       isQueued,
       isCompleted,
+      isJobFailed,
       showRemoteProcessingNotice,
-      formPhase,
-
-      handleVerify,
     });
   });
+
+  return { handleVerify };
 };

@@ -14,8 +14,9 @@ export type { ClaimReasonCode, ClaimStatus, ClaimVerdict, DrainReport, Extracted
  * - `realtime` — live/streaming data (WebSocket, SSE, feeds)
  * - `wallet-connect` — read-only wallet interaction (no on-chain writes, no funding needed)
  * - `wallet-transact` — on-chain writes requiring a funded wallet (implies `wallet-connect`)
+ * - `external-platform` — feature lives on a non-web platform (game server, Discord bot, mobile app)
  */
-export type ClaimType = 'api' | 'ui' | 'realtime' | 'wallet-connect' | 'wallet-transact';
+export type ClaimType = 'api' | 'ui' | 'realtime' | 'wallet-connect' | 'wallet-transact' | 'external-platform';
 
 /** Minimal deterministic attempt counters used by the evidence gate. */
 export interface InvestigationStats {
@@ -158,14 +159,6 @@ export const computeActivationState = (evidence: EvidenceArtifact[]): Activation
 };
 
 /**
- * Check if a single evidence artifact represents strong execution proof.
- * Used by the learning save gate — only save learnings when we have
- * concrete execution evidence, not just UI presence.
- */
-export const isStrongExecution = (e: EvidenceArtifact): boolean =>
-  e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed');
-
-/**
  * Classifies a page's interactive elements into INPUT / ACTION / NAVIGATION buckets.
  * Used by the Judge to detect "stale UI" pages with hardcoded content and no real interactivity.
  *
@@ -225,7 +218,7 @@ export const analyzeInteractivity = (refs: Map<string, RefEntry>): Interactivity
 
 /**
  * Deterministic analysis of the website before any LLM calls.
- * Extracted by `runPreflight()` to give the Strategist useful context.
+ * Extracted by `runPreflight()` to give the Investigator useful context.
  */
 export interface PreflightReport {
   /** Framework hints: "Next.js", "React", "Vue", etc. */
@@ -242,53 +235,14 @@ export interface PreflightReport {
   cloudflare: boolean;
 }
 
-/**
- * A persisted learning from a past investigation.
- * Loaded by the Strategist to inform future strategies.
- * Scored with decay on failure, pruned when score drops too low.
- */
-export interface Learning {
-  id: string;
-  /** ISO timestamp of when this learning was created. */
-  created: string;
-  /** Quality score — starts at 1.0, decays on failure. */
-  score: number;
-  /** Generic pattern description (not site-specific). */
-  site_pattern: string;
-  /** What problem was encountered. */
-  obstacle: string;
-  /** How it was solved. */
-  solution: string;
-  /** Concrete proof that the solution worked. */
-  proof_sketch: string;
-  /** Keywords for matching against future claims. */
-  claim_keywords: string[];
-  /** How many times this learning was retrieved. */
-  times_used: number;
-  /** How many times it led to a successful verdict. */
-  times_succeeded: number;
-}
-
-/** Response from the Opus Advisor when the Investigator is stuck. */
-export interface OpusResponse {
-  /** What to try next. */
-  strategy: string;
-  /** Specific actions to take. */
-  steps: string[];
-  /** Advisory verdict — the Judge makes the final decision. */
-  verdict_recommendation: ClaimStatus | null;
-  /** Why this approach should work. */
-  reasoning: string;
-  /** Whether this strategy is worth saving as a learning. */
-  learnable: boolean;
-  /** Generic pattern description for the learning. */
-  learning_summary: string;
-}
-
 /** Output from the Judge agent. */
 export interface JudgeVerdict {
-  /** The verdict: verified, larp, or retry (send back to Investigator). */
-  status: 'verified' | 'larp' | 'retry';
+  /**
+   * The verdict: verified, broken, larp, retry, or untestable.
+   * The Judge can return 'untestable' directly (precondition the agent can't fulfill),
+   * and programmatic overrides in callJudge() may also set it (e.g., auth-gated features).
+   */
+  status: 'verified' | 'broken' | 'larp' | 'retry' | 'untestable';
   /** Concise evidence summary (under 150 chars). */
   evidence: string;
   /** Nuance: "fully functional", "exists but broken", etc. */
@@ -298,7 +252,7 @@ export interface JudgeVerdict {
 }
 
 /**
- * Result of verifying a single claim (internal — includes learning metadata and token usage).
+ * Result of verifying a single claim (internal — includes token usage).
  * This is the per-claim counterpart to the aggregate `VerificationResult`.
  */
 export interface SingleClaimResult {
@@ -312,10 +266,6 @@ export interface SingleClaimResult {
   confidence: number;
   /** Explicit unmet prerequisites (if any). */
   preconditionsMissing: string[];
-  /** Whether the Opus Advisor was consulted. */
-  opusUsed: boolean;
-  /** Opus's response (if used). */
-  opusResponse?: OpusResponse;
   /** All evidence gathered during investigation. */
   evidence: EvidenceArtifact[];
   /** Deterministic attempt counters. */
@@ -324,26 +274,16 @@ export interface SingleClaimResult {
   durationMs: number;
 
   // --- Token usage breakdown ---
-  /** Sonnet input tokens (investigator steps + strategist + judge). */
+  /** Sonnet input tokens (investigator steps + judge). */
   sonnetInputTokens: number;
   sonnetOutputTokens: number;
   /** Opus Input Unlock: `callOpusInputUnlock` mini-loop. */
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
   opusUnlockCalls: number;
-  /** Opus Fallback: Sonnet timeout → Opus retry. */
-  opusFallbackInputTokens: number;
-  opusFallbackOutputTokens: number;
-  opusFallbackCalls: number;
-  /** Opus Advisor: `callOpusAdvisor` escalation. */
-  opusAdvisorInputTokens: number;
-  opusAdvisorOutputTokens: number;
-  opusAdvisorCalls: number;
   /** Number of Sonnet API calls. */
   sonnetCalls: number;
 
-  /** Which learning IDs were used during investigation. */
-  usedLearningIds: string[];
   /** Whether the feature was behind an auth wall. */
   authBlocked?: boolean;
   /** Type of auth wall: "wallet-connect", "email-oauth", "paywall", "unknown". */

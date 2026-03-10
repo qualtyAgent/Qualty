@@ -24,15 +24,20 @@
 // SWAP_DEFAULT_SLIPPAGE_BPS: slippage tolerance for token acquisition (300 = 3%)
 import { SWAP_DEFAULT_SLIPPAGE_BPS, SWAP_FLOOR_SOL } from '../config';
 import { VLog } from '../logger';
+// Import EvidenceArtifact for emitting budget-rejection evidence (Fix #3)
+import { EvidenceArtifact } from '../types';
 // Import the session budget accessor from wallet config.
 // getSessionBudgetLamports: reads SESSION_BUDGET_SOL env var, converts to lamports
 import { getSessionBudgetLamports } from '../wallet/wallet-config';
+// Import getSolanaRpc for querying SOL balance after a successful swap.
+// The remaining balance is surfaced to the LLM so it can plan future spending.
+import { getSolanaRpc } from '../wallet/wallet-rpc';
 // Import the Jupiter swap executor and the SOL mint address constant.
 // executeJupiterSwap: complete pipeline (quote -> build TX -> sign -> send)
 // SOL_MINT: wrapped SOL mint address required by Jupiter for SOL->Token swaps
 import { executeJupiterSwap, SOL_MINT } from '../wallet/wallet-swap';
 // Import ToolResult and WalletToolContext from the dispatcher module.
-// ToolResult: the { text, guidanceRequested } return shape all tool handlers use
+// ToolResult: the { text } return shape all tool handlers use
 // WalletToolContext: carries the wallet session, scanned token, and spending tracker
 import { ToolResult, WalletToolContext } from './executeTool';
 
@@ -62,10 +67,11 @@ const LAMPORTS_PER_SOL = 1_000_000_000;
 // @param toolInput - The LLM's tool call input: { mint?: string, amount_sol?: number }
 // @param walletContext - Wallet session, scanned token address, and spending tracker
 // @param vlog - Logger instance for structured log output
-// @returns ToolResult with success/failure text and guidanceRequested: false
+// @returns ToolResult with success/failure text
 export async function executeSwapTokens(
   toolInput: Record<string, unknown>,
   walletContext: WalletToolContext,
+  evidence: EvidenceArtifact[],
   vlog: VLog,
 ): Promise<ToolResult> {
   // --- 1. No wallet guard ---
@@ -74,7 +80,6 @@ export async function executeSwapTokens(
   if (!walletContext.session) {
     return {
       text: 'No wallet available for this scan.',
-      guidanceRequested: false,
     };
   }
 
@@ -89,7 +94,6 @@ export async function executeSwapTokens(
   if (!mintAddress) {
     return {
       text: 'No token mint specified and no scanned token available.',
-      guidanceRequested: false,
     };
   }
 
@@ -118,15 +122,51 @@ export async function executeSwapTokens(
       `  [swap_tokens] Budget check failed: spent=${spentSol} SOL + ` +
         `requested=${amountSol.toFixed(4)} SOL > budget=${budgetSol} SOL`,
     );
+
+    // Fix #3: Emit evidence artifact so the Judge knows a swap was attempted but
+    // budget-limited. Without this, the claim just gets "prerequisite(s) unavailable"
+    // with no specifics about what was tried and why it failed.
+    evidence.push({
+      type: 'negative',
+      stage: 'execution_attempted',
+      claim_fragment: 'swap_tokens budget',
+      location: `mint:${mintAddress}`,
+      payload:
+        `Budget insufficient for token swap: spent ${spentSol} SOL + ` +
+        `requested ${amountSol.toFixed(4)} SOL exceeds budget ${budgetSol} SOL`,
+      strength: 'weak',
+    });
+
     return {
       text:
         `Swap rejected: would exceed session spending budget ` +
         `(${walletContext.backendSpentLamports}/${budgetLamports} lamports).`,
-      guidanceRequested: false,
     };
   }
 
-  // --- 5. Execute Jupiter swap ---
+  // --- 4b. On-demand funding (Fix #2) ---
+  // If the wallet exists but hasn't been funded yet (connect-only mode), trigger
+  // on-demand funding now. fundOnDemand uses a single-execution guard so concurrent
+  // claims share one Promise — no double-funding risk.
+  if (!walletContext.session.funded && walletContext.fundOnDemand) {
+    vlog.log(`  [swap_tokens] Wallet not funded — triggering on-demand funding`);
+    const funded = await walletContext.fundOnDemand(vlog);
+    if (!funded) {
+      return {
+        text: 'Swap skipped: wallet funding failed (on-demand). Cannot execute Jupiter swap without SOL.',
+      };
+    }
+  }
+
+  // --- 5. Optimistic budget reservation (Fix #6) ---
+  // Reserve the budget BEFORE the async swap to prevent parallel claims from
+  // double-spending. JavaScript is single-threaded: synchronous code between two
+  // `await` points is atomic. By incrementing before the await, a second concurrent
+  // claim reads the already-reserved value and correctly fails the budget check.
+  // On swap failure, the reservation is released so budget isn't permanently consumed.
+  walletContext.backendSpentLamports += amountLamports;
+
+  // --- 6. Execute Jupiter swap ---
   // Call the Jupiter pipeline: GET /quote -> POST /swap -> deserialize -> sign -> send.
   // SOL_MINT is the input (we're selling SOL), mintAddress is the output (we're buying tokens).
   // amountLamports is the raw amount in the input token's smallest unit (lamports for SOL).
@@ -144,38 +184,59 @@ export async function executeSwapTokens(
     SWAP_DEFAULT_SLIPPAGE_BPS,
   );
 
-  // --- 6. Handle swap failure ---
-  // Per locked decision: "On swap failure, skip and log as evidence — don't retry."
-  // Return the error so the Investigator can factor it into its investigation.
+  // --- 7. Handle swap failure ---
+  // Release the optimistic budget reservation on failure so the budget isn't
+  // permanently consumed by a failed swap. Per locked decision: "On swap failure,
+  // skip and log as evidence — don't retry."
   if (!result.success) {
-    vlog.log(`  [swap_tokens] Swap failed: ${result.error}`);
+    walletContext.backendSpentLamports -= amountLamports; // Release reservation
+    vlog.log(`  [swap_tokens] Swap failed (budget released): ${result.error}`);
     return {
       text: `Swap failed: ${result.error}`,
-      guidanceRequested: false,
     };
   }
 
-  // --- 7. Handle swap success ---
-  // Update the cumulative spending tracker so subsequent swaps can budget-check correctly.
-  // This mirrors the browser-side __WALLET_BUDGET__ tracking, but for server-side swaps.
-  walletContext.backendSpentLamports += amountLamports;
+  // --- 8. Handle swap success ---
+  // Budget reservation was already applied in step 5 — no additional update needed.
+  // Track the acquired mint for program-agnostic sellback (Fix #5).
+  if (walletContext.session.acquiredMints) {
+    walletContext.session.acquiredMints.add(mintAddress);
+  }
 
   // Format a human-readable success message for the Investigator.
-  // Include the transaction signature so it could be looked up on-chain if needed.
-  const outputAmount = result.outputAmount || 'unknown';
+  // Use the decimal-adjusted output amount when available (Fix #4), otherwise raw units.
+  const outputDisplay =
+    result.outputHumanReadable || `${result.outputAmount || 'unknown'} (raw units, decimals unknown)`;
   const shortMint = mintAddress.slice(0, 8) + '...';
   const shortSig = result.signature ? result.signature.slice(0, 12) + '...' : 'n/a';
 
   vlog.log(
-    `  [swap_tokens] Success: ${amountSol.toFixed(4)} SOL -> ${outputAmount} tokens (${shortMint}) | sig=${shortSig}`,
+    `  [swap_tokens] Success: ${amountSol.toFixed(4)} SOL -> ${outputDisplay} tokens (${shortMint}) | sig=${shortSig}`,
   );
+
+  // --- 9. Query remaining SOL balance after swap ---
+  // Surface the remaining balance to the LLM so it can plan future spending.
+  // Without this, the agent doesn't know how much SOL it has left for transaction
+  // fees and may waste steps retrying operations it can't afford.
+  let remainingBalanceLine = '';
+  try {
+    const { address: solAddress } = await import('@solana/kit');
+    const rpc = getSolanaRpc();
+    const { value: lamports } = await rpc.getBalance(solAddress(walletContext.session.sessionAddress)).send();
+    const remainingSol = Number(lamports) / LAMPORTS_PER_SOL;
+    remainingBalanceLine = `\nRemaining wallet balance: ${remainingSol.toFixed(4)} SOL`;
+    vlog.log(`  [swap_tokens] Remaining balance: ${remainingSol.toFixed(4)} SOL`);
+  } catch {
+    // Balance query failed — non-critical, skip silently.
+    // The agent can still call get_wallet_balance manually.
+  }
 
   return {
     text:
-      `Swap succeeded: ${amountSol.toFixed(4)} SOL -> ${outputAmount} tokens.\n` +
+      `Swap succeeded: ${amountSol.toFixed(4)} SOL -> ${outputDisplay} tokens.\n` +
       `Token: ${mintAddress}\n` +
-      `Signature: ${result.signature}\n` +
-      `Use get_wallet_balance to verify the tokens arrived.`,
-    guidanceRequested: false,
+      `Signature: ${result.signature}` +
+      remainingBalanceLine +
+      `\nUse get_wallet_balance to verify the tokens arrived.`,
   };
 }

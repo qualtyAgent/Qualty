@@ -14,7 +14,6 @@ export const DOC_NAV: DocsNavItem[] = [
   { id: "how-it-works", title: "HOW IT WORKS", slug: "how-it-works", isHeader: true },
   { id: "claims-extraction", title: "Claims Extraction", slug: "claims-extraction" },
   { id: "browser-agent", title: "Browser Agent", slug: "browser-agent" },
-  { id: "learnings", title: "Learnings", slug: "learnings" },
   { id: "features", title: "Features", slug: "features" },
 
   { id: "roadmap", title: "ROADMAP", slug: "roadmap", isHeader: true },
@@ -63,13 +62,6 @@ export const DOC_PAGES: Record<string, DocsPageContent> = {
   "browser-agent": {
     id: "browser-agent",
     title: "Browser Agent",
-    description: "",
-    body: "",
-    sections: [],
-  },
-  learnings: {
-    id: "learnings",
-    title: "Learnings",
     description: "",
     body: "",
     sections: [],

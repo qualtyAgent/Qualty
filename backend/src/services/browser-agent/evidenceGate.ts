@@ -49,6 +49,7 @@ export function evaluateEvidenceGate(
   }
 
   if (claimTypes.includes('realtime')) {
+    // Strong realtime proof: strong evidence from a successful execution with a realtime keyword
     const hasStrongRealtimeProof = evidence.some(
       (e) =>
         e.type !== 'negative' &&
@@ -56,22 +57,33 @@ export function evaluateEvidenceGate(
         (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') &&
         /websocket|eventsource|sse|stream|subscribe|poll/i.test(e.payload),
     );
+    // Weaker realtime signal: any non-negative evidence mentioning realtime keywords
     const hasRealtimeSignal = evidence.some(
       (e) =>
         e.type !== 'negative' &&
         (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') &&
         /websocket|eventsource|sse|stream|subscribe|poll/i.test(e.payload),
     );
-    if (
-      !hasStrongRealtimeProof &&
-      (stats.realtimeObservationMs < REALTIME_GATE_MIN_OBSERVATION_MS ||
-        stats.realtimeConnectionProbes < 1 ||
-        !hasRealtimeSignal)
-    ) {
+    // Sufficient observation time: the investigator waited long enough to observe
+    // whether data changes over time (e.g. snapshot diff approach).
+    const hasObservationTime = stats.realtimeObservationMs >= REALTIME_GATE_MIN_OBSERVATION_MS;
+    // Connection probe: the investigator actively checked for WebSocket/SSE
+    // connections (e.g. run_javascript checking performance.getEntriesByType).
+    // Previously this was AND-ed with observation time, which meant 5 WS probes
+    // on their own couldn't pass the gate — you also needed 10s of observation.
+    const hasConnectionProbe = stats.realtimeConnectionProbes >= 1;
+
+    // Gate passes if ANY of these conditions is met (OR logic).
+    // Each condition independently proves the investigator attempted realtime
+    // verification — requiring multiple is too strict for investigators that
+    // focus on one approach (e.g. probing for WS connections without a timed wait).
+    const passesRealtimeGate = hasStrongRealtimeProof || hasObservationTime || hasConnectionProbe || hasRealtimeSignal;
+
+    if (!passesRealtimeGate) {
       unmetLanes.push('realtime');
       unmetRules.push(
-        `Realtime lane requires >=${Math.round(REALTIME_GATE_MIN_OBSERVATION_MS / 1000)}s observation and ` +
-          '>=1 connection probe',
+        `Realtime lane requires >=${Math.round(REALTIME_GATE_MIN_OBSERVATION_MS / 1000)}s observation ` +
+          'OR >=1 connection probe OR realtime signal in evidence',
       );
     }
   }

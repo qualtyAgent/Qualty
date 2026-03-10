@@ -1,18 +1,25 @@
 # ============================================
-# docker-compose.observability.yml — Prometheus + Grafana + DB exporter
+# docker-compose.observability.yml — Prometheus + Grafana + Loki + DB exporter
 # ============================================
 # Included by docker-compose.prod.yml via the `include` directive.
 # All ports are bound to 127.0.0.1 — access via SSH tunnel only:
-#   ssh -L 3001:localhost:3001 -L 9090:localhost:9090 user@your-vps
+#   ssh -L 3001:localhost:3001 -L 3100:localhost:3100 -L 9090:localhost:9090 user@your-vps
 #
 # Prometheus scrapes the backend's /api/v1/metrics endpoint and the
-# postgres-exporter. Grafana reads from Prometheus for dashboards.
+# postgres-exporter. Loki aggregates container logs (shipped by Promtail).
+# Grafana reads from both Prometheus and Loki for dashboards and log exploration.
 
 services:
   prometheus:
     image: prom/prometheus:v3.7.3
     container_name: qualty-prometheus
     restart: unless-stopped
+    # Prometheus runs as `nobody` (uid 65534). The Docker socket is owned by
+    # the host's `docker` group. Adding that group lets Prometheus read the
+    # socket for docker_sd_configs auto-discovery. The GID varies across
+    # machines — set DOCKER_GID in .env (see docs/DEPLOYMENT.md).
+    group_add:
+      - "${DOCKER_GID:?DOCKER_GID is required — run: echo DOCKER_GID=$(stat -c %g /var/run/docker.sock) >> .env}"
     # Make the default 15-day retention explicit so it's visible in config
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -44,6 +51,37 @@ services:
       - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus
+      - loki
+
+  loki:
+    image: grafana/loki:3.6.7
+    container_name: qualty-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/loki-config.yaml
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki_data:/loki
+
+  alloy:
+    image: grafana/alloy:v1.13.2
+    container_name: qualty-alloy
+    restart: unless-stopped
+    # Alloy needs the Docker group to read the socket for container discovery
+    # and log tailing. Same DOCKER_GID pattern as Prometheus.
+    group_add:
+      - "${DOCKER_GID:?DOCKER_GID is required}"
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on:
+      - loki
 
   postgres-exporter:
     image: quay.io/prometheuscommunity/postgres-exporter:v0.18.0
@@ -59,3 +97,5 @@ services:
 volumes:
   prometheus_data:
   grafana_data:
+  loki_data:
+  alloy_data:

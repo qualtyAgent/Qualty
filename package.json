@@ -25,10 +25,10 @@
     "lint": "npm run lint:frontend && npm run lint:backend",
     "lint:frontend": "cd frontend && npm run lint",
     "lint:backend": "cd backend && npm run lint",
-    "lint:fix": "npm run lint:fix:frontend && npm run lint:fix:backend",
+    "lint:fix": "npm run lint:fix:frontend && npm run lint:fix:backend && npm run format",
     "lint:fix:frontend": "cd frontend && npm run lint:fix",
     "lint:fix:backend": "cd backend && npm run lint:fix",
-    "format": "npm run format:frontend && npm run format:backend",
+    "format": "npm run format:frontend && npm run format:backend && prettier --write \"*.json\"",
     "format:frontend": "cd frontend && npm run format",
     "format:backend": "cd backend && npm run format",
     "format:check": "npm run format:check:frontend && npm run format:check:backend",
@@ -39,10 +39,13 @@
     "tunnel:grafana": "bash scripts/tunnel.sh grafana",
     "deploy": "bash scripts/deploy.sh",
     "deploy:backend": "bash scripts/deploy-backend.sh",
-    "deploy:frontend": "bash scripts/deploy-frontend.sh"
+    "deploy:frontend": "bash scripts/deploy-frontend.sh",
+    "prepare": "husky"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.3.2",
     "prettier": "^3.8.1",
     "prettier-plugin-sh": "^0.18.0",
     "shadcn": "^3.8.5"

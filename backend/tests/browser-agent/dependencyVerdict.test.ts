@@ -2,6 +2,7 @@ import {
   applyDependencyAwareVerdicts,
   ClaimDependencyContext,
 } from '../../src/services/browser-agent/dependencyVerdict';
+import { ClaimPlatform } from '../../src/types/claim';
 
 describe('applyDependencyAwareVerdicts', () => {
   test('upgrades untestable repo claim to larp when shared ingress blockers are conclusive', () => {
@@ -11,6 +12,7 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Live commit feed for AI agent activity',
           passCondition: 'Pass if live feed shows recent commits',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['realtime', 'ui'],
         result: {
@@ -41,12 +43,13 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Repository browser with diff viewer',
           passCondition: 'Pass if clicking a commit shows line-by-line additions and deletions',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['ui'],
         result: {
           claim: 'Repository browser with diff viewer',
           status: 'untestable',
-          evidence: 'Evidence gate unmet: UI lane requires >=1 execution attempt artifact',
+          evidence: 'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
           reasonCode: 'INSUFFICIENT_EVIDENCE',
           confidence: 0.39,
         },
@@ -67,6 +70,7 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Agent repository API with commit endpoint',
           passCondition: 'Pass if POST request to commit endpoint with valid token returns success',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['api'],
         result: {
@@ -108,7 +112,7 @@ describe('applyDependencyAwareVerdicts', () => {
     const contexts: ClaimDependencyContext[] = [
       {
         index: 0,
-        claim: { claim: 'Docs claim', passCondition: 'Pass if docs page exists' },
+        claim: { claim: 'Docs claim', passCondition: 'Pass if docs page exists', platform: ClaimPlatform.Web },
         claimTypes: ['ui'],
         result: {
           claim: 'Docs claim',
@@ -134,12 +138,13 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Repository browser with diff viewer',
           passCondition: 'Pass if clicking a commit shows line-by-line diff',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['ui'],
         result: {
           claim: 'Repository browser with diff viewer',
           status: 'untestable',
-          evidence: 'Evidence gate unmet: UI lane requires >=1 execution attempt artifact',
+          evidence: 'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
           reasonCode: 'INSUFFICIENT_EVIDENCE',
           confidence: 0.35,
         },
@@ -169,6 +174,7 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Agent API',
           passCondition: 'Pass if commit endpoint accepts token and returns success',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['api'],
         result: {
@@ -203,12 +209,13 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Private dashboard',
           passCondition: 'Pass if dashboard shows private commit history after login',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['ui'],
         result: {
           claim: 'Private dashboard',
           status: 'untestable',
-          evidence: 'Authentication required',
+          evidence: "This feature requires a login that Qualty can't provide.",
           reasonCode: 'AUTH_REQUIRED',
           confidence: 0.64,
         },
@@ -238,6 +245,7 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Live feed stream',
           passCondition: 'Pass if live feed streams commits',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['realtime', 'ui'],
         result: {
@@ -266,12 +274,13 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Internal dashboard panel',
           passCondition: 'Pass if dashboard renders internal usage counters',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['ui'],
         result: {
           claim: 'Internal dashboard panel',
           status: 'untestable',
-          evidence: 'Evidence gate unmet: UI lane requires >=1 execution attempt artifact',
+          evidence: 'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
           reasonCode: 'INSUFFICIENT_EVIDENCE',
           confidence: 0.42,
         },
@@ -292,6 +301,7 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'API docs',
           passCondition: 'Pass if docs endpoint exists',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['api'],
         result: {
@@ -335,6 +345,7 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Commit API',
           passCondition: 'Pass if POST /api/commit returns success',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['api'],
         result: {
@@ -361,6 +372,7 @@ describe('applyDependencyAwareVerdicts', () => {
         claim: {
           claim: 'Read-only analytics dashboard',
           passCondition: 'Pass if analytics dashboard renders overview widgets',
+          platform: ClaimPlatform.Web,
         },
         claimTypes: ['ui'],
         result: {

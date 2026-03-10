@@ -41,23 +41,55 @@ const config: Config = {
     '!src/infrastructure/persistence/typeorm.config.ts',
     '!src/infrastructure/persistence/persistence.module.ts',
     // --- External service lifecycle (DynamoDB, Valkey, Langfuse, browser) ---
-    '!src/infrastructure/persistence/dynamodb.service.ts',
-    '!src/infrastructure/persistence/repositories/learning.repository.ts',
-    '!src/infrastructure/queue/valkey.service.ts',
-    '!src/infrastructure/queue/verification.processor.ts',
-    '!src/infrastructure/queue/queue.module.ts',
+    '!src/infrastructure/dynamodb/**',
+    '!src/infrastructure/valkey/**',
+    // Queue module wiring + controller (decorators only)
+    '!src/queue/queue.module.ts',
+    '!src/queue/queue.controller.ts',
+    // Queue types (interfaces only)
+    '!src/queue/queue.types.ts',
     // --- Metrics infrastructure (prom-client wiring, tested indirectly via normalizer tests) ---
     '!src/infrastructure/metrics/**',
     '!src/infrastructure/http/http-metrics.interceptor.ts',
-    // --- Agent packages (excluded per user request) ---
+    // --- Agent packages (browser-agent excluded — has its own complex scheduler) ---
     '!src/services/browser-agent/**',
-    '!src/services/twitter-agent/**',
     '!src/services/browser/**',
+    // twitter-agent prompt file (static string, no logic to test)
+    '!src/twitter-agent/claim-extraction.prompt.ts',
+    // NestJS module wiring (decorators only, no logic)
+    '!src/twitter-agent/twitter-agent.module.ts',
+    '!src/llm/llm.module.ts',
+    // Barrel re-exports (no logic)
+    '!src/twitter-agent/index.ts',
+    '!src/llm/index.ts',
+    '!src/token/index.ts',
+    '!src/claim/index.ts',
+    '!src/verification/index.ts',
+    // NestJS module wiring
+    '!src/token/token.module.ts',
+    '!src/claim/claim.module.ts',
+    '!src/verification/verification.module.ts',
+    '!src/verification-pipeline/index.ts',
+    // BullMQ processor (infrastructure glue, tested via integration)
+    '!src/verification/verification.processor.ts',
+    // NestJS module wiring + controller (decorators only)
+    '!src/verification-pipeline/verification-pipeline.module.ts',
+    '!src/verification-pipeline/verification.controller.ts',
+    // DTO (decorators only)
+    '!src/verification-pipeline/verification-pipeline.dto.ts',
     // --- Other infra ---
     '!src/utils/load-env.ts',
-    '!src/utils/langfuse.ts',
     '!src/utils/sse-context.ts',
-    '!src/services/langfuse-lifecycle.service.ts',
+    // Langfuse module wiring + barrel (no logic)
+    '!src/infrastructure/langfuse/langfuse.module.ts',
+    '!src/infrastructure/langfuse/index.ts',
+    // Sprinter crawler (Playwright-dependent, needs integration tests)
+    '!src/sprinter/crawl.service.ts',
+    // NestJS module wiring
+    '!src/sprinter/sprinter.module.ts',
+    '!src/sprinter/sprinter.controller.ts',
+    // Barrel re-exports
+    '!src/sprinter/index.ts',
   ],
   coverageDirectory: 'coverage',
 };

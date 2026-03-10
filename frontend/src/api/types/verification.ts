@@ -1,5 +1,5 @@
 /** All possible verdicts for a single claim after browser verification. */
-export type ClaimStatus = "verified" | "larp" | "untestable" | "site_not_functioning" | "inconclusive";
+export type ClaimStatus = "verified" | "broken" | "larp" | "untestable" | "site_not_functioning" | "inconclusive";
 
 /** All possible machine-readable reason codes. */
 export type ClaimReasonCode =
@@ -11,6 +11,11 @@ export type ClaimReasonCode =
   | "RATE_LIMITED"
   | "TIME_BUDGET_EXHAUSTED"
   | "INSUFFICIENT_EVIDENCE"
+  | "WALLET_UNAVAILABLE"
+  | "SITE_LOAD_STALLED"
+  | "EXTERNAL_PLATFORM"
+  | "THIRD_PARTY_CREDENTIALS"
+  | "WALLET_BUDGET_EXCEEDED"
   | "SYSTEM_ERROR";
 
 /** Per-claim verdict from the browser verification agent. */

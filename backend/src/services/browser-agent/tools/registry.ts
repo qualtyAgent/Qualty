@@ -1,7 +1,8 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 17 tools — 13 general-purpose + 4 wallet tools (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction).
+// 23 tools — 18 general-purpose + 4 wallet tools + 1 fill_form
+// (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction) + 1 budget declaration.
 // The Investigator figures out what to do on its own.
 // Tools support ref-based element targeting via @eN IDs from the snapshot.
 
@@ -209,22 +210,7 @@ result), medium=feature page/UI exists but workflow not completed, weak=marketin
       required: ['type', 'claim_fragment', 'location', 'payload', 'strength'],
     },
   },
-  // 11. request_guidance — escalate to Opus Advisor
-  {
-    name: 'request_guidance',
-    description: `\
-Escalate to an expert advisor (Opus) when you're stuck and have tried multiple approaches. Explain what you tried and \
-why you're stuck. The advisor will suggest creative strategies.`,
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        tried: { type: 'string', description: 'What approaches you already tried' },
-        stuck_reason: { type: 'string', description: "Why you can't make progress" },
-      },
-      required: ['tried', 'stuck_reason'],
-    },
-  },
-  // 12. stop_investigation — agent signals it's done investigating
+  // 11. stop_investigation — agent signals it's done investigating
   {
     name: 'stop_investigation',
     description: `\
@@ -354,6 +340,180 @@ sol_increase_token_decrease = sellback/unstake. token_transfer = token moved. cu
         },
       },
       required: ['signature'],
+    },
+  },
+  // 18. upload_file — upload a test image to a file input element
+  {
+    name: 'upload_file',
+    description: `\
+Upload a generated test image (200x200px) to a file input on the page. Use when a form requires an image \
+upload (token launches, profile pictures, NFT minting). The image is generated in memory — no file needed. \
+PREFERRED: use "ref" from the aria snapshot to target the upload element. Alternatively, provide a CSS \
+"selector". If neither is given, auto-detects the first <input type="file"> on the page. Also handles \
+styled upload buttons that trigger a hidden file input via the filechooser event.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        ref: {
+          type: 'string',
+          description: 'Element ref from the snapshot (e.g., "@e5"). Can be a file input or a styled upload button.',
+        },
+        selector: {
+          type: 'string',
+          description: 'CSS selector for the file input or upload button (e.g., "input[type=file]", ".upload-btn").',
+        },
+        file_type: {
+          type: 'string',
+          enum: ['png', 'jpeg'],
+          description: 'Image format to upload. Default: "png". Use "jpeg" if the site only accepts JPEG.',
+        },
+      },
+      required: [],
+    },
+  },
+  // 19. declare_untestable — explicitly mark a claim as untestable because it requires
+  // interaction with an external platform (Minecraft, Discord, Telegram, mobile app)
+  // that the browser agent cannot access. Includes a premature-exit guard.
+  {
+    name: 'declare_untestable',
+    description: `\
+Declare this claim untestable because the claimed feature lives on an external platform \
+(e.g., Minecraft game server, Discord bot, Telegram bot, mobile app) that cannot be \
+accessed through a web browser. Use ONLY after investigating — check for indirect web \
+evidence first (third-party APIs, public dashboards, status pages). If indirect \
+verification IS possible, use it instead. This tool immediately ends investigation for \
+this claim. Requires at least 1 evidence artifact before use.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        platform: {
+          type: 'string',
+          description:
+            'The external platform where the feature lives ' +
+            '(e.g., "Minecraft game server", "Discord bot", "Telegram bot", "mobile app").',
+        },
+        reason: {
+          type: 'string',
+          description:
+            'Your reasoning — explain what you found and why web-based verification is impossible for this claim.',
+        },
+      },
+      required: ['platform', 'reason'],
+    },
+  },
+
+  // 20. declare_credential_blocked — explicitly mark a claim as untestable because it
+  // requires a third-party API key or credential (e.g., Helius API key, Alchemy key)
+  // that the browser agent cannot provide. Includes a premature-exit guard.
+  {
+    name: 'declare_credential_blocked',
+    description: `\
+Declare this claim untestable because the feature requires a third-party API key or \
+credential (e.g., Helius API key, Alchemy key, OpenAI key) that you cannot provide. \
+Use when you see a required credential input field (password, API key textbox) that \
+you have no way to fill. This tool immediately ends investigation for this claim. \
+Requires at least 1 evidence artifact before use.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        provider: {
+          type: 'string',
+          description: 'The credential provider (e.g., "Helius", "Alchemy", "OpenAI").',
+        },
+        credential_type: {
+          type: 'string',
+          description: 'What kind of credential is needed (e.g., "API key", "secret key", "access token").',
+        },
+      },
+      required: ['provider', 'credential_type'],
+    },
+  },
+
+  // 21. wait — pause investigation to let async content finish rendering
+  {
+    name: 'wait',
+    description: `\
+Pause for a specified duration to let async content finish rendering (streaming AI \
+responses, delayed API results, animations, lazy-loaded components). Use after triggering \
+an action that produces delayed output. Max 10 seconds per call, 25 seconds cumulative \
+per claim. Take a snapshot after waiting to see the updated page state.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        ms: {
+          type: 'number',
+          description: 'Duration to wait in milliseconds. Max 10000 (10 seconds).',
+        },
+      },
+      required: ['ms'],
+    },
+  },
+
+  // 22. declare_budget_limited — explicitly mark a claim as untestable because the
+  // session wallet doesn't have enough SOL to complete the required on-chain operation.
+  {
+    name: 'declare_budget_limited',
+    description: `\
+Declare this claim untestable because the session wallet has insufficient SOL to \
+complete the required on-chain operation (e.g., mint fee, staking deposit, liquidity \
+provision). Use when you've confirmed the feature exists and requires a transaction \
+that costs more SOL than the wallet has remaining — whether you discovered this from \
+docs/UI text (proactive) or from a failed transaction (reactive). This is the ONLY \
+correct tool for budget limitations — do NOT use report_evidence + stop_investigation \
+instead. This tool immediately ends investigation for this claim. At least \
+1 evidence artifact must exist when this tool runs — a report_evidence call \
+earlier in the same step counts. Batch both in one response when possible.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        required_action: {
+          type: 'string',
+          description:
+            'The on-chain action that requires more SOL than available ' +
+            '(e.g., "Seed tier mint requires 0.1 SOL fee", "Staking deposit of 0.5 SOL").',
+        },
+        reason: {
+          type: 'string',
+          description:
+            'Your reasoning — what you tried, how much SOL is needed vs. available, ' +
+            'and why the feature cannot be verified without more funds.',
+        },
+      },
+      required: ['required_action', 'reason'],
+    },
+  },
+
+  // 23. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
+  {
+    name: 'fill_form',
+    description: `\
+Fill multiple input fields in a single step. Use when a form has 2+ visible inputs (e.g., name + symbol + \
+description). Each entry targets a field by ref (preferred) or label/placeholder text. Saves LLM calls \
+compared to calling type_text once per field. Fields are filled sequentially; partial success is reported.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        fields: {
+          type: 'array',
+          description: 'Array of fields to fill. Each entry needs a value and a way to target the input.',
+          items: {
+            type: 'object',
+            properties: {
+              ref: {
+                type: 'string',
+                description: 'Element ref from the snapshot (e.g., "@e4"). Preferred — most precise.',
+              },
+              label: {
+                type: 'string',
+                description: 'Accessible name, placeholder, or label text (fallback when ref is unavailable).',
+              },
+              value: { type: 'string', description: 'The text to type into this field.' },
+            },
+            required: ['value'],
+          },
+        },
+      },
+      required: ['fields'],
     },
   },
 ];

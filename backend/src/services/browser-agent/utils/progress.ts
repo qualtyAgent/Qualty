@@ -8,11 +8,14 @@
 // Used by the Investigator loop to optimize API calls (fewer screenshots = smaller payloads).
 export const NON_VISUAL_TOOLS = new Set([
   'report_evidence',
-  'request_guidance',
   'stop_investigation',
   'http_request',
   'run_javascript',
   'fetch_token_address',
+  'wait', // Pause to let async content render — no visual change until next snapshot
+  'declare_untestable', // Claim lives on external platform — immediately ends investigation
+  'declare_credential_blocked', // Claim needs third-party credentials — immediately ends investigation
+  'declare_budget_limited', // Wallet budget insufficient — immediately ends investigation
 ]);
 
 // Error prefixes that indicate a tool call FAILED (not real progress).

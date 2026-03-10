@@ -2,8 +2,8 @@
 // investigator.ts — Autonomous browser exploration loop (lean context)
 // ============================================
 // Runs the Sonnet-powered Investigator agent in a loop, executing tools
-// and gathering structured evidence. Returns when steps are exhausted,
-// guidance is requested, or the agent has gathered enough evidence.
+// and gathering structured evidence. Returns when steps are exhausted
+// or the agent has gathered enough evidence.
 //
 // Lean context engine:
 // - First visit or content change → full annotated YAML snapshot with [ref=@eN] markers
@@ -27,9 +27,7 @@ import {
   MAX_BONUS,
   MAX_OPUS_INPUT_STEPS,
   NO_PROGRESS_LIMIT,
-  OPUS_FALLBACK_MIN_REMAINING_MS,
   OPUS_INPUT_UNLOCK_TEMPERATURE,
-  OPUS_INVESTIGATOR_TEMPERATURE,
   OPUS_MODEL,
   OPUS_TIMEOUT,
   PRUNE_KEEP_RECENT,
@@ -43,9 +41,11 @@ import {
 import { LLMScheduler } from './llmScheduler';
 // Logger — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
+// Cross-claim discovery bus — sibling claims share budget blocks
+import { formatSiblingDiscoveries, SharedDiscovery } from './sharedDiscovery';
 import { executeTool, WalletToolContext } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
-import { VerifyTracer } from './tracer';
+import { BrowserAgentTracer, type TraceNode } from './tracer';
 import { ActivationState, computeActivationState, EvidenceArtifact, ExtractedClaim, SnapshotResult } from './types';
 import { AuthType, detectAuthGate } from './utils/authGate';
 import { buildConsentGateFallbackCode, detectConsentGate, verifyConsentGateUnlock } from './utils/consentGate';
@@ -59,12 +59,12 @@ import {
   verifyUnlock,
 } from './utils/inputGate';
 import { PageMonitors } from './utils/pageMonitors';
-import { checkProgress, NON_VISUAL_TOOLS } from './utils/progress';
+import { checkProgress, isSuccessfulToolResult, NON_VISUAL_TOOLS } from './utils/progress';
 import { takeScreenshot } from './utils/screenshot';
 import type { DrainReport } from './wallet';
 
 const TRANSACTIONAL_CLAIM_PATTERN =
-  /\b(buy|buying|purchase|purchasing|ticket|swap|stake|staking|mint|deposit|withdraw|trade|sell)\b/i;
+  /\b(buy|buying|purchase|purchasing|ticket|swap|stake|staking|mint|deposit|withdraw|trade|sell|launch|launchpad)\b/i;
 
 function clipText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
@@ -221,13 +221,7 @@ export type InvestigatorStopReason =
   | 'evidence_conclusive'
   | 'no_progress'
   | 'drain_detected'
-  | 'guidance_requested'
-  | 'activation_stall_guidance'
   | 'llm_error'
-  | 'sonnet_timeout_no_opus_time'
-  | 'sonnet_timeout_opus_disabled'
-  | 'sonnet_timeout_no_evidence'
-  | 'sonnet_timeout_opus_failed'
   | 'agent_requested_stop';
 
 // ============================================
@@ -253,7 +247,7 @@ async function callOpusInputUnlock(
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   monitors?: PageMonitors, // Ambient console + network monitors — forwarded to executeTool for post-action probes
   walletContext?: WalletToolContext, // Wallet session — forwarded to executeTool for wallet tool dispatch
-  tracer?: VerifyTracer | null,
+  tracer?: BrowserAgentTracer | null,
   stepSpan?: LangfuseSpanClient,
   investigatorStep?: number,
 ): Promise<{
@@ -607,63 +601,32 @@ async function callOpusInputUnlock(
 }
 
 // ============================================
-// isEvidenceConclusive — Early exit when proof is sufficient
+// isEvidenceConclusive — Negative-only early exit
 // ============================================
-// Checks whether the gathered evidence is already conclusive enough to skip
-// remaining investigation steps and go straight to the Judge. This saves
-// expensive LLM calls + screenshots when the answer is already clear.
+// Checks whether evidence is conclusively negative — the feature is clearly
+// broken or missing — so we can skip remaining steps and go straight to the
+// Judge. This saves expensive LLM calls + screenshots when the answer is clear.
 //
-// Two exit paths:
-// 1. POSITIVE: Full activation pipeline reached + 2+ strong success items.
-//    Two independent confirmations (toast + API, clipboard + URL, etc.) is
-//    enough proof — no need to keep investigating.
-// 2. NEGATIVE: 3+ negative signals with zero success evidence. The feature
-//    is broken or missing — more steps won't change that.
+// Positive exits (feature works) are intentionally NOT handled here. The LLM's
+// stop_investigation tool is better suited for that — it sees full context,
+// adapter directives, and required proof artifacts, so it won't prematurely
+// terminate complex multi-step verifications (e.g., launchpad token launches).
 //
 // Returns false if evidence is ambiguous or insufficient (investigation continues).
 function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean {
-  // Use existing activation state calculator from types.ts
-  const activation = computeActivationState(evidence);
-
-  // --- Positive early exit: strong proof the feature works ---
-  // The full activation pipeline must be reached (capability + attempt + success).
-  // Then we need >= 2 strong evidence items at success/output stages.
-  //
-  // Why >= 2 (not 4):
-  //   Complex sites (livesuite.app) generate 5-9 strong items — 4+ worked there.
-  //   But simpler sites (tns.id, mogscan.dev) only generate 1-2 strong items total
-  //   and still get correctly verified. A threshold of 4 would NEVER trigger early
-  //   exit for simple-but-functional sites.
-  //
-  //   2 strong items = 2 independent confirmations the feature works. Examples:
-  //   - API 200 + success toast  (simple site)
-  //   - clipboard capture + opened URL loads  (widget site)
-  //   - 4xx "not found" + search input accepted  (backend validated input)
-  //
-  //   1 strong item alone could be ambiguous (a toast could be misleading),
-  //   so we require at least 2 corroborating signals.
-  if (activation.hasCapability && activation.hasAttempt && activation.hasSuccessOrRealOutput) {
-    const strongSuccess = evidence.filter(
-      (e) => e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
-    );
-
-    if (strongSuccess.length >= 2) {
-      vlog.log(`[EARLY_EXIT] Positive: ${strongSuccess.length} strong success items — skipping to Judge`);
-      return true;
-    }
-  }
-
   // --- Negative early exit: feature is clearly broken/missing ---
   // If we have no success evidence but medium+ negative signals (crash errors,
   // server 500s, dead buttons), the feature is broken or doesn't exist.
   // Only count medium/strong negatives — weak negatives (marketing text, vague
   // wording) are too speculative to warrant early termination.
-  // Threshold of 2: two independent medium+ negative observations is conclusive
-  // (e.g., "buttons disabled" + "JS confirms no game state").
+  // Threshold of 3: three independent medium+ negative observations is conclusive
+  // (e.g., "buttons disabled" + "JS confirms no game state" + "404 on feature page").
+  // Previously 2, but auto-evidence 404s from URL guesses (docs, GitHub) were
+  // prematurely killing runs before the investigator visited the actual product.
   const strongNegativeCount = evidence.filter(
     (e) => (e.type === 'negative' || e.stage === 'negative') && (e.strength === 'medium' || e.strength === 'strong'),
   ).length;
-  if (!activation.hasSuccessOrRealOutput && strongNegativeCount >= 2) {
+  if (!computeActivationState(evidence).hasSuccessOrRealOutput && strongNegativeCount >= 3) {
     vlog.log(`[EARLY_EXIT] Negative: ${strongNegativeCount} medium+ negative items, no success evidence`);
     return true;
   }
@@ -813,16 +776,16 @@ export async function runInvestigatorLoop(
   claimTimeout: number = CLAIM_TIMEOUT, // Dynamic time budget — passed from orchestrator
   monitors?: PageMonitors, // Ambient console + network monitors (from orchestrator)
   options?: {
-    allowOpusFallback?: boolean;
+    adapterDirective?: string | null; // Hard protocol from adapter — appended to system prompt
+    sharedDiscovery?: SharedDiscovery | null; // Cross-claim discovery bus for budget block sharing
+    claimLabel?: string; // Human-readable label like "Claim 1: Mint domain" — used to filter own discoveries
+    siteHost?: string; // Hostname of the website being verified — for off-site 404 filtering
   },
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
-  tracer?: VerifyTracer | null, // Langfuse tracer — null when tracing is disabled
-  claimSpan?: LangfuseSpanClient, // Langfuse claim-level span for nesting investigation spans
+  tracer?: BrowserAgentTracer | null, // Langfuse tracer — null when tracing is disabled
+  claimSpan?: TraceNode, // Langfuse claim-level trace/span for nesting investigation spans
 ): Promise<{
   messages: Anthropic.Messages.MessageParam[];
-  guidanceRequested: boolean;
-  guidanceTried: string;
-  guidanceStuckReason: string;
   stopReason: InvestigatorStopReason;
   stopDetail?: string;
   stepsUsed: number;
@@ -832,9 +795,6 @@ export async function runInvestigatorLoop(
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
   opusUnlockCalls: number;
-  opusFallbackInputTokens: number;
-  opusFallbackOutputTokens: number;
-  opusFallbackCalls: number;
   authBlocked: boolean; // Whether an auth wall was detected
   authType: AuthType | null; // Type of auth wall if detected
   timedOut: boolean; // Whether the loop ended due to wall-clock timeout
@@ -847,8 +807,6 @@ export async function runInvestigatorLoop(
     realtimeConnectionProbes: number;
   };
 }> {
-  const allowOpusFallback = options?.allowOpusFallback ?? true;
-
   // ---- Langfuse investigation span ----
   // Creates a span for this investigator run under the claim span.
   // Each step gets a child span with LLM generation and tool spans.
@@ -867,17 +825,15 @@ export async function runInvestigatorLoop(
   let opusUnlockInputTokens = 0;
   let opusUnlockOutputTokens = 0;
   let opusUnlockCalls = 0;
-  // Opus Fallback: Sonnet timeout → Opus retry (same step, different model).
-  let opusFallbackInputTokens = 0;
-  let opusFallbackOutputTokens = 0;
-  let opusFallbackCalls = 0;
-
   // Progress tracking for dynamic step budget
   let bonusGranted = 0;
   let noProgressCount = 0;
   let lastEvidenceCount = evidence.length;
   let lastUrl = page.url();
   let stepsUsed = 0;
+  // Cumulative wait time (ms) for the `wait` tool's per-claim budget cap.
+  // Tracked here because executeTool is stateless per call.
+  let cumulativeWaitMs = 0;
   const stats = {
     httpRequestAttempts: 0,
     uiExecutionAttempts: 0,
@@ -888,9 +844,14 @@ export async function runInvestigatorLoop(
   // --- Activation progress tracking ---
   // Tracks whether the Investigator is making progress toward ACTIVATING the feature
   // (not just navigating around). If it finds the capability but doesn't try to use it,
-  // we auto-escalate to Opus or request_guidance after goalNoProgressCount >= 3.
+  // we stop the loop after goalNoProgressCount >= 3.
   let goalNoProgressCount = 0;
   let lastActivationState: ActivationState = computeActivationState(evidence);
+
+  // --- Wallet evidence tracking ---
+  // Tracks how many entries are in window.__WALLET_EVIDENCE__ so we can detect
+  // new transaction results between steps and surface them to the LLM.
+  let lastWalletEvidenceCount = 0;
 
   // --- Drain detection state ---
   // Set when executeTool returns drainDetected: true.
@@ -903,11 +864,6 @@ export async function runInvestigatorLoop(
   let inputUnlockUsedOnUrl = ''; // URL where input unlock was last attempted
   let consentUnlockUsedOnUrl = ''; // URL where consent checkbox fast-path was attempted
   let samePageStepCount = 0; // Consecutive steps on the same URL (for gate detection)
-
-  // Guidance request state
-  let guidanceRequested = false;
-  let guidanceTried = '';
-  let guidanceStuckReason = '';
 
   // --- Auth gate state ---
   // Tracks whether an auth wall was detected during investigation.
@@ -989,6 +945,10 @@ export async function runInvestigatorLoop(
   const executionPriorityDirective = buildExecutionPriorityDirective(claim);
   const executionFirstClaim = claimTypes.includes('wallet-transact') || TRANSACTIONAL_CLAIM_PATTERN.test(claim.claim);
 
+  // Adapter directive: hard protocol block from the per-claim adapter (e.g. launchpad verification protocol).
+  // Appended after all other system prompt sections so it has final authority.
+  const adapterDirectiveBlock = options?.adapterDirective ? `\n\nADAPTER DIRECTIVE:\n${options.adapterDirective}` : '';
+
   // Build system message with strategy and pass condition
   const systemMessage = `\
 ${INVESTIGATOR_PROMPT}
@@ -1000,7 +960,7 @@ CLAIM TO INVESTIGATE: ${claim.claim}
 PASS CONDITION: ${claim.passCondition}
 Your investigation succeeds ONLY when you observe this condition. Do NOT report real_output_observed or \
 execution_succeeded until the pass condition is clearly met.
-${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}`;
+${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}${adapterDirectiveBlock}`;
   vlog.log(`[LLM_SYSTEM_PROMPT]\n${systemMessage}`);
 
   // Track whether the DOM snapshot hash changed this step — used by checkProgress()
@@ -1021,15 +981,14 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}`;
       break;
     }
 
-    // --- Early exit when evidence is already conclusive ---
-    // Skip expensive LLM call + screenshot if we have strong proof.
+    // --- Negative early exit: feature clearly broken/missing ---
     // Minimum 3 steps ensures the LLM gets a fair chance to investigate
     // before we short-circuit to the Judge. Without this minimum, the
     // fast path (which auto-generates evidence via postActionProbe and
     // monitors in step 3) could trigger exit before the LLM even sees
     // the post-action page state.
     if (step >= 3 && isEvidenceConclusive(evidence, vlog)) {
-      vlog.log(`[EARLY_EXIT] Evidence conclusive after ${step} steps — skipping to Judge`);
+      vlog.log(`[EARLY_EXIT] Negative evidence conclusive after ${step} steps — skipping to Judge`);
       stopReason = 'evidence_conclusive';
       stopDetail = `Conclusive evidence detected after ${step} completed steps.`;
       break;
@@ -1095,8 +1054,25 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}`;
       ? `\n[EXECUTION PRIORITY REMINDER]\n` +
         `You still have 0 execution_attempted evidence for a transactional claim. ` +
         `Next action must target the main transaction flow (connect_wallet then primary buy/swap/ticket CTA). ` +
-        `Do not detour into FAQ/docs/how-it-works/chat unless proving a blocker.`
+        `Do not detour into FAQ/docs/how-it-works/chat unless proving a blocker. ` +
+        `Exception: if the feature lives on an external platform (game server, Discord, Telegram, mobile app), ` +
+        `use declare_untestable instead.`
       : '';
+
+    // --- Check shared discovery bus for sibling budget blocks ---
+    // If a sibling claim declared budget-limited, inject a hint so this claim
+    // can immediately declare budget-limited too (if the same action is a prerequisite).
+    // Returns empty string when the bus is empty — zero cost for most runs.
+    const siblingDiscoveries = options?.sharedDiscovery
+      ? options.sharedDiscovery.getForSibling(options.claimLabel ?? '')
+      : [];
+    const siblingDiscoveryText = formatSiblingDiscoveries(siblingDiscoveries);
+    if (siblingDiscoveries.length > 0) {
+      vlog.log(
+        `[SHARED_DISCOVERY] Injecting ${siblingDiscoveries.length} sibling discovery(ies) into prompt: ` +
+          siblingDiscoveries.map((d) => `"${d.action}" from ${d.fromClaim}`).join(', '),
+      );
+    }
 
     // --- Build the user message for this step ---
     if (needsScreenshot) {
@@ -1153,6 +1129,7 @@ Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snaps
         }
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
         if (executionReminder) userText += executionReminder;
+        if (siblingDiscoveryText) userText += siblingDiscoveryText;
       } else {
         // Tier 3: Same page, same content → compact JSON refs (much cheaper)
         // The LLM already saw the DOM — just remind it of the interactive elements.
@@ -1165,6 +1142,7 @@ Interactive elements:\n${JSON.stringify(snapshot.compactJSON)}
 ${evidenceState}`;
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
         if (executionReminder) userText += executionReminder;
+        if (siblingDiscoveryText) userText += siblingDiscoveryText;
       }
 
       messages.push({
@@ -1179,6 +1157,7 @@ ${evidenceState}`;
       let userText = `Step ${stepsUsed}/${totalBudget}${timeNote} (page unchanged)\n\n${evidenceState}`;
       if (newEvidenceText) userText += `\n${newEvidenceText}`;
       if (executionReminder) userText += executionReminder;
+      if (siblingDiscoveryText) userText += siblingDiscoveryText;
       messages.push({ role: 'user', content: userText });
     }
 
@@ -1194,18 +1173,13 @@ ${evidenceState}`;
       vlog.log(`[LLM_PROMPT_LAST_MESSAGE]\n${formatMessageForTranscript(latestPromptMessage)}`);
     }
 
-    // Call Sonnet (with Opus fallback on timeout)
-    // If Sonnet times out, retry the same step once with Opus (longer timeout).
-    // If Opus also fails or there isn't enough time left, end the run.
-    // usedOpusFallback tracks which model responded so tokens go to the right bucket.
-    //
+    // Call Sonnet for this investigator step.
     // Adaptive timeout: large snapshots (>4000 chars) get 45s instead of 30s
     // because they produce bigger payloads that take longer for the model to process.
     const snapshotSize = currentSnapshot?.full.length ?? 0;
     const adaptiveStepTimeout = snapshotSize > LARGE_SNAPSHOT_THRESHOLD ? 45_000 : STEP_TIMEOUT;
     const tApiStart = Date.now();
     let response!: Anthropic.Messages.Message; // Definite assignment — all paths assign or break
-    let usedOpusFallback = false; // Set to true when Opus handles a Sonnet timeout
     // ---- Langfuse LLM generation (started before call, ended after response) ----
     const llmGen =
       stepSpan && tracer
@@ -1243,110 +1217,37 @@ ${evidenceState}`;
         label: `investigator-step-${stepsUsed}`,
       });
     } catch (err: any) {
-      // --- Sonnet timeout → Opus retry (D) ---
-      // If Sonnet timed out, retry this exact step with Opus.
-      // Opus uses the same system prompt, tools, and conversation history.
-      const sonnetTimedOut =
+      const isTimeout =
         err?.message === 'Sonnet timeout' ||
         (typeof err?.message === 'string' && err.message.includes('API timeout') && err.message.includes(SONNET_MODEL));
-      if (sonnetTimedOut) {
+      if (isTimeout) {
         MetricsRecorder.getInstance().incTimeout('primary');
-        // Short-circuit: check if enough claim time remains for an Opus call.
-        // If not, skip Opus and proceed to Judge with current evidence.
         const claimRemainingMs = getRemainingMs();
         if (claimRemainingMs <= 0) {
           timedOut = true;
-          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — claim timeout reached');
           stopReason = 'claim_timeout';
           stopDetail = 'Sonnet timed out and claim timeout was already reached.';
-          llmGen?.end({ output: { error: 'Sonnet timeout; claim timeout reached before fallback.' } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Proceed to Judge with current evidence
-        }
-        if (claimRemainingMs < OPUS_FALLBACK_MIN_REMAINING_MS) {
-          vlog.log(`\
-[SONNET_TIMEOUT] skipping Opus fallback — only ${Math.round(claimRemainingMs / 1000)}s remaining \
-(need ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s)`);
-          stopReason = 'sonnet_timeout_no_opus_time';
-          stopDetail =
-            `Sonnet timed out; only ${Math.round(claimRemainingMs / 1000)}s remained ` +
-            `(< ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s needed for Opus fallback).`;
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Proceed to Judge with current evidence
-        }
-
-        if (!allowOpusFallback) {
-          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — disabled by cost policy');
-          stopReason = 'sonnet_timeout_opus_disabled';
-          stopDetail = 'Sonnet timed out; Opus fallback disabled by cost policy.';
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Soft cap policy
-        }
-
-        // Guardrail: skip expensive Opus fallback when no evidence exists yet.
-        // In multi-claim runs this avoids high-cost retries that start from zero.
-        if (evidence.length === 0) {
-          vlog.log('[SONNET_TIMEOUT] skipping Opus fallback — no evidence gathered yet');
-          stopReason = 'sonnet_timeout_no_evidence';
-          stopDetail = 'Sonnet timed out; Opus fallback skipped because no evidence existed yet.';
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break; // Proceed to Judge with current evidence
-        }
-
-        vlog.log(`[SONNET_TIMEOUT] retrying with Opus (${Math.round(claimRemainingMs / 1000)}s remaining)`);
-        try {
-          // Queue-aware timeout: timeoutMs starts when the call is dispatched.
-          response = await scheduler.call({
-            model: OPUS_MODEL,
-            max_tokens: 1024,
-            temperature: OPUS_INVESTIGATOR_TEMPERATURE,
-            system: systemMessage,
-            tools: TOOLS,
-            messages,
-            timeoutMs: OPUS_TIMEOUT,
-            label: `investigator-step-${stepsUsed}-opus-fallback`,
-          });
-          usedOpusFallback = true; // Route tokens to Opus counters below
-          vlog.log(`[SONNET_TIMEOUT] Opus succeeded (${Date.now() - tApiStart}ms)`);
-        } catch (opusErr: any) {
-          vlog.log(`[SONNET_TIMEOUT] Opus also failed: ${opusErr.message}`);
-          MetricsRecorder.getInstance().incTimeout('fallback');
-          stopReason = 'sonnet_timeout_opus_failed';
-          stopDetail = `Sonnet timed out, then Opus fallback failed: ${opusErr.message}`;
-          llmGen?.end({ output: { error: stopDetail } });
-          endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-          break;
+        } else {
+          stopReason = 'llm_error';
+          stopDetail = `Sonnet timed out at step ${stepsUsed}; ${Math.round(claimRemainingMs / 1000)}s remained.`;
         }
       } else {
         vlog.log(`Sonnet call failed: ${err.message}`);
         stopReason = 'llm_error';
         stopDetail = `LLM call failed before tool execution: ${err.message}`;
-        llmGen?.end({ output: { error: stopDetail } });
-        endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-        break;
       }
+      llmGen?.end({ output: { error: stopDetail } });
+      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
+      break;
     }
 
-    // Route tokens to the correct model bucket.
-    // usedOpusFallback is true when Sonnet timed out and Opus handled the step.
-    if (usedOpusFallback) {
-      opusFallbackCalls++;
-      opusFallbackInputTokens += response.usage?.input_tokens || 0;
-      opusFallbackOutputTokens += response.usage?.output_tokens || 0;
-    } else {
-      sonnetLlmCalls++;
-      sonnetInputTokens += response.usage?.input_tokens || 0;
-      sonnetOutputTokens += response.usage?.output_tokens || 0;
-    }
+    // Track Sonnet tokens.
+    sonnetLlmCalls++;
+    sonnetInputTokens += response.usage?.input_tokens || 0;
+    sonnetOutputTokens += response.usage?.output_tokens || 0;
     vlog.log(`\
 LLM responded (${Date.now() - tApiStart}ms, \
 ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`);
-    vlog.human(
-      `LLM model: ${usedOpusFallback ? OPUS_MODEL : SONNET_MODEL} (${usedOpusFallback ? 'fallback' : 'primary'})`,
-    );
     vlog.human(
       `LLM latency: ${Date.now() - tApiStart}ms ` +
         `(${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`,
@@ -1379,7 +1280,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     const toolUses = response.content.filter(
       (block): block is Anthropic.Messages.ToolUseBlock => block.type === 'tool_use',
     );
-    const modelUsed = usedOpusFallback ? OPUS_MODEL : SONNET_MODEL;
+    const modelUsed = SONNET_MODEL;
 
     if (toolUses.length === 0) {
       llmGen?.end({
@@ -1436,6 +1337,11 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     const evidenceBeforeTools = evidence.length;
     let drainAborted = false; // Set when a drain is detected during tool execution
     let stopRequested = false; // Set when the agent calls stop_investigation
+    let waitUsedThisStep = false; // Set when the agent calls the wait tool (exempt from no-progress)
+    let nonVisualOnlyThisStep = true; // True if ALL tools this step are non-visual + succeeded
+    let walletToolUsedThisStep = false; // Set when swap_tokens/get_wallet_balance/connect_wallet used
+    // Set when type_text is used (exempt from no-progress — input values don't change snapshot hash)
+    let typeTextUsedThisStep = false;
 
     for (const toolUse of toolUses) {
       vlog.human(`Planned tool: ${toolUse.name}`);
@@ -1455,6 +1361,11 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         stepSpan && tracer
           ? tracer.spanTool(stepSpan, toolUse.name, toolUse.input as Record<string, unknown>)
           : undefined;
+      // Total investigation steps so far — used by declare_untestable's premature-exit guard.
+      // An agent that has already made 2+ HTTP requests or UI executions has done enough
+      // work to legitimately conclude a claim is untestable.
+      const totalSteps = stats.httpRequestAttempts + stats.uiExecutionAttempts;
+
       const result = await executeTool(
         page,
         context,
@@ -1465,13 +1376,50 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         vlog,
         monitors,
         walletContext, // Thread wallet context for connect_wallet / get_wallet_balance
+        cumulativeWaitMs, // Per-claim cumulative wait budget for the wait tool
+        totalSteps, // For declare_untestable premature-exit guard
+        options?.siteHost, // Skip off-site 404 auto-evidence (docs, GitHub, etc.)
       );
       vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
-      toolSpan?.end({ output: { text: result.text, guidanceRequested: result.guidanceRequested } });
+
+      // Update cumulative wait tracker if the wait tool was used.
+      // The wait tool attaches _waitedMs to the result so we can track it here.
+      const waitedMs = (result as { _waitedMs?: number })._waitedMs;
+      if (waitedMs) {
+        cumulativeWaitMs += waitedMs;
+        waitUsedThisStep = true; // Exempt this step from no-progress detection
+      }
+      toolSpan?.end({ output: { text: result.text } });
 
       toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
 
       if (!NON_VISUAL_TOOLS.has(toolUse.name)) anyVisualTool = true;
+
+      // Track whether this step used only non-visual tools that succeeded.
+      // If a visual tool was used or any tool errored, flip to false.
+      if (!NON_VISUAL_TOOLS.has(toolUse.name) || !isSuccessfulToolResult(result.text)) {
+        nonVisualOnlyThisStep = false;
+      }
+
+      // Track wallet tool usage — swap_tokens, get_wallet_balance, connect_wallet are
+      // active investigation steps (acquiring tokens, checking balances, connecting wallet)
+      // that don't produce execution_attempted evidence. Without this flag, the activation
+      // stall detector falsely counts these steps as "stuck" and triggers early stop.
+      if (
+        toolUse.name === 'swap_tokens' ||
+        toolUse.name === 'get_wallet_balance' ||
+        toolUse.name === 'connect_wallet'
+      ) {
+        walletToolUsedThisStep = true;
+      }
+
+      // Track type_text usage — typing into an input is a productive interaction
+      // but doesn't change the aria snapshot hash (input values aren't reflected
+      // in the accessibility tree). Without this, form-filling steps get counted
+      // as "no progress" and the investigator is killed for doing the right thing.
+      if (toolUse.name === 'type_text') {
+        typeTextUsedThisStep = true;
+      }
 
       // If any tool returned an updated snapshot (snapshot_interactive, or stale-ref
       // recovery in click/type_text), update our snapshot state so subsequent steps
@@ -1496,12 +1444,6 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
           fetchedTokenAddress = mintMatch[1];
           vlog.log(`[FETCH_TOKEN] captured mint for fast path: ${fetchedTokenAddress.slice(0, 20)}...`);
         }
-      }
-
-      if (result.guidanceRequested) {
-        guidanceRequested = true;
-        guidanceTried = ((toolUse.input as Record<string, unknown>).tried as string) || '';
-        guidanceStuckReason = ((toolUse.input as Record<string, unknown>).stuck_reason as string) || '';
       }
 
       // ---- Drain abort check (Phase 8) ----
@@ -1558,6 +1500,43 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     // Send tool results back
     messages.push({ role: 'user', content: toolResults });
     needsScreenshot = anyVisualTool;
+
+    // --- Surface new wallet transaction results to the LLM ---
+    // The mock Phantom wallet logs every sign/send/confirm to window.__WALLET_EVIDENCE__.
+    // Without this, the agent is blind to transaction outcomes (e.g., "Mint Seed" fails
+    // silently and the agent just sees "Processing..." then "0 nodes" with no clue why).
+    if (walletContext?.session) {
+      try {
+        const walletFeedback: { type?: string; sent?: boolean; confirmed?: boolean; error?: string }[] =
+          await page.evaluate(`
+            (() => {
+              try {
+                var all = window.__WALLET_EVIDENCE__ || [];
+                return all.slice(${lastWalletEvidenceCount}).map(function(e) {
+                  return { type: e.type, sent: e.sent, confirmed: e.confirmed, error: e.error };
+                });
+              } catch(e) { return []; }
+            })()
+          `);
+
+        if (walletFeedback.length > 0) {
+          lastWalletEvidenceCount += walletFeedback.length;
+          const lines = walletFeedback.map((e) => {
+            if (e.error) return `[WALLET] ${e.type || 'transaction'} failed: ${e.error}`;
+            if (e.confirmed) return `[WALLET] ${e.type || 'transaction'} confirmed on-chain`;
+            if (e.sent) return `[WALLET] ${e.type || 'transaction'} sent but not confirmed`;
+            return `[WALLET] ${e.type || 'signMessage'} signed`;
+          });
+          const summary = lines.join('\n');
+          // Inject as a follow-up user message so the LLM sees the wallet feedback
+          messages.push({ role: 'assistant', content: 'Noted.' });
+          messages.push({ role: 'user', content: summary });
+          vlog.log(summary);
+        }
+      } catch {
+        // Page navigated or crashed — wallet evidence lost, skip silently
+      }
+    }
 
     // Track progress
     const currentUrl = page.url();
@@ -1632,7 +1611,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
     // --- Activation progress tracking ---
     // Check if the Investigator is making progress toward ACTIVATING the feature,
     // not just navigating around. If it found the capability (hasCapability=true)
-    // but hasn't tried to use it (hasAttempt=false) for 3+ steps, auto-escalate.
+    // but hasn't tried to use it (hasAttempt=false) for 3+ steps, nudge toward action.
     const currentActivation = computeActivationState(evidence);
 
     // Check if any activation boolean newly flipped (= real goal progress)
@@ -1653,6 +1632,23 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         bonusGranted = Math.min(bonusGranted + BONUS_BATCH, MAX_BONUS);
         vlog.log(`Progress detected — bonus steps granted (total budget now: ${maxSteps + bonusGranted})`);
       }
+    } else if (waitUsedThisStep) {
+      // The wait tool was used this step — the investigator intentionally paused to let
+      // async content render. This is not "no progress" — it's a deliberate delay.
+      // Don't increment noProgressCount so the agent isn't killed for waiting.
+      vlog.log(`Wait used this step — exempting from no-progress detection`);
+    } else if (typeTextUsedThisStep) {
+      // type_text fills an input field — a productive form-filling interaction.
+      // Input values don't change the aria snapshot hash, so checkProgress returns
+      // false even though the investigator is actively working. Exempt these steps
+      // so form-fill → click-submit sequences aren't killed mid-flow.
+      vlog.log('type_text used this step — exempting from no-progress detection');
+    } else if (nonVisualOnlyThisStep) {
+      // The agent only used information-gathering tools (run_javascript, http_request,
+      // read_page_text, etc.) and all succeeded. This IS investigation progress — the
+      // agent is probing APIs, searching the DOM, checking JS bundles. Don't count it
+      // as "no progress". The step budget + time budget already prevent infinite loops.
+      vlog.log('Non-visual investigation tools only — exempting from no-progress detection');
     } else {
       noProgressCount++;
       if (noProgressCount >= NO_PROGRESS_LIMIT) {
@@ -1670,6 +1666,22 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       vlog.log(`\
 Activation progress: capability=${currentActivation.hasCapability} attempt=${currentActivation.hasAttempt} \
 success=${currentActivation.hasSuccessOrRealOutput}`);
+    } else if (walletToolUsedThisStep) {
+      // Wallet tools (swap_tokens, get_wallet_balance, connect_wallet) are active steps
+      // toward verifying the claim — acquiring tokens, checking balances, connecting the
+      // wallet to the dApp. They don't produce execution_attempted evidence (which is what
+      // computeActivationState tracks), but they ARE progress toward activation. Without
+      // this exemption, 3 wallet tool steps trigger a false activation stall.
+      vlog.log('Wallet tool used — exempting from activation stall detection');
+    } else if (anyVisualTool && snapshotChangedThisStep) {
+      // A visual tool (click, type_text, goto_url) was used AND the page content
+      // changed as a result. This is real interaction progress — the investigator
+      // is actively engaging with the feature (clicking buttons, expanding modals,
+      // navigating tabs). The LLM may not have called report_evidence yet, but the
+      // click itself IS progress toward activation. Without this exemption, the
+      // stall detector kills investigations where the LLM interacts with visible
+      // data but forgets to file report_evidence alongside each click.
+      vlog.log('Visual tool with page change — exempting from activation stall detection');
     } else {
       goalNoProgressCount++;
     }
@@ -1682,7 +1694,7 @@ success=${currentActivation.hasSuccessOrRealOutput}`);
     // When detected: auto-emit evidence, stop wasting steps (early-stop),
     // and let the Judge render a clean "auth-gated" verdict.
     // Skip if auth automation is enabled and this auth type is supported.
-    if (!authBlocked && !authWasCleared && !guidanceRequested) {
+    if (!authBlocked && !authWasCleared) {
       const authGate = await detectAuthGate(page, evidence, vlog);
       if (authGate.detected) {
         // Check if we should attempt auth (future extension point)
@@ -1718,25 +1730,36 @@ Feature UI exists but requires authentication.`,
     // text said "Sign in" → classified as email-oauth). Clear the flag so
     // consent/input gates re-enable and the preconditionEngine doesn't block
     // the Judge from being called.
-    if (authBlocked && !guidanceRequested) {
+    if (authBlocked) {
+      // Path 1: Strong execution evidence proves the feature works past auth.
       const hasStrongPostAuth = evidence.some(
         (e) =>
           e.type !== 'negative' &&
           e.strength === 'strong' &&
           (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
       );
-      if (hasStrongPostAuth) {
+      // Path 2: Wallet connected this step and the page visibly changed — the auth
+      // wall was bypassed via wallet connect. The page initially showed "sign in" text
+      // (classified as email-oauth), but the wallet connect succeeded and the app UI
+      // updated. Without this, authBlocked stays true and the final verdict reports
+      // AUTH_REQUIRED even though the LLM is actively using the feature post-connect.
+      const walletBypassedAuth = walletToolUsedThisStep && snapshotChangedThisStep;
+
+      if (hasStrongPostAuth || walletBypassedAuth) {
         authBlocked = false;
         authWasCleared = true; // Prevent re-detection from stale evidence payloads
         noProgressCount = 0; // Reset — agent is making real progress past auth
-        vlog.log('[AUTH_GATE] cleared — strong execution evidence found post-auth');
+        vlog.log(
+          '[AUTH_GATE] cleared — ' +
+            (walletBypassedAuth ? 'wallet connect changed page content' : 'strong execution evidence found post-auth'),
+        );
       }
     }
 
     // --- Consent gate detection + deterministic resolution ---
     // Handles modals where a terms checkbox must be toggled before a disabled
     // CTA (for example "I'm ready to play") becomes clickable.
-    if (!guidanceRequested && !authBlocked && consentUnlockUsedOnUrl !== currentUrl) {
+    if (!authBlocked && consentUnlockUsedOnUrl !== currentUrl) {
       const consentGate = await detectConsentGate(page, currentSnapshot, vlog);
       if (consentGate.detected) {
         consentUnlockUsedOnUrl = currentUrl;
@@ -1829,18 +1852,21 @@ Feature UI exists but requires authentication.`,
           }
 
           if (!fastPathDrainDetected) {
+            let needsPlaywrightClick = false;
             try {
               const parsed = JSON.parse(domFallbackResult.text) as {
                 foundCheckbox?: boolean;
                 clickedCta?: boolean;
                 customToggleStrategy?: string | null;
                 ctaDisabledAfterToggle?: boolean | null;
+                needsPlaywrightClick?: boolean;
               };
               domFallbackFoundCheckbox = !!parsed.foundCheckbox;
               domFallbackClickedCta = !!parsed.clickedCta;
               domFallbackToggleStrategy = parsed.customToggleStrategy ?? null;
               domFallbackCtaDisabledAfterToggle =
                 typeof parsed.ctaDisabledAfterToggle === 'boolean' ? parsed.ctaDisabledAfterToggle : null;
+              needsPlaywrightClick = !!parsed.needsPlaywrightClick;
               vlog.log(
                 `[CONSENT_GATE] DOM fallback result: toggleStrategy=${domFallbackToggleStrategy ?? 'none'} ` +
                   `ctaDisabledAfterToggle=${domFallbackCtaDisabledAfterToggle ?? 'unknown'} ` +
@@ -1849,6 +1875,61 @@ Feature UI exists but requires authentication.`,
             } catch {
               // Best-effort parse only — fallback still may have worked.
             }
+
+            // Playwright click fallback for React controlled checkboxes.
+            // The JS eval tagged the checkbox with a data attribute when the CTA stayed
+            // disabled after toggling. Playwright's native click generates trusted pointer
+            // events that React's event delegation captures.
+            if (needsPlaywrightClick && !domFallbackClickedCta) {
+              try {
+                const checkboxLocator = page.locator('[data-consent-gate-checkbox="1"]');
+                // Uncheck first if prototype setter already set checked=true — React's state
+                // still holds false, so click from checked→unchecked then unchecked→checked
+                // gives React a clean toggle cycle.
+                const isAlreadyChecked = await checkboxLocator.isChecked({ timeout: 2000 }).catch(() => false);
+                if (isAlreadyChecked) {
+                  await checkboxLocator.click({ timeout: 2000 });
+                  await page.waitForTimeout(200);
+                }
+                await checkboxLocator.click({ timeout: 2000 });
+
+                // Wait for React to re-render and enable the CTA before the next step
+                // clicks it. Without this, the CTA click races React's state update.
+                // Uses a string expression because this runs in the browser context,
+                // and the backend tsconfig doesn't include DOM types.
+                if (consentGate.ctaLabel) {
+                  const escapedLabel = consentGate.ctaLabel.replace(/'/g, "\\'");
+                  await page
+                    .waitForFunction(
+                      `(() => {
+                        const label = '${escapedLabel}'.toLowerCase();
+                        const buttons = Array.from(document.querySelectorAll('button'));
+                        const cta = buttons.find(b => (b.textContent || '').toLowerCase().includes(label));
+                        return cta && !cta.disabled;
+                      })()`,
+                      { timeout: 1500 },
+                    )
+                    .catch(() => {});
+                } else {
+                  await page.waitForTimeout(500);
+                }
+
+                vlog.log('[CONSENT_GATE] Playwright checkbox click succeeded');
+                await page.evaluate(
+                  `document.querySelector('[data-consent-gate-checkbox]')` +
+                    `?.removeAttribute('data-consent-gate-checkbox')`,
+                );
+              } catch {
+                vlog.log('[CONSENT_GATE] Playwright checkbox click failed');
+                await page
+                  .evaluate(
+                    `document.querySelector('[data-consent-gate-checkbox]')` +
+                      `?.removeAttribute('data-consent-gate-checkbox')`,
+                  )
+                  .catch(() => {});
+              }
+            }
+
             try {
               const refreshed = await extractDOM(page);
               currentSnapshot = refreshed;
@@ -1971,10 +2052,10 @@ Feature UI exists but requires authentication.`,
       }
     }
 
-    // --- Input gate detection + deterministic resolution + Opus fallback ---
-    // New pipeline: detect → classify → resolve (deterministic) → type + click →
-    // verify unlock. Only falls back to Opus if deterministic resolution fails.
-    if (!guidanceRequested && !authBlocked && inputUnlockUsedOnUrl !== currentUrl) {
+    // --- Input gate detection + deterministic resolution + Opus Input Unlock ---
+    // Pipeline: detect → classify → resolve (deterministic) → type + click →
+    // verify unlock. Falls back to Opus Input Unlock if deterministic resolution fails.
+    if (!authBlocked && inputUnlockUsedOnUrl !== currentUrl) {
       // Run deterministic input gate detection (no LLM calls — snapshot + JS probe)
       const gate = await detectInputGate(page, currentSnapshot, samePageStepCount, vlog);
 
@@ -2143,7 +2224,8 @@ Feature UI exists but requires authentication.`,
             goalNoProgressCount = 0;
             vlog.log(`[INPUT_GATE] deterministic unlock succeeded (source=${resolution.source})`);
             vlog.human(`Deterministic input unlock succeeded (source=${resolution.source}).`);
-          } else if (resolution.source !== 'llm') {
+          } else if (false && resolution!.source !== 'llm') {
+            // TEMP DISABLED: Opus input gate fallback
             // Deterministic resolution didn't work — fall back to Opus
             vlog.log(`[INPUT_GATE] deterministic unlock failed — falling back to Opus`);
             const unlockResult = await callOpusInputUnlock(
@@ -2278,38 +2360,6 @@ Feature UI exists but requires authentication.`,
       }
     }
 
-    // Auto-escalate if the agent is stuck: found the feature but can't figure out
-    // how to activate it. This triggers request_guidance so the orchestrator
-    // can consult Opus for creative strategies.
-    if (
-      goalNoProgressCount >= 3 &&
-      currentActivation.hasCapability &&
-      !currentActivation.hasAttempt &&
-      !guidanceRequested
-    ) {
-      vlog.log('Activation stall: capability found but no execution attempt after 3 steps — auto-requesting guidance');
-      vlog.human('Activation stalled: capability found but no execution attempt after 3 steps.');
-      guidanceRequested = true;
-      guidanceTried = `\
-Found feature UI/capability but unable to activate — tried navigating and inspecting but no execution attempted`;
-      guidanceStuckReason =
-        'Feature page found but cannot determine how to trigger/test the feature with available inputs';
-      stopReason = 'activation_stall_guidance';
-      stopDetail = 'Activation stalled: capability found but no execution attempt after 3 steps.';
-      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-      break;
-    }
-
-    // If guidance was requested, break out to let the orchestrator handle it
-    if (guidanceRequested) {
-      vlog.log('Guidance requested — breaking to escalate to Opus');
-      vlog.human('Guidance requested; investigator loop stopping for escalation.');
-      stopReason = 'guidance_requested';
-      stopDetail = 'Guidance was requested by the investigator.';
-      endStepSpan(stepSpan, 'terminated', stopDetail, stepActionsForTrace, stepOutcomeForTrace);
-      break;
-    }
-
     endStepSpan(stepSpan, 'completed', undefined, stepActionsForTrace, stepOutcomeForTrace);
   }
 
@@ -2319,23 +2369,18 @@ Found feature UI/capability but unable to activate — tried navigating and insp
       stepsUsed,
       evidenceCount: evidence.length,
       timedOut,
-      guidanceRequested,
       stopReason,
       ...(stopDetail ? { stopDetail } : {}),
       noProgressCount,
       goalNoProgressCount,
       sonnetLlmCalls,
       opusUnlockCalls,
-      opusFallbackCalls,
       claimRemainingMs: getRemainingMs(),
     },
   });
 
   return {
     messages,
-    guidanceRequested,
-    guidanceTried,
-    guidanceStuckReason,
     stopReason,
     stopDetail,
     stepsUsed,
@@ -2345,9 +2390,6 @@ Found feature UI/capability but unable to activate — tried navigating and insp
     opusUnlockInputTokens,
     opusUnlockOutputTokens,
     opusUnlockCalls,
-    opusFallbackInputTokens,
-    opusFallbackOutputTokens,
-    opusFallbackCalls,
     authBlocked,
     authType,
     timedOut,

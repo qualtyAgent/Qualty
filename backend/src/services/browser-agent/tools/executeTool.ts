@@ -2,8 +2,8 @@
 // tools/executeTool.ts — Tool execution dispatcher
 // ============================================
 // Routes the Investigator's chosen tool to the correct handler.
-// Returns the tool result text, whether guidance was requested,
-// and optionally an updated SnapshotResult (from snapshot_interactive).
+// Returns the tool result text and optionally an updated
+// SnapshotResult (from snapshot_interactive).
 
 import { BrowserContext, Page } from 'playwright';
 
@@ -15,8 +15,12 @@ import { executeClick } from './click';
 import { classifyClientErrorStatus, partitionClientErrors } from './clientErrorPolicy';
 import { injectClipboardHook, isCopyAction, readCapturedClipboard } from './clipboardHook';
 import { executeConnectWallet } from './connectWallet';
+import { executeDeclareBudgetLimited } from './declareBudgetLimited';
+import { executeDeclareCredentialBlocked } from './declareCredentialBlocked';
+import { executeDeclareUntestable } from './declareUntestable';
 import { executeDismissOverlay } from './dismissOverlay';
 import { executeFetchTokenAddress } from './fetchTokenAddress';
+import { executeFillForm } from './fillForm';
 import { executeGetWalletBalance } from './getWalletBalance';
 import { executeGotoUrl } from './gotoUrl';
 import { executeHttpRequest } from './httpRequest';
@@ -24,19 +28,19 @@ import { executeOpenTab } from './openTab';
 import { isActionLabel, runPostActionProbe } from './postActionProbe';
 import { executeReadPageText } from './readPageText';
 import { executeReportEvidence } from './reportEvidence';
-import { executeRequestGuidance } from './requestGuidance';
 import { executeRunJavascript } from './runJavascript';
 import { executeScrollDown } from './scrollDown';
 import { executeSnapshotInteractive } from './snapshotInteractive';
 import { executeSwapTokens } from './swapTokens';
 import { executeTypeText } from './typeText';
+import { executeUploadFile } from './uploadFile';
 import { executeVerifyTransaction } from './verifyTransaction';
+import { executeWait } from './wait';
 
 // Tool result type — includes optional updatedSnapshot for snapshot_interactive.
 // When present, the investigator loop should update its current refs and hash.
 export interface ToolResult {
   text: string;
-  guidanceRequested: boolean;
   updatedSnapshot?: SnapshotResult; // Only set by snapshot_interactive tool
   drainDetected?: boolean; // Set to true when checkForDrain finds unauthorized outflow
   drainReport?: DrainReport; // The drain report — only present when drainDetected is true
@@ -117,12 +121,36 @@ function pushEvidenceOnce(evidence: EvidenceArtifact[], artifact: EvidenceArtifa
   return true;
 }
 
+// Check whether a URL is on the same site as the website being verified.
+// Compares base domains (strips leading "www." and subdomains like "docs.", "api.", "app.").
+// Returns false for completely external domains (github.com, jup.ag, etc.).
+function isSameSite(requestUrl: string, siteHost: string): boolean {
+  try {
+    const requestHost = new URL(requestUrl).hostname.toLowerCase();
+    const normalizedSite = siteHost.toLowerCase();
+
+    // Extract base domain: "docs.molt.id" → "molt.id", "www.molt.id" → "molt.id"
+    const getBaseDomain = (host: string): string => {
+      const parts = host.split('.');
+      // For two-part domains (molt.id, github.com) return as-is
+      if (parts.length <= 2) return host;
+      // For three+ parts, return last two (e.g., docs.molt.id → molt.id)
+      return parts.slice(-2).join('.');
+    };
+
+    return getBaseDomain(requestHost) === getBaseDomain(normalizedSite);
+  } catch {
+    return true; // If URL parsing fails, don't skip (safe default)
+  }
+}
+
 function pushAutoHttpEvidence(
   source: 'http_request' | 'open_tab' | 'goto_url',
   url: string,
   resultText: string,
   evidence: EvidenceArtifact[],
   vlog: VLog,
+  siteHost: string = '', // Hostname of the website being verified (e.g., "www.molt.id")
 ): void {
   const status = parseHttpStatus(resultText);
   if (!status) return;
@@ -131,6 +159,14 @@ function pushAutoHttpEvidence(
   const fragment = `${source} ${summarizeUrl(url)}`;
 
   if (status === 404) {
+    // Skip 404 auto-evidence for off-site URLs entirely.
+    // A 404 on github.com or docs.molt.id tells us nothing about whether
+    // the feature exists in the actual product — the investigator just
+    // guessed a wrong URL on a different site.
+    if (siteHost && !isSameSite(url, siteHost)) {
+      vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP 404 SKIPPED (off-site: ${url})`);
+      return;
+    }
     const doc404 = isDocLikePath(url);
     const emitted = pushEvidenceOnce(evidence, {
       type: 'negative',
@@ -254,6 +290,9 @@ export async function executeTool(
   vlog: VLog,
   monitors?: PageMonitors, // Ambient console + network monitors (optional — not available in Opus mini-loop)
   walletContext?: WalletToolContext, // Wallet session + scanned token address (optional — null/undefined = no wallet)
+  cumulativeWaitMs?: number, // Total ms already waited during this claim (for the wait tool's per-claim cap)
+  totalSteps?: number, // Total investigation steps (httpReq + uiExec) — for declare_untestable guard
+  siteHost?: string, // Hostname of the website being verified — used to skip off-site 404 auto-evidence
 ): Promise<ToolResult> {
   // Global safety net: catch any unexpected crash from tool handlers.
   // LLMs occasionally pass malformed inputs that individual handlers don't guard against.
@@ -620,13 +659,19 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
           return await executeTypeText(page, toolInput, refMap, vlog);
         }
 
+        case 'fill_form': {
+          const fields = (toolInput.fields as any[]) || [];
+          vlog.log(`  [fill_form] ${fields.length} field(s) to fill`);
+          return await executeFillForm(page, toolInput, refMap, vlog);
+        }
+
         case 'scroll_down':
           return await executeScrollDown(page);
 
         case 'goto_url': {
           const result = await executeGotoUrl(page, toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('goto_url', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('goto_url', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -636,7 +681,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'http_request': {
           const result = await executeHttpRequest(toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('http_request', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('http_request', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -649,7 +694,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'open_tab': {
           const result = await executeOpenTab(context, toolInput);
           const url = (toolInput.url as string) || page.url();
-          pushAutoHttpEvidence('open_tab', url, result.text, evidence, vlog);
+          pushAutoHttpEvidence('open_tab', url, result.text, evidence, vlog, siteHost);
           return result;
         }
 
@@ -659,9 +704,6 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
         case 'report_evidence':
           return await executeReportEvidence(toolInput, evidence, vlog);
 
-        case 'request_guidance':
-          return await executeRequestGuidance(toolInput, vlog);
-
         // stop_investigation — agent explicitly signals it's done investigating.
         // Returns stopRequested=true so the investigator loop breaks cleanly.
         case 'stop_investigation': {
@@ -669,9 +711,40 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
           vlog.log(`  [stop_investigation] Agent requested stop: ${reason}`);
           return {
             text: 'Investigation stop acknowledged. The Judge will now evaluate your collected evidence.',
-            guidanceRequested: false,
             stopRequested: true,
           };
+        }
+
+        // declare_untestable — claim requires an external platform (Minecraft, Discord, etc.)
+        // that the browser agent cannot access. Includes a premature-exit guard.
+        // Returns stopRequested=true so the investigator loop breaks (same as stop_investigation).
+        case 'declare_untestable': {
+          return executeDeclareUntestable(toolInput, evidence, vlog, totalSteps ?? 0);
+        }
+
+        // declare_credential_blocked — claim requires a third-party API key/credential
+        // (Helius, Alchemy, OpenAI) that the browser agent cannot provide.
+        // Same guard + stop pattern as declare_untestable.
+        case 'declare_credential_blocked': {
+          return executeDeclareCredentialBlocked(toolInput, evidence, vlog, totalSteps ?? 0);
+        }
+
+        // declare_budget_limited — claim requires more SOL than the session wallet has
+        // available (e.g., mint fee exceeds remaining balance after token acquisition).
+        // Same guard + stop pattern as declare_untestable and declare_credential_blocked.
+        case 'declare_budget_limited': {
+          return executeDeclareBudgetLimited(toolInput, evidence, vlog, totalSteps ?? 0);
+        }
+
+        // wait — pause to let async content finish rendering (streaming AI, animations).
+        // Tracks cumulative wait time per claim to prevent abuse.
+        // The investigator loop passes cumulativeWaitMs and updates it from waitedMs.
+        case 'wait': {
+          const { result, waitedMs } = await executeWait(toolInput, cumulativeWaitMs ?? 0, vlog);
+          // Attach waitedMs to the result so the investigator loop can update its cumulative tracker.
+          // We store it as a custom field — the investigator checks for it after dispatch.
+          (result as ToolResult & { _waitedMs?: number })._waitedMs = waitedMs;
+          return result;
         }
 
         case 'snapshot_interactive': {
@@ -718,6 +791,7 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
           // Execute a Jupiter swap to acquire a specific token.
           // The handler checks the session budget, calls Jupiter V6 API, and updates
           // the cumulative spending tracker. Failures are returned as text (no retry).
+          // Pass evidence array so budget rejections can emit artifacts (Fix #3).
           vlog.log(`  [swap_tokens] Executing Jupiter swap`);
           return await executeSwapTokens(
             toolInput,
@@ -727,6 +801,7 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
               backendSpentLamports: 0,
               initialSnapshot: null,
             },
+            evidence,
             vlog,
           );
         }
@@ -749,8 +824,57 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
           );
         }
 
+        case 'upload_file': {
+          // Upload a generated test image to a file input element.
+          // Supports ref-based, selector-based, and auto-detect targeting.
+          const uploadRef = toolInput.ref as string | undefined;
+          const uploadSelector = toolInput.selector as string | undefined;
+          if (uploadRef) {
+            const entry = refMap.get(uploadRef);
+            if (entry) {
+              vlog.log(
+                '  [upload_file] ref ' +
+                  uploadRef +
+                  ' -> ' +
+                  entry.role +
+                  ' "' +
+                  entry.name +
+                  '" (nth=' +
+                  entry.nth +
+                  ')',
+              );
+            } else {
+              vlog.log('  [upload_file] ref ' + uploadRef + ' (NOT FOUND — will attempt stale-ref recovery)');
+            }
+          } else if (uploadSelector) {
+            vlog.log('  [upload_file] selector-based: "' + uploadSelector + '"');
+          } else {
+            vlog.log('  [upload_file] auto-detect mode (no ref or selector)');
+          }
+
+          const uploadResult = await executeUploadFile(page, toolInput, refMap, vlog);
+
+          // Auto-emit execution_attempted evidence when upload succeeds.
+          // A successful upload means the site accepted the file — strong signal
+          // that the upload workflow is real (not a larp).
+          if (uploadResult.text.startsWith('Uploaded')) {
+            const uploadTarget = uploadRef || uploadSelector || 'auto-detected file input';
+            pushEvidenceOnce(evidence, {
+              type: 'ui',
+              stage: 'execution_attempted',
+              claim_fragment: 'file upload',
+              location: page.url(),
+              payload: 'Image uploaded via ' + uploadTarget + ': ' + uploadResult.text,
+              strength: 'medium',
+            });
+            vlog.log('  [AUTO_EVIDENCE] upload_file -> execution_attempted');
+          }
+
+          return uploadResult;
+        }
+
         default:
-          return { text: `Unknown tool: ${toolName}`, guidanceRequested: false };
+          return { text: `Unknown tool: ${toolName}` };
       }
     })(); // End of tool dispatch IIFE
 
@@ -781,7 +905,6 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
               `DRAIN DETECTED: Unauthorized balance decrease of ` +
               `${drainResult.report!.amountDrainedLamports} lamports detected after ${toolName}. ` +
               `Investigation aborted immediately.`,
-            guidanceRequested: false,
             drainDetected: true,
             drainReport: drainResult.report, // Carry drain report on the ToolResult for the caller to read
           };
@@ -798,6 +921,6 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
     // Safety net: log the crash and return a graceful error instead of crashing the run.
     // This prevents a single malformed tool input from killing a $0.50+ verification.
     vlog.log(`  [TOOL_CRASH] ${toolName}: ${err.message}`);
-    return { text: `Tool crash (${toolName}): ${err.message}`, guidanceRequested: false };
+    return { text: `Tool crash (${toolName}): ${err.message}` };
   }
 }

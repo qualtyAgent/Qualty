@@ -1,19 +1,23 @@
-import { ClaimEntity } from '../../src/infrastructure/persistence/entities/claim.entity';
-import { ClaimVerdictEntity } from '../../src/infrastructure/persistence/entities/claim-verdict.entity';
-import { TokenEntity } from '../../src/infrastructure/persistence/entities/token.entity';
-import { VerificationEntity } from '../../src/infrastructure/persistence/entities/verification.entity';
-import { ClaimRepository } from '../../src/infrastructure/persistence/repositories/claim.repository';
-import { ClaimVerdictRepository } from '../../src/infrastructure/persistence/repositories/claim-verdict.repository';
-import { LearningRepository } from '../../src/infrastructure/persistence/repositories/learning.repository';
-import { TokenRepository } from '../../src/infrastructure/persistence/repositories/token.repository';
-import { VerificationRepository } from '../../src/infrastructure/persistence/repositories/verification.repository';
-import { ClaimService } from '../../src/services/claim.service';
-import { QueueTimeEstimatorService } from '../../src/services/queue-time-estimator.service';
-import { QueueService } from '../../src/services/queue.service';
-import { TokenMetadataService } from '../../src/services/token-metadata.service';
-import { TokenService } from '../../src/services/token.service';
-import { VerificationService } from '../../src/services/verification.service';
-import { TwitterAgentService } from '../../src/services/twitter-agent/twitter-agent.service';
+import { ClaimEntity } from '../../src/claim/claim.entity';
+import { ClaimVerdictEntity } from '../../src/claim/claim-verdict.entity';
+import { TokenEntity } from '../../src/token/token.entity';
+import { VerificationEntity } from '../../src/verification/verification.entity';
+import { ClaimRepository } from '../../src/claim/claim.repository';
+import { ClaimVerdictRepository } from '../../src/claim/claim-verdict.repository';
+import { TokenRepository } from '../../src/token/token.repository';
+import { VerificationRepository } from '../../src/verification/verification.repository';
+import { ClaimService } from '../../src/claim/claim.service';
+import { QueueTimeEstimatorService } from '../../src/queue/queue-time-estimator.service';
+import { QueueService } from '../../src/queue/queue.service';
+import { TokenMetadataService } from '../../src/token/token-metadata.service';
+import { TokenService } from '../../src/token/token.service';
+import { VerificationService } from '../../src/verification/verification.service';
+import { LlmService } from '../../src/llm';
+import { TwitterAgentService, SocialDataService } from '../../src/twitter-agent';
+import { CrawlService } from '../../src/sprinter/crawl.service';
+import { SprintRepository } from '../../src/sprinter/sprint.repository';
+import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
+import { ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -49,8 +53,8 @@ export const mockTwitterProfile = (overrides: Partial<TwitterProfile> = {}): Twi
 export const mockTwitterResult = (overrides: Record<string, unknown> = {}) => ({
   profile: mockTwitterProfile(),
   claims: [
-    { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
-    { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed' },
+    { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
+    { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed', platform: ClaimPlatform.Web },
   ],
   tweetsUsed: ['tweet1', 'tweet2'],
   cost: { socialData: 0.01, llm: 0.02, total: 0.03 },
@@ -138,6 +142,7 @@ export const mockVerificationEntity = (
     allVerified?: boolean;
     metadata?: VerificationResult['metadata'] | null;
     jobId?: string | null;
+    failedAt?: Date | null;
   } = {},
 ): VerificationEntity => {
   // Build default claim verdicts when allVerified is true and no custom verdicts provided
@@ -163,6 +168,7 @@ export const mockVerificationEntity = (
     claimVerdicts,
     verificationMetadata: opts.metadata ?? (opts.allVerified ? mockVerificationResult().metadata : null),
     jobId: opts.jobId ?? null,
+    failedAt: opts.failedAt ?? null,
   });
 };
 
@@ -185,9 +191,11 @@ export const createMockTokenService = () =>
 export const createMockVerificationService = () =>
   ({
     findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
+    findLatestNonFailed: jest.fn<Promise<VerificationEntity | null>, [string]>(),
     createRun: jest.fn(),
     setJobId: jest.fn<Promise<void>, [number, string]>(),
     deleteRun: jest.fn<Promise<void>, [number]>(),
+    markFailed: jest.fn<Promise<void>, [number]>(),
     saveResults: jest.fn<Promise<void>, [number, string, unknown]>(),
     verify: jest.fn(),
   }) as unknown as jest.Mocked<VerificationService>;
@@ -201,7 +209,6 @@ export const createMockTokenMetadataService = () =>
 /** Stub for ClaimService — findByToken and findBestVerdicts default to empty arrays. */
 export const createMockClaimService = () =>
   ({
-    extractClaims: jest.fn(),
     saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
     saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
     findByToken: jest.fn().mockResolvedValue([]),
@@ -231,9 +238,11 @@ export const createMockTokenRepository = () =>
 export const createMockVerificationRepository = () =>
   ({
     findLatestByAddress: jest.fn(),
+    findLatestNonFailed: jest.fn(),
     createForToken: jest.fn(),
     setJobId: jest.fn(),
     deleteById: jest.fn(),
+    markFailed: jest.fn(),
     saveVerificationMetadata: jest.fn(),
   }) as unknown as jest.Mocked<VerificationRepository>;
 
@@ -251,12 +260,6 @@ export const createMockClaimVerdictRepository = () =>
     saveVerdicts: jest.fn(),
   }) as unknown as jest.Mocked<ClaimVerdictRepository>;
 
-/** Stub for LearningRepository — all methods are jest.fn() with no default. */
-export const createMockLearningRepository = () =>
-  ({
-    getAll: jest.fn().mockResolvedValue([]),
-  }) as unknown as jest.Mocked<LearningRepository>;
-
 /** Stub for QueueTimeEstimatorService — all methods return 0 by default. */
 export const createMockQueueTimeEstimatorService = () =>
   ({
@@ -270,3 +273,48 @@ export const createMockTwitterAgentService = () =>
   ({
     analyze: jest.fn(),
   }) as unknown as jest.Mocked<TwitterAgentService>;
+
+/**
+ * Stub for SocialDataService — profile and tweet fetching.
+ * All methods are jest.fn() with no default implementation so each
+ * test can configure the exact return values it needs.
+ */
+export const createMockSocialDataService = () =>
+  ({
+    fetchProfile: jest.fn(),
+    fetchAllTweets: jest.fn(),
+  }) as unknown as jest.Mocked<SocialDataService>;
+
+/**
+ * Stub for LlmService — structured LLM calls.
+ * Cost is included in the callStructured result (no separate computeCost).
+ */
+export const createMockLlmService = () =>
+  ({
+    callStructured: jest.fn(),
+  }) as unknown as jest.Mocked<LlmService>;
+
+/** Stub for CrawlService — website scanning. */
+export const createMockCrawlService = () =>
+  ({
+    scan: jest.fn(),
+  }) as unknown as jest.Mocked<CrawlService>;
+
+/** Stub for SprintRepository — cached sprint result lookups and saves. */
+export const createMockSprintRepository = () =>
+  ({
+    findLatestByAddress: jest.fn(),
+    save: jest.fn(),
+  }) as unknown as jest.Mocked<SprintRepository>;
+
+/**
+ * Stub for ValkeyService — in-memory key-value operations.
+ * `exists` defaults to false (no key present).
+ */
+export const createMockValkeyService = () =>
+  ({
+    get: jest.fn().mockResolvedValue(null),
+    set: jest.fn().mockResolvedValue(undefined),
+    del: jest.fn().mockResolvedValue(undefined),
+    exists: jest.fn().mockResolvedValue(false),
+  }) as unknown as jest.Mocked<ValkeyService>;

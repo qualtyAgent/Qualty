@@ -5,8 +5,8 @@
 // This tool is the Investigator's primary way to bypass wallet-connect
 // auth gates — sites that require a connected wallet before showing content.
 //
-// Strategy: JS-first connect via window.solana.connect(), with a click
-// fallback if the page's SPA framework doesn't react to the JS approach.
+// Strategy: UI-first with Playwright native locators for the wallet picker,
+// then JS fallback via window.solana.connect() if needed.
 //
 // Key behaviors:
 //   - Idempotent: safe to call multiple times (returns current state if already connected)
@@ -81,43 +81,32 @@ const REBROADCAST_CONNECT_EVENTS_JS = `
 })()
 `;
 
-// Search for a "Connect Wallet" button in the DOM.
+// Search for a "Connect Wallet" button in the DOM (used in step 9 click fallback).
 // Returns { found: boolean, tag: string | null, text: string | null }.
+// Broadened regex matches wallet-adapter defaults and decorated labels:
+// `select\s*wallet` (wallet-adapter default), emoji/symbol prefix tolerance
+// via `.replace(/[^\w\s]/g, '')` strip before matching.
 const FIND_CONNECT_BUTTON_JS = `
 (() => {
   const elements = document.querySelectorAll('button, a, [role="button"]');
   const wallets = 'phantom|backpack|solflare';
   const re = new RegExp(
-    'connect\\\\s*wallet|^connect$|connect\\\\s+with\\\\s+(' + wallets + '|browser\\\\s*wallet)' +
+    'connect\\\\s*wallet|^connect$|select\\\\s*wallet' +
+    '|connect\\\\s+with\\\\s+(' + wallets + '|browser\\\\s*wallet)' +
     '|sign\\\\s+in\\\\s+with\\\\s+(' + wallets + ')', 'i'
   );
   for (const el of elements) {
-    const text = (el.textContent || '').trim();
-    if (re.test(text)) {
+    const raw = (el.textContent || '').trim();
+    const cleaned = raw.replace(/[^\\w\\s]/g, '').trim();
+    if (re.test(raw) || re.test(cleaned)) {
       return {
         found: true,
         tag: el.tagName.toLowerCase(),
-        text: text.slice(0, 50),
+        text: raw.slice(0, 50),
       };
     }
   }
   return { found: false, tag: null, text: null };
-})()
-`;
-
-// Search for common wallet option entries in connection modals (Phantom, Browser Wallet, etc).
-// Returns { found: boolean, text: string | null }.
-const FIND_WALLET_OPTION_JS = `
-(() => {
-  const optionRe = /phantom|browser\\s*wallet|injected|detected\\s*wallet|backpack|solflare/i;
-  const elements = document.querySelectorAll('button, [role="button"], li, [data-testid*="wallet"], [class*="wallet"]');
-  for (const el of elements) {
-    const text = (el.textContent || el.getAttribute('aria-label') || '').trim();
-    if (text && optionRe.test(text)) {
-      return { found: true, text: text.slice(0, 80) };
-    }
-  }
-  return { found: false, text: null };
 })()
 `;
 
@@ -255,7 +244,6 @@ export async function executeConnectWallet(
   if (!preCheck.exists) {
     return {
       text: 'No wallet provider available for this scan.',
-      guidanceRequested: false,
     };
   }
 
@@ -269,7 +257,6 @@ export async function executeConnectWallet(
     const shortAddr = preCheck.publicKey.slice(0, 8) + '...';
     return {
       text: `Wallet already connected (${shortAddr}).`,
-      guidanceRequested: false,
     };
   }
 
@@ -300,29 +287,50 @@ export async function executeConnectWallet(
   // to the site's Connect button flow than direct provider.connect().
   // Match common patterns: "Connect Wallet", "Connect", "Connect with Phantom",
   // "Sign in with Phantom", etc. — many crypto sites use wallet-specific labels.
-  // Combined pattern: "Connect Wallet", "Connect", "Connect with Phantom", "Sign in with Phantom"
+  // Combined pattern: "Connect Wallet", "Connect" (standalone), "Select Wallet"
+  // (wallet-adapter default), "Connect with Phantom", "Sign in with Phantom".
   const wallets = 'phantom|backpack|solflare';
   const walletConnectRe = new RegExp(
-    `connect\\s*wallet|^connect$|connect\\s+with\\s+(${wallets}|browser\\s*wallet)` +
+    `connect\\s*wallet|select\\s*wallet` +
+      `|connect\\s+with\\s+(${wallets}|browser\\s*wallet)` +
       `|sign\\s+in\\s+with\\s+(${wallets})`,
     'i',
   );
   const clickedConnectUi = await clickByPattern(page, walletConnectRe);
+
+  // Track whether the Phantom wallet option was clicked in the adapter modal.
+  // Used in step 5 to give the adapter extra time for React state sync.
+  let walletOptionClicked = false;
+
   if (clickedConnectUi) {
     connectedVia = 'ui-click';
     vlog.log('  [connect_wallet] UI-first connect click dispatched');
     await page.waitForTimeout(400);
 
-    // If a wallet chooser modal appears, try selecting Phantom/detected wallet.
-    const optionFound = (await page.evaluate(FIND_WALLET_OPTION_JS)) as { found: boolean; text: string | null };
-    if (optionFound.found) {
-      const optionClicked = await clickByPattern(
-        page,
-        /phantom|browser\s*wallet|injected|detected\s*wallet|backpack|solflare/i,
-      );
-      if (optionClicked) {
-        vlog.log(`  [connect_wallet] wallet option selected: "${optionFound.text}"`);
+    // After clickByPattern opens the modal, find and click Phantom in the picker.
+    // Use Playwright's native getByRole — same mechanism as the regular click tool.
+    // Priority: Phantom button first (our mock), then listitem, then broad text match.
+    const phantomLocators: Array<{ locator: ReturnType<Page['getByRole']>; label: string }> = [
+      { locator: page.getByRole('button', { name: /phantom/i }).first(), label: 'button[phantom]' },
+      {
+        locator: page
+          .getByRole('listitem')
+          .filter({ hasText: /phantom/i })
+          .first(),
+        label: 'listitem[phantom]',
+      },
+      { locator: page.getByText(/phantom/i).first(), label: 'text[phantom]' },
+    ];
+
+    for (const { locator, label } of phantomLocators) {
+      try {
+        await locator.click({ timeout: 2000 });
+        walletOptionClicked = true;
+        vlog.log(`  [connect_wallet] Wallet option clicked via Playwright locator (${label})`);
         await page.waitForTimeout(600);
+        break;
+      } catch {
+        // Try next locator
       }
     }
 
@@ -333,18 +341,44 @@ export async function executeConnectWallet(
   }
 
   // --- 5. JS connect fallback ---
-  // If UI-first path did not establish provider-level connection, call connect() directly.
+  // If UI-first path did not establish provider-level connection, try JS fallback.
+  // If a wallet option was clicked, give the adapter extra time for React state sync
+  // before falling back to direct window.solana.connect().
   if (!connectResult.connected) {
-    const jsResult: ConnectResult = await page.evaluate(CONNECT_WALLET_JS);
-    if (!jsResult.connected) {
-      vlog.log(`  [connect_wallet] JS connect failed: ${jsResult.error}`);
-      return {
-        text: `Wallet connect failed: ${jsResult.error}`,
-        guidanceRequested: false,
-      };
+    // If the wallet option was clicked, wait for the adapter's React state to sync.
+    // The adapter's connect() flow triggers React context updates asynchronously.
+    if (walletOptionClicked) {
+      vlog.log('  [connect_wallet] Waiting for adapter React state sync');
+      await page.waitForTimeout(1200);
+      const adapterCheck: WalletCheckResult = await page.evaluate(CHECK_WALLET_STATE_JS);
+      if (adapterCheck.connected && adapterCheck.publicKey) {
+        connectResult = { connected: true, publicKey: adapterCheck.publicKey };
+        connectedVia = 'adapter-modal';
+      }
     }
-    connectResult = jsResult;
-    connectedVia = 'js-connect';
+
+    // Final fallback: raw window.solana.connect() — always try if still not connected.
+    // Unlike the old approach, we no longer skip this when the adapter modal was used.
+    // If the adapter click worked, we already captured the connection above. If it
+    // didn't work, direct provider.connect() is our best remaining option.
+    if (!connectResult.connected) {
+      vlog.log('  [connect_wallet] Trying direct window.solana.connect() fallback');
+      const jsResult: ConnectResult = await page.evaluate(CONNECT_WALLET_JS);
+      if (!jsResult.connected) {
+        vlog.log(`  [connect_wallet] JS connect failed: ${jsResult.error}`);
+        return {
+          text: `Wallet connect failed: ${jsResult.error}`,
+        };
+      }
+      connectResult = jsResult;
+      connectedVia = walletOptionClicked ? 'adapter-then-js' : 'js-connect';
+
+      // Dismiss any stale wallet picker modal so gate check doesn't false-positive
+      if (walletOptionClicked) {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(400);
+      }
+    }
   }
 
   // --- 6. Re-broadcast provider events ---
@@ -391,7 +425,7 @@ export async function executeConnectWallet(
       if (buttonFound.found) {
         vlog.log(`  [connect_wallet] Found "${buttonFound.text}" ${buttonFound.tag}, clicking...`);
         try {
-          const clicked = await clickByPattern(page, /connect\s*wallet|^connect$/i, 3000);
+          const clicked = await clickByPattern(page, /connect\s*wallet|select\s*wallet/i, 3000);
           if (!clicked) throw new Error('Connect control not clickable');
 
           // Wait for the page to react to the button click
@@ -417,8 +451,41 @@ export async function executeConnectWallet(
   }
 
   // --- 10. Site-level gate check (avoid false positives from wallet pickers/menus) ---
-  const postSiteState = (await page.evaluate(ASSESS_SITE_WALLET_STATE_JS)) as SiteWalletStateResult;
-  const siteStillGated = isSiteStillWalletGated(postSiteState);
+  let postSiteState = (await page.evaluate(ASSESS_SITE_WALLET_STATE_JS)) as SiteWalletStateResult;
+  let siteStillGated = isSiteStillWalletGated(postSiteState);
+
+  // --- 11. Reload fallback (if provider connected but site still gated) ---
+  // Some wallet adapters (e.g. @solana/wallet-adapter-react) only check
+  // window.solana.isConnected during their mount/autoConnect cycle. If the
+  // provider connected after the adapter already initialized, the adapter
+  // misses the event — even with rebroadcasted events. Clicking the wallet
+  // picker's "Phantom" button may change the DOM (pageChanged=true) but the
+  // app's React context never updates, so the gate persists.
+  // A page reload forces the SPA to re-mount from scratch, and the adapter
+  // will discover isConnected=true + publicKey during its autoConnect check.
+  if (siteStillGated && connectResult.connected) {
+    vlog.log('  [connect_wallet] Provider connected but app still gated — reloading page');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    // Give the SPA time to fully hydrate and run autoConnect.
+    // 1500ms covers React hydration + adapter initialization + any async checks.
+    await page.waitForTimeout(1500);
+    postSnapshot = await extractDOM(page);
+    pageChanged = true; // Reload always produces a fresh page
+
+    // Re-assess the gate after reload — if autoConnect picked up the provider
+    // state, the "Connect Wallet" controls should be gone.
+    postSiteState = (await page.evaluate(ASSESS_SITE_WALLET_STATE_JS)) as SiteWalletStateResult;
+    siteStillGated = isSiteStillWalletGated(postSiteState);
+    if (!siteStillGated) {
+      vlog.log('  [connect_wallet] Reload succeeded — wallet gate cleared');
+    } else {
+      vlog.log(
+        `  [connect_wallet] Reload did not clear gate ` +
+          `(connectControls=${postSiteState.connectControlLabels.join(' | ') || 'none'})`,
+      );
+    }
+  }
+
   const walletConnectedForApp = pageChanged && !siteStillGated;
 
   if (siteStillGated) {
@@ -429,12 +496,16 @@ export async function executeConnectWallet(
     );
   }
 
-  // --- 11. Auto-emit evidence about the connection result ---
+  // --- 12. Auto-emit evidence about the connection result ---
   // Push structured evidence using the established pattern from executeTool.ts.
   // This evidence will be evaluated by the Judge when making the final verdict.
+  // Wallet connection is a prerequisite step (like navigating to a page), not proof
+  // that any feature works. Cap at interaction_possible / medium to prevent success-lock
+  // from firing on wallet connection alone — the actual feature behind the gate
+  // (e.g. an AI chat, a swap UI) still needs to be tested by the investigator.
   evidence.push({
     type: 'ui',
-    stage: walletConnectedForApp ? 'execution_succeeded' : 'execution_attempted',
+    stage: walletConnectedForApp ? 'interaction_possible' : 'execution_attempted',
     claim_fragment: 'wallet-connect auth gate',
     location: page.url(),
     payload: walletConnectedForApp
@@ -442,10 +513,10 @@ export async function executeConnectWallet(
       : siteStillGated
         ? 'Wallet provider connected, but UI still shows wallet-connect gate (likely wallet picker/menu only).'
         : 'Wallet connected (window.solana.isConnected=true) but page UI did not change.',
-    strength: walletConnectedForApp ? 'strong' : 'medium',
+    strength: 'medium',
   });
 
-  // --- 12. Minimal user-facing log ---
+  // --- 13. Minimal user-facing log ---
   // Per locked decision: no addresses in human-facing logs (they're long hex strings
   // that add noise to the user's scan progress view).
   if (walletConnectedForApp) {
@@ -456,7 +527,7 @@ export async function executeConnectWallet(
     vlog.human('Wallet connected (page did not react).');
   }
 
-  // --- 13. Build summary and return ---
+  // --- 14. Build summary and return ---
   // Build a descriptive text for the Investigator to read in its next step.
   // Include whether the page changed so the agent knows if it needs to re-check content.
   const shortAddr = connectResult.publicKey ? connectResult.publicKey.slice(0, 8) + '...' : 'unknown';
@@ -472,7 +543,6 @@ export async function executeConnectWallet(
   // after the page state change (or the current state if no change).
   return {
     text: summary,
-    guidanceRequested: false,
     updatedSnapshot: postSnapshot,
   };
 }

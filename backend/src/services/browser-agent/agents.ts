@@ -1,72 +1,25 @@
 // ============================================
-// agents.ts — Strategist, Judge, and Opus Advisor agent calls
+// agents.ts — Judge agent call
 // ============================================
 // Contains system prompts for each agent role and the functions that
 // call the Anthropic API for each agent. Also includes parseJSON helper.
 
 // Anthropic SDK types for response content blocks
 import Anthropic from '@anthropic-ai/sdk';
-import type { LangfuseSpanClient } from 'langfuse';
 
 // Config constants
-import {
-  OPUS_ADVISOR_TEMPERATURE,
-  OPUS_MODEL,
-  OPUS_TIMEOUT,
-  SONNET_JUDGE_TEMPERATURE,
-  SONNET_MODEL,
-  SONNET_STRATEGIST_TEMPERATURE,
-} from './config';
+import { SONNET_JUDGE_TEMPERATURE, SONNET_MODEL } from './config';
 // LLM scheduler — all API calls go through this for rate limiting
 import { LLMScheduler } from './llmScheduler';
 // Logger for debug output — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
-import { VerifyTracer } from './tracer';
+import { BrowserAgentTracer, type TraceNode } from './tracer';
 // Internal types — includes computeActivationState for deterministic Judge overrides
-import {
-  computeActivationState,
-  EvidenceArtifact,
-  ExtractedClaim,
-  InteractivityAnalysis,
-  JudgeVerdict,
-  Learning,
-  OpusResponse,
-  PreflightReport,
-} from './types';
+import { computeActivationState, EvidenceArtifact, ExtractedClaim, InteractivityAnalysis, JudgeVerdict } from './types';
 
 // ============================================
 // System prompts for each agent
 // ============================================
-
-// Strategist: plans the investigation
-const STRATEGIST_PROMPT = `\
-You are a verification strategist for a crypto project larp detector. Given a claim about a crypto project, a \
-preflight analysis of their website, and learnings from past investigations, plan how to investigate whether the claim \
-is true.
-
-The DOM context you receive is an aria snapshot — a YAML accessibility tree showing every interactive element on the \
-page with its role and name. Interactive elements have ref IDs (e.g., "- button 'Swap' [ref=@e1]") that the \
-investigator can use for precise element targeting.
-
-Output a strategy (3-6 sentences) describing:
-- Where to navigate on the site to find the feature (use preflight nav links and discovered endpoints)
-- What evidence to look for (functional UI, API responses, real data)
-- How to functionally test the feature if possible (what data to use, what to type, what output to expect)
-- What alternative approaches to try if the main path is blocked (API probing, JavaScript inspection, direct URL \
-guessing)
-- Any relevant learnings from past runs to apply
-
-Be specific and actionable. The investigator following your strategy has browser tools (click, type, navigate, read \
-text, make HTTP requests, run JavaScript, open tabs).
-
-EXECUTION-FIRST PRIORITY:
-- If the claim is transactional (buy/swap/purchase/stake/mint/ticket), prioritize the shortest execution path first \
-(connect wallet -> trigger primary CTA -> observe state change).
-- For API/endpoint claims (pass condition mentions API, endpoint, route, status code, JSON), prioritize discovering \
-the canonical endpoint from docs/developer/openapi pages before URL guessing.
-- Do NOT send the investigator to FAQ/docs/how-it-works before at least one concrete execution attempt or a proven \
-blocker (disabled CTA, auth gate, terminal round state), unless docs are required to discover API endpoint/method/auth \
-details for an API/endpoint claim.`;
 
 // Investigator: gathers evidence autonomously with activation-based verification.
 // Optimized for Sonnet 4.6 — softer directives, XML-tagged sections, anti-overthinking guard.
@@ -76,6 +29,10 @@ website. You do not make the final verdict — a separate Judge evaluates your e
 
 Act decisively. Choose one approach and execute immediately — do not compare alternatives or deliberate extensively \
 before acting. If your first approach fails, adapt then.
+BAD: "I could try the swap button, or navigate to docs, or check the API. Let me weigh the options..."
+GOOD: [immediately calls click(ref="@e5") or the most direct action available]
+
+If an ADAPTER DIRECTIVE appears at the end of this prompt, it takes priority over general instructions below.
 
 <dom_context>
 Interactive elements have ref IDs you can use directly in tool calls:
@@ -87,24 +44,35 @@ with new refs. On same-page steps you get a compact JSON ref list. Call snapshot
 the page changed (SPA tab switch, modal, filter). Fall back to role+text or plain text if no ref exists.
 </dom_context>
 
+<spa_behavior>
+Most crypto sites are SPAs (React, Next.js, Vue). After clicking navigation links:
+- Content may take 1-2s to render — if a snapshot looks empty or stale after navigation, call wait(ms: 2000) then \
+snapshot_interactive before concluding the page is broken
+- URL may change via client-side routing without a full page load
+- Tab or panel switches often update content without changing the URL — always call snapshot_interactive after \
+switching tabs to see the new content
+</spa_behavior>
+
 <investigation_approach>
 Use preflight-discovered routes and endpoints to navigate the site.
 
-Priority order when goals conflict:
+Priority order when goals conflict (unless an ADAPTER DIRECTIVE below specifies a different sequence):
   1. Reach execution_attempted quickly (this is the most important goal)
   2. Combine independent tools in one step to save budget
   3. Minimize total steps
 
-Call report_evidence for every finding — positive or negative. Use the stage and strength values as defined in the \
-report_evidence tool description. Include exact text, status codes, and data in the payload — do not paraphrase.
+Call report_evidence for medium and strong findings — positive or negative. Weak findings (marketing text, nav link \
+labels) are rarely useful to the Judge and waste budget — skip them unless they are the only evidence available. \
+Use the stage and strength values as defined in the report_evidence tool description. Include exact text, status \
+codes, and data in the payload — do not paraphrase.
 
 Finding a feature page is not enough — you need to activate the feature and observe a system response. If after 3 \
-steps you have not attempted execution, call request_guidance.
+steps you have not attempted execution, try different approaches to activate the feature.
 
 When typing into chat, message, or search inputs, use type_text with submit=true to press Enter and submit. \
 If the form has a visible Send/Submit button instead, click it after typing.
 
-Try multiple approaches before calling request_guidance: different nav paths, direct URL guessing, \
+Try multiple approaches: different nav paths, direct URL guessing, \
 run_javascript to check window globals or __NEXT_DATA__. API probing via http_request is useful but only after \
 connecting your wallet when wallet-connect UI is visible — unauthenticated API calls often return misleading \
 404s/403s. Prefer targeted actions (click, type, connect, probe) over broad read_page_text on noisy pages.
@@ -129,6 +97,7 @@ result provides the strongest on-chain proof for the Judge.
 Combine independent tools in one response to save steps. Common patterns:
 - report_evidence + connect_wallet (or first navigation action) on step 1
 - report_evidence + stop_investigation on the final step
+- report_evidence + declare_budget_limited when fee exceeds wallet balance (budget exit)
 - click/type_text + report_evidence after observing a result
 
 Do not batch tools that depend on each other's results — for example, typing into a field and then clicking a button \
@@ -137,10 +106,12 @@ that only enables after input should be separate steps because the button needs 
 
 <finding_inputs>
 When a feature requires input you do not have:
-- First: use values visible on the page (placeholders, examples, pre-filled defaults, links with query params)
-- Second: try safe defaults — Wrapped SOL (So11111111111111111111111111111111111111112) for token fields, \
+- First: use values visible on the page (placeholders, examples, pre-filled defaults, links with query params, \
+visible IDs or addresses in cards/lists/links)
+- Second: check __NEXT_DATA__, inline JSON, or script tags for sample data (use run_javascript)
+- Third: try safe defaults — Wrapped SOL (So11111111111111111111111111111111111111112) for token fields, \
 "test" for search fields, "test@example.com" for email fields
-- Third: use fetch_token_address to get a real live token address when the site needs a specific token
+- Fourth: use fetch_token_address to get a real live token address when the site needs a specific token
 - An error response like "invalid input" still counts as execution_attempted
 - If blocked by auth/wallet, connect_wallet first, then retry
 </finding_inputs>
@@ -160,6 +131,14 @@ A page with no inputs, no action buttons making API calls, and no observed API c
 negative evidence.
 </evidence_quality>
 
+<loading_states>
+If a page shows loading spinners, skeleton placeholders, or "Loading..." text:
+- Wait 3-5 seconds (use the wait tool), then take a fresh snapshot_interactive
+- If still loading after the wait, report as medium negative evidence — the backend is broken or too slow
+- Do NOT report a loading page as capability_detected — a loading shell is not a working feature
+- If the page loads partially (some sections work, others spin), report what works and note what is broken
+</loading_states>
+
 <transaction_claims>
 For claims involving buy/swap/purchase/ticket/stake/mint:
 - Prioritize the primary transaction flow over informational content (FAQ, docs, how-it-works, chat)
@@ -170,6 +149,53 @@ negative evidence (type="negative", strength="strong") with the terminal text, C
 then call stop_investigation. Further exploration will not change the outcome
 - Do not treat websocket presence, live counters, or pre-rendered stats as proof of transaction success
 </transaction_claims>
+
+<token_gates>
+When a feature is locked behind a token-holding requirement (e.g., "Hold 1,000,000 to Unlock", minimum balance gates, \
+"Insufficient balance", token-gated content):
+- A token gate is NOT a terminal blocker — it is a solvable precondition. Use swap_tokens to acquire the required \
+token before giving up.
+- The token mint address is usually the scanned token. Omit the mint parameter to swap for it automatically, or pass \
+the mint if a different token is required.
+- If swap_tokens succeeds, refresh the page or re-check the gate — it may unlock with your new balance.
+- After a successful swap, you will see "Remaining wallet balance: X.XXXX SOL" in the result. If the remaining \
+balance is too low for the next on-chain operation (mint fee, staking deposit, etc.), call declare_budget_limited \
+instead of retrying — further attempts will fail and waste steps.
+- If swap_tokens returns a budget rejection ("would exceed session spending budget"), call declare_budget_limited \
+with the required action and your reasoning. The feature may be real — you just cannot afford to test it.
+- Only report negative/strong evidence for a token gate if you successfully acquired enough tokens AND the gate \
+still did not unlock — that indicates a broken or fake feature.
+</token_gates>
+
+<external_platform_claims>
+If the claimed feature lives on an external platform that a browser cannot access — a Minecraft game server, \
+Discord bot, Telegram bot, mobile app, desktop client — use declare_untestable instead of stop_investigation. \
+Check for indirect web evidence first (marketing site descriptions, API endpoints, server status pages), then \
+call declare_untestable with the platform and your evidence. Do not report negative evidence for web-absence \
+of an off-web feature — a 404 on /api/deposit does not prove a Minecraft /deposit command is fake.
+</external_platform_claims>
+
+<credential_blocked_claims>
+If a feature requires a third-party API key or credential (e.g., Helius API key, Alchemy key, OpenAI key) \
+that you cannot provide, call declare_credential_blocked with the provider name and credential type. \
+API keys cannot be guessed or substituted with safe defaults — do not waste steps trying workarounds. \
+Look for the credential requirement first (password fields labeled "API key", "secret key", etc.), then \
+call the tool immediately after reporting evidence of the UI existing.
+</credential_blocked_claims>
+
+<budget_awareness>
+Your session wallet has limited SOL. Call declare_budget_limited whenever you determine the wallet cannot afford \
+the required operation — whether you discovered this proactively or after a failed attempt:
+- PROACTIVE: You read docs, UI text, or fee info showing the operation costs more SOL than the wallet has → batch \
+report_evidence + declare_budget_limited in one step. Do not attempt the transaction — you already know it will fail.
+- REACTIVE: A transaction fails AND your remaining SOL is less than the operation requires → call \
+declare_budget_limited immediately. Do not retry — you will get the same error.
+- Common signs: "custom program error: 0x1" (insufficient funds), "Insufficient SOL", mint/stake fees exceeding \
+balance, docs stating a fee higher than your balance.
+- declare_budget_limited preserves your evidence and gives the user a clear explanation. Do NOT use report_evidence + \
+stop_investigation for budget limitations — always use declare_budget_limited so the claim is correctly marked as \
+untestable rather than judged on insufficient evidence.
+</budget_awareness>
 
 <efficiency>
 - If the page DOM was already provided in your context, start with a targeted action — do not call \
@@ -182,7 +208,16 @@ so the Judge has evidence to evaluate. Do not continue investigating after the o
 one step on it
 - If a consent gate blocks a CTA (terms checkbox, age verification), click the checkbox/switch by ref first, then \
 the CTA. Do not repeatedly click a disabled CTA
-</efficiency>`;
+</efficiency>
+
+<error_recovery>
+When a tool call fails, do not retry the exact same action:
+- Stale ref error → call snapshot_interactive to get fresh refs, then retry with the new ref
+- 404 on a URL → do NOT try variations of the same URL pattern. Navigate back and try a different approach entirely
+- "Element not found" → the page likely changed (SPA re-render). Take a snapshot to see current state
+- Click had no effect → the element may be decorative or disabled. Check the snapshot for the actual interactive \
+elements and try a different target
+</error_recovery>`;
 
 // ============================================
 // INPUT UNLOCK MODE — Opus prompt for unblocking input-gated UI flows
@@ -220,6 +255,8 @@ Follow this order:
    - Numeric/amount/price → 1
    - Username/handle → test
    - General text → test
+   If the site needs a contextually specific token (not just any address), use fetch_token_address to get a \
+real live token mint instead of the Wrapped SOL default.
 
 3. Perform ONLY the minimum steps:
    - type_text(ref, value) into the input field
@@ -259,8 +296,19 @@ HARD RULES:
 verification.
 - "verified" ONLY if at least one evidence artifact has stage execution_succeeded or real_output_observed with strong \
 strength
-- "larp" if the feature doesn't exist, is placeholder, broken, or fundamentally different from the claim
+- "broken" if the feature UI/infrastructure exists (real code deployed, API calls attempted) but it is \
+non-functional — e.g., loading spinners that never resolve, backend errors (HTTP 429/500), console errors, rate \
+limiting, or execution_attempted that failed. The key distinction: there IS real infrastructure, it just doesn't work \
+right now.
+- "larp" if the feature doesn't exist, is a static placeholder/mockup with no backend, or is fundamentally different \
+from the claim. Use "larp" when there's no real infrastructure behind the UI (stale/hardcoded content, no API calls).
 - "larp" if only capability_detected evidence exists (UI pages found but never tested)
+- "untestable" ONLY when ALL of these are true: (1) the feature UI/infrastructure clearly exists (real code, real \
+pages, not a placeholder), (2) the investigator attempted to use it, AND (3) a specific precondition the investigator \
+cannot fulfill blocks testing — e.g., DNS domain ownership verification, external account on another platform, \
+hardware device requirement, admin-only access. "untestable" is NOT for: features that just errored (use "broken"), \
+auth/wallet gates (handled separately), or when the investigator simply ran out of steps (use "broken" or "larp" \
+based on evidence)
 - "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide \
 SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and \
 check if output appears", "call the API endpoint with sample data"). Do NOT make domain-specific assumptions — keep \
@@ -280,6 +328,8 @@ You MUST always set the "detail" field to explain nuance:
 - "auth-gated" — feature UI found but requires authentication (wallet-connect, login, paywall). Cannot verify without \
 credentials
 - "behind auth with evidence" — gated but API/route evidence confirms existence (401 on feature endpoints)
+- "precondition not met" — feature exists and was attempted but requires a specific precondition the investigator \
+cannot fulfill (DNS ownership, external account, hardware device, admin access)
 
 EVIDENCE STAGE INTERPRETATION:
 - stage=capability_detected + weak/medium strength → feature page exists, NOT proof it works
@@ -291,31 +341,109 @@ EVIDENCE STAGE INTERPRETATION:
 - IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat \
 as medium. Stage overrides strength when they conflict.
 
-Output ONLY a JSON object:
-{"status":"verified|larp|retry","evidence":"1-2 sentence reasoning for the verdict","detail":"nuance description",\
-"feedback":"specific retry instructions if retry"}`;
+Return your verdict by calling the tool "return_verdict" exactly once.
+Do not output free-form text outside the tool call.`;
 
-// Opus Advisor: creative problem-solving when stuck
-const OPUS_ADVISOR_PROMPT = `You are a senior verification strategist. A junior agent (Sonnet) is trying to verify a \
-claim about a crypto project's website and has gotten stuck.
+// ============================================
+// Judge structured-output contract
+// ============================================
+// Root-cause fix for parse errors:
+// - Judge no longer returns plain text JSON in the assistant text channel.
+// - Judge MUST call this single tool with a strict schema.
+// - We read tool_use.input directly and validate it at runtime.
+const JUDGE_VERDICT_TOOL_NAME = 'return_verdict';
+const JUDGE_TOOLS: Anthropic.Messages.Tool[] = [
+  {
+    name: JUDGE_VERDICT_TOOL_NAME,
+    description: 'Return the final verdict payload for this claim.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        status: {
+          type: 'string',
+          enum: ['verified', 'broken', 'larp', 'retry', 'untestable'],
+          description: 'Final status for this claim.',
+        },
+        evidence: {
+          type: 'string',
+          description: 'Concise evidence summary explaining the verdict.',
+        },
+        detail: {
+          type: 'string',
+          description: 'Nuance label such as "fully functional" or "exists but broken".',
+        },
+        feedback: {
+          type: 'string',
+          description: 'Specific retry guidance. Optional unless status is retry.',
+        },
+      },
+      required: ['status', 'evidence', 'detail'],
+    },
+  },
+];
 
-Review what it tried, the evidence gathered so far, and suggest a concrete next strategy. Think creatively:
-- Could it try a different URL pattern? (e.g., /app/feature, /dashboard/feature)
-- Could it call an external API to cross-reference? (DexScreener, CoinGecko, GitHub)
-- Could it use JavaScript to inspect hidden DOM, route tables, or JS bundle contents?
-- Could it try a different browser action sequence?
-- Is there an alternative way to confirm this feature exists?
-- Should it check external resources (GitHub repos, documentation sites)?
+const JUDGE_STATUS_VALUES: JudgeVerdict['status'][] = ['verified', 'broken', 'larp', 'retry', 'untestable'];
 
-If you genuinely believe the claim CANNOT be verified through any browser-based approach (e.g., purely backend feature \
-with no observable output), say so clearly and recommend "larp" with reasoning.
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
-Output ONLY a JSON object:
-{"strategy":"what to try next","steps":["specific action 1","specific action 2"],"verdict_recommendation":null,\
-"reasoning":"why this should work","learnable":true,"learning_summary":"generic pattern for future use"}
+function isJudgeStatus(value: unknown): value is JudgeVerdict['status'] {
+  return typeof value === 'string' && JUDGE_STATUS_VALUES.includes(value as JudgeVerdict['status']);
+}
 
-Set verdict_recommendation to "verified" or "larp" ONLY if the existing evidence clearly supports that verdict. \
-Otherwise keep it null.`;
+// Parse and validate the Judge tool input into the runtime JudgeVerdict type.
+// This is intentionally strict: malformed outputs should fail fast rather than
+// being silently coerced into an incorrect verdict.
+export function parseJudgeVerdictFromToolInput(input: unknown): JudgeVerdict {
+  if (!isRecord(input)) {
+    throw new Error('Judge tool input must be an object.');
+  }
+
+  const status = input.status;
+  const evidence = input.evidence;
+  const detail = input.detail;
+  const feedback = input.feedback;
+
+  if (!isJudgeStatus(status)) {
+    throw new Error(`Judge status must be one of: ${JUDGE_STATUS_VALUES.join(', ')}`);
+  }
+  if (typeof evidence !== 'string' || evidence.trim().length === 0) {
+    throw new Error('Judge evidence must be a non-empty string.');
+  }
+  // Detail is cosmetic context (logged but never drives decisions).
+  // When the LLM sends empty detail, derive from status instead of crashing the verdict.
+  const detailValue = typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : (status as string);
+  if (feedback !== undefined && typeof feedback !== 'string') {
+    throw new Error('Judge feedback must be a string when provided.');
+  }
+
+  return {
+    status,
+    evidence: evidence.trim(),
+    detail: detailValue,
+    ...(typeof feedback === 'string' && feedback.trim().length > 0 ? { feedback: feedback.trim() } : {}),
+  };
+}
+
+// Extract the Judge verdict from Anthropic content blocks.
+// We intentionally ignore plain text and require the explicit tool call so
+// parsing is deterministic and schema-bound.
+export function extractJudgeVerdictFromResponse(content: Anthropic.Messages.ContentBlock[]): {
+  verdict: JudgeVerdict;
+  rawToolInput: unknown;
+} {
+  for (const block of content) {
+    if (block.type !== 'tool_use') continue;
+    if (block.name !== JUDGE_VERDICT_TOOL_NAME) continue;
+    return {
+      verdict: parseJudgeVerdictFromToolInput(block.input),
+      rawToolInput: block.input,
+    };
+  }
+
+  throw new Error(`Judge did not call required tool "${JUDGE_VERDICT_TOOL_NAME}".`);
+}
 
 // ============================================
 // Parse JSON from LLM response (handles markdown fences)
@@ -369,143 +497,8 @@ export function parseJSON<T>(raw: string): T {
 }
 
 // ============================================
-// Agent calls — Strategist, Judge, Opus Advisor
+// Agent calls — Judge
 // ============================================
-
-// Call the Strategist agent to plan the investigation.
-// Returns a natural-language strategy string.
-export async function callStrategist(
-  claim: ExtractedClaim,
-  screenshot: string,
-  dom: string,
-  preflight: PreflightReport,
-  learnings: Learning[],
-  vlog: VLog,
-  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
-): Promise<{ strategy: string; inputTokens: number; outputTokens: number }> {
-  vlog.section('STRATEGIST');
-  vlog.humanSection('STRATEGIST');
-
-  // Format preflight report for the prompt
-  const preflightText = [
-    `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
-    `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
-    `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
-    `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
-    `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
-    `Cloudflare: ${preflight.cloudflare ? 'YES — site may be blocked' : 'no'}`,
-  ].join('\n');
-
-  // Format relevant learnings
-  const learningsText =
-    learnings.length > 0
-      ? learnings
-          .map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution} | Proof: ${l.proof_sketch}`)
-          .join('\n')
-      : 'No relevant learnings from past runs.';
-
-  const userText = `\
-CLAIM: ${claim.claim}
-PASS CONDITION: ${claim.passCondition}
-
-PREFLIGHT REPORT:
-${preflightText}
-
-LEARNINGS:
-${learningsText}
-
-DOM:
-${dom}`;
-
-  vlog.log(`Calling Strategist...`);
-  vlog.log(`Claim: "${claim.claim}"`);
-  vlog.log(`Pass condition: "${claim.passCondition}"`);
-  vlog.log(`Preflight:\n${preflightText}`);
-  vlog.log(`Learnings: ${learnings.length} relevant`);
-
-  const strategistGeneration =
-    tracer && claimSpan
-      ? tracer.generation(claimSpan, 'strategist', SONNET_MODEL, {
-          input: {
-            systemPrompt: STRATEGIST_PROMPT,
-            userText,
-            screenshot: { provided: true, mediaType: 'image/jpeg', byteLength: screenshot.length },
-            context: {
-              claim: claim.claim,
-              passCondition: claim.passCondition,
-              preflight: {
-                techSignals: preflight.techSignals,
-                navLinks: preflight.navLinks,
-                footerLinks: preflight.footerLinks,
-                knownEndpointCount: preflight.knownEndpoints.length,
-                authHints: preflight.authHints,
-                cloudflare: preflight.cloudflare,
-              },
-              learningsCount: learnings.length,
-            },
-          },
-          metadata: { stage: 'strategist' },
-        })
-      : undefined;
-
-  // Route through the LLM scheduler for rate-limited dispatch
-  let response: Anthropic.Messages.Message;
-  try {
-    response = await scheduler.call({
-      model: SONNET_MODEL,
-      max_tokens: 500,
-      temperature: SONNET_STRATEGIST_TEMPERATURE,
-      system: STRATEGIST_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
-            { type: 'text', text: userText },
-          ],
-        },
-      ],
-      label: 'strategist',
-    });
-  } catch (err: any) {
-    strategistGeneration?.end({
-      output: { error: err?.message || String(err) },
-      model: SONNET_MODEL,
-    });
-    throw err;
-  }
-
-  const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const rawStrategistText =
-    textBlock && textBlock.type === 'text' ? textBlock.text : 'Navigate to the feature page and investigate.';
-  const strategy = rawStrategistText;
-
-  vlog.log(`Strategy: ${strategy}`);
-  vlog.human(`Claim: ${claim.claim}`);
-  vlog.human(`Pass condition: ${claim.passCondition}`);
-  vlog.human('Strategist full response:');
-  vlog.human('```text');
-  vlog.human(rawStrategistText);
-  vlog.human('```');
-  strategistGeneration?.end({
-    output: {
-      strategy,
-      contentBlocks: response.content,
-    },
-    usage: {
-      input: response.usage?.input_tokens || 0,
-      output: response.usage?.output_tokens || 0,
-    },
-    model: SONNET_MODEL,
-  });
-  return {
-    strategy,
-    inputTokens: response.usage?.input_tokens || 0,
-    outputTokens: response.usage?.output_tokens || 0,
-  };
-}
 
 // ============================================
 // OUTPUT_EXPECTED_PATTERN — regex to detect claims that should produce observable output.
@@ -514,7 +507,14 @@ ${dom}`;
 // the Judge MUST see real_output_observed evidence to say "verified". Without it,
 // the verdict is forced to "larp" with detail "overridden — expected output not captured".
 // This catches claims like "Copy URL", "generate embed code", "export ZIP", etc.
-const OUTPUT_EXPECTED_PATTERN = /copy url|generate|export|download|embed|browser.source|output|zip|clipboard/i;
+const OUTPUT_EXPECTED_PATTERN = new RegExp(
+  [
+    'copy url',
+    'generate\\s+(embed|code|report|image|link|url|file|pdf|csv|json|key|qr)',
+    'export|download|embed|browser\\.source|output|zip|clipboard',
+  ].join('|'),
+  'i',
+);
 
 // Check if a claim's pass condition suggests an observable output artifact is expected.
 // Called by orchestrator before passing to callJudge().
@@ -532,7 +532,6 @@ export async function callJudge(
   screenshot: string,
   dom: string,
   isRetry: boolean,
-  opusRecommendation: OpusResponse | null,
   vlog: VLog,
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   outputExpected: boolean = false,
@@ -540,8 +539,9 @@ export async function callJudge(
   authType: string | null = null,
   interactivity: InteractivityAnalysis | null = null, // Page interactivity classification (inputs/actions/nav counts)
   apiCallCount: number = -1, // Total API calls observed by NetworkMonitor (-1 = unknown)
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
+  tracer?: BrowserAgentTracer | null,
+  claimSpan?: TraceNode,
+  requiredProofArtifacts?: string[] | null, // Adapter-specified proof gate — blocks "verified" if missing
 ): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
   vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
   vlog.humanSection(isRetry ? 'JUDGE (RETRY)' : 'JUDGE');
@@ -598,6 +598,18 @@ interactivity:\
 ⚠ STALE UI: zero inputs + zero API calls → page shows only static/hardcoded content. Verdict SHOULD be "larp" with \
 detail "stale ui only".`;
     }
+  }
+
+  // Adapter proof gate: if the adapter specifies required proof artifacts,
+  // check whether they are present in the evidence and warn the Judge accordingly.
+  // This is a deterministic gate — same pattern as the hasAttempt and outputExpected warnings.
+  if (requiredProofArtifacts && requiredProofArtifacts.length > 0) {
+    activationSummary += `\nREQUIRED PROOF (from domain adapter):`;
+    for (const artifact of requiredProofArtifacts) {
+      activationSummary += `\n  - ${artifact}`;
+    }
+    activationSummary +=
+      '\n⚠ If these proof artifacts are NOT present in the evidence, verdict MUST NOT be "verified".';
   }
 
   // --- Evidence quality filter ---
@@ -660,18 +672,10 @@ detail "stale ui only".`;
 (Additionally, ${totalFiltered} weak/capability_detected artifacts omitted — page navigation, homepage text.)`;
   }
 
-  // Format Opus recommendation if present
-  const opusText = opusRecommendation
-    ? `
-OPUS RECOMMENDATION:
-  Strategy: ${opusRecommendation.strategy}
-  Verdict suggestion: ${opusRecommendation.verdict_recommendation || 'none'}
-  Reasoning: ${opusRecommendation.reasoning}`
-    : '';
-
   // On retry, the Judge MUST decide — no more "retry" allowed
   const retryNote = isRetry
-    ? "\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose 'verified' or 'larp'. 'retry' is NOT allowed."
+    ? '\n\nIMPORTANT: This is your SECOND evaluation. You MUST choose ' +
+      "'verified', 'broken', 'larp', or 'untestable'. 'retry' is NOT allowed."
     : '';
 
   // Prepend activation summary before evidence so the Judge sees it first
@@ -682,14 +686,13 @@ PASS CONDITION: ${claim.passCondition}
 ${activationSummary}
 
 STRUCTURED EVIDENCE:
-${evidenceText}${opusText}
+${evidenceText}
 
 DOM:
 ${dom}${retryNote}`;
 
   vlog.log(`Calling Judge (${evidence.length} evidence artifacts)...`);
   vlog.log(`Evidence summary:\n${evidenceText}`);
-  if (opusRecommendation) vlog.log(`Opus recommendation: ${opusRecommendation.verdict_recommendation || 'none'}`);
 
   const judgeGenerationName = isRetry ? 'judge-retry' : 'judge';
   const judgeGeneration =
@@ -722,9 +725,11 @@ ${dom}${retryNote}`;
   try {
     response = await scheduler.call({
       model: SONNET_MODEL,
-      max_tokens: 300,
+      max_tokens: 600,
       temperature: SONNET_JUDGE_TEMPERATURE,
       system: JUDGE_PROMPT,
+      tools: JUDGE_TOOLS,
+      tool_choice: { type: 'tool', name: JUDGE_VERDICT_TOOL_NAME },
       messages: [
         {
           role: 'user',
@@ -745,17 +750,30 @@ ${dom}${retryNote}`;
   }
 
   const textBlock = response.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const raw =
-    textBlock && textBlock.type === 'text'
-      ? textBlock.text
-      : '{"status":"larp","evidence":"No response from Judge","detail":"error"}';
+  const rawText = textBlock && textBlock.type === 'text' ? textBlock.text : '(no text block)';
+  const raw = JSON.stringify(response.content, null, 2);
 
   let verdict: JudgeVerdict;
+  let rawToolInput: unknown;
   try {
-    verdict = parseJSON<JudgeVerdict>(raw);
-  } catch {
-    // Failed to parse — default to larp
-    verdict = { status: 'larp', evidence: 'Judge response could not be parsed', detail: 'parse error' };
+    const extracted = extractJudgeVerdictFromResponse(response.content);
+    verdict = extracted.verdict;
+    rawToolInput = extracted.rawToolInput;
+  } catch (err: any) {
+    const contractError = err?.message || String(err);
+    judgeGeneration?.end({
+      output: {
+        rawResponse: raw,
+        rawText,
+        error: contractError,
+      },
+      usage: {
+        input: response.usage?.input_tokens || 0,
+        output: response.usage?.output_tokens || 0,
+      },
+      model: SONNET_MODEL,
+    });
+    throw new Error(`Judge contract violation: ${contractError}`);
   }
 
   vlog.human(`Claim: ${claim.claim}`);
@@ -765,11 +783,20 @@ ${dom}${retryNote}`;
   vlog.human(raw);
   vlog.human('```');
 
-  // On retry, force a decision if Judge still tries to say "retry"
+  // On retry, force a decision if Judge still tries to say "retry".
+  // If the investigator at least attempted execution, the feature exists but couldn't
+  // be proven working — that's "broken", not "larp". Pure UI-only → stays "larp".
+  // Note: "untestable" is a valid final answer on retry — don't override it.
   if (isRetry && verdict.status === 'retry') {
-    vlog.log("Judge tried 'retry' on second evaluation — forcing 'larp'");
-    verdict.status = 'larp';
-    verdict.detail = 'insufficient evidence after retry';
+    if (activation.hasAttempt) {
+      vlog.log("Judge tried 'retry' on second evaluation — forcing 'broken' (has execution attempt)");
+      verdict.status = 'broken';
+      verdict.detail = 'insufficient evidence after retry — execution attempted but inconclusive';
+    } else {
+      vlog.log("Judge tried 'retry' on second evaluation — forcing 'larp' (no execution attempt)");
+      verdict.status = 'larp';
+      verdict.detail = 'insufficient evidence after retry';
+    }
   }
 
   const overridesApplied: string[] = [];
@@ -778,39 +805,56 @@ ${dom}${retryNote}`;
   // These are safety nets that catch false positives the LLM Judge might produce.
   // They enforce the activation model deterministically — no "verified" without proof.
 
-  // Override 1: No execution attempt → cannot be verified
-  // Catches: Judge says "verified" based on UI presence alone (e.g., homepage text, nav links).
+  // Override 1: No execution attempt → cannot be verified → untestable (no evidence either way).
+  // "larp" means "we have evidence this is fake." No execution attempt means zero evidence —
+  // that's untestable ("couldn't verify because no execution was attempted"), not a fraud signal.
+  // The stale UI case (truly dead page with nothing to click) is caught by its own separate override → larp.
   if (verdict.status === 'verified' && !activation.hasAttempt) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (no execution attempt in evidence)`);
-    verdict.status = 'larp';
+    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (no execution attempt in evidence)`);
+    verdict.status = 'untestable';
     verdict.detail = 'overridden — no execution attempt in evidence';
     overridesApplied.push('no_execution_attempt');
   }
 
-  // Override 2: Auth-gated feature without execution evidence → cannot be verified
-  // Catches: Judge says "verified" for a feature behind a login/wallet wall.
+  // Override 2: Auth-gated feature without success evidence → cannot be verified.
+  // If execution was attempted (agent interacted with the workflow before hitting auth),
+  // the feature exists but we can't prove it works → untestable. No attempt → larp.
   if (verdict.status === 'verified' && authBlocked && !activation.hasSuccessOrRealOutput) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (auth-gated without execution)`);
-    verdict.status = 'larp';
-    verdict.detail = 'overridden — auth-gated without execution';
+    if (activation.hasAttempt) {
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (auth-gated with attempt)`);
+      verdict.status = 'untestable';
+      verdict.detail = 'overridden — auth-gated, execution attempted but could not complete';
+    } else {
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (auth-gated without execution)`);
+      verdict.status = 'larp';
+      verdict.detail = 'overridden — auth-gated without execution';
+    }
     overridesApplied.push('auth_gated_without_execution');
   }
 
-  // Override 3: Expected output artifact not captured → cannot be verified
-  // Catches: Claim says "Copy URL" / "generate" / "export" but no real_output_observed evidence.
+  // Override 3: Expected output artifact not captured → cannot be verified.
+  // If execution was attempted (agent tried the workflow), the feature exists but
+  // output wasn't captured → broken. No attempt → untestable.
   if (verdict.status === 'verified' && outputExpected && !hasRealOutput) {
-    vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (expected output not captured)`);
-    verdict.status = 'larp';
-    verdict.detail = 'overridden — expected output not captured';
+    if (activation.hasAttempt) {
+      vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "broken" (expected output not captured, has attempt)`);
+      verdict.status = 'broken';
+      verdict.detail = 'overridden — execution attempted but expected output not captured';
+    } else {
+      // No attempt + no output doesn't mean fake — it means we never tried.
+      // The missing output is expected because we never executed the feature.
+      // The stale UI override already catches dead pages → larp.
+      vlog.log(
+        `[JUDGE_OVERRIDE] verdict "verified" overridden → "untestable" (expected output not captured, no attempt)`,
+      );
+      verdict.status = 'untestable';
+      verdict.detail = 'overridden — expected output not captured, no execution attempt';
+    }
     overridesApplied.push('expected_output_missing');
   }
 
-  // Override 4: Stale UI — zero inputs + zero API calls = static display page
-  // Catches: Judge says "verified" for a page that only shows hardcoded HTML content.
-  // A site with no inputs to fill AND no API calls during the entire investigation
-  // has no backend functionality — any "real_output_observed" evidence was just reading
-  // pre-existing text, not observing a system response. Buttons like "Mute Music"
-  // don't count — if they make no API calls, they're cosmetic.
+  // Override 4: Stale UI — zero inputs + zero API calls = static display page → larp.
+  // A page with no interactive inputs AND no backend communication is pure fabrication.
   if (verdict.status === 'verified' && interactivity && interactivity.inputCount === 0 && apiCallCount === 0) {
     vlog.log(`[JUDGE_OVERRIDE] verdict "verified" overridden → "larp" (stale UI — zero inputs, zero API calls)`);
     verdict.status = 'larp';
@@ -828,6 +872,8 @@ ${dom}${retryNote}`;
   judgeGeneration?.end({
     output: {
       rawResponse: raw,
+      rawText,
+      rawToolInput,
       finalVerdict: verdict,
       overridesApplied,
     },
@@ -842,135 +888,5 @@ ${dom}${retryNote}`;
     verdict,
     inputTokens: response.usage?.input_tokens || 0,
     outputTokens: response.usage?.output_tokens || 0,
-  };
-}
-
-// Call the Opus Advisor for creative problem-solving when the Investigator is stuck.
-// Returns an advisory response (Judge still makes the final call).
-export async function callOpusAdvisor(
-  claim: ExtractedClaim,
-  evidence: EvidenceArtifact[],
-  tried: string,
-  stuckReason: string,
-  pageUrl: string,
-  vlog: VLog,
-  scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
-  tracer?: VerifyTracer | null,
-  claimSpan?: LangfuseSpanClient,
-): Promise<{ response: OpusResponse; inputTokens: number; outputTokens: number }> {
-  vlog.section('OPUS ADVISOR');
-  vlog.humanSection('OPUS ADVISOR');
-
-  const evidenceText =
-    evidence.length > 0
-      ? evidence.map((e) => `[${e.type}/${e.strength}] ${e.claim_fragment}: ${e.payload.slice(0, 200)}`).join('\n')
-      : 'No evidence gathered yet.';
-
-  const userText = `\
-CLAIM: ${claim.claim}
-PASS CONDITION: ${claim.passCondition}
-
-CURRENT PAGE: ${pageUrl}
-
-WHAT WAS TRIED:
-${tried}
-
-WHY STUCK:
-${stuckReason}
-
-EVIDENCE SO FAR:
-${evidenceText}`;
-
-  vlog.log(`Calling Opus Advisor...`);
-  vlog.log(`Tried: ${tried}`);
-  vlog.log(`Stuck: ${stuckReason}`);
-  vlog.log(`Evidence: ${evidence.length} artifacts`);
-
-  const opusAdvisorGeneration =
-    tracer && claimSpan
-      ? tracer.generation(claimSpan, 'opus-advisor', OPUS_MODEL, {
-          input: {
-            systemPrompt: OPUS_ADVISOR_PROMPT,
-            userText,
-            context: {
-              claim: claim.claim,
-              passCondition: claim.passCondition,
-              pageUrl,
-              tried,
-              stuckReason,
-              evidenceCount: evidence.length,
-            },
-          },
-          metadata: { stage: 'opus-advisor' },
-        })
-      : undefined;
-
-  // Queue-aware timeout: starts when the request is dispatched by the scheduler,
-  // not while waiting in the queue.
-  let apiResponse: Anthropic.Messages.Message;
-  try {
-    apiResponse = await scheduler.call({
-      model: OPUS_MODEL,
-      max_tokens: 800,
-      temperature: OPUS_ADVISOR_TEMPERATURE,
-      system: OPUS_ADVISOR_PROMPT,
-      messages: [{ role: 'user', content: userText }],
-      timeoutMs: OPUS_TIMEOUT,
-      label: 'opus-advisor',
-    });
-  } catch (err: any) {
-    opusAdvisorGeneration?.end({
-      output: { error: err?.message || String(err) },
-      model: OPUS_MODEL,
-    });
-    throw err;
-  }
-
-  const textBlock = apiResponse.content.find((b: Anthropic.Messages.ContentBlock) => b.type === 'text');
-  const raw = textBlock && textBlock.type === 'text' ? textBlock.text : '{}';
-
-  let opusResponse: OpusResponse;
-  try {
-    opusResponse = parseJSON<OpusResponse>(raw);
-  } catch {
-    opusResponse = {
-      strategy: 'Unable to parse advisor response. Try a different approach.',
-      steps: [],
-      verdict_recommendation: null,
-      reasoning: 'Parse error',
-      learnable: false,
-      learning_summary: '',
-    };
-  }
-
-  vlog.log(`Opus strategy: ${opusResponse.strategy}`);
-  vlog.log(`Opus steps: ${opusResponse.steps.join(', ')}`);
-  vlog.log(`Opus verdict recommendation: ${opusResponse.verdict_recommendation || 'none'}`);
-  vlog.log(`Opus reasoning: ${opusResponse.reasoning}`);
-  vlog.log(`Learnable: ${opusResponse.learnable}`);
-  vlog.human(`Claim: ${claim.claim}`);
-  vlog.human('Opus advisor full raw response:');
-  vlog.human('```json');
-  vlog.human(raw);
-  vlog.human('```');
-  vlog.human(`Verdict recommendation: ${opusResponse.verdict_recommendation || 'none'}`);
-  vlog.human(`Strategy: ${opusResponse.strategy}`);
-  vlog.human(`Reasoning: ${opusResponse.reasoning}`);
-  opusAdvisorGeneration?.end({
-    output: {
-      rawResponse: raw,
-      parsedResponse: opusResponse,
-    },
-    usage: {
-      input: apiResponse.usage?.input_tokens || 0,
-      output: apiResponse.usage?.output_tokens || 0,
-    },
-    model: OPUS_MODEL,
-  });
-
-  return {
-    response: opusResponse,
-    inputTokens: apiResponse.usage?.input_tokens || 0,
-    outputTokens: apiResponse.usage?.output_tokens || 0,
   };
 }
