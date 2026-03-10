@@ -71,7 +71,7 @@ export const walletTransactAdapter: ClaimAdapter = {
    * These are softer suggestions — the hard enforcement comes from
    * investigatorDirective() below.
    */
-  claimHints(_claim) {
+  claimHints() {
     return [
       'This claim requires an on-chain transaction. Check fees/costs against your wallet balance early.',
       'If the required fee exceeds your wallet balance, call declare_budget_limited immediately.',
@@ -84,7 +84,7 @@ export const walletTransactAdapter: ClaimAdapter = {
    * the investigator discovers fee > balance — no extra evidence gathering,
    * no clicking the transaction button, no opening docs tabs.
    */
-  investigatorDirective(_claim) {
+  investigatorDirective() {
     return `\
 WALLET BUDGET PROTOCOL:
 This claim requires an on-chain transaction (mint, swap, stake, etc.). Your wallet has limited SOL.
@@ -97,7 +97,8 @@ but do NOT continue investigating after that.
 No additional evidence collection is needed before declaring budget-limited.
 
 When fee > balance, respond with exactly two tool calls in one step:
-1. report_evidence(type="negative", stage="capability_detected", payload="Fee: [amount] SOL, Wallet: [balance] SOL", ...)
+1. report_evidence(type="negative", stage="capability_detected", \
+payload="Fee: [amount] SOL, Wallet: [balance] SOL", ...)
 2. declare_budget_limited(required_action="...", reason="Fee [amount] SOL exceeds balance [balance] SOL")
 Do NOT split these across two steps.`;
   },
@@ -106,7 +107,7 @@ Do NOT split these across two steps.`;
    * No special Judge proof gate needed — budget-limited claims short-circuit
    * to untestable before the Judge, so the Judge never evaluates them.
    */
-  requiredProofArtifacts(_claim) {
+  requiredProofArtifacts() {
     return null;
   },
 };

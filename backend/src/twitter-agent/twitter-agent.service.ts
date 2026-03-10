@@ -24,10 +24,10 @@ import { normalizeLanes } from '../types/claim';
 import { CostBreakdown } from '../types/cost';
 import { TwitterAnalysisResult } from '../types/twitter';
 import { SseContext } from '../utils/sse-context';
+import { extractTwitterHandle } from '../utils/twitter';
 import { buildUserMessage, CLAIM_EXTRACTION_SYSTEM_PROMPT } from './claim-extraction.prompt';
 import { SocialDataService } from './social-data.service';
 import { ClaimExtractionResponseSchema } from './types';
-import { extractHandle } from './utils';
 import { deduplicateTweets } from './utils';
 
 @Injectable()
@@ -65,7 +65,7 @@ export class TwitterAgentService {
     }
 
     // Extract the Twitter handle from the URL or raw input
-    const handle = extractHandle(twitterUrl);
+    const handle = extractTwitterHandle(twitterUrl);
     if (!handle) {
       this.logger.warn(`Could not extract handle from "${twitterUrl}"`);
       return null;
@@ -88,7 +88,7 @@ export class TwitterAgentService {
 
     // ---- 3. Deduplicate and extract text ----
     const { texts: tweetTexts, droppedDuplicates } = deduplicateTweets(allTweets);
-    sse.sendLog(`Prepared ${tweetTexts.length} unique ${tweetTexts.length === 1 ? 'tweet' : 'tweets'} for analysis`);
+    sse.sendLog(`Analyzing ${tweetTexts.length} ${tweetTexts.length === 1 ? 'tweet' : 'tweets'}`);
     this.logger.log(
       `${allTweets.length} raw tweets → ${tweetTexts.length} unique texts sent to LLM ` +
         `(dropped ${droppedDuplicates} duplicate text entries)`,
@@ -103,7 +103,7 @@ export class TwitterAgentService {
     // ---- 4. Send to LLM for structured claim extraction ----
     const model = twitterConfig.claimExtractionModel;
     const userMessage = buildUserMessage(profile.bio, tweetTexts);
-    sse.sendLog('Sending tweets for analysis');
+    sse.sendLog('Extracting claims...');
 
     const llmResult = await this.llmService.callStructured(
       ClaimExtractionResponseSchema,
@@ -122,7 +122,7 @@ export class TwitterAgentService {
       return null;
     }
 
-    sse.sendLog('Analysis response received');
+    sse.sendLog('Analysis complete');
 
     // ---- 5. Normalize LLM-provided lanes ----
     // Enforce invariants the LLM might miss (wallet-transact → wallet-connect, non-web → external-platform)

@@ -12,7 +12,7 @@ interface BetaBannerProps {
 export const BetaBanner: React.FC<BetaBannerProps> = ({ onDismiss }) => {
   return (
     <div
-      className="bg-brand fixed top-0 left-0 z-50 flex h-[var(--banner-h)] w-full items-center justify-center px-10
+      className="bg-brand fixed top-0 left-0 z-50 flex h-(--banner-h) w-full items-center justify-center px-10
         text-center"
     >
       <p className="text-[11px] leading-tight font-medium tracking-wide text-white sm:text-xs">

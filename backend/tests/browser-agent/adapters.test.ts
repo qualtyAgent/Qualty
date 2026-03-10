@@ -14,8 +14,8 @@ const launchClaim: ExtractedClaim = {
 };
 
 const realtimeClaim: ExtractedClaim = {
-  claim: 'Live activity feed showing recent trades',
-  passCondition: 'Pass if the feed updates with new trade data in realtime',
+  claim: 'Live activity feed showing recent events',
+  passCondition: 'Pass if the feed updates with new data in realtime',
   platform: ClaimPlatform.Web,
 };
 

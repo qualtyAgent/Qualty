@@ -7,23 +7,17 @@
  */
 
 import { SprintCheckResult } from '../../types/sprinter';
-
-/** Data extracted from a single page, passed to each check function. */
-export interface PageData {
-  /** All visible text on the page (innerText). */
-  innerText: string;
-  /** Full HTML source (includes hidden elements, data attributes, etc.). */
-  html: string;
-  /** The URL of the page this data was extracted from. */
-  url: string;
-}
+import { PageData } from '../sprinter.types';
 
 /**
  * Regex matching Solana base58 addresses (32-44 alphanumeric chars, no 0/O/I/l).
  * Used to detect ANY Solana address on a page so we can flag when a DIFFERENT
  * address appears instead of (or alongside) the expected one.
+ *
+ * Word boundaries (\b) prevent matching substrings inside longer tokens like
+ * CSS class hashes, base64 strings, or JavaScript bundle content.
  */
-const SOLANA_ADDRESS_REGEX = /[1-9A-HJ-NP-Za-km-z]{32,44}/g;
+const SOLANA_ADDRESS_REGEX = /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g;
 
 /**
  * Checks whether the token's contract address appears on a page.
@@ -37,17 +31,23 @@ const SOLANA_ADDRESS_REGEX = /[1-9A-HJ-NP-Za-km-z]{32,44}/g;
  * @param address - The expected Solana contract address.
  * @returns A SprintCheckResult for the CA check.
  */
-export const runCaCheck = (pages: PageData[], address: string): SprintCheckResult => {
+export const runCaCheck = (pages: ReadonlyArray<PageData>, address: string): SprintCheckResult => {
   // Track the best result across all pages — exact match wins over truncated
   let bestResult: SprintCheckResult | null = null;
   let differentCaFound: { ca: string; url: string } | null = null;
+
+  // Build the truncated-address pattern once (prefix/suffix don't change per page)
+  const prefix = address.slice(0, 4);
+  const suffix = address.slice(-4);
+  // Matches patterns like "7akW...pump" or "7akW…pump" (ellipsis or 2-6 dots)
+  const truncatedPattern = new RegExp(`${escapeRegex(prefix)}[.\\u2026]{2,6}${escapeRegex(suffix)}`, 'i');
 
   for (const page of pages) {
     // --- Layer 1: Exact match in text or HTML ---
     if (page.innerText.includes(address) || page.html.includes(address)) {
       return {
-        check: 'ca',
-        flag: 'match',
+        type: 'ca',
+        status: 'match',
         summary: `Contract address found on ${page.url}`,
         expected: address,
         found: address,
@@ -56,23 +56,15 @@ export const runCaCheck = (pages: PageData[], address: string): SprintCheckResul
     }
 
     // --- Layer 2: Truncated match (e.g. "7akW...pump" or "7akW…pump") ---
-    // Many sites display shortened addresses with first/last 4-6 chars
-    const prefix = address.slice(0, 4);
-    const suffix = address.slice(-4);
-    // Match patterns with ... or … or any number of dots between prefix and suffix
-    const truncatedPattern = new RegExp(`${escapeRegex(prefix)}[.\\u2026]{2,6}${escapeRegex(suffix)}`, 'i');
-    if (truncatedPattern.test(page.innerText) || truncatedPattern.test(page.html)) {
-      // Truncated match is good but we keep searching for an exact match
-      if (!bestResult || bestResult.flag !== 'match') {
-        bestResult = {
-          check: 'ca',
-          flag: 'match',
-          summary: `Truncated contract address found on ${page.url}`,
-          expected: address,
-          found: `${prefix}...${suffix}`,
-          foundOnUrl: page.url,
-        };
-      }
+    if (!bestResult && (truncatedPattern.test(page.innerText) || truncatedPattern.test(page.html))) {
+      bestResult = {
+        type: 'ca',
+        status: 'match',
+        summary: `Truncated contract address found on ${page.url}`,
+        expected: address,
+        found: `${prefix}...${suffix}`,
+        foundOnUrl: page.url,
+      };
     }
 
     // --- Layer 3: Look for a DIFFERENT Solana address ---
@@ -80,15 +72,10 @@ export const runCaCheck = (pages: PageData[], address: string): SprintCheckResul
     SOLANA_ADDRESS_REGEX.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = SOLANA_ADDRESS_REGEX.exec(page.innerText)) !== null) {
-      const foundAddress = match[0];
-      // Skip if it's the expected address (already handled above as non-match)
-      if (foundAddress === address) continue;
-      // Skip very short matches that are probably not real addresses (min 32 chars)
-      if (foundAddress.length < 32) continue;
-      // Record the first different CA found
-      if (!differentCaFound) {
-        differentCaFound = { ca: foundAddress, url: page.url };
-      }
+      // Record the first different CA found (our exact address can't appear
+      // here — if it were in innerText, the includes() check above would
+      // have returned an exact match already)
+      if (!differentCaFound) differentCaFound = { ca: match[0], url: page.url };
     }
   }
 
@@ -98,8 +85,8 @@ export const runCaCheck = (pages: PageData[], address: string): SprintCheckResul
   // If a different CA was found (and our CA was NOT found), that's a mismatch
   if (differentCaFound) {
     return {
-      check: 'ca',
-      flag: 'mismatch',
+      type: 'ca',
+      status: 'mismatch',
       summary: `Different contract address found on ${differentCaFound.url}`,
       expected: address,
       found: differentCaFound.ca,
@@ -109,8 +96,8 @@ export const runCaCheck = (pages: PageData[], address: string): SprintCheckResul
 
   // Nothing found on any page
   return {
-    check: 'ca',
-    flag: 'not_found',
+    type: 'ca',
+    status: 'not_found',
     summary: 'Contract address not found on any page',
     expected: address,
   };

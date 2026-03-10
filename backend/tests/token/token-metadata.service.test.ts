@@ -410,7 +410,7 @@ describe('TokenMetadataService', () => {
       expect(result!.twitter).toBe('https://x.com/mytoken');
     });
 
-    test('passes through raw twitter string when not a URL', async () => {
+    test('normalizes raw twitter handle into x.com URL', async () => {
       fetchSpy.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
           return Promise.resolve({ ok: false });
@@ -423,7 +423,8 @@ describe('TokenMetadataService', () => {
 
       const result = await service.fetchToken('addr123');
 
-      expect(result!.twitter).toBe('just_a_handle');
+      // Raw handles are now normalized to x.com URLs via extractTwitterHandle
+      expect(result!.twitter).toBe('https://x.com/just_a_handle');
     });
 
     test('strips community URL during pump.fun normalization', async () => {

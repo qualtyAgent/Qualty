@@ -1,14 +1,14 @@
 /**
- * Social link extraction and comparison for the Sprinter.
+ * Twitter/X link extraction and comparison for the Sprinter.
  *
- * Scans page content for Twitter/X links, then compares the found
+ * Scans page HTML for Twitter/X links, then compares the found
  * handles against the token's metadata to detect matches, mismatches,
- * or missing social links.
+ * or missing links.
  */
 
 import { SprintCheckResult } from '../../types/sprinter';
-import { extractTwitterHandle } from '../utils/normalize';
-import { PageData } from './ca-check';
+import { extractTwitterHandle } from '../../utils/twitter';
+import { PageData } from '../sprinter.types';
 
 /** Data about a single link found on a page. */
 interface FoundLink {
@@ -34,9 +34,8 @@ const extractTwitterLinks = (page: PageData): FoundLink[] => {
 
   while ((match = hrefRegex.exec(page.html)) !== null) {
     const href = match[1];
-    if (/(?:x\.com|twitter\.com)\/[\w]/i.test(href)) {
-      links.push({ href, pageUrl: page.url });
-    }
+
+    if (/(?:x\.com|twitter\.com)\/[\w]/i.test(href)) links.push({ href, pageUrl: page.url });
   }
 
   return links;
@@ -45,27 +44,27 @@ const extractTwitterLinks = (page: PageData): FoundLink[] => {
 /**
  * Checks whether Twitter/X social links on the website match the token metadata.
  *
- * @param pages          - Extracted data from all crawled pages.
- * @param expectedTwitter - The token's Twitter URL from metadata (e.g. "https://x.com/exampletoken").
+ * @param pages      - Extracted data from all crawled pages.
+ * @param twitterUrl - The token's Twitter URL from metadata (e.g. "https://x.com/exampletoken").
  * @returns A SprintCheckResult for the Twitter check.
  */
-export const runTwitterCheck = (pages: PageData[], expectedTwitter: string | undefined): SprintCheckResult => {
+export const runTwitterCheck = (pages: ReadonlyArray<PageData>, twitterUrl: string | undefined): SprintCheckResult => {
   // If the token has no Twitter in its metadata, we can't compare
-  if (!expectedTwitter) {
+  if (!twitterUrl) {
     return {
-      check: 'social_twitter',
-      flag: 'not_found',
+      type: 'social_twitter',
+      status: 'not_found',
       summary: 'Token has no Twitter/X in its metadata — nothing to compare',
     };
   }
 
-  const expectedHandle = extractTwitterHandle(expectedTwitter);
+  const expectedHandle = extractTwitterHandle(twitterUrl);
   if (!expectedHandle) {
     return {
-      check: 'social_twitter',
-      flag: 'not_found',
+      type: 'social_twitter',
+      status: 'not_found',
       summary: 'Could not parse Twitter handle from token metadata',
-      expected: expectedTwitter,
+      expected: twitterUrl,
     };
   }
 
@@ -77,8 +76,8 @@ export const runTwitterCheck = (pages: PageData[], expectedTwitter: string | und
 
   if (allTwitterLinks.length === 0) {
     return {
-      check: 'social_twitter',
-      flag: 'not_found',
+      type: 'social_twitter',
+      status: 'not_found',
       summary: 'No Twitter/X links found on any page',
       expected: expectedHandle,
     };
@@ -91,8 +90,8 @@ export const runTwitterCheck = (pages: PageData[], expectedTwitter: string | und
 
     if (foundHandle === expectedHandle) {
       return {
-        check: 'social_twitter',
-        flag: 'match',
+        type: 'social_twitter',
+        status: 'match',
         summary: `Twitter/X handle @${foundHandle} matches token metadata`,
         expected: expectedHandle,
         found: foundHandle,
@@ -106,8 +105,8 @@ export const runTwitterCheck = (pages: PageData[], expectedTwitter: string | und
   const firstHandle = extractTwitterHandle(firstFound.href);
 
   return {
-    check: 'social_twitter',
-    flag: 'mismatch',
+    type: 'social_twitter',
+    status: 'mismatch',
     summary: `Twitter/X link on site (@${firstHandle ?? firstFound.href}) doesn't match metadata (@${expectedHandle})`,
     expected: expectedHandle,
     found: firstHandle ?? firstFound.href,

@@ -6,45 +6,7 @@
  * making them easy to test in isolation.
  */
 
-import { NON_HANDLE_PATHS } from '../utils/twitter';
 import { SocialDataTweet } from './types';
-
-// ── Handle extraction ────────────────────────────────────────────────
-
-/**
- * Parses an X/Twitter handle from a URL or raw text.
- *
- * Accepts various formats:
- * - `"https://x.com/uniswap"`      → `"uniswap"`
- * - `"https://twitter.com/@dex"`    → `"dex"`
- * - `"@uniswap"`                    → `"uniswap"`
- * - `"uniswap"`                     → `"uniswap"`
- *
- * @param twitterUrl - URL or raw handle string to parse.
- * @returns The extracted handle (without `@`), or `null` if the input points
- *          to a non-profile page (search, settings, etc.) or can't be parsed.
- *
- * @example
- * extractHandle('https://x.com/uniswap')         // 'uniswap'
- * extractHandle('https://twitter.com/@dex')       // 'dex'
- * extractHandle('https://x.com/search')           // null (platform page)
- * extractHandle('@uniswap')                       // 'uniswap'
- */
-export const extractHandle = (twitterUrl: string): string | null => {
-  const match = twitterUrl.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
-  if (match) {
-    const handle = match[1].replace(/^@/, '');
-    if (NON_HANDLE_PATHS.has(handle.toLowerCase())) return null;
-    return handle;
-  }
-
-  // Fallback: treat the input as a raw handle (with optional @ prefix).
-  // Valid Twitter handles are 1-15 word characters.
-  const clean = twitterUrl.trim().replace(/^@/, '');
-  if (/^[\w]{1,15}$/.test(clean)) return clean;
-
-  return null;
-};
 
 // ── Tweet processing ─────────────────────────────────────────────────
 

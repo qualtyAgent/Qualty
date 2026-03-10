@@ -84,6 +84,13 @@ const config: Config = {
     '!src/utils/langfuse.ts',
     '!src/utils/sse-context.ts',
     '!src/services/langfuse-lifecycle.service.ts',
+    // Sprinter crawler (Playwright-dependent, needs integration tests)
+    '!src/sprinter/crawl.service.ts',
+    // NestJS module wiring
+    '!src/sprinter/sprinter.module.ts',
+    '!src/sprinter/sprinter.controller.ts',
+    // Barrel re-exports
+    '!src/sprinter/index.ts',
   ],
   coverageDirectory: 'coverage',
 };

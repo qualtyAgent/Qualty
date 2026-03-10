@@ -1,6 +1,6 @@
 import { AlertTriangle, Check, ExternalLink, X } from "lucide-react";
 
-import type { SprintCheckFlag, SprintCheckResult, SprintCheckType, SprintResult } from "../../../api/types";
+import type { SprintCheckResult, SprintCheckStatus, SprintCheckType, SprintResult } from "../../../api/types";
 import { cn } from "../../../lib/utils";
 
 interface SprintResultsPanelProps {
@@ -16,7 +16,7 @@ const CHECK_LABELS: Record<SprintCheckType, string> = {
 };
 
 /** Icon + color configuration for each traffic-light flag. */
-const FLAG_CONFIG: Record<SprintCheckFlag, { icon: React.ReactNode; borderClass: string; bgClass: string }> = {
+const FLAG_CONFIG: Record<SprintCheckStatus, { icon: React.ReactNode; borderClass: string; bgClass: string }> = {
   match: {
     icon: <Check className="h-4 w-4 text-emerald-400" />,
     borderClass: "border-emerald-500/30",
@@ -35,59 +35,64 @@ const FLAG_CONFIG: Record<SprintCheckFlag, { icon: React.ReactNode; borderClass:
 };
 
 /** Text color for the flag label badge. */
-const FLAG_TEXT: Record<SprintCheckFlag, string> = {
+const FLAG_TEXT: Record<SprintCheckStatus, string> = {
   match: "text-emerald-300",
   mismatch: "text-red-300",
   not_found: "text-amber-300",
 };
 
 /** Display labels for the flag badge. */
-const FLAG_LABELS: Record<SprintCheckFlag, string> = {
+const FLAG_LABELS: Record<SprintCheckStatus, string> = {
   match: "Match",
   mismatch: "Mismatch",
   not_found: "Not Found",
 };
 
 /** Single check result card with traffic-light color coding. */
-const CheckCard: React.FC<{ check: SprintCheckResult }> = ({ check }) => {
-  const { icon, borderClass, bgClass } = FLAG_CONFIG[check.flag];
+const CheckCard: React.FC<{ result: SprintCheckResult }> = ({ result }) => {
+  const { icon, borderClass, bgClass } = FLAG_CONFIG[result.status];
 
   return (
     <article className={cn("rounded-md border p-3", borderClass, bgClass)}>
-      {/* Header: check label + flag badge */}
+      {/* Header: check label + status badge */}
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {icon}
-          <h4 className="text-xs font-semibold tracking-wide text-white uppercase">{CHECK_LABELS[check.check]}</h4>
+          <h4 className="text-xs font-semibold tracking-wide text-white uppercase">{CHECK_LABELS[result.type]}</h4>
         </div>
-        <span className={cn("text-[10px] font-medium tracking-[0.1em] uppercase", FLAG_TEXT[check.flag])}>
-          {FLAG_LABELS[check.flag]}
+        <span className={cn("text-[10px] font-medium tracking-widest uppercase", FLAG_TEXT[result.status])}>
+          {FLAG_LABELS[result.status]}
         </span>
       </div>
 
       {/* Summary */}
-      <p className="mb-1.5 text-[11px] leading-relaxed text-white/65">{check.summary}</p>
+      <p className="mb-1.5 text-[11px] leading-relaxed text-white/65">{result.summary}</p>
 
       {/* Expected vs found (for mismatches and matches with specific values) */}
-      {check.expected && (
+      {result.expected && (
         <div className="space-y-0.5 text-[10px] text-white/50">
           <p>
-            <span className="text-white/35">Expected:</span> <span className="font-mono">{check.expected}</span>
+            <span className="text-white/35">Expected:</span> <span className="font-mono">{result.expected}</span>
           </p>
-          {check.found && (
+          {result.found && (
             <p>
-              <span className="text-white/35">Found:</span> <span className="font-mono">{check.found}</span>
+              <span className="text-white/35">Found:</span> <span className="font-mono">{result.found}</span>
             </p>
           )}
         </div>
       )}
 
       {/* Link to the page where it was found */}
-      {check.foundOnUrl && (
-        <div className="mt-1.5 flex items-center gap-1 text-[10px] text-white/40">
-          <ExternalLink className="h-3 w-3" />
-          <span className="truncate">{check.foundOnUrl}</span>
-        </div>
+      {result.foundOnUrl && (
+        <a
+          href={result.foundOnUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1.5 flex items-center gap-1 text-[10px] text-white/40 transition-colors hover:text-white/65"
+        >
+          <ExternalLink className="h-3 w-3 shrink-0" />
+          <span className="truncate">{result.foundOnUrl}</span>
+        </a>
       )}
     </article>
   );
@@ -133,8 +138,8 @@ export const SprintResultsPanel: React.FC<SprintResultsPanelProps> = ({ sprint, 
       {/* Check cards */}
       {sprint.checks.length > 0 && (
         <div className="space-y-2.5">
-          {sprint.checks.map((check) => (
-            <CheckCard key={check.check} check={check} />
+          {sprint.checks.map((result) => (
+            <CheckCard key={result.type} result={result} />
           ))}
         </div>
       )}

@@ -154,7 +154,7 @@ export async function executeSwapTokens(
     if (!funded) {
       return {
         text: 'Swap skipped: wallet funding failed (on-demand). Cannot execute Jupiter swap without SOL.',
-        };
+      };
     }
   }
 

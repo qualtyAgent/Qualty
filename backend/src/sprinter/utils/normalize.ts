@@ -1,36 +1,8 @@
 /**
- * URL and handle normalization helpers for the Sprinter module.
- * Used to compare URLs and social handles consistently across
- * different formats found on websites.
+ * URL normalization helpers for the Sprinter crawler.
+ * Used to deduplicate URLs during multi-page crawling and to
+ * filter internal vs external links.
  */
-
-/**
- * Normalizes a URL for deduplication: lowercases, strips trailing slash,
- * removes hash fragments, and removes common tracking query params.
- *
- * @example
- * ```ts
- * normalizeUrl('https://example.com/About/#team')  // 'https://example.com/about'
- * normalizeUrl('https://example.com/page/')         // 'https://example.com/page'
- * ```
- */
-export const normalizeUrl = (raw: string): string => {
-  try {
-    const url = new URL(raw);
-    // Lowercase host (already done by URL constructor) + pathname
-    url.pathname = url.pathname.toLowerCase().replace(/\/+$/, '');
-    // Remove hash fragment entirely — anchor links are same-page
-    url.hash = '';
-    // Remove tracking params that don't change content
-    url.searchParams.delete('utm_source');
-    url.searchParams.delete('utm_medium');
-    url.searchParams.delete('utm_campaign');
-    url.searchParams.delete('ref');
-    return url.toString().replace(/\/+$/, '');
-  } catch {
-    return raw.toLowerCase().replace(/\/+$/, '');
-  }
-};
 
 /**
  * Normalizes a URL for crawl deduplication, preserving hash fragments.
@@ -89,34 +61,4 @@ export const resolveInternalUrl = (href: string, baseUrl: string): string | null
   } catch {
     return null;
   }
-};
-
-/**
- * Extracts a normalized Twitter/X handle from a URL or raw handle string.
- * Returns the lowercase handle without `@`, or null if not parseable.
- *
- * @example
- * ```ts
- * extractTwitterHandle('https://x.com/ExampleToken')   // 'exampletoken'
- * extractTwitterHandle('https://twitter.com/@foo')      // 'foo'
- * extractTwitterHandle('@SomeHandle')                   // 'somehandle'
- * ```
- */
-export const extractTwitterHandle = (input: string): string | null => {
-  if (!input) return null;
-
-  // Try to parse as URL first
-  const urlMatch = input.match(/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/(@?[\w]+)/i);
-  if (urlMatch) {
-    return urlMatch[1].replace(/^@/, '').toLowerCase();
-  }
-
-  // Might be a raw handle like "@exampletoken" or "exampletoken"
-  const trimmed = input.trim().replace(/^@/, '');
-  // Basic sanity check — Twitter handles are 1-15 word chars
-  if (/^\w{1,15}$/i.test(trimmed)) {
-    return trimmed.toLowerCase();
-  }
-
-  return null;
 };

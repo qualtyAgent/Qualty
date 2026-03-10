@@ -91,8 +91,7 @@ export function evaluateIngressProof(input: EvaluateIngressProofInput): IngressP
   // actually BLOCKED by it (e.g. "401 Unauthorized", "requires authentication").
   const hasAuthBlockEvidence = evidence.some(
     (e) =>
-      (e.type === 'negative' || e.stage === 'interaction_possible') &&
-      AUTH_HINT.test(`${e.location} ${e.payload}`),
+      (e.type === 'negative' || e.stage === 'interaction_possible') && AUTH_HINT.test(`${e.location} ${e.payload}`),
   );
   const producerPathBlockedByAuth = hasAuthBlockEvidence;
 

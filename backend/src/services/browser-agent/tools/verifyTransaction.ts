@@ -278,7 +278,7 @@ export async function executeVerifyTransaction(
       vlog.log(`  [verify_transaction] Retry getTransaction RPC error: ${err.message}`);
       return {
         text: `DISPROVEN: Transaction ${sig} not found on-chain after retry. RPC error: ${err.message}`,
-        };
+      };
     }
   }
 

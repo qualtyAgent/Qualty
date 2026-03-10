@@ -14,6 +14,7 @@ import { Route as DocsRouteImport } from './routes/docs'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
 import { Route as DashboardAddressRouteImport } from './routes/dashboard/$address'
+import { Route as DashboardQuickScanAddressRouteImport } from './routes/dashboard/quick-scan/$address'
 
 const WaitlistRoute = WaitlistRouteImport.update({
   id: '/waitlist',
@@ -40,6 +41,12 @@ const DashboardAddressRoute = DashboardAddressRouteImport.update({
   path: '/dashboard/$address',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DashboardQuickScanAddressRoute =
+  DashboardQuickScanAddressRouteImport.update({
+    id: '/dashboard/quick-scan/$address',
+    path: '/dashboard/quick-scan/$address',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -47,6 +54,7 @@ export interface FileRoutesByFullPath {
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/dashboard/quick-scan/$address': typeof DashboardQuickScanAddressRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -54,6 +62,7 @@ export interface FileRoutesByTo {
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard': typeof DashboardIndexRoute
+  '/dashboard/quick-scan/$address': typeof DashboardQuickScanAddressRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -62,12 +71,25 @@ export interface FileRoutesById {
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/dashboard/quick-scan/$address': typeof DashboardQuickScanAddressRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/docs' | '/waitlist' | '/dashboard/$address' | '/dashboard/'
+  fullPaths:
+    | '/'
+    | '/docs'
+    | '/waitlist'
+    | '/dashboard/$address'
+    | '/dashboard/'
+    | '/dashboard/quick-scan/$address'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/docs' | '/waitlist' | '/dashboard/$address' | '/dashboard'
+  to:
+    | '/'
+    | '/docs'
+    | '/waitlist'
+    | '/dashboard/$address'
+    | '/dashboard'
+    | '/dashboard/quick-scan/$address'
   id:
     | '__root__'
     | '/'
@@ -75,6 +97,7 @@ export interface FileRouteTypes {
     | '/waitlist'
     | '/dashboard/$address'
     | '/dashboard/'
+    | '/dashboard/quick-scan/$address'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -83,6 +106,7 @@ export interface RootRouteChildren {
   WaitlistRoute: typeof WaitlistRoute
   DashboardAddressRoute: typeof DashboardAddressRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
+  DashboardQuickScanAddressRoute: typeof DashboardQuickScanAddressRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -122,6 +146,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardAddressRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/dashboard/quick-scan/$address': {
+      id: '/dashboard/quick-scan/$address'
+      path: '/dashboard/quick-scan/$address'
+      fullPath: '/dashboard/quick-scan/$address'
+      preLoaderRoute: typeof DashboardQuickScanAddressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -131,6 +162,7 @@ const rootRouteChildren: RootRouteChildren = {
   WaitlistRoute: WaitlistRoute,
   DashboardAddressRoute: DashboardAddressRoute,
   DashboardIndexRoute: DashboardIndexRoute,
+  DashboardQuickScanAddressRoute: DashboardQuickScanAddressRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

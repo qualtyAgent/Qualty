@@ -1,11 +1,11 @@
 import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 
-import { CONFIG } from '../../config';
-import { recoverOrphanedWallets, validateFunderWallet } from '../browser-agent/wallet';
-import { closeBrowser } from './browser.runtime';
+import { CONFIG } from '../config';
+import { closeBrowser } from '../services/browser/browser.runtime';
+import { recoverOrphanedWallets, validateFunderWallet } from '../services/browser-agent/wallet';
 
 /**
- * NestJS lifecycle hooks for the Playwright browser and Solana wallet infrastructure.
+ * App-level startup and shutdown hooks.
  *
  * **Startup (`onModuleInit`):**
  * 1. Validates the funder wallet configuration (key format + on-chain balance)
@@ -20,8 +20,8 @@ import { closeBrowser } from './browser.runtime';
  * `FUNDER_PRIVATE_KEY` is set, the server starts normally without wallet support.
  */
 @Injectable()
-export class BrowserLifecycleService implements OnModuleInit, OnApplicationShutdown {
-  private readonly logger = new Logger(BrowserLifecycleService.name);
+export class AppLifecycleService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(AppLifecycleService.name);
   /**
    * Validate wallet config and recover orphaned wallets before accepting requests.
    *

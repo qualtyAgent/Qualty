@@ -19,9 +19,7 @@ import { fetchTokens, getAvailableSources, TokenResult } from '../utils/tokenPro
 // Extracts source + limit from the LLM's tool input, calls the
 // provider registry, and formats the result as readable text.
 // Follows the same return pattern as httpRequest.ts.
-export async function executeFetchTokenAddress(
-  toolInput: Record<string, unknown>,
-): Promise<{ text: string }> {
+export async function executeFetchTokenAddress(toolInput: Record<string, unknown>): Promise<{ text: string }> {
   // Extract params from the LLM's tool call
   const source = toolInput.source as string;
   const limit = (toolInput.limit as number) || 1; // Default to 1 token
@@ -44,11 +42,11 @@ export async function executeFetchTokenAddress(
       if (!available.includes(source)) {
         return {
           text: `Unknown source "${source}". Available sources: ${available.join(', ')}`,
-            };
+        };
       }
       return {
         text: `No tokens returned from source "${source}". The API may be temporarily unavailable.`,
-        };
+      };
     }
 
     // Format results as readable text for the LLM

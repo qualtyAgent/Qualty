@@ -40,7 +40,7 @@ const getErrorMessage = (error: unknown): string => {
  * via {@link useJobStatus}.
  *
  * Only manages SSE lifecycle — form input state lives inside
- * {@link VerificationForm}.
+ * {@link TokenAddressForm}.
  */
 export const useExtractAndEnqueue = (): UseExtractAndEnqueueReturn => {
   const [phase, setPhase] = useState<VerificationPhase>("idle");

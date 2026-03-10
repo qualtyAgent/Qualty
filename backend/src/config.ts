@@ -131,8 +131,6 @@ export interface Config {
 }
 
 // ── The config object (evaluated once at module load) ────────────────
-// Note: env vars are injected at container start via docker-compose env_file.
-// Updating .env on the VPS requires a container restart to take effect.
 
 export const CONFIG: Config = {
   app: {

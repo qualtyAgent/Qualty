@@ -636,7 +636,13 @@ async function verifySingleClaim(
       reasonCode = 'RATE_LIMITED';
       confidence = confidenceFromEvidence('untestable', evidence);
       vlog.log(`[INSUFFICIENT_CREDITS] phase=${phase} — API credits exhausted, returning service-down fallback`);
-      return finalizeClaim('untestable', INSUFFICIENT_CREDITS_USER_MESSAGE, reasonCode, confidence, preconditionsMissing);
+      return finalizeClaim(
+        'untestable',
+        INSUFFICIENT_CREDITS_USER_MESSAGE,
+        reasonCode,
+        confidence,
+        preconditionsMissing,
+      );
     }
 
     // Anthropic 529 / overloaded — temporary capacity issue
@@ -1022,7 +1028,7 @@ async function verifySingleClaim(
     // The Investigator and Judge receive the full annotated YAML with [ref=@eN] markers.
     // `let` instead of `const` — these may be reassigned if a consent gate is
     // detected and resolved in preflight (section 3b below).
-    let [initialScreenshot, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+    let [, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
     let initialDOM = initialSnapshot.full;
 
     // Log aria snapshot info — helps debug what the LLM sees on the page
@@ -1057,8 +1063,8 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       if (unlocked) {
         // Consent gate resolved — re-take screenshot + snapshot so the
         // investigator sees the clean post-consent page.
-        const [freshScreenshot, freshSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
-        initialScreenshot = freshScreenshot;
+        const [, freshSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+
         initialSnapshot = freshSnapshot;
         initialDOM = freshSnapshot.full;
         vlog.log(
@@ -1376,7 +1382,8 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
       const sharedDiscovery = options?.sharedDiscovery;
       if (sharedDiscovery) {
         const claimLabel = `Claim ${(options?.claimIndex ?? 0) + 1}: ${claim.claim}`;
-        // Extract the action name from the evidence fragment ("budget limited: mint .molt domain" → "mint .molt domain")
+        // Extract the action name from the evidence fragment
+        // ("budget limited: mint .molt domain" → "mint .molt domain")
         const action = budgetLimitedEvidence.claim_fragment.replace(/^budget limited:\s*/i, '');
         sharedDiscovery.publish({
           type: 'budget_blocked',
@@ -1512,10 +1519,12 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
         if (siblingBudgetBlocks.length > 0) {
           const block = siblingBudgetBlocks[0];
           const detail =
-            `Sibling claim (${block.fromClaim}) could not complete "${block.action}" due to insufficient wallet balance. ` +
+            `Sibling claim (${block.fromClaim}) could not complete ` +
+            `"${block.action}" due to insufficient wallet balance. ` +
             `This claim was not directly testable without that prerequisite. ${block.reason}`;
           vlog.log(
-            `[SIBLING_BUDGET_SAFETY_NET] No execution attempt + sibling budget block from ${block.fromClaim} → budget_limited`,
+            `[SIBLING_BUDGET_SAFETY_NET] No execution attempt + ` +
+              `sibling budget block from ${block.fromClaim} → budget_limited`,
           );
           return finalizeClaim('untestable', detail, 'WALLET_BUDGET_EXCEEDED', 0.85, preconditionsMissing);
         }
@@ -1958,7 +1967,13 @@ Gather additional evidence addressing this feedback.`,
     if (isInsufficientCreditsMessage(fallbackErrorMessage)) {
       reasonCode = 'RATE_LIMITED';
       confidence = confidenceFromEvidence('untestable', evidence);
-      return finalizeClaim('untestable', INSUFFICIENT_CREDITS_USER_MESSAGE, reasonCode, confidence, preconditionsMissing);
+      return finalizeClaim(
+        'untestable',
+        INSUFFICIENT_CREDITS_USER_MESSAGE,
+        reasonCode,
+        confidence,
+        preconditionsMissing,
+      );
     }
     if (isProviderOverloadMessage(fallbackErrorMessage)) {
       reasonCode = 'RATE_LIMITED';
@@ -3189,9 +3204,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
         results[i] = {
           claim: claims[i].claim,
           status: (siteDown ? 'larp' : 'inconclusive') as ClaimStatus,
-          evidence: siteDown
-            ? 'Website is not working'
-            : 'Something went wrong while testing this feature.',
+          evidence: siteDown ? 'Website is not working' : 'Something went wrong while testing this feature.',
           reasonCode: reason,
           confidence: siteDown ? 0.65 : 0.1,
         };
