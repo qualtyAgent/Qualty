@@ -6,7 +6,6 @@ import { ClaimRepository } from '../../src/claim/claim.repository';
 import { ClaimVerdictRepository } from '../../src/claim/claim-verdict.repository';
 import { TokenRepository } from '../../src/token/token.repository';
 import { VerificationRepository } from '../../src/verification/verification.repository';
-import { LearningService } from '../../src/learning';
 import { ClaimService } from '../../src/claim/claim.service';
 import { QueueTimeEstimatorService } from '../../src/queue/queue-time-estimator.service';
 import { QueueService } from '../../src/queue/queue.service';
@@ -260,12 +259,6 @@ export const createMockClaimVerdictRepository = () =>
     findAllForToken: jest.fn().mockResolvedValue([]),
     saveVerdicts: jest.fn(),
   }) as unknown as jest.Mocked<ClaimVerdictRepository>;
-
-/** Stub for LearningService — all methods are jest.fn() with no default. */
-export const createMockLearningService = () =>
-  ({
-    findAll: jest.fn().mockResolvedValue([]),
-  }) as unknown as jest.Mocked<LearningService>;
 
 /** Stub for QueueTimeEstimatorService — all methods return 0 by default. */
 export const createMockQueueTimeEstimatorService = () =>

@@ -252,8 +252,8 @@ const AccuracyContent: React.FC = () => {
       </ul>
 
       <p>
-        Reported items are reviewed by the Qualty team and fed back into our Learnings loop to strengthen claim
-        interpretation, verdict quality, and overall agent performance over time.
+        Reported items are reviewed by the Qualty team and fed back to strengthen claim interpretation, verdict quality,
+        and overall agent performance over time.
       </p>
     </div>
   );
@@ -383,46 +383,6 @@ const BrowserAgentContent: React.FC = () => {
   );
 };
 
-const LearningsContent: React.FC = () => {
-  return (
-    <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
-      <p>
-        Qualty uses a <span className="font-semibold text-white">multi-modal verification loop</span> where multiple
-        signals are used in concert to cross-check utility, enhancing the confidence and reliability of the output.
-      </p>
-
-      <p>During analysis, the system combines:</p>
-
-      <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
-        <li>visual page state (what is actually rendered),</li>
-        <li>structural state (DOM/ARIA-level context),</li>
-        <li>behavioral signals (navigation, interactions, network/API responses),</li>
-        <li>wallet/on-chain outcomes (transaction and balance-level effects).</li>
-      </ul>
-
-      <p>
-        These modalities are taken together when performing the final evaluation, resolving ambiguity and assuring the
-        claims are verified at multiple layers.
-        <br />
-        For example, UI-only success is not treated as proof unless behavior and outcome signals support it.
-      </p>
-
-      <p>
-        After each run, Qualty stores <span className="font-semibold text-white">structured learnings</span> from
-        decisive outcomes (especially clear &apos;verified&apos; or &apos;disproven&apos; cases): obstacles, strategies
-        used to overcome them, and evidence patterns deemed to be reliable. On subsequent runs, the agent retrieves
-        relevant patterns to prioritize more appropriate actions earlier, reduce wasted steps, and lower inconclusive
-        outcomes.
-      </p>
-
-      <p>
-        Learnings act as guidance - every new project is still validated live with fresh evidence before a verdict is
-        assigned, while the model gathers &apos;experience&apos; and expands its capabilities every time.
-      </p>
-    </div>
-  );
-};
-
 const FeaturesContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
@@ -513,9 +473,9 @@ const QualtyBetaContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
-        During beta, our focus is maximizing scans, storing receipts, and improving the platform&apos;s learned
-        verification pathways. Each verification run produces structured execution data that is used to fine-tune
-        Qualty&apos;s agents, improve verification accuracy, and strengthen automated decision-making.
+        During beta, our focus is maximizing scans, storing receipts, and improving the platform&apos;s verification
+        pathways. Each verification run produces structured execution data that is used to fine-tune Qualty&apos;s
+        agents, improve verification accuracy, and strengthen automated decision-making.
       </p>
 
       <p>Beta is focused on:</p>
@@ -615,7 +575,7 @@ const QualtyMonitorContent: React.FC = () => {
       <div className="space-y-3">
         <p>Monitor also helps improve capability over time:</p>
         <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
-          <li>Every new project feeds learnings into our Agent</li>
+          <li>Every new project improves our Agent&apos;s verification capabilities</li>
           <li>Future scans run more efficiently with fewer steps wasted</li>
           <li>Inconclusive outcomes decrease as the system sees more production patterns</li>
         </ul>
@@ -709,7 +669,6 @@ const DOC_CONTENT_COMPONENTS: Record<string, React.FC> = {
   accuracy: AccuracyContent,
   "claims-extraction": ClaimsExtractionContent,
   "browser-agent": BrowserAgentContent,
-  learnings: LearningsContent,
   features: FeaturesContent,
   "qualty-beta": QualtyBetaContent,
   "qualty-token": QualtyTokenContent,

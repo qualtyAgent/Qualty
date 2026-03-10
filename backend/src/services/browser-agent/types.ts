@@ -151,14 +151,6 @@ export const computeActivationState = (evidence: EvidenceArtifact[]): Activation
 };
 
 /**
- * Check if a single evidence artifact represents strong execution proof.
- * Used by the learning save gate — only save learnings when we have
- * concrete execution evidence, not just UI presence.
- */
-export const isStrongExecution = (e: EvidenceArtifact): boolean =>
-  e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed');
-
-/**
  * Classifies a page's interactive elements into INPUT / ACTION / NAVIGATION buckets.
  * Used by the Judge to detect "stale UI" pages with hardcoded content and no real interactivity.
  *
@@ -235,33 +227,6 @@ export interface PreflightReport {
   cloudflare: boolean;
 }
 
-/**
- * A persisted learning from a past investigation.
- * Loaded from DynamoDB to inform future investigations.
- * Scored with decay on failure, pruned when score drops too low.
- */
-export interface Learning {
-  id: string;
-  /** ISO timestamp of when this learning was created. */
-  created: string;
-  /** Quality score — starts at 1.0, decays on failure. */
-  score: number;
-  /** Generic pattern description (not site-specific). */
-  site_pattern: string;
-  /** What problem was encountered. */
-  obstacle: string;
-  /** How it was solved. */
-  solution: string;
-  /** Concrete proof that the solution worked. */
-  proof_sketch: string;
-  /** Keywords for matching against future claims. */
-  claim_keywords: string[];
-  /** How many times this learning was retrieved. */
-  times_used: number;
-  /** How many times it led to a successful verdict. */
-  times_succeeded: number;
-}
-
 /** Output from the Judge agent. */
 export interface JudgeVerdict {
   /**
@@ -279,7 +244,7 @@ export interface JudgeVerdict {
 }
 
 /**
- * Result of verifying a single claim (internal — includes learning metadata and token usage).
+ * Result of verifying a single claim (internal — includes token usage).
  * This is the per-claim counterpart to the aggregate `VerificationResult`.
  */
 export interface SingleClaimResult {
@@ -311,8 +276,6 @@ export interface SingleClaimResult {
   /** Number of Sonnet API calls. */
   sonnetCalls: number;
 
-  /** Which learning IDs were used during investigation. */
-  usedLearningIds: string[];
   /** Whether the feature was behind an auth wall. */
   authBlocked?: boolean;
   /** Type of auth wall: "wallet-connect", "email-oauth", "paywall", "unknown". */

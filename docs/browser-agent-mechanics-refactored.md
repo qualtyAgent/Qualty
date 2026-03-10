@@ -209,7 +209,6 @@ Up to 3 claims run simultaneously (each in its own tab).
 
 After all claims finish:
 - **Drain detection**: If the wallet was drained -> override ALL claims to `larp`
-- **Learning updates**: Update DynamoDB scores for any learnings that were used
 - **Cross-claim adjustments**: If claims share dependencies, propagate verdicts
 - **Cost calculation**: Sum up all LLM token usage and compute USD cost
 
@@ -798,9 +797,6 @@ And it returns:
 - **strategy**: What to try next
 - **steps**: Specific actions to take
 - **verdict_recommendation**: A direct verdict (if evidence is clear enough), or null
-- **learnable**: Whether to save this as a learning for future claims
-- **learning_summary**: Generic pattern description for the learning
-
 If Opus provides a strategy (no direct verdict), the Investigator runs again with
 5 bonus steps using Opus's guidance, then the Judge evaluates one final time.
 

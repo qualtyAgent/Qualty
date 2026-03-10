@@ -98,29 +98,18 @@ export const QuickScanPage: React.FC = () => {
   // Update the ref after the hook call — keep polling until a result arrives
   wasRemoteInProgress.current = isRemoteInProgress && !cachedResult;
 
-  // Auto-trigger sprint on mount (or when address changes).
-  // Skips if the query cache already has results or if a remote crawl is running.
-  // Keyed by address so Strict Mode re-runs see the same address and bail out.
+  // Auto-trigger sprint only when ?force=true was in the URL.
+  // Normal navigation (clicking the mode toggle, pasting an address) does NOT
+  // auto-start a scan — the user must press "Scan Token". This matches the
+  // full-scan page, which only auto-triggers on force or status === "not_found".
   useEffect(() => {
+    if (!forceConsumed.current) return;
     if (triggeredAddress.current === address) return;
     triggeredAddress.current = address;
 
-    // Query cache already has results — no need to re-trigger SSE
-    if (cachedResult && !forceConsumed.current) {
-      forceConsumed.current = false;
-      return;
-    }
-
-    // Backend reports a crawl is already running — just poll for the result
-    if (isRemoteInProgress && !forceConsumed.current) {
-      forceConsumed.current = false;
-      return;
-    }
-
-    const force = forceConsumed.current ?? false;
     forceConsumed.current = false;
-    runSprint(address, force);
-  }, [address, runSprint, cachedResult, isRemoteInProgress]);
+    runSprint(address, true);
+  }, [address, runSprint]);
 
   // Seed the query cache when the SSE mutation completes. This way, if the user
   // navigates away and back, the cached result displays instantly without refetching.
