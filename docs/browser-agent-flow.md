@@ -178,7 +178,6 @@ The browser agent takes a list of claims (like "the website has a working swap f
 │  🧠 An AI (Claude Sonnet) looks at:                                    │
 │     • The screenshot of the website                                    │
 │     • The preflight report                                             │
-│     • Past learnings from similar sites (from database)                │
 │     • The specific claim to verify                                     │
 │                                                                        │
 │  It produces a PLAN: "Here's what the Investigator should do..."       │
@@ -367,11 +366,6 @@ The browser agent takes a list of claims (like "the website has a working swap f
 │     proved the API is broken, then Claim B gets upgraded:              │
 │     → ⚠️ untestable becomes 🚫 larp (we know why it failed)          │
 │                                                                        │
-│  3. 📚 LEARNING UPDATES                                                │
-│     Save what we learned to the database for future scans.             │
-│     Successful strategies get a score boost (+0.2).                    │
-│     Failed strategies get penalized (-0.3).                            │
-│     Very low-scoring learnings get deleted.                            │
 └────────────────────────────────┬────────────────────────────────────────┘
                                  │
                                  ▼
@@ -416,7 +410,7 @@ The browser agent takes a list of claims (like "the website has a working swap f
 ┌──────────────────────┐
 │     STRATEGIST       │     🧠 "The Planner"
 │                      │
-│  Looks at the site   │     Sees: screenshot, page structure, past learnings
+│  Looks at the site   │     Sees: screenshot, page structure, preflight report
 │  and makes a plan.   │     Produces: step-by-step investigation plan
 │                      │     Model: Claude Sonnet (fast, cheap)
 │  "Go to the Swap     │     Can be skipped via config
@@ -518,25 +512,3 @@ Some claims trigger a specialized "adapter" that provides extra guidance:
 | 📡 **Realtime feed** | "live", "stream", "feed", "activity" | MUST observe over time and confirm data changes. Judge requires observed data change. |
 | 🔑 **Token-auth API** | "API", "oauth", "auth", "bearer" | MUST find API docs first, then probe real endpoints. Verify response bodies have real data. |
 
----
-
-## Learning System — Getting Smarter Over Time
-
-```
-Scan #1: Investigator gets stuck on a consent popup
-         → Solves it via deterministic consent gate
-         → Learning saved: "dismiss cookie banner first"
-         → Score: 1.0
-
-Scan #2: Similar site encountered
-         → Learning retrieved: "dismiss cookie banner first"
-         → Investigator knows what to do immediately
-         → Learning score: 1.0 + 0.2 = 1.2 (rewarded)
-
-Scan #3: Learning applied but didn't help
-         → Learning score: 1.2 - 0.3 = 0.9 (penalized)
-
-Eventually: If score drops below 0.2 → learning is deleted
-```
-
-All learnings are stored in AWS DynamoDB and shared across all scans.

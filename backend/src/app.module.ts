@@ -5,11 +5,10 @@ import { ClaimModule } from './claim';
 import { AppLifecycleService } from './infrastructure/app-lifecycle.service';
 import { HealthController, MetricsController } from './infrastructure/controllers';
 import { DynamoDBModule } from './infrastructure/dynamodb';
+import { LangfuseModule } from './infrastructure/langfuse';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
-import { LearningModule } from './learning';
 import { LlmModule } from './llm';
 import { QueueModule } from './queue/queue.module';
-import { LangfuseLifecycleService } from './services/langfuse-lifecycle.service';
 import { SprinterModule } from './sprinter';
 import { TokenModule } from './token';
 import { TwitterAgentModule } from './twitter-agent';
@@ -19,10 +18,10 @@ import { VerificationPipelineModule } from './verification-pipeline';
 @Module({
   imports: [
     DynamoDBModule.forRoot(),
+    LangfuseModule.forRoot(),
     PersistenceModule,
     QueueModule,
     LlmModule,
-    LearningModule,
     TwitterAgentModule,
     TokenModule,
     ClaimModule,
@@ -34,6 +33,6 @@ import { VerificationPipelineModule } from './verification-pipeline';
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
   ],
   controllers: [HealthController, MetricsController],
-  providers: [AppLifecycleService, LangfuseLifecycleService],
+  providers: [AppLifecycleService],
 })
 export class AppModule {}

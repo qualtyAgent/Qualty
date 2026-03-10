@@ -59,11 +59,9 @@ const config: Config = {
     // NestJS module wiring (decorators only, no logic)
     '!src/twitter-agent/twitter-agent.module.ts',
     '!src/llm/llm.module.ts',
-    '!src/learning/learning.module.ts',
     // Barrel re-exports (no logic)
     '!src/twitter-agent/index.ts',
     '!src/llm/index.ts',
-    '!src/learning/index.ts',
     '!src/token/index.ts',
     '!src/claim/index.ts',
     '!src/verification/index.ts',
@@ -81,9 +79,10 @@ const config: Config = {
     '!src/verification-pipeline/verification-pipeline.dto.ts',
     // --- Other infra ---
     '!src/utils/load-env.ts',
-    '!src/utils/langfuse.ts',
     '!src/utils/sse-context.ts',
-    '!src/services/langfuse-lifecycle.service.ts',
+    // Langfuse module wiring + barrel (no logic)
+    '!src/infrastructure/langfuse/langfuse.module.ts',
+    '!src/infrastructure/langfuse/index.ts',
     // Sprinter crawler (Playwright-dependent, needs integration tests)
     '!src/sprinter/crawl.service.ts',
     // NestJS module wiring
