@@ -16,6 +16,7 @@ import { LlmService } from '../../src/llm';
 import { TwitterAgentService, SocialDataService } from '../../src/twitter-agent';
 import { CrawlService } from '../../src/sprinter/crawl.service';
 import { SprintRepository } from '../../src/sprinter/sprint.repository';
+import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import { ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
@@ -306,6 +307,13 @@ export const createMockSprintRepository = () =>
     findLatestByAddress: jest.fn(),
     save: jest.fn(),
   }) as unknown as jest.Mocked<SprintRepository>;
+
+/** Stub for SprinterService — cached sprint lookups. */
+export const createMockSprinterService = () =>
+  ({
+    findCached: jest.fn().mockResolvedValue(null),
+    run: jest.fn(),
+  }) as unknown as jest.Mocked<SprinterService>;
 
 /**
  * Stub for ValkeyService — in-memory key-value operations.

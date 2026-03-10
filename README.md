@@ -94,6 +94,78 @@ docker compose down -v            # stop + delete database (reset DB)
 
 Production runs on a VPS via Docker Compose — see [docs/DOCKER.md](docs/DOCKER.md).
 
+## Public API
+
+Read-only endpoint for cached scan results. No authentication required. Never triggers scans — returns only what's already in the database.
+
+### `GET /api/v1/public/tokens/:address`
+
+Returns cached verification and quick scan results for a Solana token.
+
+**Rate limit:** 30 requests per minute per IP.
+
+| Scenario | Status | Body |
+|---|---|---|
+| Token found | `200` | `PublicApiTokenResponse` (see below) |
+| Token never scanned | `404` | `{ "message": "Token not found" }` |
+| Rate limit exceeded | `429` | Throttler error |
+
+#### Response shape
+
+```jsonc
+{
+  "address": "7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump",
+  "symbol": "QUALTY",
+  "image": "https://dd.dexscreener.com/ds-data/tokens/solana/...",
+
+  // Full scan verification (claims + browser agent verdicts)
+  "verification": {
+    // "completed" | "pending" | "not_verified"
+    "status": "completed",
+    "claims": [
+      {
+        "claim": "Integrates with Raydium for token swaps",
+        // "verified" | "broken" | "larp" | "untestable" |
+        // "site_not_functioning" | "inconclusive" | "verifying"
+        "status": "verified",
+        "evidence": "Swap interface loaded and returned a quote"
+      }
+    ]
+  },
+
+  // Quick scan (website crawl for CA + socials)
+  "quickScan": {
+    // "completed" | "not_scanned"
+    "status": "completed",
+    // "match" | "mismatch" | "not_found"
+    "caStatus": "match",
+    "socialsStatus": "match",
+    "siteUnreachable": false
+  }
+}
+```
+
+#### Verification statuses
+
+| `verification.status` | Meaning |
+|---|---|
+| `completed` | All claims verified by browser agent — verdicts are final |
+| `pending` | Claims extracted but not all verified yet (claims have `status: "verifying"`) |
+| `not_verified` | No full scan has been run — `claims` array is empty |
+
+#### Quick scan statuses
+
+| `quickScan.status` | Meaning |
+|---|---|
+| `completed` | Website was crawled — `caStatus`, `socialsStatus`, `siteUnreachable` are present |
+| `not_scanned` | No quick scan has been run |
+
+#### Example
+
+```bash
+curl https://qualty.io/api/v1/public/tokens/7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump
+```
+
 ## Cost Per Check
 
 | Service | Cost |
