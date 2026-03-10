@@ -12,7 +12,7 @@ import { Inject } from '@nestjs/common';
  * Builds the injection token string for a DynamoDB table.
  * Used internally by `DynamoDBModule.forFeature()` and `@InjectDynamoTable()`.
  *
- * @example getDynamoDBTableToken('qualty-learnings') → 'DYNAMODB_TABLE_qualty-learnings'
+ * @example getDynamoDBTableToken('my-table') → 'DYNAMODB_TABLE_my-table'
  */
 export const getDynamoDBTableToken = (tableName: string): string => `DYNAMODB_TABLE_${tableName}`;
 
@@ -22,6 +22,6 @@ export const getDynamoDBTableToken = (tableName: string): string => `DYNAMODB_TA
  * `DynamoDBModule.forFeature(tableName)` in the consuming module's imports.
  *
  * @example
- * constructor(@InjectDynamoTable('qualty-learnings') private readonly table: DynamoDBTable) {}
+ * constructor(@InjectDynamoTable('my-table') private readonly table: DynamoDBTable) {}
  */
 export const InjectDynamoTable = (tableName: string): ParameterDecorator => Inject(getDynamoDBTableToken(tableName));

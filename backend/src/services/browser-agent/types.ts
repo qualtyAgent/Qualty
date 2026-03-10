@@ -159,14 +159,6 @@ export const computeActivationState = (evidence: EvidenceArtifact[]): Activation
 };
 
 /**
- * Check if a single evidence artifact represents strong execution proof.
- * Used by the learning save gate — only save learnings when we have
- * concrete execution evidence, not just UI presence.
- */
-export const isStrongExecution = (e: EvidenceArtifact): boolean =>
-  e.strength === 'strong' && (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed');
-
-/**
  * Classifies a page's interactive elements into INPUT / ACTION / NAVIGATION buckets.
  * Used by the Judge to detect "stale UI" pages with hardcoded content and no real interactivity.
  *
@@ -260,7 +252,7 @@ export interface JudgeVerdict {
 }
 
 /**
- * Result of verifying a single claim (internal — includes learning metadata and token usage).
+ * Result of verifying a single claim (internal — includes token usage).
  * This is the per-claim counterpart to the aggregate `VerificationResult`.
  */
 export interface SingleClaimResult {

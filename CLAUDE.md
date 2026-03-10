@@ -42,7 +42,6 @@ qualty/
         │── queue/             # BullMQ queue operations + controller + time estimator
         │── llm/               # Provider-agnostic LLM service (abstract + Anthropic impl)
         │── twitter-agent/     # NestJS module: SocialData + LLM claim extraction
-        │── learning/          # Browser agent learnings (DynamoDB-backed)
         │
         │
         ├── services/
@@ -124,14 +123,11 @@ Put environment variables in `backend/.env`.
 - `DB_POOL_MAX` (default: `20`)
 - `RUN_DB_MIGRATIONS` (default: `false`, set `true` to auto-run on startup)
 
-**AWS (DynamoDB for browser-agent learnings):**
-
-The browser agent stores learnings (cross-claim knowledge) in AWS DynamoDB. Both dev and prod access the same table using AWS credentials — no SSH tunnels or separate DB connections needed. `DynamoDBService` manages the client lifecycle and crashes the app on startup if DynamoDB is unreachable.
+**AWS:**
 
 - `AWS_ACCESS_KEY_ID` — IAM user access key
 - `AWS_SECRET_ACCESS_KEY` — IAM user secret key
 - `AWS_REGION` — AWS region (e.g. `eu-central-1`)
-- `DYNAMODB_LEARNINGS_TABLE` — Table name (default: `qualty-learnings`)
 
 **Valkey (Redis-compatible queue backend):**
 - `VALKEY_HOST` (default: `localhost`)
@@ -209,17 +205,16 @@ NestJS with dependency injection. The backend uses a **feature module** architec
 
 - `token/` — Token metadata fetching + persistence. `token.module.ts` registers `TokenEntity` with `TypeORM.forFeature()`, provides `TokenRepository`, `TokenService`, `TokenMetadataService`, exports `TokenService` and `TokenMetadataService`. `token.service.ts` is the persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`. `token-metadata.service.ts` handles DexScreener + pump.fun fetch logic (external API calls). `token.entity.ts` defines the `tokens` table. `token.repository.ts` wraps TypeORM operations.
 - `claim/` — Claim extraction, verdicts, and best-verdict aggregation. `claim.module.ts` registers `ClaimEntity` and `ClaimVerdictEntity`, imports `TwitterAgentModule`, provides repositories + `ClaimService`, exports `ClaimService`. `claim.service.ts` handles claim extraction (`extractClaims()`), verdict persistence (`saveVerdicts()`), and best-verdict aggregation (`findBestVerdicts()`). `claim.entity.ts` and `claim-verdict.entity.ts` define the DB tables.
-- `verification/` — Verification run lifecycle + BullMQ processor. `verification.module.ts` registers `VerificationEntity`, imports `ClaimModule` + `LearningModule`, provides `VerificationRepository`, `VerificationService`, `VerificationProcessor`, exports `VerificationService`. `verification.service.ts` manages run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support). `verification.processor.ts` is the BullMQ worker for stage 3 jobs (lives here instead of `queue/` to avoid circular deps).
+- `verification/` — Verification run lifecycle + BullMQ processor. `verification.module.ts` registers `VerificationEntity`, imports `ClaimModule`, provides `VerificationRepository`, `VerificationService`, `VerificationProcessor`, exports `VerificationService`. `verification.service.ts` manages run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support). `verification.processor.ts` is the BullMQ worker for stage 3 jobs (lives here instead of `queue/` to avoid circular deps).
 - `verification-pipeline/` — Pipeline orchestrator + HTTP controller + report image. `verification-pipeline.module.ts` imports `TokenModule`, `ClaimModule`, `VerificationModule`, `QueueModule`, `ThrottlerModule`. `verification-pipeline.service.ts` is the cache-aware orchestrator that checks DB at each stage, only runs what's missing, and enriches results with best historical verdicts. `verification.controller.ts` handles `POST /api/v1/verifications/:address` (SSE), `GET .../status`, `GET .../report-image`. `report-image.service.ts` generates server-side PNG report cards via `@resvg/resvg-js`. `verification-pipeline.dto.ts` is the `:address` route param DTO.
 - `queue/` — BullMQ queue operations + controller + time estimator. `queue.module.ts` registers `BullModule.forRoot()` + `BullModule.registerQueue()`, imports `TokenModule`, provides `QueueService`, `QueueTimeEstimatorService`, `QueueController`, exports `BullModule` + `QueueService`. `queue.service.ts` handles enqueue (with deduplication), queue status, job status. `queue.controller.ts` handles `GET /api/v1/queue` and `GET .../jobs/:jobId`. `queue.types.ts` defines job data, progress, and response interfaces.
 - `llm/` — Provider-agnostic LLM service layer. `types.ts` defines the abstract `LlmService` class (doubles as a NestJS DI token), `TokenUsage`, `LlmStructuredCallOptions`, and `LlmStructuredResult` interfaces. `llm.module.ts` maps `LlmService` → `AnthropicLlmService` (swap `useClass` to switch providers). `anthropic/anthropic-llm.service.ts` implements structured output via `messages.parse()` + `zodOutputFormat()`, with SDK-level retry and timeout. `anthropic/pricing.ts` has a model pricing registry (`MODEL_PRICING`) and `computeCost()` for USD cost computation from raw API usage (handles cache write/read tokens). Barrel export via `index.ts`.
 - `twitter-agent/` — NestJS module for the claim extraction pipeline. Imports `LlmModule` for the LLM dependency. `twitter-agent.service.ts` orchestrates: extract handle → `SocialDataService.fetchProfile()` → `SocialDataService.fetchAllTweets()` → `LlmService.callStructured()` with `ClaimExtractionResponseSchema`. `social-data.service.ts` wraps the SocialData.tools API using axios + axios-retry. `claim-extraction.prompt.ts` exports the system prompt and `buildUserMessage()`. `utils.ts` has pure helpers: `extractHandle()` and `deduplicateTweets()`. `types.ts` defines SocialData response types and the `ClaimExtractionResponseSchema` Zod schema.
-- `learning/` — Browser agent learnings (DynamoDB-backed). `learning.module.ts` imports `DynamoDBModule.forFeature()`, provides `LearningService`, exports `LearningService`. `learning.service.ts` wraps DynamoDB CRUD operations for cross-claim knowledge.
 - `sprinter/` — Fast website scanner (Qualty Sprinter). Crawls a token's website with Playwright to check for CA presence and Twitter/X link consistency. Results are cached in PostgreSQL (`SprintEntity` with UUID PK). `sprinter.module.ts` registers `SprintEntity` with `TypeORM.forFeature()`, imports `TokenModule` + `ValkeyModule`, provides `CrawlService`, `SprinterService`, `SprintRepository`. `sprinter.service.ts` orchestrates: resolve token → check cache → check Valkey in-flight lock → crawl → persist. `crawl.service.ts` manages the Playwright browser lifecycle and parallel tab crawling. `sprint.entity.ts` defines the `sprints` table (UUID PK doubles as log correlation ID). `sprint.repository.ts` wraps `findLatestByAddress()` and `save()`. Pure crawl helpers live in `sprinter/utils/` (`crawl-helpers.ts`, `normalize.ts`). `sprinter.controller.ts` handles `POST /api/v1/sprint/:address?force=true` (SSE).
 
 **Non-module services (still in `services/`):**
 
-- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Preflight → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, wallet integration, and learning persistence. Logger (`logger.ts`) provides `VLog` interface with `log()`, `section()`, `logStructured()` methods — `VerifyLogger` for run-level logging, `ClaimLogger` for per-claim `[CN]`-prefixed logging. When running inside a queue job, `VerifyLogger` receives a `jobId` and prefixes all lines with `[job:<id>]` for log correlation across concurrent jobs.
+- `services/browser-agent/` — Browser agent package (Playwright + Claude verification). Multi-agent: Orchestrator → Preflight → Investigator → Judge. Entry: `browser-agent.service.ts`. Includes claim classification, cost governance, and wallet integration. Logger (`logger.ts`) provides `VLog` interface with `log()`, `section()`, `logStructured()` methods — `VerifyLogger` for run-level logging, `ClaimLogger` for per-claim `[CN]`-prefixed logging. When running inside a queue job, `VerifyLogger` receives a `jobId` and prefixes all lines with `[job:<id>]` for log correlation across concurrent jobs.
 - `services/browser/browser.runtime.ts` — Playwright browser singleton runtime.
 - `services/browser/browser-lifecycle.service.ts` — Application shutdown cleanup for Chromium + wallet recovery.
 - `services/langfuse-lifecycle.service.ts` — Langfuse observability initialization and graceful shutdown.
@@ -387,12 +382,11 @@ AppModule
 ├── PersistenceModule (TypeORM.forRoot only)
 ├── DynamoDBModule.forRoot()
 ├── LlmModule
-├── LearningModule → DynamoDBModule.forFeature()
 ├── TwitterAgentModule → LlmModule
 ├── TokenModule → TypeORM.forFeature([TokenEntity])
 ├── ClaimModule → TwitterAgentModule, TypeORM.forFeature([ClaimEntity, ClaimVerdictEntity])
 ├── QueueModule → TokenModule
-├── VerificationModule → ClaimModule, LearningModule
+├── VerificationModule → ClaimModule
 ├── ValkeyModule
 ├── SprinterModule → TokenModule, ValkeyModule, TypeORM.forFeature([SprintEntity])
 ├── VerificationPipelineModule → TokenModule, ClaimModule, VerificationModule, QueueModule, ValkeyModule
@@ -406,7 +400,7 @@ AppModule
 - The only exception is `main.ts`, which runs before the NestJS context exists and uses `console.log` directly.
 
 **Testing conventions:**
-- **Backend:** Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`, structured to mirror source modules (`tests/token/`, `tests/claim/`, `tests/verification/`, `tests/queue/`, `tests/llm/`, `tests/twitter-agent/`, `tests/learning/`, `tests/verification-pipeline/`, `tests/browser-agent/`, `tests/utils/`, `tests/http-metrics/`). Global setup in `backend/tests/setup.ts` silences NestJS Logger and dotenv notices.
+- **Backend:** Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`, structured to mirror source modules (`tests/token/`, `tests/claim/`, `tests/verification/`, `tests/queue/`, `tests/llm/`, `tests/twitter-agent/`, `tests/verification-pipeline/`, `tests/browser-agent/`, `tests/utils/`, `tests/http-metrics/`). Global setup in `backend/tests/setup.ts` silences NestJS Logger and dotenv notices.
 - **Coverage:** V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level, so TypeORM decorator arrow callbacks don't show up as uncovered lines. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (module files, controllers, DTOs, barrel index files), config, types.
 - **No dead branches:** Don't write defensive fallbacks that can never trigger (e.g. `?? defaultValue` when the left side is always defined, `Promise.allSettled` when the promises never reject). Dead code creates false confidence and noise in coverage reports.
 - Shared mock factories in `backend/tests/mocks/factories.ts` — reusable builders for data objects (`mockToken`, `mockVerificationEntity`, etc.) and service stubs (`createMockTokenService`, `createMockVerificationService`, etc.).

@@ -36,10 +36,10 @@ export class DynamoDBModule {
    *
    * @example
    * // In your module:
-   * imports: [DynamoDBModule.forFeature('qualty-learnings')]
+   * imports: [DynamoDBModule.forFeature('my-table')]
    *
    * // In your service:
-   * constructor(@InjectDynamoTable('qualty-learnings') private readonly table: DynamoDBTable) {}
+   * constructor(@InjectDynamoTable('my-table') private readonly table: DynamoDBTable) {}
    */
   static forFeature(tableName: string): DynamicModule {
     // Build a unique injection token for this table name.

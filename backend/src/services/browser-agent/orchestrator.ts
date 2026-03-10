@@ -490,7 +490,7 @@ function resolveReasonCodeWithPrecedence(
 // verifySingleClaim — full orchestration for one claim
 // ============================================
 // Runs the complete Preflight → Investigator → Judge pipeline
-// for a single claim, with optional Opus Input Unlock and learning updates.
+// for a single claim, with optional Opus Input Unlock.
 async function verifySingleClaim(
   page: Page,
   context: BrowserContext,
@@ -2330,7 +2330,7 @@ export async function verifyClaims(
   const reasonCodesByIndex: ClaimReasonCode[] = new Array(claims.length).fill('SYSTEM_ERROR');
   const evidenceByIndex: EvidenceArtifact[][] = claims.map(() => []);
   const durationMsByIndex: number[] = new Array(claims.length).fill(0);
-  // Pool results for post-pool processing (learning saves, cost aggregation)
+  // Pool results for post-pool processing (cost aggregation)
   let poolResults: PoolResult<SingleClaimResult>[] = [];
 
   // Drain detection state (Phase 8) — set after pool results if any claim detected a drain.
