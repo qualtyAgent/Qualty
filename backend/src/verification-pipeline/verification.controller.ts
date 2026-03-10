@@ -48,7 +48,10 @@ export class VerificationController {
     const forceRescan = force === 'true';
 
     await withSse<VerificationSseResult>(res, async ({ sendResult }) => {
-      const result = await this.pipelineService.run(params.address, forceRescan);
+      const result = await this.pipelineService.run(
+        params.address,
+        forceRescan,
+      );
       sendResult(result);
     });
   }

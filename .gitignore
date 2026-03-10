@@ -5,3 +5,6 @@ dist/
 .DS_Store
 .claude/worktrees/
 tmp/
+DEV_TOOLS.md
+backend/audit/results/
+backend/audit/output/

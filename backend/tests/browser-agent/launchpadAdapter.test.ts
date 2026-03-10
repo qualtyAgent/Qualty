@@ -20,13 +20,16 @@ describe('launchpadAdapter', () => {
       expect(launchpadAdapter.matchesClaim(launchClaim)).toBe(true);
     });
 
-    test('matches passCondition with "launch"', () => {
+    test('does NOT match when "launch" is only in passCondition', () => {
+      // Adapters now match claim text only — passCondition keywords don't
+      // influence adapter selection (prevents false adapter assignment from
+      // incidental pass condition wording like "after launch").
       const claim: ExtractedClaim = {
         claim: 'Token creation service',
         passCondition: 'Token appears after launch on the platform',
         platform: ClaimPlatform.Web,
       };
-      expect(launchpadAdapter.matchesClaim(claim)).toBe(true);
+      expect(launchpadAdapter.matchesClaim(claim)).toBe(false);
     });
 
     test('matches "deploy token" phrase', () => {

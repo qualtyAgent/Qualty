@@ -122,6 +122,13 @@ export class VerificationService {
     jobId?: string,
   ): Promise<VerificationResult> {
     this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url} [job:${jobId ?? 'inline'}]`);
-    return verifyClaims(claims, url, this.learningService, tokenAddress, onProgress, jobId);
+    return verifyClaims(
+      claims,
+      url,
+      this.learningService,
+      tokenAddress,
+      onProgress,
+      jobId,
+    );
   }
 }

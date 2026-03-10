@@ -17,7 +17,8 @@
     "lint": "eslint . --ext .ts",
     "lint:fix": "eslint . --ext .ts --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "audit:lanes": "tsx audit/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.74.0",

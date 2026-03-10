@@ -10,7 +10,9 @@
 import { ClaimAdapter } from './types';
 
 // Keywords that indicate an API or authentication feature.
-// Tested against claim.claim + claim.passCondition for per-claim matching.
+// Tested against claim text only (not pass condition) for per-claim matching.
+// Pass conditions contain incidental keywords ("API access", "response") that
+// describe verification methodology, not the feature itself.
 // Includes data-layer terms (endpoint, database, provider) that signal
 // backend infrastructure even when "API" isn't explicitly mentioned.
 const AUTH_API_HINT = /\b(api|oauth|auth|bearer|key|endpoint|endpoints|database|provider|providers)\b/i;
@@ -23,12 +25,12 @@ export const tokenAuthApiAdapter: ClaimAdapter = {
   confidence: 0.7,
 
   /**
-   * Per-claim match: checks claim text + pass condition for API/auth keywords.
+   * Per-claim match: checks claim text for API/auth keywords.
    * A site can have 3 claims and only the one about "REST API" or "bearer token"
    * will activate this adapter.
    */
   matchesClaim(claim) {
-    return AUTH_API_HINT.test(`${claim.claim} ${claim.passCondition}`);
+    return AUTH_API_HINT.test(claim.claim);
   },
 
   /**
@@ -37,7 +39,7 @@ export const tokenAuthApiAdapter: ClaimAdapter = {
    * comes from investigatorDirective() below.
    */
   claimHints(claim) {
-    if (!AUTH_API_HINT.test(`${claim.claim} ${claim.passCondition}`)) return [];
+    if (!AUTH_API_HINT.test(claim.claim)) return [];
     return [
       'This is an API/auth claim. Look for a docs or API documentation page on the site first.',
       'If docs exist, use the documented endpoints. If not, try common paths like /api, /api/v1, /graphql.',
@@ -60,7 +62,7 @@ export const tokenAuthApiAdapter: ClaimAdapter = {
    * This directive forces docs-first discovery so the real endpoints are found.
    */
   investigatorDirective(claim) {
-    if (!AUTH_API_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
+    if (!AUTH_API_HINT.test(claim.claim)) return null;
     return `\
 API / DATA-ENDPOINT VERIFICATION PROTOCOL (mandatory — overrides general priorities):
 
@@ -97,7 +99,7 @@ working API.`;
    * and false 404 evidence.
    */
   requiredProofArtifacts(claim) {
-    if (!AUTH_API_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
+    if (!AUTH_API_HINT.test(claim.claim)) return null;
     return [
       'API endpoint or data page returning real structured content (JSON response, data table, or dynamic records) ' +
         'relevant to the claimed feature',

@@ -10,8 +10,11 @@ import {
 } from 'typeorm';
 
 import { TokenEntity } from '../token/token.entity';
-import { ClaimPlatform, ExtractedClaim } from '../types/claim';
+import { CLAIM_LANES, ClaimPlatform, ExtractedClaim } from '../types/claim';
 import { ClaimVerdictEntity } from './claim-verdict.entity';
+
+/** Type alias for a single lane value from {@link CLAIM_LANES}. */
+type ClaimLane = (typeof CLAIM_LANES)[number];
 
 /**
  * A single utility claim extracted from a token's X/Twitter account.
@@ -48,6 +51,14 @@ export class ClaimEntity {
   @Column({ type: 'enum', enum: ClaimPlatform, default: ClaimPlatform.Web })
   platform!: ClaimPlatform;
 
+  /**
+   * Execution lanes classified by the extraction LLM (e.g. `["ui", "wallet-transact"]`).
+   * Nullable for claims extracted before LLM lane classification was added —
+   * the keyword-based fallback in `classifyClaimTypes()` handles those.
+   */
+  @Column({ type: 'jsonb', nullable: true })
+  lanes?: string[] | null;
+
   // ============================
   // Relations
   // ============================
@@ -79,13 +90,27 @@ export class ClaimEntity {
    */
   /** Maps the entity to a plain {@link ExtractedClaim} object (no DB metadata). */
   toExtractedClaim(): ExtractedClaim {
-    return { claim: this.claim, passCondition: this.passCondition, platform: this.platform };
+    return {
+      claim: this.claim,
+      passCondition: this.passCondition,
+      platform: this.platform,
+      // Convert null → undefined so the optional `lanes` field is absent for old claims.
+      // Cast string[] → ClaimLane[] — DB stores plain strings, but Zod validated them on insert.
+      lanes: (this.lanes as ClaimLane[] | null) ?? undefined,
+    };
   }
 
-  constructor(position?: number, claim?: string, passCondition?: string, platform?: ClaimPlatform) {
+  constructor(
+    position?: number,
+    claim?: string,
+    passCondition?: string,
+    platform?: ClaimPlatform,
+    lanes?: string[] | null,
+  ) {
     if (position !== undefined) this.position = position;
     if (claim !== undefined) this.claim = claim;
     if (passCondition !== undefined) this.passCondition = passCondition;
     if (platform !== undefined) this.platform = platform;
+    if (lanes !== undefined) this.lanes = lanes;
   }
 }

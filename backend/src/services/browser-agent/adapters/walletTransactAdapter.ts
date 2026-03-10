@@ -58,12 +58,12 @@ export const walletTransactAdapter: ClaimAdapter = {
   confidence: 0.8,
 
   /**
-   * Per-claim match: checks claim text + pass condition for transaction keywords.
+   * Per-claim match: checks claim text for transaction keywords.
    * A site can have 3 claims and only the one about "minting" or "swap" will
    * activate this adapter — unless a higher-confidence adapter (launchpad) wins.
    */
   matchesClaim(claim) {
-    return WALLET_TRANSACT_HINT.test(`${claim.claim} ${claim.passCondition}`);
+    return WALLET_TRANSACT_HINT.test(claim.claim);
   },
 
   /**

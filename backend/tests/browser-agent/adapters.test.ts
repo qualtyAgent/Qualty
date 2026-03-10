@@ -92,7 +92,9 @@ describe('adapter matchesClaim consistency', () => {
     expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(true);
   });
 
-  test('tokenAuthApiAdapter matches bearer in passCondition', () => {
+  test('tokenAuthApiAdapter matches "endpoints" in claim text', () => {
+    // Adapters match claim text only — "bearer" in passCondition is ignored,
+    // but "endpoints" in claim text triggers the adapter.
     const claim: ExtractedClaim = {
       claim: 'Protected endpoints for premium users',
       passCondition: 'Pass if endpoints require bearer token auth',

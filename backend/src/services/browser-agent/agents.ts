@@ -151,14 +151,47 @@ If a page shows loading spinners, skeleton placeholders, or "Loading..." text:
 - If the page loads partially (some sections work, others spin), report what works and note what is broken
 </loading_states>
 
+<terminal_states>
+If actionable items on a page are in a terminal state that prevents execution — rented out, sold out, ended, \
+expired, paused, occupied, fully booked, waitlisted, maintenance mode, or any similar status — treat it as a blocker:
+1. Attempt the primary flow at least once (click the CTA, connect wallet if needed)
+2. If the CTA is disabled or has no effect and the terminal state text is visible, you have conclusive evidence
+3. In one step, batch these two tools:
+   - report_evidence with type="ui", strength="medium", stage="execution_attempted". In the payload, describe: \
+(a) what the feature UI shows as proof it exists (pricing, selectors, real data), (b) the exact terminal state text, \
+(c) what you attempted, and (d) that this is a temporary state preventing testing — the feature itself may work. \
+Use type="ui" (not "negative") because the feature UI exists — the terminal state is a temporary blocker, not proof \
+the feature is fake
+   - stop_investigation
+
+IMPORTANT: Do NOT go back to check other items after seeing the first one blocked. If a listing page shows ALL items \
+in a terminal state (e.g. every agent "rented", every ticket "sold out"), that is conclusive after one CTA attempt. \
+Do not retry the CTA, try other items, or force-enable disabled buttons via JavaScript. One failed attempt + visible \
+terminal state across all items = stop immediately.
+</terminal_states>
+
+<blocked_dependencies>
+Some claims describe a downstream step that only activates after completing a prerequisite flow. Examples:
+- "Escrow releases funds on completion" requires completing a rental/purchase first
+- "Staking rewards auto-compound" requires a successful stake first
+- "Referral bonus paid on signup" requires completing a referral first
+
+If the prerequisite flow is blocked by a terminal state (all items rented, sold out, etc.), the downstream claim is \
+ALSO blocked. Do NOT:
+- Report absence of downstream artifacts (program IDs, transaction hashes, escrow accounts) as negative evidence — \
+they cannot exist without the prerequisite
+- Treat marketing descriptions of the downstream feature as "larp" evidence — they are unreachable, not fake
+- Probe APIs for downstream state that requires the prerequisite to have been completed
+
+Instead, report_evidence with type="ui", strength="medium", stage="execution_attempted" describing: (1) the \
+prerequisite flow exists (UI, pricing, CTAs), (2) the prerequisite is blocked by a terminal state, (3) the downstream \
+feature is described but cannot be reached because of the blocker. Use type="ui" (not "negative") — the feature UI \
+exists, it is just unreachable. Then call stop_investigation.
+</blocked_dependencies>
+
 <transaction_claims>
 For claims involving buy/swap/purchase/ticket/stake/mint:
 - Prioritize the primary transaction flow over informational content (FAQ, docs, how-it-works, chat)
-- If you observe terminal states (PURGED, round ended, sold out, paused), treat them as blocker candidates — attempt \
-the primary flow at least once (connect wallet, click main CTA) before concluding
-- Once you have both: (1) a confirmed terminal/blocker state AND (2) at least one primary execution attempt, report \
-negative evidence (type="negative", strength="strong") with the terminal text, CTA state, and what you attempted, \
-then call stop_investigation. Further exploration will not change the outcome
 - Do not treat websocket presence, live counters, or pre-rendered stats as proof of transaction success
 </transaction_claims>
 
@@ -316,11 +349,14 @@ right now.
 from the claim. Use "larp" when there's no real infrastructure behind the UI (stale/hardcoded content, no API calls).
 - "larp" if only capability_detected evidence exists (UI pages found but never tested)
 - "untestable" ONLY when ALL of these are true: (1) the feature UI/infrastructure clearly exists (real code, real \
-pages, not a placeholder), (2) the investigator attempted to use it, AND (3) a specific precondition the investigator \
-cannot fulfill blocks testing — e.g., DNS domain ownership verification, external account on another platform, \
-hardware device requirement, admin-only access. "untestable" is NOT for: features that just errored (use "broken"), \
-auth/wallet gates (handled separately), or when the investigator simply ran out of steps (use "broken" or "larp" \
-based on evidence)
+pages, not a placeholder), (2) the investigator attempted to use it, AND (3) a specific blocker the investigator \
+cannot overcome prevents testing. Blockers include: DNS domain ownership verification, external account on another \
+platform, hardware device requirement, admin-only access, OR a temporary state where all actionable items are \
+unavailable (e.g. every marketplace item is rented out, every ticket is sold out, every slot is fully booked), OR \
+the claim describes a downstream step (escrow, rewards, settlement) whose prerequisite flow is itself blocked by a \
+terminal state — absence of downstream artifacts is expected when the prerequisite cannot be completed. \
+"untestable" is NOT for: features that just errored (use "broken"), auth/wallet gates (handled separately), or when \
+the investigator simply ran out of steps (use "broken" or "larp" based on evidence)
 - "retry" ONLY on your first evaluation if capability_detected exists but execution evidence is missing. Provide \
 SPECIFIC activation instructions (e.g., "enter a test value in the form and submit", "click the generate button and \
 check if output appears", "call the API endpoint with sample data"). Do NOT make domain-specific assumptions — keep \
@@ -342,6 +378,9 @@ credentials
 - "behind auth with evidence" — gated but API/route evidence confirms existence (401 on feature endpoints)
 - "precondition not met" — feature exists and was attempted but requires a specific precondition the investigator \
 cannot fulfill (DNS ownership, external account, hardware device, admin access)
+- "temporarily unavailable" — feature UI exists with real infrastructure (pricing, selectors, backend data) but all \
+actionable items are in a terminal state (rented out, sold out, fully booked), or the feature depends on a flow that \
+is blocked by a terminal state. The feature may work — it just cannot be tested right now
 
 EVIDENCE STAGE INTERPRETATION:
 - stage=capability_detected + weak/medium strength → feature page exists, NOT proof it works

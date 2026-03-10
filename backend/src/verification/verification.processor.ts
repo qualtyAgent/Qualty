@@ -43,7 +43,13 @@ export class VerificationProcessor extends WorkerHost {
       void job.updateProgress({ completedClaims: completed, totalClaims: total } satisfies VerificationJobProgress);
     };
 
-    const result = await this.verificationService.verify(websiteUrl, claims, tokenAddress, onProgress, job.id);
+    const result = await this.verificationService.verify(
+      websiteUrl,
+      claims,
+      tokenAddress,
+      onProgress,
+      job.id,
+    );
 
     // Persist browser agent results (metadata + per-claim verdicts)
     await this.verificationService.saveResults(verificationId, tokenAddress, result);

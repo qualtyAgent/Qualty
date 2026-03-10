@@ -1,4 +1,4 @@
-import { ExtractedClaim } from '../../types/claim';
+import { CLAIM_LANES, ExtractedClaim } from '../../types/claim';
 import { ClaimReasonCode, ClaimStatus, ClaimVerdict, VerificationResult } from '../../types/verification';
 import type { DrainReport } from './wallet';
 
@@ -6,17 +6,9 @@ export type { ClaimReasonCode, ClaimStatus, ClaimVerdict, DrainReport, Extracted
 
 /**
  * Claim lanes used by the classifier and evidence gate.
- * Both wallet sub-lanes are additive — a claim can have `['wallet-connect', 'ui']` etc.
- * Used by degraded mode to skip wallet-dependent claims when funding fails.
- *
- * - `api` — HTTP endpoints, APIs, tokens, headers
- * - `ui` — interactive UI workflows (forms, buttons, pages)
- * - `realtime` — live/streaming data (WebSocket, SSE, feeds)
- * - `wallet-connect` — read-only wallet interaction (no on-chain writes, no funding needed)
- * - `wallet-transact` — on-chain writes requiring a funded wallet (implies `wallet-connect`)
- * - `external-platform` — feature lives on a non-web platform (game server, Discord bot, mobile app)
+ * Derived from {@link CLAIM_LANES} — single source of truth in `types/claim.ts`.
  */
-export type ClaimType = 'api' | 'ui' | 'realtime' | 'wallet-connect' | 'wallet-transact' | 'external-platform';
+export type ClaimType = (typeof CLAIM_LANES)[number];
 
 /** Minimal deterministic attempt counters used by the evidence gate. */
 export interface InvestigationStats {

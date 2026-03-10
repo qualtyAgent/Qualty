@@ -37,9 +37,12 @@ export function evaluateEvidenceGate(
   }
 
   if (claimTypes.includes('ui')) {
+    // Accept both ui and negative artifacts — terminal state evidence (all items rented,
+    // sold out, etc.) may be reported as type="negative" but still represents a genuine
+    // execution attempt that the Judge should evaluate.
     const hasExecutionArtifact = evidence.some(
       (e) =>
-        e.type === 'ui' &&
+        (e.type === 'ui' || e.type === 'negative') &&
         (e.stage === 'execution_attempted' || e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
     );
     if (stats.uiExecutionAttempts < 1 || !hasExecutionArtifact) {

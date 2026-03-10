@@ -147,6 +147,9 @@ const WALLET_TRANSACT_HINT_WORDS = [
   'launchpad',
   'deploy\\s*token',
   'create\\s*token',
+  // "buyer" — covers "last-buyer-wins" style claims where \bbuy\b doesn't match
+  // because "buyer" has no word boundary after "buy". Unambiguously transactional.
+  'buyer',
   // Fix #1: Token-gating patterns — claims like "token-gated chat" or "holding 50K
   // tokens unlocks..." require the agent to acquire tokens via swap, which needs
   // a funded wallet. Without these, token-gated claims get classified as wallet-connect
@@ -269,10 +272,22 @@ const PLATFORM_VALUE_NAMES: Partial<Record<ClaimPlatform, string>> = {
 };
 
 export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
-  // Combine claim text and pass condition for comprehensive keyword matching.
+  // LLM-provided lanes (preferred) — the extraction LLM classifies lanes alongside
+  // claim + passCondition + platform in the same API call, giving it full project
+  // context (bio + tweets). When present, use them directly instead of keyword heuristics.
+  // Falls back to keyword regex below for old claims without LLM lanes.
+  if (claim.lanes && claim.lanes.length > 0) {
+    return [...claim.lanes] as ClaimType[];
+  }
+
+  // Use claim text ONLY for lane classification — pass conditions contain
+  // incidental keywords ("API access", "response", "wallet", "live") that
+  // describe HOW verification works, not WHAT the feature is. Including them
+  // causes false lane assignments (e.g., "Telegram/Discord/API access" in a
+  // pass condition injects a false 'api' lane on a UI marketplace claim).
   // Lowercase for case-insensitive comparison (regex is already case-insensitive,
   // but this ensures the input is normalized too).
-  const text = `${claim.claim} ${claim.passCondition}`.toLowerCase();
+  const text = claim.claim.toLowerCase();
   const lanes = new Set<ClaimType>();
 
   // LLM-provided platform classification (preferred over keyword heuristics).
@@ -313,11 +328,12 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // Realtime claims usually involve UI observations too.
   if (lanes.has('realtime')) lanes.add('ui');
 
-  // Code/doc override: when the pass condition explicitly mentions source code
+  // Code/doc override: when the claim text explicitly mentions source code
   // verification (repository, GitHub, open-source, etc.), strip misleading
   // transactional and UI lanes. The investigator should navigate to a repo
   // via HTTP, not try to swap tokens or interact with a trading UI.
-  if (CODE_DOC_OVERRIDE_PATTERN.test(claim.passCondition)) {
+  // Uses claim text only (consistent with the rest of this function).
+  if (CODE_DOC_OVERRIDE_PATTERN.test(claim.claim)) {
     lanes.delete('wallet-transact');
     lanes.delete('wallet-connect');
     // Only remove 'ui' if another lane remains — keep at least one lane
