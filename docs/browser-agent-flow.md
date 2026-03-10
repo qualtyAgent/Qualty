@@ -216,9 +216,8 @@ The browser agent takes a list of claims (like "the website has a working swap f
 │  Each artifact has a STRENGTH: strong, medium, or weak                │
 │                                                                        │
 │  If the Investigator gets stuck, it can:                               │
-│  • Call "request_guidance" → asks a smarter AI (Opus) for help         │
-│  • Get an "Opus input unlock" → Opus helps fill tricky forms           │
-│  • Fall back to Opus entirely → if Sonnet times out                    │
+│  • Get an "Opus Input Unlock" → Opus helps fill tricky forms           │
+│  • Use deterministic input gate resolution for common input types      │
 └────────────────────────────────┬────────────────────────────────────────┘
                                  │
                                  ▼
@@ -431,9 +430,9 @@ The browser agent takes a list of claims (like "the website has a working swap f
 │                      │
 │  Actually drives     │     Sees: strategy + page + tools
 │  the browser.        │     Produces: evidence artifacts
-│  Clicks, types,      │     Model: Claude Sonnet (main) + Opus (backup)
+│  Clicks, types,      │     Model: Claude Sonnet (main)
 │  reads, probes.      │     Has 19 tools (click, type, API calls, etc.)
-│                      │     Can ask Opus for help when stuck
+│                      │     Opus used only for Input Unlock (tricky forms)
 │  Reports evidence    │
 │  of what it finds.   │
 └──────────┬───────────┘
@@ -502,7 +501,7 @@ Before the Judge can make a verdict, the evidence must pass a minimum quality ba
                       Normal mode   SOFT CAP         HARD CAP
                            │           │                │
                            │     Disable Opus       STOP everything
-                           │     (expensive model)  Remaining claims
+                           │     Input Unlock       Remaining claims
                            │     Disable retries    → untestable
                            │
 ```
@@ -525,7 +524,7 @@ Some claims trigger a specialized "adapter" that provides extra guidance:
 
 ```
 Scan #1: Investigator gets stuck on a consent popup
-         → Asks Opus for help → Opus solves it
+         → Solves it via deterministic consent gate
          → Learning saved: "dismiss cookie banner first"
          → Score: 1.0
 

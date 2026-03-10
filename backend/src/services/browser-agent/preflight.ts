@@ -2,7 +2,7 @@
 // preflight.ts — Deterministic site analysis (no LLM)
 // ============================================
 // Extracts tech signals, nav links, known endpoints, and auth hints
-// from the page WITHOUT any LLM calls. Gives the Strategist a head start.
+// from the page WITHOUT any LLM calls. Gives the Investigator a head start.
 
 // Playwright Page type
 import { Page } from 'playwright';

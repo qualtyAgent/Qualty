@@ -150,6 +150,7 @@ Values:
 - "telegram_mini_app" — feature is a Telegram Mini App
 - "mobile_app" — feature is a native iOS or Android app
 - "desktop_app" — feature is a desktop application
+- "browser_extension" — feature is a browser extension (Chrome extension, Firefox add-on, sidebar panel)
 
 Default to "web" unless the feature clearly lives on another platform.
 
@@ -160,6 +161,8 @@ Examples:
 - "Token swap interface" → "web"
 - "Discord moderation bot" → "discord_bot"
 - "Telegram trading bot" → "telegram_bot"
+- "Chrome extension sidebar swap" → "browser_extension"
+- "Browser extension wallet scanner" → "browser_extension"
 
 IMPORTANT: If the project IS a game server/bot/app, ALL its utility features are on that platform, even if described \
 in web-like language (e.g., "dashboard" for a Minecraft server = game_server).

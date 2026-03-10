@@ -157,6 +157,16 @@ describe('classifyClaimTypes', () => {
     expect(types.includes('wallet-connect')).toBe(true);
   });
 
+  test('"minting" gets wallet-transact (gerund form of mint)', () => {
+    const types = classifyClaimTypes({
+      claim: 'Molt domain minting with OpenClaw agent',
+      passCondition: 'Pass if user can mint a domain',
+      platform: ClaimPlatform.Web,
+    });
+    expect(types.includes('wallet-transact')).toBe(true);
+    expect(types.includes('wallet-connect')).toBe(true);
+  });
+
   test('"unlock" in wallet context triggers wallet-transact (Fix #1)', () => {
     const types = classifyClaimTypes({
       claim: 'Premium dashboard unlock',
@@ -164,6 +174,64 @@ describe('classifyClaimTypes', () => {
       platform: ClaimPlatform.Web,
     });
     expect(types.includes('wallet-transact')).toBe(true);
+  });
+
+  // ---- Code/doc override ----
+
+  test('open-source claim with "repository" in passCondition strips wallet + ui lanes', () => {
+    const types = classifyClaimTypes({
+      claim: 'Open-source trading agent',
+      passCondition: 'Pass if the GitHub repository contains executable scripts or source code',
+      platform: ClaimPlatform.Web,
+    });
+    // Should NOT have wallet or ui lanes — should navigate to a repo via HTTP
+    expect(types.includes('wallet-transact')).toBe(false);
+    expect(types.includes('wallet-connect')).toBe(false);
+    expect(types.includes('ui')).toBe(false);
+    // Should have api lane (for HTTP/GitHub navigation)
+    expect(types.includes('api')).toBe(true);
+  });
+
+  test('code review passCondition strips misleading lanes', () => {
+    const types = classifyClaimTypes({
+      claim: 'Audited smart contract with trade functionality',
+      passCondition: 'Pass if code review shows verified source code on GitHub',
+      platform: ClaimPlatform.Web,
+    });
+    expect(types.includes('wallet-transact')).toBe(false);
+    expect(types.includes('wallet-connect')).toBe(false);
+  });
+
+  test('open-source in passCondition triggers override', () => {
+    const types = classifyClaimTypes({
+      claim: 'DeFi protocol with swap',
+      passCondition: 'Pass if open-source codebase is publicly accessible',
+      platform: ClaimPlatform.Web,
+    });
+    expect(types.includes('wallet-transact')).toBe(false);
+    expect(types.includes('wallet-connect')).toBe(false);
+  });
+
+  test('code/doc override does NOT trigger on claim text alone', () => {
+    // "repository" is in the claim text, NOT passCondition — should NOT trigger override
+    const types = classifyClaimTypes({
+      claim: 'Links to open-source repository',
+      passCondition: 'Pass if swap interface loads with token pairs',
+      platform: ClaimPlatform.Web,
+    });
+    // wallet-transact should still be present (from "swap" in passCondition)
+    expect(types.includes('wallet-transact')).toBe(true);
+  });
+
+  test('code/doc override falls back to api when all lanes stripped', () => {
+    const types = classifyClaimTypes({
+      claim: 'Some generic tool',
+      passCondition: 'Pass if GitHub repository is public',
+      platform: ClaimPlatform.Web,
+    });
+    // No keyword lanes match except the ones stripped by override — should fall back to api
+    expect(types.includes('api')).toBe(true);
+    expect(types.length).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -177,21 +245,16 @@ describe('detectPlatformName', () => {
     expect(name).toBe('Minecraft (game server)');
   });
 
-  test('falls back to cross-claim context when own text has no keywords', () => {
-    const c1 = {
-      claim: 'Minecraft server deposit command',
-      passCondition: 'Pass if /deposit works',
-      platform: ClaimPlatform.Web,
-    };
+  test('does not bleed platform name from sibling claims', () => {
     const c2 = {
       claim: '1v1 duel arena with SOL wager system',
       passCondition: 'Pass if duel arena loads',
       platform: ClaimPlatform.Web,
     };
 
-    // C2's own text has no platform keywords, but C1 has "Minecraft"
-    const name = detectPlatformName(c2, [c1, c2]);
-    expect(name).toBe('Minecraft (game server)');
+    // C2's own text has no platform keywords and platform is Web — returns generic fallback
+    const name = detectPlatformName(c2);
+    expect(name).toBe('an external platform');
   });
 
   test('falls back to LLM platform value when no keywords match', () => {

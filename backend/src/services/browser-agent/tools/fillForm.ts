@@ -27,7 +27,6 @@ interface FieldEntry {
 
 export interface FillFormResult {
   text: string;
-  guidanceRequested: boolean;
   updatedSnapshot?: SnapshotResult;
 }
 
@@ -73,7 +72,7 @@ export const executeFillForm = async (
   const rawFields = toolInput.fields;
 
   if (!Array.isArray(rawFields) || rawFields.length === 0) {
-    return { text: 'Error: fill_form requires a non-empty "fields" array.', guidanceRequested: false };
+    return { text: 'Error: fill_form requires a non-empty "fields" array.' };
   }
 
   const fields = rawFields as FieldEntry[];
@@ -122,5 +121,5 @@ export const executeFillForm = async (
   await page.waitForTimeout(500);
 
   const summary = `Filled ${filled}/${fields.length} fields: ${results.join('; ')}`;
-  return { text: summary, guidanceRequested: false, updatedSnapshot };
+  return { text: summary, updatedSnapshot };
 };

@@ -126,6 +126,7 @@ const WALLET_TRANSACT_HINT_WORDS = [
   'yield',
   'farm',
   'mint',
+  'minting',
   'bridge',
   'airdrop',
   'claim\\s*tokens',
@@ -186,6 +187,14 @@ const WALLET_CONNECT_HINTS = new RegExp(`\\b(${WALLET_CONNECT_HINT_WORDS.join('|
 // it likely involves an HTTP endpoint.
 const TEXTUAL_ENDPOINT = /\/[a-z0-9][a-z0-9/_-]*/i;
 
+// Pass condition keywords that signal code/documentation verification.
+// When a claim's pass condition mentions these, the investigator should browse
+// a repository (HTTP navigation) rather than interact with a trading UI or wallet.
+// Only tested against passCondition (not claim text) to avoid false triggers on
+// generic uses like "open-source community" in a marketing claim.
+const CODE_DOC_OVERRIDE_PATTERN =
+  /\b(repository|source\s*code|codebase|github|open[- ]?source|executable\s+scripts?|code\s+review)\b/i;
+
 /**
  * classifyClaimTypes — Assigns one or more execution lanes to a claim.
  *
@@ -220,6 +229,10 @@ const EXTERNAL_PLATFORM_HINT_WORDS = [
   'ios\\s*app',
   'android\\s*app',
   'desktop\\s*app',
+  'chrome\\s*extension',
+  'browser\\s*extension',
+  'firefox\\s*(?:add[\\s-]*on|extension)',
+  'extension\\s*sidebar',
 ];
 
 const EXTERNAL_PLATFORM_HINTS = new RegExp(`\\b(${EXTERNAL_PLATFORM_HINT_WORDS.join('|')})\\b`, 'i');
@@ -238,6 +251,11 @@ const PLATFORM_NAMES: { pattern: RegExp; name: string }[] = [
   { pattern: /\btelegram\s*mini\s*app\b/i, name: 'a Telegram Mini App' },
   { pattern: /\bmobile\s*app\b|\bios\s*app\b|\bandroid\s*app\b/i, name: 'a mobile app' },
   { pattern: /\bdesktop\s*app\b/i, name: 'a desktop app' },
+  {
+    pattern:
+      /\bchrome\s*extension\b|\bbrowser\s*extension\b|\bfirefox\s*(?:add[\s-]*on|extension)\b|\bextension\s*sidebar\b/i,
+    name: 'a browser extension',
+  },
   { pattern: /\bgame\s*server\b|\bin[\\s-]*game\b/i, name: 'a game server' },
 ];
 
@@ -251,6 +269,7 @@ const PLATFORM_VALUE_NAMES: Partial<Record<ClaimPlatform, string>> = {
   [ClaimPlatform.TelegramMiniApp]: 'a Telegram Mini App',
   [ClaimPlatform.MobileApp]: 'a mobile app',
   [ClaimPlatform.DesktopApp]: 'a desktop app',
+  [ClaimPlatform.BrowserExtension]: 'a browser extension',
 };
 
 export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
@@ -264,7 +283,9 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // When present, this is more accurate because the LLM had full project context
   // (bio + tweets) during extraction — it can tell that "1v1 duel arena" is a
   // Minecraft feature even though the claim text doesn't mention Minecraft.
-  if (claim.platform !== ClaimPlatform.Web) {
+  // Treat missing/null/undefined platform as 'web' — old claims saved before the
+  // platform column was added have NULL in the DB, and should default to web.
+  if (claim.platform && claim.platform !== ClaimPlatform.Web) {
     lanes.add('external-platform');
   }
 
@@ -296,6 +317,19 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // Realtime claims usually involve UI observations too.
   if (lanes.has('realtime')) lanes.add('ui');
 
+  // Code/doc override: when the pass condition explicitly mentions source code
+  // verification (repository, GitHub, open-source, etc.), strip misleading
+  // transactional and UI lanes. The investigator should navigate to a repo
+  // via HTTP, not try to swap tokens or interact with a trading UI.
+  if (CODE_DOC_OVERRIDE_PATTERN.test(claim.passCondition)) {
+    lanes.delete('wallet-transact');
+    lanes.delete('wallet-connect');
+    // Only remove 'ui' if another lane remains — keep at least one lane
+    if (lanes.size > 1) lanes.delete('ui');
+    // If all lanes were stripped, fall back to 'api' (appropriate for GitHub/HTTP navigation)
+    if (lanes.size === 0) lanes.add('api');
+  }
+
   // Safe default for generic claims — if no keywords matched, assume UI.
   if (lanes.size === 0) lanes.add('ui');
 
@@ -305,36 +339,22 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
 /**
  * Detects a human-readable platform name for safety net evidence messages.
  *
- * Checks three sources in order:
+ * Checks two sources in order:
  * 1. Keyword patterns in the claim's own text (e.g., "Minecraft" → "Minecraft (game server)")
- * 2. Keyword patterns in sibling claims' text (cross-claim context — so C2's safety net
- *    message can say "Minecraft (game server)" by finding "Minecraft" in C1)
- * 3. The claim's LLM-provided `platform` field (e.g., `game_server` → "a game server")
+ * 2. The claim's LLM-provided `platform` field (e.g., `game_server` → "a game server")
  *
  * Falls back to "an external platform" if nothing matches.
  *
  * @param claim - The claim to detect the platform name for
- * @param allClaims - All claims in the same verification run (for cross-claim context)
  */
-export function detectPlatformName(claim: ExtractedClaim, allClaims?: ExtractedClaim[]): string {
+export function detectPlatformName(claim: ExtractedClaim): string {
   // 1. Check the claim's own text for specific platform keywords
   const text = `${claim.claim} ${claim.passCondition}`;
   for (const { pattern, name } of PLATFORM_NAMES) {
     if (pattern.test(text)) return name;
   }
 
-  // 2. Check sibling claims for platform keywords (cross-claim context)
-  if (allClaims) {
-    for (const sibling of allClaims) {
-      if (sibling === claim) continue;
-      const siblingText = `${sibling.claim} ${sibling.passCondition}`;
-      for (const { pattern, name } of PLATFORM_NAMES) {
-        if (pattern.test(siblingText)) return name;
-      }
-    }
-  }
-
-  // 3. Fall back to the LLM-provided platform value
+  // 2. Fall back to the LLM-provided platform value
   const platformName = PLATFORM_VALUE_NAMES[claim.platform];
   return platformName ?? 'an external platform';
 }

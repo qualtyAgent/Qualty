@@ -11,12 +11,12 @@ import { PAGE_LOAD_TIMEOUT } from '../config';
 export async function executeOpenTab(
   context: BrowserContext,
   toolInput: Record<string, unknown>,
-): Promise<{ text: string; guidanceRequested: boolean }> {
+): Promise<{ text: string }> {
   const url = toolInput.url as string;
   try {
     const parsed = new URL(url);
     if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return { text: `Invalid URL scheme.`, guidanceRequested: false };
+      return { text: `Invalid URL scheme.` };
     }
 
     const newPage = await context.newPage();
@@ -32,12 +32,11 @@ Tab opened: ${url}
 HTTP ${status}, Title: "${title}"
 Content (${text.length} chars):
 ${text.slice(0, 4000)}`,
-        guidanceRequested: false,
       };
     } finally {
       await newPage.close();
     }
   } catch (err: any) {
-    return { text: `Failed to open tab for ${url}: ${err.message}`, guidanceRequested: false };
+    return { text: `Failed to open tab for ${url}: ${err.message}` };
   }
 }

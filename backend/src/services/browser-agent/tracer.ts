@@ -18,8 +18,7 @@
 //   │   │   │   ├── generation (investigator-step-1)  ← LLM call
 //   │   │   │   └── span (tool: click)                ← tool execution
 //   │   │   └── span (step-2) ...
-//   │   ├── generation (judge)                         ← Judge LLM call
-//   │   └── generation (opus-advisor)                  ← Opus LLM call (if used)
+//   │   └── generation (judge)                         ← Judge LLM call
 //   └── span (claim-2) ...
 
 import type { LangfuseGenerationClient, LangfuseSpanClient, LangfuseTraceClient } from 'langfuse';
@@ -147,10 +146,20 @@ export class VerifyTracer {
   // spanClaim — Wraps one claim's full pipeline (investigation + judge)
   // ============================================
   // claimIndex is 0-based, claimText is the claim string (truncated for display).
-  spanClaim(claimIndex: number, claimText: string): LangfuseSpanClient {
+  // extra: optional metadata like lanes and adapter ID for Langfuse visibility.
+  spanClaim(
+    claimIndex: number,
+    claimText: string,
+    extra?: { lanes?: string[]; adapter?: string | null },
+  ): LangfuseSpanClient {
     return this.trace.span({
       name: `claim-${claimIndex + 1}: ${claimText.slice(0, 60)}`,
-      metadata: { claimIndex, claimText },
+      metadata: {
+        claimIndex,
+        claimText,
+        ...(extra?.lanes ? { lanes: extra.lanes } : {}),
+        ...(extra?.adapter ? { adapter: extra.adapter } : {}),
+      },
     });
   }
 
@@ -169,13 +178,13 @@ export class VerifyTracer {
   }
 
   // ============================================
-  // generation — Creates an LLM generation (for Investigator, Judge, Opus Advisor)
+  // generation — Creates an LLM generation (for Investigator, Judge, Opus Input Unlock)
   // ============================================
   // Call .end() on the returned object after the LLM responds, passing:
   //   generation.end({ output: responseContent, usage: { inputTokens, outputTokens } })
   //
   // parent: the span this generation belongs to (step span, claim span, etc.)
-  // name: descriptive label (e.g., "investigator-step-3", "judge", "opus-advisor")
+  // name: descriptive label (e.g., "investigator-step-3", "judge", "opus-input-unlock")
   // model: the model ID (e.g., "claude-sonnet-4-6")
   generation(
     parent: LangfuseSpanClient,

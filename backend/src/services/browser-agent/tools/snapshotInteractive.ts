@@ -21,7 +21,7 @@ import { extractDOM } from '../utils/domSummary';
 // investigator loop uses to refresh its ref map and content hash.
 export async function executeSnapshotInteractive(
   page: Page,
-): Promise<{ text: string; guidanceRequested: boolean; updatedSnapshot: SnapshotResult }> {
+): Promise<{ text: string; updatedSnapshot: SnapshotResult }> {
   // Take a fresh snapshot of the current page
   const snapshot = await extractDOM(page);
 
@@ -31,7 +31,6 @@ export async function executeSnapshotInteractive(
   return {
     text: `\
 Fresh snapshot taken (${snapshot.refs.size} interactive elements, hash=${snapshot.hash}).\n\n${snapshot.full}`,
-    guidanceRequested: false,
     updatedSnapshot: snapshot,
   };
 }

@@ -15,7 +15,7 @@ export function executeReportEvidence(
   toolInput: Record<string, unknown>,
   evidence: EvidenceArtifact[],
   vlog: VLog,
-): { text: string; guidanceRequested: boolean } {
+): { text: string } {
   // Extract the standard fields from the tool input
   const type = toolInput.type as EvidenceArtifact['type'];
   const strength = toolInput.strength as EvidenceArtifact['strength'];
@@ -27,13 +27,11 @@ export function executeReportEvidence(
   if (type && !VALID_TYPES.has(type)) {
     return {
       text: `Error: invalid evidence type "${type}". Must be one of: ui, api, doc, code, negative`,
-      guidanceRequested: false,
     };
   }
   if (strength && !VALID_STRENGTHS.has(strength)) {
     return {
       text: `Error: invalid evidence strength "${strength}". Must be one of: strong, medium, weak`,
-      guidanceRequested: false,
     };
   }
 
@@ -50,7 +48,6 @@ export function executeReportEvidence(
       .join(', ');
     return {
       text: `Error: report_evidence requires type, strength, claim_fragment, and payload. Missing: ${missing}`,
-      guidanceRequested: false,
     };
   }
 
@@ -82,6 +79,5 @@ stage=${artifact.stage}${inferred} fragment="${artifact.claim_fragment}"`,
 
   return {
     text: `Evidence recorded: [${artifact.type}/${artifact.strength}/${artifact.stage}] ${artifact.claim_fragment}`,
-    guidanceRequested: false,
   };
 }

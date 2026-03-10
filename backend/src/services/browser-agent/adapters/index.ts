@@ -3,9 +3,10 @@ import { launchpadAdapter } from './launchpadAdapter';
 import { realtimeFeedAdapter } from './realtimeFeedAdapter';
 import { tokenAuthApiAdapter } from './tokenAuthApiAdapter';
 import { ClaimAdapter } from './types';
+import { walletTransactAdapter } from './walletTransactAdapter';
 
 // All registered adapters. Order doesn't matter — selection is by confidence score.
-const ADAPTERS: ClaimAdapter[] = [launchpadAdapter, realtimeFeedAdapter, tokenAuthApiAdapter];
+const ADAPTERS: ClaimAdapter[] = [launchpadAdapter, realtimeFeedAdapter, tokenAuthApiAdapter, walletTransactAdapter];
 
 /**
  * Select the best adapter for a single claim based on claim text + pass condition.

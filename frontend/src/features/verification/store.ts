@@ -15,9 +15,12 @@ import type { VerificationPhase } from "./types";
 // verification lifecycle. Components subscribe to individual slices
 // via selectors, so only the fields they care about trigger re-renders.
 //
-// The store is populated by `useVerificationLifecycle` which calls
-// `sync()` inside a `useLayoutEffect` to batch-update all values
-// before the browser paints.
+// The store is populated by the lifecycle hook on each page
+// (`useVerificationLifecycle` for full scan, or QuickScanPage's
+// layout effect for sprinter) which calls `sync()` inside a
+// `useLayoutEffect` to batch-update all values before paint.
+// Sprint-specific data (SprintResult) stays local to QuickScanPage —
+// it never enters the store.
 // ====================================================================
 
 /** All state fields + the `sync` action used by the lifecycle hook. */
@@ -64,16 +67,11 @@ export interface VerificationState {
   isJobFailed: boolean;
   /** True when another client is extracting and this client didn't start it. */
   showRemoteProcessingNotice: boolean;
-  /** Phase to show in the verification form (simplified to idle/queued/completed). */
-  formPhase: VerificationPhase;
 
   // --- Actions ---
 
-  /** Navigate to a different token or force-reverify the current one. Set by the lifecycle hook. */
-  handleVerify: (nextAddress: string, nextForce: boolean) => void;
-
   /**
-   * Batch-update all store fields at once. Called by `useVerificationLifecycle`
+   * Batch-update all store fields at once. Called by the lifecycle hook
    * inside a `useLayoutEffect` so children see fresh data before paint.
    */
   sync: (state: Partial<Omit<VerificationState, "sync" | "reset">>) => void;
@@ -103,10 +101,6 @@ const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
   isCompleted: false,
   isJobFailed: false,
   showRemoteProcessingNotice: false,
-  formPhase: "idle",
-
-  // No-op until the lifecycle hook writes a real function via sync()
-  handleVerify: () => {},
 };
 
 /**

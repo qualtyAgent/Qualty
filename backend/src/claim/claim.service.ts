@@ -1,44 +1,24 @@
 import { Injectable } from '@nestjs/common';
 
-import { TwitterAgentService } from '../twitter-agent';
 import { ExtractedClaim } from '../types/claim';
-import { TwitterAnalysisResult } from '../types/twitter';
 import { ClaimVerdict } from '../types/verification';
 import { ClaimRepository } from './claim.repository';
 import { ClaimVerdictRepository } from './claim-verdict.repository';
 
 /**
- * Claim extraction and verdict persistence.
+ * Claim persistence and verdict aggregation.
  *
  * Provides building blocks for the verification pipeline:
- *   1. {@link extractClaims} — runs Twitter analysis via SocialData + LLM
- *   2. {@link findByToken} / {@link saveForToken} — claim CRUD on the token
+ *   1. {@link findByToken} / {@link saveForToken} — claim CRUD on the token
+ *   2. {@link findBestVerdicts} — best historical verdict per claim
  *   3. {@link saveVerdicts} — saves browser agent verdicts for a verification run
  */
 @Injectable()
 export class ClaimService {
   constructor(
-    private readonly twitterAgentService: TwitterAgentService,
     private readonly claimRepository: ClaimRepository,
     private readonly claimVerdictRepository: ClaimVerdictRepository,
   ) {}
-
-  // ============================
-  // Extraction
-  // ============================
-
-  /**
-   * Runs Twitter analysis to extract utility claims from a token's X account.
-   * Delegates to the Twitter agent (SocialData profile/tweet fetch + LLM).
-   * Returns null if the account has no analyzable content or the API key is missing.
-   */
-  async extractClaims(twitterUrl: string): Promise<TwitterAnalysisResult | null> {
-    return this.twitterAgentService.analyze(twitterUrl);
-  }
-
-  // ============================
-  // Claim persistence (on token)
-  // ============================
 
   /**
    * Finds all claims for a token address, ordered by position.

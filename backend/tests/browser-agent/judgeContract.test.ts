@@ -109,6 +109,20 @@ describe('judge structured-output contract', () => {
     expect(verdict.detail).toBe('verified');
   });
 
+  test('parses valid untestable verdict', () => {
+    const verdict = parseJudgeVerdictFromToolInput({
+      status: 'untestable',
+      evidence: 'Feature exists but requires DNS domain ownership verification.',
+      detail: 'precondition not met',
+    });
+
+    expect(verdict).toEqual({
+      status: 'untestable',
+      evidence: 'Feature exists but requires DNS domain ownership verification.',
+      detail: 'precondition not met',
+    });
+  });
+
   test('whitespace-only detail defaults to status value', () => {
     const verdict = parseJudgeVerdictFromToolInput({
       status: 'retry',

@@ -1,9 +1,10 @@
-import { Loader2 } from "lucide-react";
+import { Info, Loader2 } from "lucide-react";
 
 import type { ClaimStatus, VerificationResult } from "../../../api/types";
 import type { StatusBadgeVariant } from "../../../components/StatusBadge";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { Button } from "../../../components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/utils";
 
 interface VerificationResultsPanelProps {
@@ -193,6 +194,38 @@ const VerdictItem: React.FC<{
   );
 };
 
+/** Shows when any claim targets an external platform (game server, Discord bot, browser extension, etc.). */
+const ExternalPlatformHint: React.FC = () => (
+  <div
+    className={cn(
+      "flex items-start gap-2.5 rounded-md border border-blue-500/20 bg-blue-500/5 px-3 py-2.5",
+      "text-[11px] leading-relaxed text-blue-200/80",
+    )}
+  >
+    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-400/70" />
+    <p>
+      Qualty can only verify features accessible in a web browser. External platforms (game servers, bots, mobile apps,
+      browser extensions) are marked untestable — support for these is planned for a future version.
+    </p>
+  </div>
+);
+
+/** Shows when any claim was marked untestable due to wallet budget limits. */
+const BudgetLimitHint: React.FC = () => (
+  <div
+    className={cn(
+      "flex items-start gap-2.5 rounded-md border border-amber-500/20 bg-amber-500/5 px-3 py-2.5",
+      "text-[11px] leading-relaxed text-amber-200/80",
+    )}
+  >
+    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/70" />
+    <p>
+      During beta, Qualty&apos;s verification wallet is limited to 0.1 SOL per scan. Features that require larger
+      transactions (minting, staking, etc.) are returned as untestable — this does not mean the feature is fake.
+    </p>
+  </div>
+);
+
 /** Verification results panel styled as final report blocks. */
 export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> = ({
   verification,
@@ -200,6 +233,11 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
   onExport,
   isExportLoading,
 }) => {
+  // Show the budget hint if any claim was marked untestable because the wallet couldn't afford
+  // the required on-chain operation (e.g., 0.4 SOL mint fee with only 0.1 SOL available).
+  const hasBudgetLimitedClaim = verification.verdicts.some((v) => v.reasonCode === "WALLET_BUDGET_EXCEEDED");
+  const hasExternalPlatformClaim = verification.verdicts.some((v) => v.reasonCode === "EXTERNAL_PLATFORM");
+
   return (
     <section
       className={cn(
@@ -212,35 +250,67 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
           <span className="h-2 w-2 rounded-full bg-white/35" />
           <h3 className="text-xs tracking-[0.14em] text-white/64 uppercase">2. Verification Results</h3>
         </div>
-        {onExport ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={onExport}
-            disabled={isExportLoading}
-            className={cn(
-              "border-brand/45 bg-brand/12 rounded-md border px-2.5 py-1 font-mono",
-              "text-xs tracking-[0.12em] text-purple-200 uppercase",
-              "cursor-pointer transition-all duration-150",
-              "hover:border-brand/60 hover:bg-brand/20 hover:text-purple-100",
-              "disabled:cursor-default disabled:opacity-70",
-            )}
-          >
-            {isExportLoading ? (
-              <span className="flex items-center gap-1.5">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                Loading
-              </span>
-            ) : (
-              "Export"
-            )}
-          </Button>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {/* Opens Discord so users can submit a ticket if they disagree with results */}
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  asChild
+                  className={cn(
+                    "rounded-md border border-white/20 bg-white/5 px-2.5 py-1 font-mono",
+                    "text-xs tracking-[0.12em] text-white/60 uppercase",
+                    "cursor-pointer transition-all duration-150",
+                    "hover:border-white/35 hover:bg-white/10 hover:text-white/80",
+                  )}
+                >
+                  <a href="https://discord.gg/qualty" target="_blank" rel="noopener noreferrer">
+                    Report a Problem
+                  </a>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Do not agree with the results? Submit a ticket via our Discord
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+
+          {onExport ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={onExport}
+              disabled={isExportLoading}
+              className={cn(
+                "border-brand/45 bg-brand/12 rounded-md border px-2.5 py-1 font-mono",
+                "text-xs tracking-[0.12em] text-purple-200 uppercase",
+                "cursor-pointer transition-all duration-150",
+                "hover:border-brand/60 hover:bg-brand/20 hover:text-purple-100",
+                "disabled:cursor-default disabled:opacity-70",
+              )}
+            >
+              {isExportLoading ? (
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Loading
+                </span>
+              ) : (
+                "Export"
+              )}
+            </Button>
+          ) : null}
+        </div>
       </div>
       <div className="mb-3 border-t border-white/10" />
 
       <div className="space-y-4">
+        {hasExternalPlatformClaim ? <ExternalPlatformHint /> : null}
+        {hasBudgetLimitedClaim ? <BudgetLimitHint /> : null}
+
         {verification.verdicts.map((claim, index) => (
           <VerdictItem key={`${claim.claim}-${index}`} claim={claim} index={index} />
         ))}

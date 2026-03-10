@@ -8,7 +8,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { TwitterAgentModule } from '../twitter-agent';
 import { ClaimEntity } from './claim.entity';
 import { ClaimRepository } from './claim.repository';
 import { ClaimService } from './claim.service';
@@ -16,7 +15,7 @@ import { ClaimVerdictEntity } from './claim-verdict.entity';
 import { ClaimVerdictRepository } from './claim-verdict.repository';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ClaimEntity, ClaimVerdictEntity]), TwitterAgentModule],
+  imports: [TypeOrmModule.forFeature([ClaimEntity, ClaimVerdictEntity])],
   providers: [ClaimRepository, ClaimVerdictRepository, ClaimService],
   exports: [ClaimService],
 })

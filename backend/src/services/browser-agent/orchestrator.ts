@@ -3,7 +3,7 @@
 // ============================================
 // Orchestrates the full verification pipeline for all claims.
 // Each claim gets its own isolated investigation with the full
-// Preflight → Strategist → Investigator → Judge pipeline.
+// Preflight → Investigator → Judge pipeline.
 
 import Anthropic from '@anthropic-ai/sdk';
 // Base58 decoder: converts raw key bytes to a base58 string for the recovery file.
@@ -22,7 +22,7 @@ import { randomId } from '../../utils/random';
 import { withTiming } from '../../utils/timing';
 import { closePage, getContext } from '../browser/browser.runtime';
 import { pickAdapterForClaim } from './adapters';
-import { callJudge, callOpusAdvisor, callStrategist, isOutputExpected } from './agents';
+import { callJudge, isOutputExpected } from './agents';
 import { classifyClaimTypes, detectPlatformName } from './claimClassifier';
 import {
   BASE_STEPS,
@@ -30,12 +30,9 @@ import {
   CLAIM_TIMEOUT,
   JUDGE_RETRY_STEPS,
   MAX_CLAIM_CONCURRENCY,
-  OPUS_BONUS_STEPS,
-  OPUS_FALLBACK_MIN_REMAINING_MS,
   OPUS_INPUT_COST,
   OPUS_OUTPUT_COST,
   PAGE_LOAD_TIMEOUT,
-  SKIP_STRATEGIST,
   SONNET_INPUT_COST,
   SONNET_OUTPUT_COST,
   VERIFY_ENABLE_UNTESTABLE,
@@ -57,6 +54,7 @@ import { PoolResult, runClaimPool } from './pool';
 import { evaluatePreconditions } from './preconditionEngine';
 import { runPreflight } from './preflight';
 import { hasExpectedEvidenceDelta, isExecutableJudgeFeedback } from './retryPolicy';
+import { SharedDiscovery } from './sharedDiscovery';
 import { WalletToolContext } from './tools/executeTool';
 import { VerifyTracer } from './tracer';
 import {
@@ -71,7 +69,6 @@ import {
   ExtractedClaim,
   InvestigationStats,
   Learning,
-  OpusResponse,
   PreflightReport,
   SingleClaimResult,
   VerificationResult,
@@ -105,9 +102,10 @@ interface VerifySingleClaimOptions {
   adapterHints: string[];
   adapterDirective?: string | null; // Hard investigator directive from adapter (injected into system prompt)
   adapterRequiredProof?: string[] | null; // Proof artifacts the Judge must see before returning "verified"
+  adapterId?: string | null; // Adapter ID for Langfuse metadata (e.g., "wallet-transact-budget")
   tracer?: VerifyTracer | null; // Langfuse tracer — null when tracing is disabled
   claimIndex?: number; // 0-based claim index for Langfuse span naming
-  allClaims?: ExtractedClaim[]; // All claims in the run — used by detectPlatformName for cross-claim context
+  sharedDiscovery?: SharedDiscovery | null; // Cross-claim discovery bus for sharing budget blocks between siblings
 }
 
 function clampConfidence(value: number): number {
@@ -280,12 +278,23 @@ const PROVIDER_OVERLOAD_USER_MESSAGE =
   'Verification is temporarily unavailable because our service provider is experiencing high demand. ' +
   'Please try again in a few minutes.';
 
+/** User-facing message when the Anthropic API key has run out of credits. */
+const INSUFFICIENT_CREDITS_USER_MESSAGE =
+  'Qualty is temporarily unable to run verifications. Our team has been notified and is working on it. ' +
+  'Please try again later.';
+
 function isProviderOverloadMessage(message: string): boolean {
   return /(\b529\b|overloaded[_\s-]?error|temporarily\s+overloaded|service\s+overloaded)/i.test(message);
 }
 
+/** Detects Anthropic "credit balance is too low" errors (billing/quota exhaustion). */
+function isInsufficientCreditsMessage(message: string): boolean {
+  return /credit\s+balance\s+is\s+too\s+low/i.test(message);
+}
+
 function getFallbackReasonForError(err: unknown): ClaimReasonCode {
   const message = err instanceof Error ? err.message : String(err);
+  if (isInsufficientCreditsMessage(message)) return 'RATE_LIMITED';
   if (/rate|429/i.test(message) || isProviderOverloadMessage(message)) return 'RATE_LIMITED';
   return 'SYSTEM_ERROR';
 }
@@ -307,6 +316,17 @@ function isHardUnreachableSiteError(err: unknown): boolean {
 function isTimeoutError(err: unknown): boolean {
   const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return /timeout.*exceeded/i.test(message);
+}
+
+/**
+ * Detects Playwright errors caused by the browser context or page being destroyed
+ * mid-investigation (e.g. OOM crash, concurrent run recycling the singleton browser).
+ * When this happens, any preconditions detected before the crash are stale — the
+ * real failure is infrastructure, not a missing prerequisite.
+ */
+function isBrowserClosedError(err: unknown): boolean {
+  const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return /target page,? context or browser has been closed/i.test(message);
 }
 
 interface UnreachableRetryCheck {
@@ -472,8 +492,8 @@ function resolveReasonCodeWithPrecedence(
 // ============================================
 // verifySingleClaim — full orchestration for one claim
 // ============================================
-// Runs the complete Preflight → Strategist → Investigator → Judge pipeline
-// for a single claim, with optional Opus escalation and learning updates.
+// Runs the complete Preflight → Investigator → Judge pipeline
+// for a single claim, with optional Opus Input Unlock and learning updates.
 async function verifySingleClaim(
   page: Page,
   context: BrowserContext,
@@ -497,20 +517,25 @@ async function verifySingleClaim(
   const adapterHints = options?.adapterHints ?? [];
   const adapterDirective = options?.adapterDirective ?? null;
   const adapterRequiredProof = options?.adapterRequiredProof ?? null;
+  const sharedDiscovery = options?.sharedDiscovery ?? null;
+  // Human-readable claim label for the discovery bus (e.g., "Claim 1: Mint .molt domain")
+  const claimLabel = `Claim ${(options?.claimIndex ?? 0) + 1}: ${claim.claim}`;
 
   // ---- Langfuse claim span ----
   // Creates a span for this claim under the root trace. Ended in the finally block.
+  // Includes lanes and adapter metadata so they're visible in the Langfuse UI.
   const tracer = options?.tracer;
   const claimIndex = options?.claimIndex ?? 0;
-  const claimSpan = tracer?.spanClaim(claimIndex, claim.claim);
+  const claimSpan = tracer?.spanClaim(claimIndex, claim.claim, {
+    lanes: claimTypes,
+    adapter: options?.adapterId ?? null,
+  });
 
   // Timeout clock starts lazily on first LLM dispatch inside the Investigator.
   // 0 means "not started yet".
   let claimClockStartTime = 0;
 
-  // Cost tracking — split by model AND purpose for granular log output.
-  // All Opus categories use the same per-token pricing, but the log shows
-  // where the budget went (input unlock vs fallback vs advisor).
+  // Cost tracking — split by model (Sonnet vs Opus Input Unlock).
   let sonnetInputTokens = 0;
   let sonnetOutputTokens = 0;
   let sonnetCalls = 0;
@@ -518,15 +543,6 @@ async function verifySingleClaim(
   let opusUnlockInputTokens = 0;
   let opusUnlockOutputTokens = 0;
   let opusUnlockCalls = 0;
-  // Opus Fallback: Sonnet timeout → Opus retry (from investigator)
-  let opusFallbackInputTokens = 0;
-  let opusFallbackOutputTokens = 0;
-  let opusFallbackCalls = 0;
-  // Opus Advisor: callOpusAdvisor escalation (from orchestrator)
-  let opusAdvisorInputTokens = 0;
-  let opusAdvisorOutputTokens = 0;
-  let opusAdvisorCalls = 0;
-
   // Evidence collected by the Investigator
   const evidence: EvidenceArtifact[] = [];
   const stats: InvestigationStats = { ...EMPTY_INVESTIGATION_STATS };
@@ -535,9 +551,6 @@ async function verifySingleClaim(
   let confidence = 0.2;
   let claimEndLogged = false;
 
-  // Opus state
-  let opusUsed = false;
-  let opusResponse: OpusResponse | null = null;
   let usedLearningIds: string[] = [];
 
   // Drain detection — set when the investigator detects a wallet drain (Phase 8).
@@ -561,7 +574,6 @@ async function verifySingleClaim(
     detail?: string;
     stepsUsed: number;
     timedOut: boolean;
-    guidanceRequested: boolean;
   }> = [];
 
   // Remaining wall-clock time for this claim (ms), clamped to zero.
@@ -575,7 +587,7 @@ async function verifySingleClaim(
     if (threshold.softCrossed) {
       vlog.log(
         `[COST_GOVERNOR] soft cap reached at $${threshold.snapshot.totalCostUsd.toFixed(4)} ` +
-          '— disabling Opus + optional retries',
+          '— disabling Opus Input Unlock',
       );
     }
     if (threshold.hardCrossed) {
@@ -595,36 +607,8 @@ async function verifySingleClaim(
     syncCostThresholdLogs();
   };
 
-  const softCapReached = (): boolean => (costGovernor ? costGovernor.shouldBlockOpusAndRetry() : false);
+  const softCapReached = (): boolean => (costGovernor ? costGovernor.shouldBlockOpus() : false);
   const hardCapReached = (): boolean => (costGovernor ? costGovernor.shouldHardStop() : false);
-
-  // Centralized Opus escalation gate.
-  // Skips expensive Opus calls when the claim is already timed out or near timeout.
-  const canRunOpusEscalation = (tag: string): boolean => {
-    if (softCapReached()) {
-      vlog.log(`[${tag}] skipping Opus escalation — disabled by soft cost cap`);
-      return false;
-    }
-    const remainingMs = getClaimRemainingMs();
-    if (claimTimedOut || remainingMs <= 0) {
-      claimTimedOut = true;
-      vlog.log(`[${tag}] skipping Opus escalation — claim timeout reached`);
-      return false;
-    }
-    if (remainingMs < OPUS_FALLBACK_MIN_REMAINING_MS) {
-      vlog.log(`\
-[${tag}] skipping Opus escalation — only ${Math.round(remainingMs / 1000)}s remaining \
-(need ${Math.round(OPUS_FALLBACK_MIN_REMAINING_MS / 1000)}s)`);
-      return false;
-    }
-    return true;
-  };
-
-  const shouldSkipOpusEscalation = (tag: string): boolean => {
-    if (!hasConclusiveNegativeWithoutPositive(evidence)) return false;
-    vlog.log(`[${tag}] skipping Opus escalation — conclusive negative evidence already present`);
-    return true;
-  };
 
   const recordInvestigatorStop = (phase: string, result: Awaited<ReturnType<typeof runInvestigatorLoop>>): void => {
     investigationStops.push({
@@ -633,7 +617,6 @@ async function verifySingleClaim(
       ...(result.stopDetail ? { detail: result.stopDetail } : {}),
       stepsUsed: result.stepsUsed,
       timedOut: result.timedOut,
-      guidanceRequested: result.guidanceRequested,
     });
     vlog.log(
       `[INVESTIGATOR_STOP] phase=${phase} reason=${result.stopReason}` +
@@ -646,7 +629,24 @@ async function verifySingleClaim(
     result: Awaited<ReturnType<typeof runInvestigatorLoop>>,
   ): SingleClaimResult | null => {
     if (result.stopReason !== 'llm_error') return null;
-    if (!result.stopDetail || !isProviderOverloadMessage(result.stopDetail)) return null;
+    if (!result.stopDetail) return null;
+
+    // Anthropic billing exhaustion — show a clear "service down" message
+    if (isInsufficientCreditsMessage(result.stopDetail)) {
+      reasonCode = 'RATE_LIMITED';
+      confidence = confidenceFromEvidence('untestable', evidence);
+      vlog.log(`[INSUFFICIENT_CREDITS] phase=${phase} — API credits exhausted, returning service-down fallback`);
+      return finalizeClaim(
+        'untestable',
+        INSUFFICIENT_CREDITS_USER_MESSAGE,
+        reasonCode,
+        confidence,
+        preconditionsMissing,
+      );
+    }
+
+    // Anthropic 529 / overloaded — temporary capacity issue
+    if (!isProviderOverloadMessage(result.stopDetail)) return null;
 
     reasonCode = 'RATE_LIMITED';
     confidence = confidenceFromEvidence('untestable', evidence);
@@ -676,8 +676,6 @@ async function verifySingleClaim(
       reasonCode: code,
       confidence: clampConfidence(confidenceScore),
       preconditionsMissing: missing,
-      opusUsed,
-      opusResponse: opusResponse || undefined,
       evidence,
       stats: { ...stats },
       durationMs: Date.now() - startedAt,
@@ -687,12 +685,6 @@ async function verifySingleClaim(
       opusUnlockInputTokens,
       opusUnlockOutputTokens,
       opusUnlockCalls,
-      opusFallbackInputTokens,
-      opusFallbackOutputTokens,
-      opusFallbackCalls,
-      opusAdvisorInputTokens,
-      opusAdvisorOutputTokens,
-      opusAdvisorCalls,
       usedLearningIds,
       authBlocked: authBlocked || undefined,
       authType: authType || undefined,
@@ -811,6 +803,30 @@ async function verifySingleClaim(
           `deferring to Judge (WebSocket alone is not proof of transaction capability)`,
       );
       return null;
+    }
+
+    // Guard 3: realtime claims require at least one realtime verification attempt.
+    // A static trading UI with charts is NOT proof that data is live — the
+    // investigator must have observed a time-based change, probed a WebSocket,
+    // or found strong evidence with a realtime-specific payload keyword.
+    if (claimTypes.includes('realtime')) {
+      const hasRealtimeProof =
+        stats.realtimeObservationMs > 0 ||
+        stats.realtimeConnectionProbes > 0 ||
+        evidence.some(
+          (e) =>
+            e.type !== 'negative' &&
+            e.strength === 'strong' &&
+            (e.stage === 'execution_succeeded' || e.stage === 'real_output_observed') &&
+            /websocket|eventsource|sse|stream|subscribe|poll|live.*data|real.?time/i.test(e.payload),
+        );
+      if (!hasRealtimeProof) {
+        vlog.log(
+          `[SUCCESS_LOCK] strong positive at ${phase} BUT realtime lane with no realtime proof — ` +
+            `deferring to Judge (UI screenshot alone is not proof of live data)`,
+        );
+        return null;
+      }
     }
 
     reasonCode = 'REAL_OUTPUT_OBSERVED';
@@ -1007,12 +1023,12 @@ async function verifySingleClaim(
       vlog.log(`[PRECONDITION] baseline missing prerequisites: ${preconditionsMissing.join(' | ')}`);
     }
 
-    // ---- 3. Screenshot + DOM for Strategist ----
+    // ---- 3. Screenshot + DOM for Investigator ----
     // extractDOM now returns a SnapshotResult with full/compact/refs/hash.
-    // The Strategist and Judge receive the full annotated YAML with [ref=@eN] markers.
+    // The Investigator and Judge receive the full annotated YAML with [ref=@eN] markers.
     // `let` instead of `const` — these may be reassigned if a consent gate is
     // detected and resolved in preflight (section 3b below).
-    let [initialScreenshot, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+    let [, initialSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
     let initialDOM = initialSnapshot.full;
 
     // Log aria snapshot info — helps debug what the LLM sees on the page
@@ -1046,9 +1062,9 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
 
       if (unlocked) {
         // Consent gate resolved — re-take screenshot + snapshot so the
-        // strategist and investigator see the clean post-consent page.
-        const [freshScreenshot, freshSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
-        initialScreenshot = freshScreenshot;
+        // investigator sees the clean post-consent page.
+        const [, freshSnapshot] = await Promise.all([takeScreenshot(page), extractDOM(page)]);
+
         initialSnapshot = freshSnapshot;
         initialDOM = freshSnapshot.full;
         vlog.log(
@@ -1166,59 +1182,34 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         strength: 'strong',
       });
     } else {
-      // ---- 5. Call Strategist (or bypass with raw preflight) ----
-      // When SKIP_STRATEGIST is true, pass raw preflight + learnings directly
-      // to the Investigator instead of making an LLM call. Saves ~$0.022 + 12s.
-      if (SKIP_STRATEGIST) {
-        // Build raw context from preflight + learnings — same data the Strategist
-        // would have read, but without the LLM synthesis step. The Investigator's
-        // 66-line system prompt already contains detailed activation instructions,
-        // input acquisition ladder, and evidence rules.
-        const preflightText = [
-          `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
-          `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
-          `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
-          `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
-          `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
-          `Cloudflare: ${preflight.cloudflare ? 'YES — may be blocked' : 'no'}`,
-        ].join('\n');
+      // ---- 5. Build strategy from raw preflight + learnings ----
+      // The Investigator's system prompt already contains detailed activation instructions,
+      // input acquisition ladder, and evidence rules — it just needs the site-specific
+      // context (nav links, endpoints, patterns) which preflight provides.
+      const preflightText = [
+        `Tech: ${preflight.techSignals.join(', ') || 'unknown'}`,
+        `Nav links: ${preflight.navLinks.join(' | ') || 'none'}`,
+        `Footer links: ${preflight.footerLinks.join(' | ') || 'none'}`,
+        `Known endpoints: ${preflight.knownEndpoints.map((e) => `${e.url} (HTTP ${e.status})`).join(', ') || 'none'}`,
+        `Auth hints: ${preflight.authHints.join(', ') || 'none'}`,
+        `Cloudflare: ${preflight.cloudflare ? 'YES — may be blocked' : 'no'}`,
+      ].join('\n');
 
-        const learningsText =
-          relevantLearnings.length > 0
-            ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join('\n')
-            : 'No relevant learnings.';
+      const learningsText =
+        relevantLearnings.length > 0
+          ? relevantLearnings.map((l) => `- Pattern: "${l.site_pattern}" | Solution: ${l.solution}`).join('\n')
+          : 'No relevant learnings.';
 
-        const laneText = `CLAIM LANES: ${claimTypes.join(', ')}`;
-        const adapterText =
-          adapterHints.length > 0
-            ? `ADAPTER HINTS:\n${adapterHints.map((h) => `- ${h}`).join('\n')}`
-            : 'ADAPTER HINTS:\n- none';
+      const laneText = `CLAIM LANES: ${claimTypes.join(', ')}`;
+      const adapterText =
+        adapterHints.length > 0
+          ? `ADAPTER HINTS:\n${adapterHints.map((h) => `- ${h}`).join('\n')}`
+          : 'ADAPTER HINTS:\n- none';
 
-        strategy = `\
+      strategy = `\
 PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneText}\n\n${adapterText}`;
-        vlog.section('STRATEGIST (skipped — raw preflight)');
-        vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
-      } else {
-        const strategistResult = await callStrategist(
-          claim,
-          initialScreenshot,
-          initialDOM,
-          preflight,
-          relevantLearnings,
-          vlog,
-          scheduler,
-          tracer,
-          claimSpan,
-        );
-        sonnetInputTokens += strategistResult.inputTokens;
-        sonnetOutputTokens += strategistResult.outputTokens;
-        sonnetCalls++;
-        recordSonnetUsage(strategistResult.inputTokens, strategistResult.outputTokens);
-
-        const laneText = `Claim lanes: ${claimTypes.join(', ')}`;
-        const adapterText = adapterHints.length > 0 ? `Adapter hints: ${adapterHints.join(' | ')}` : '';
-        strategy = [strategistResult.strategy, laneText, adapterText].filter(Boolean).join('\n');
-      }
+      vlog.section('STRATEGY (raw preflight)');
+      vlog.log(`Passing raw preflight + ${relevantLearnings.length} learnings directly to Investigator`);
 
       // ---- 6. Investigator loop (first run) ----
       vlog.section('INVESTIGATOR (first run)');
@@ -1235,28 +1226,21 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
         scheduler,
         claimTimeout,
         monitors,
-        { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
+        { adapterDirective, sharedDiscovery, claimLabel, siteHost: parsed.hostname },
         walletContext, // Thread wallet context to executeTool for connect_wallet / get_wallet_balance
         tracer, // Langfuse tracer (null when disabled)
         claimSpan, // Langfuse claim span (undefined when disabled)
       );
       recordInvestigatorStop('initial', investigatorResult);
-      // Split tokens by model AND purpose — Sonnet steps go to Sonnet,
-      // Opus input unlock and fallback go to their respective categories.
+      // Accumulate token usage — Sonnet steps + Opus input unlock (separate categories).
       sonnetInputTokens += investigatorResult.sonnetInputTokens;
       sonnetOutputTokens += investigatorResult.sonnetOutputTokens;
       sonnetCalls += investigatorResult.sonnetLlmCalls;
       opusUnlockInputTokens += investigatorResult.opusUnlockInputTokens;
       opusUnlockOutputTokens += investigatorResult.opusUnlockOutputTokens;
       opusUnlockCalls += investigatorResult.opusUnlockCalls;
-      opusFallbackInputTokens += investigatorResult.opusFallbackInputTokens;
-      opusFallbackOutputTokens += investigatorResult.opusFallbackOutputTokens;
-      opusFallbackCalls += investigatorResult.opusFallbackCalls;
       recordSonnetUsage(investigatorResult.sonnetInputTokens, investigatorResult.sonnetOutputTokens);
-      recordOpusUsage(
-        investigatorResult.opusUnlockInputTokens + investigatorResult.opusFallbackInputTokens,
-        investigatorResult.opusUnlockOutputTokens + investigatorResult.opusFallbackOutputTokens,
-      );
+      recordOpusUsage(investigatorResult.opusUnlockInputTokens, investigatorResult.opusUnlockOutputTokens);
       stats.httpRequestAttempts += investigatorResult.stats.httpRequestAttempts;
       stats.uiExecutionAttempts += investigatorResult.stats.uiExecutionAttempts;
       stats.realtimeObservationMs += investigatorResult.stats.realtimeObservationMs;
@@ -1278,100 +1262,7 @@ PREFLIGHT REPORT:\n${preflightText}\n\nLEARNINGS:\n${learningsText}\n\n${laneTex
       const providerOverloadFromInitial = maybeFinalizeProviderOverload('initial', investigatorResult);
       if (providerOverloadFromInitial) return providerOverloadFromInitial;
 
-      // ---- 7. Handle Opus escalation if requested ----
-      if (investigatorResult.guidanceRequested) {
-        if (!shouldSkipOpusEscalation('OPUS_GUIDANCE') && canRunOpusEscalation('OPUS_GUIDANCE')) {
-          try {
-            const opusResult = await callOpusAdvisor(
-              claim,
-              evidence,
-              investigatorResult.guidanceTried,
-              investigatorResult.guidanceStuckReason,
-              page.url(),
-              vlog,
-              scheduler,
-              tracer,
-              claimSpan,
-            );
-            opusUsed = true;
-            opusAdvisorInputTokens += opusResult.inputTokens;
-            opusAdvisorOutputTokens += opusResult.outputTokens;
-            opusAdvisorCalls++;
-            recordOpusUsage(opusResult.inputTokens, opusResult.outputTokens);
-            opusResponse = opusResult.response;
-
-            // If Opus recommends a verdict, we'll pass it to the Judge (advisory only)
-            // If Opus has a strategy, give the Investigator more steps with guidance
-            if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-              vlog.section('INVESTIGATOR (post-Opus guidance)');
-              // Inject Opus guidance into the conversation
-              const guidanceMessage: Anthropic.Messages.MessageParam = {
-                role: 'user',
-                content: `\
-EXPERT GUIDANCE: ${opusResponse.strategy}
-
-Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}
-
-Continue your investigation following this guidance.`,
-              };
-              const extendedMessages = [...investigatorResult.messages, guidanceMessage];
-
-              const postOpusResult = await runInvestigatorLoop(
-                page,
-                context,
-                claim,
-                strategy,
-                evidence,
-                OPUS_BONUS_STEPS,
-                claimClockStartTime,
-                extendedMessages,
-                vlog,
-                scheduler,
-                claimTimeout,
-                monitors,
-                { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
-                walletContext,
-                tracer, // Langfuse tracer
-                claimSpan, // Langfuse claim span
-              );
-              recordInvestigatorStop('post_opus_guidance', postOpusResult);
-              sonnetInputTokens += postOpusResult.sonnetInputTokens;
-              sonnetOutputTokens += postOpusResult.sonnetOutputTokens;
-              sonnetCalls += postOpusResult.sonnetLlmCalls;
-              opusUnlockInputTokens += postOpusResult.opusUnlockInputTokens;
-              opusUnlockOutputTokens += postOpusResult.opusUnlockOutputTokens;
-              opusUnlockCalls += postOpusResult.opusUnlockCalls;
-              opusFallbackInputTokens += postOpusResult.opusFallbackInputTokens;
-              opusFallbackOutputTokens += postOpusResult.opusFallbackOutputTokens;
-              opusFallbackCalls += postOpusResult.opusFallbackCalls;
-              recordSonnetUsage(postOpusResult.sonnetInputTokens, postOpusResult.sonnetOutputTokens);
-              recordOpusUsage(
-                postOpusResult.opusUnlockInputTokens + postOpusResult.opusFallbackInputTokens,
-                postOpusResult.opusUnlockOutputTokens + postOpusResult.opusFallbackOutputTokens,
-              );
-              stats.httpRequestAttempts += postOpusResult.stats.httpRequestAttempts;
-              stats.uiExecutionAttempts += postOpusResult.stats.uiExecutionAttempts;
-              stats.realtimeObservationMs += postOpusResult.stats.realtimeObservationMs;
-              stats.realtimeConnectionProbes += postOpusResult.stats.realtimeConnectionProbes;
-              claimClockStartTime = postOpusResult.claimClockStartTime;
-              claimTimedOut = claimTimedOut || postOpusResult.timedOut;
-              const providerOverloadFromPostOpus = maybeFinalizeProviderOverload('post_opus_guidance', postOpusResult);
-              if (providerOverloadFromPostOpus) return providerOverloadFromPostOpus;
-              // Capture drain report from post-Opus investigator run (Phase 8)
-              if (postOpusResult.drainReport) claimDrainReport = postOpusResult.drainReport;
-              investigatorResult = postOpusResult;
-              // Update auth state from post-Opus run (same bidirectional pattern)
-              authBlocked = postOpusResult.authBlocked;
-              if (postOpusResult.authType) authType = postOpusResult.authType;
-            }
-          } catch (opusErr: any) {
-            const opusErrorMessage = opusErr?.message || String(opusErr);
-            vlog.log(`[OPUS_GUIDANCE] advisor failed: ${opusErrorMessage} — continuing without Opus guidance`);
-          }
-        }
-      }
-
-      // ---- 7b. Ambient monitor summary — inject before Judge ----
+      // ---- 7. Ambient monitor summary — inject before Judge ----
       // Append high-level signals from the passive console + network monitors.
       // WebSocket detection strength depends on claim lanes:
       //   - realtime lane: strong/real_output_observed (WebSocket IS the feature)
@@ -1484,6 +1375,26 @@ Continue your investigation following this guidance.`,
     );
     if (budgetLimitedEvidence) {
       vlog.log(`[BUDGET_LIMITED] Claim declared untestable — ${budgetLimitedEvidence.payload}`);
+
+      // Publish to the shared discovery bus so sibling claims can see this budget block.
+      // Sibling claims whose features depend on the same action (e.g., minting a domain)
+      // can immediately declare budget-limited instead of wasting steps rediscovering the block.
+      const sharedDiscovery = options?.sharedDiscovery;
+      if (sharedDiscovery) {
+        const claimLabel = `Claim ${(options?.claimIndex ?? 0) + 1}: ${claim.claim}`;
+        // Extract the action name from the evidence fragment
+        // ("budget limited: mint .molt domain" → "mint .molt domain")
+        const action = budgetLimitedEvidence.claim_fragment.replace(/^budget limited:\s*/i, '');
+        sharedDiscovery.publish({
+          type: 'budget_blocked',
+          action,
+          reason: budgetLimitedEvidence.payload,
+          fromClaim: claimLabel,
+          publishedAt: new Date().toISOString(),
+        });
+        vlog.log(`[SHARED_DISCOVERY] Published budget block: action="${action}" (bus size: ${sharedDiscovery.size})`);
+      }
+
       return finalizeClaim(
         'untestable',
         budgetLimitedEvidence.payload,
@@ -1503,7 +1414,7 @@ Continue your investigation following this guidance.`,
     if (claimTypes.includes('external-platform') && !externalPlatformEvidence) {
       const activation = computeActivationState(evidence);
       if (!activation.hasSuccessOrRealOutput) {
-        const platformName = detectPlatformName(claim, options?.allClaims);
+        const platformName = detectPlatformName(claim);
         vlog.log(`[EXTERNAL_PLATFORM_SAFETY_NET] Detected "${platformName}" — no success evidence`);
         return finalizeClaim(
           'untestable',
@@ -1590,21 +1501,34 @@ Continue your investigation following this guidance.`,
       return finalizeClaim('larp', negativeSummary, reasonCode, confidence, preconditionsMissing);
     }
 
-    if (hardCapReached() && !activation.hasSuccessOrRealOutput) {
-      reasonCode = 'TIME_BUDGET_EXHAUSTED';
-      confidence = confidenceFromEvidence('untestable', evidence);
-      return finalizeClaim(
-        'untestable',
-        'Qualty ran out of its investigation budget before it could finish testing this feature.',
-        reasonCode,
-        confidence,
-        preconditionsMissing,
-      );
-    }
-
     if (!gate.met || evidence.length === 0) {
       const lockedAtGate = tryFinalizeStrongPositiveLock('evidence-gate');
       if (lockedAtGate) return lockedAtGate;
+
+      // ---- Sibling budget block safety net ----
+      // When the evidence gate is unmet AND a sibling published a budget block AND
+      // this claim never achieved execution, the most likely explanation is that
+      // the same budget wall blocked this claim indirectly (e.g., the feature
+      // requires minting a domain, which a sibling already proved is too expensive).
+      // Without this check, the claim falls through to producerPathBroken logic
+      // and gets a false "larp" based on 404s from guessed doc URLs.
+      if (sharedDiscovery && !activation.hasAttempt) {
+        const siblingBudgetBlocks = sharedDiscovery
+          .getForSibling(claimLabel)
+          .filter((e) => e.type === 'budget_blocked');
+        if (siblingBudgetBlocks.length > 0) {
+          const block = siblingBudgetBlocks[0];
+          const detail =
+            `Sibling claim (${block.fromClaim}) could not complete ` +
+            `"${block.action}" due to insufficient wallet balance. ` +
+            `This claim was not directly testable without that prerequisite. ${block.reason}`;
+          vlog.log(
+            `[SIBLING_BUDGET_SAFETY_NET] No execution attempt + ` +
+              `sibling budget block from ${block.fromClaim} → budget_limited`,
+          );
+          return finalizeClaim('untestable', detail, 'WALLET_BUDGET_EXCEEDED', 0.85, preconditionsMissing);
+        }
+      }
 
       if (evidence.length === 0) {
         MetricsRecorder.getInstance().incZeroEvidenceJudge();
@@ -1748,7 +1672,6 @@ Continue your investigation following this guidance.`,
       judgeScreenshot,
       judgeSnapshot.full,
       false,
-      opusResponse,
       vlog,
       scheduler,
       outputExpected,
@@ -1853,7 +1776,7 @@ Gather additional evidence addressing this feedback.`,
               scheduler,
               claimTimeout,
               monitors,
-              { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
+              { adapterDirective, sharedDiscovery, claimLabel, siteHost: parsed.hostname },
               walletContext,
               tracer, // Langfuse tracer
               claimSpan, // Langfuse claim span
@@ -1865,14 +1788,8 @@ Gather additional evidence addressing this feedback.`,
             opusUnlockInputTokens += retryResult.opusUnlockInputTokens;
             opusUnlockOutputTokens += retryResult.opusUnlockOutputTokens;
             opusUnlockCalls += retryResult.opusUnlockCalls;
-            opusFallbackInputTokens += retryResult.opusFallbackInputTokens;
-            opusFallbackOutputTokens += retryResult.opusFallbackOutputTokens;
-            opusFallbackCalls += retryResult.opusFallbackCalls;
             recordSonnetUsage(retryResult.sonnetInputTokens, retryResult.sonnetOutputTokens);
-            recordOpusUsage(
-              retryResult.opusUnlockInputTokens + retryResult.opusFallbackInputTokens,
-              retryResult.opusUnlockOutputTokens + retryResult.opusFallbackOutputTokens,
-            );
+            recordOpusUsage(retryResult.opusUnlockInputTokens, retryResult.opusUnlockOutputTokens);
             stats.httpRequestAttempts += retryResult.stats.httpRequestAttempts;
             stats.uiExecutionAttempts += retryResult.stats.uiExecutionAttempts;
             stats.realtimeObservationMs += retryResult.stats.realtimeObservationMs;
@@ -1903,100 +1820,6 @@ Gather additional evidence addressing this feedback.`,
                 extractDOM(page),
               ]);
 
-              if (
-                !opusUsed &&
-                !evidence.some((e) => e.strength === 'strong') &&
-                !shouldSkipOpusEscalation('OPUS_AUTO_ESCALATION') &&
-                canRunOpusEscalation('OPUS_AUTO_ESCALATION')
-              ) {
-                vlog.log('Auto-escalating to Opus after retry (no strong evidence)');
-                const summary = evidence.map((e) => `${e.type}/${e.strength}: ${e.payload.slice(0, 100)}`).join('; ');
-                try {
-                  const opusResult = await callOpusAdvisor(
-                    claim,
-                    evidence,
-                    `Investigated and retried. Evidence: ${summary}`,
-                    'Judge asked for more evidence but investigation is stuck',
-                    page.url(),
-                    vlog,
-                    scheduler,
-                    tracer,
-                    claimSpan,
-                  );
-                  opusUsed = true;
-                  opusAdvisorInputTokens += opusResult.inputTokens;
-                  opusAdvisorOutputTokens += opusResult.outputTokens;
-                  opusAdvisorCalls++;
-                  recordOpusUsage(opusResult.inputTokens, opusResult.outputTokens);
-                  opusResponse = opusResult.response;
-
-                  if (opusResponse.strategy && !opusResponse.verdict_recommendation) {
-                    vlog.section('INVESTIGATOR (post-Opus auto-escalation)');
-                    const guidanceMessage: Anthropic.Messages.MessageParam = {
-                      role: 'user',
-                      content: `\
-EXPERT GUIDANCE: ${opusResponse.strategy}
-
-Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
-                    };
-                    const postEscalationMessages = [...retryResult.messages, guidanceMessage];
-
-                    const postEscalationResult = await runInvestigatorLoop(
-                      page,
-                      context,
-                      claim,
-                      strategy,
-                      evidence,
-                      OPUS_BONUS_STEPS,
-                      claimClockStartTime,
-                      postEscalationMessages,
-                      vlog,
-                      scheduler,
-                      claimTimeout,
-                      monitors,
-                      { allowOpusFallback: !softCapReached() && !hardCapReached(), adapterDirective },
-                      walletContext,
-                      tracer, // Langfuse tracer
-                      claimSpan, // Langfuse claim span
-                    );
-                    recordInvestigatorStop('post_opus_auto_escalation', postEscalationResult);
-                    sonnetInputTokens += postEscalationResult.sonnetInputTokens;
-                    sonnetOutputTokens += postEscalationResult.sonnetOutputTokens;
-                    sonnetCalls += postEscalationResult.sonnetLlmCalls;
-                    opusUnlockInputTokens += postEscalationResult.opusUnlockInputTokens;
-                    opusUnlockOutputTokens += postEscalationResult.opusUnlockOutputTokens;
-                    opusUnlockCalls += postEscalationResult.opusUnlockCalls;
-                    opusFallbackInputTokens += postEscalationResult.opusFallbackInputTokens;
-                    opusFallbackOutputTokens += postEscalationResult.opusFallbackOutputTokens;
-                    opusFallbackCalls += postEscalationResult.opusFallbackCalls;
-                    recordSonnetUsage(postEscalationResult.sonnetInputTokens, postEscalationResult.sonnetOutputTokens);
-                    recordOpusUsage(
-                      postEscalationResult.opusUnlockInputTokens + postEscalationResult.opusFallbackInputTokens,
-                      postEscalationResult.opusUnlockOutputTokens + postEscalationResult.opusFallbackOutputTokens,
-                    );
-                    stats.httpRequestAttempts += postEscalationResult.stats.httpRequestAttempts;
-                    stats.uiExecutionAttempts += postEscalationResult.stats.uiExecutionAttempts;
-                    stats.realtimeObservationMs += postEscalationResult.stats.realtimeObservationMs;
-                    stats.realtimeConnectionProbes += postEscalationResult.stats.realtimeConnectionProbes;
-                    claimClockStartTime = postEscalationResult.claimClockStartTime;
-                    claimTimedOut = claimTimedOut || postEscalationResult.timedOut;
-                    const providerOverloadFromPostEscalation = maybeFinalizeProviderOverload(
-                      'post_opus_auto_escalation',
-                      postEscalationResult,
-                    );
-                    if (providerOverloadFromPostEscalation) return providerOverloadFromPostEscalation;
-                    // Capture drain report from post-escalation run (Phase 8)
-                    if (postEscalationResult.drainReport) claimDrainReport = postEscalationResult.drainReport;
-                  }
-                } catch (opusErr: any) {
-                  const opusErrorMessage = opusErr?.message || String(opusErr);
-                  vlog.log(
-                    `[OPUS_AUTO_ESCALATION] advisor failed: ${opusErrorMessage} ` +
-                      '— continuing with current evidence',
-                  );
-                }
-              }
-
               const retryInteractivity = analyzeInteractivity(retryJudgeSnapshot.refs);
               const retryApiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
 
@@ -2006,7 +1829,6 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
                 retryJudgeScreenshot,
                 retryJudgeSnapshot.full,
                 true,
-                opusResponse,
                 vlog,
                 scheduler,
                 outputExpected,
@@ -2106,6 +1928,15 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
     // finalizeClaim handles claim span closure for all mapped error outcomes.
     // Error during verification.
     vlog.log(`ERROR during claim verification: ${err.message}`);
+
+    // When the browser/page was destroyed mid-investigation (crash, OOM, concurrent
+    // run recycling), any preconditions detected before the crash are stale —
+    // the real failure is infrastructure, not a missing prerequisite. Clear them
+    // so finalizeClaim doesn't override inconclusive → untestable.
+    if (isBrowserClosedError(err)) {
+      preconditionsMissing = [];
+    }
+
     const hardUnreachable = isHardUnreachableSiteError(err);
     if (hardUnreachable) {
       const retryCheck = await confirmPersistentUnreachable(page, baseUrl, err, vlog);
@@ -2133,6 +1964,17 @@ Suggested steps:\n${opusResponse.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'
     }
 
     const fallbackErrorMessage = err instanceof Error ? err.message : String(err);
+    if (isInsufficientCreditsMessage(fallbackErrorMessage)) {
+      reasonCode = 'RATE_LIMITED';
+      confidence = confidenceFromEvidence('untestable', evidence);
+      return finalizeClaim(
+        'untestable',
+        INSUFFICIENT_CREDITS_USER_MESSAGE,
+        reasonCode,
+        confidence,
+        preconditionsMissing,
+      );
+    }
     if (isProviderOverloadMessage(fallbackErrorMessage)) {
       reasonCode = 'RATE_LIMITED';
       confidence = confidenceFromEvidence('untestable', evidence);
@@ -2481,6 +2323,11 @@ export async function verifyClaims(
   const metrics = MetricsRecorder.getInstance();
   const costGovernor = new CostGovernor();
 
+  // Cross-claim discovery bus — allows parallel claims to share budget blocks.
+  // When C1 discovers an action is too expensive, C2/C3 can see that discovery
+  // and immediately declare budget-limited if they depend on the same action.
+  const sharedDiscovery = new SharedDiscovery();
+
   // Track how many claims have finished so onProgress reports cumulative count.
   // Incremented inside the concurrent pool as each claim completes.
   let claimsCompleted = 0;
@@ -2518,15 +2365,6 @@ export async function verifyClaims(
   let totalOpusUnlockInputTokens = 0;
   let totalOpusUnlockOutputTokens = 0;
   let totalOpusUnlockCalls = 0;
-  // Opus Fallback totals (Sonnet timeout → Opus retry)
-  let totalOpusFallbackInputTokens = 0;
-  let totalOpusFallbackOutputTokens = 0;
-  let totalOpusFallbackCalls = 0;
-  // Opus Advisor totals (callOpusAdvisor escalation)
-  let totalOpusAdvisorInputTokens = 0;
-  let totalOpusAdvisorOutputTokens = 0;
-  let totalOpusAdvisorCalls = 0;
-
   // ---- Pipeline stage timing accumulator (Phase 10 instrumentation) ----
   // Each withTiming() call logs its own duration to console, but this record collects
   // all stage durations so we can print a single-line pipeline summary at the end.
@@ -3205,9 +3043,10 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                   adapterHints,
                   adapterDirective: adapterDirectiveValue,
                   adapterRequiredProof: adapterRequiredProofValue,
+                  adapterId: claimAdapter?.id ?? null,
                   tracer, // Langfuse tracer — null when tracing is disabled
                   claimIndex: i, // 0-based claim index for Langfuse span naming
-                  allClaims: claims, // All claims in the run — for cross-claim platform detection
+                  sharedDiscovery, // Cross-claim budget block bus
                 },
                 walletContext, // Thread wallet context so executeTool can access wallet tools
               ),
@@ -3283,58 +3122,13 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
       totalOpusUnlockInputTokens += claimResult.opusUnlockInputTokens;
       totalOpusUnlockOutputTokens += claimResult.opusUnlockOutputTokens;
       totalOpusUnlockCalls += claimResult.opusUnlockCalls;
-      totalOpusFallbackInputTokens += claimResult.opusFallbackInputTokens;
-      totalOpusFallbackOutputTokens += claimResult.opusFallbackOutputTokens;
-      totalOpusFallbackCalls += claimResult.opusFallbackCalls;
-      totalOpusAdvisorInputTokens += claimResult.opusAdvisorInputTokens;
-      totalOpusAdvisorOutputTokens += claimResult.opusAdvisorOutputTokens;
-      totalOpusAdvisorCalls += claimResult.opusAdvisorCalls;
-      const claimLlmCallsForSteps =
-        claimResult.sonnetCalls +
-        claimResult.opusUnlockCalls +
-        claimResult.opusFallbackCalls +
-        claimResult.opusAdvisorCalls;
+      const claimLlmCallsForSteps = claimResult.sonnetCalls + claimResult.opusUnlockCalls;
       totalSteps += claimLlmCallsForSteps;
 
       // Update learning scores for used learnings
       const success = claimResult.result.status === 'verified';
       for (const learningId of claimResult.usedLearningIds) {
         await learningService.updateScore(learningId, success);
-      }
-
-      // Save new learning if Opus helped — deferred to here (post-pool)
-      // to avoid concurrent file writes that could corrupt learnings.json.
-      // Same logic as before, just executed sequentially after all claims finish.
-      if (
-        claimResult.opusUsed &&
-        claimResult.opusResponse?.learnable &&
-        (claimResult.result.status === 'verified' || claimResult.result.status === 'larp')
-      ) {
-        const proofSketch = claimResult.evidence
-          .filter((e) => e.strength === 'strong')
-          .map((e) => `${e.type}: ${e.payload.slice(0, 150)}`)
-          .join('; ');
-
-        const keywords = claims[i].claim
-          .toLowerCase()
-          .split(/\s+/)
-          .filter((w) => w.length > 3 && !['the', 'and', 'for', 'with', 'that', 'this', 'from'].includes(w));
-
-        const newLearning: Learning = {
-          id: randomId(),
-          created: new Date().toISOString(),
-          score: 1.0,
-          site_pattern: claimResult.opusResponse.learning_summary || 'General verification pattern',
-          obstacle: claimResult.opusResponse.reasoning,
-          solution: claimResult.opusResponse.strategy,
-          proof_sketch: proofSketch,
-          claim_keywords: keywords.slice(0, 10),
-          times_used: 0,
-          times_succeeded: 0,
-        };
-
-        await learningService.save(newLearning);
-        vlog.log(`Saved new learning: "${newLearning.site_pattern}"`);
       }
     }
 
@@ -3400,18 +3194,19 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
     metrics.recordRun('failed');
 
     // Mark any unresolved claims.
-    const hardUnreachable = isHardUnreachableSiteError(err);
+    // Treat navigation timeouts the same as hard-unreachable errors (DNS, connection refused)
+    // because at this level, the timeout can only come from the initial preflight page.goto —
+    // meaning the site never even loaded. A site that can't serve a DOM is larp.
+    const siteDown = isHardUnreachableSiteError(err) || isTimeoutError(err);
     for (let i = 0; i < claims.length; i++) {
       if (!results[i]) {
-        const reason = hardUnreachable ? 'ACCESS_BLOCKED' : getFallbackReasonForError(err);
+        const reason = siteDown ? 'ACCESS_BLOCKED' : getFallbackReasonForError(err);
         results[i] = {
           claim: claims[i].claim,
-          status: (hardUnreachable ? 'site_not_functioning' : 'inconclusive') as ClaimStatus,
-          evidence: hardUnreachable
-            ? "The website couldn't be reached."
-            : 'Something went wrong while testing this feature.',
+          status: (siteDown ? 'larp' : 'inconclusive') as ClaimStatus,
+          evidence: siteDown ? 'Website is not working' : 'Something went wrong while testing this feature.',
           reasonCode: reason,
-          confidence: hardUnreachable ? 0.65 : 0.1,
+          confidence: siteDown ? 0.65 : 0.1,
         };
         reasonCodesByIndex[i] = reason;
         evidenceByIndex[i] = [];
@@ -3474,22 +3269,14 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
   }
 
   // ---- Compute costs ----
-  // Sonnet cost
   const sonnetCost =
     (totalSonnetInputTokens / 1_000_000) * SONNET_INPUT_COST +
     (totalSonnetOutputTokens / 1_000_000) * SONNET_OUTPUT_COST;
-  // Opus costs — all 3 categories use the same per-token pricing
   const opusUnlockCost =
     (totalOpusUnlockInputTokens / 1_000_000) * OPUS_INPUT_COST +
     (totalOpusUnlockOutputTokens / 1_000_000) * OPUS_OUTPUT_COST;
-  const opusFallbackCost =
-    (totalOpusFallbackInputTokens / 1_000_000) * OPUS_INPUT_COST +
-    (totalOpusFallbackOutputTokens / 1_000_000) * OPUS_OUTPUT_COST;
-  const opusAdvisorCost =
-    (totalOpusAdvisorInputTokens / 1_000_000) * OPUS_INPUT_COST +
-    (totalOpusAdvisorOutputTokens / 1_000_000) * OPUS_OUTPUT_COST;
-  const totalOpusCost = opusUnlockCost + opusFallbackCost + opusAdvisorCost;
-  const totalOpusCalls = totalOpusUnlockCalls + totalOpusFallbackCalls + totalOpusAdvisorCalls;
+  const totalOpusCost = opusUnlockCost;
+  const totalOpusCalls = totalOpusUnlockCalls;
   const totalCost = sonnetCost + totalOpusCost;
   const totalMs = Date.now() - startTime;
 
@@ -3515,23 +3302,12 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
   vlog.log(`\
 Sonnet: ${totalSonnetCalls} calls, ${totalSonnetInputTokens} in + ${totalSonnetOutputTokens} out tokens, \
 $${sonnetCost.toFixed(4)}`);
-  // Only log Opus categories that were actually used (skip 0-call lines)
+  // Log Opus Input Unlock usage if any
   if (totalOpusUnlockCalls > 0) {
     vlog.log(`\
 Opus Input Unlock: ${totalOpusUnlockCalls} calls, ${totalOpusUnlockInputTokens} in + ${totalOpusUnlockOutputTokens} \
 out tokens, $${opusUnlockCost.toFixed(4)}`);
   }
-  if (totalOpusFallbackCalls > 0) {
-    vlog.log(`\
-Opus Fallback: ${totalOpusFallbackCalls} calls, ${totalOpusFallbackInputTokens} in + ${totalOpusFallbackOutputTokens} \
-out tokens, $${opusFallbackCost.toFixed(4)}`);
-  }
-  if (totalOpusAdvisorCalls > 0) {
-    vlog.log(`\
-Opus Advisor: ${totalOpusAdvisorCalls} calls, ${totalOpusAdvisorInputTokens} in + ${totalOpusAdvisorOutputTokens} out \
-tokens, $${opusAdvisorCost.toFixed(4)}`);
-  }
-  vlog.log(`Opus total: ${totalOpusCalls} calls, $${totalOpusCost.toFixed(4)}`);
   vlog.log(`Total cost: $${totalCost.toFixed(4)}`);
   vlog.human(`Total steps: ${totalSteps}`);
   vlog.human(`Total runtime: ${totalMs}ms`);
@@ -3581,7 +3357,7 @@ tokens, $${opusAdvisorCost.toFixed(4)}`);
     `[Verify-v3] Done: ${totalSteps} steps, ${totalMs}ms, ${results.length} claims (parallel), ` +
       `Sonnet: ${totalSonnetCalls} calls $${sonnetCost.toFixed(4)}, ` +
       `Opus: ${totalOpusCalls} calls $${totalOpusCost.toFixed(4)} ` +
-      `(unlock=${totalOpusUnlockCalls} fallback=${totalOpusFallbackCalls} advisor=${totalOpusAdvisorCalls}), ` +
+      `(unlock=${totalOpusUnlockCalls}), ` +
       `Total: $${totalCost.toFixed(4)}`,
   );
 

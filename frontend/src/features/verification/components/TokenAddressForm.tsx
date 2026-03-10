@@ -5,64 +5,66 @@ import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { useVerificationStore } from "../store";
-import type { VerificationPhase } from "../types";
 
-interface VerificationFormProps {
-  /** Pre-filled address from URL params (e.g. when navigating from the landing page). */
+interface TokenAddressFormProps {
+  /** Pre-filled address from URL params. */
   initialAddress?: string;
+  /** Called when the form is submitted with the address and force flag. */
+  onSubmit: (address: string, force: boolean) => void;
+  /** Text shown on the submit button (e.g. "Verify Token", "Scanning..."). */
+  buttonLabel?: string;
+  /** Disables the submit button and force checkbox (e.g. while a scan is running). */
+  disabled?: boolean;
   /**
-   * Optional verify handler — takes priority over the store's `handleVerify`.
-   * Used on pages without a verification lifecycle (e.g. `/dashboard` home)
-   * where the form just navigates to `/dashboard/:address`.
+   * When true, the button is disabled unless the user overrides with force or a new address.
+   * The checkbox stays enabled so the user can opt into a re-scan.
    */
-  onVerify?: (address: string, force: boolean) => void;
+  completed?: boolean;
+  /** Label for the force-rescan checkbox. */
+  forceLabel?: string;
+  /** Label shown when the user overrides (force or new address). Defaults to `buttonLabel`. */
+  actionLabel?: string;
 }
 
 /** HTML `id` for the token address input — used by both `<label>` and `<Input>`. */
 const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
 
-/** Maps each pipeline phase to the button label shown during that phase. */
-const BUTTON_LABELS: Record<VerificationPhase, string> = {
-  idle: "Verify",
-  extracting: "Verifying",
-  queued: "Verifying",
-  completed: "Verify",
-};
-
 /**
- * Token CA input form with force-rescan toggle.
+ * Generic token address input form with a force-rescan toggle.
  *
- * Reads pipeline phase, loading state, and the verify action directly
- * from the Zustand verification store. Only accepts `initialAddress`
- * as a prop since it comes from URL params, not the lifecycle.
+ * Knows nothing about verification phases, scan modes, or routing.
+ * The parent page controls the button label, disabled state, and submit handler.
  */
-export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddress, onVerify }) => {
-  // Lifecycle state from the Zustand store
-  const formPhase = useVerificationStore((s) => s.formPhase);
-  const storeVerify = useVerificationStore((s) => s.handleVerify);
-
-  // Pages with a lifecycle hook (e.g. /dashboard/:address) rely on the store's handler.
-  // Pages without one (e.g. /dashboard home) pass their own onVerify prop.
-  const handleVerify = onVerify ?? storeVerify;
-
-  // Form owns its own input state — the store only cares about pipeline lifecycle
+export const TokenAddressForm: React.FC<TokenAddressFormProps> = ({
+  initialAddress,
+  onSubmit,
+  buttonLabel = "Verify Token",
+  disabled = false,
+  completed = false,
+  forceLabel = "Force Reverify",
+  actionLabel,
+}) => {
   const [address, setAddress] = useState(initialAddress ?? "");
   const [forceRescan, setForceRescan] = useState(false);
 
-  // The store's formPhase only applies to the token currently being verified.
-  // If the user typed a different address (or there's no initialAddress, e.g. on /dashboard),
-  // ignore the store phase and treat it as idle — this is a fresh verification.
-  const isSameAddress = address.trim() === (initialAddress ?? "");
-  const effectivePhase: VerificationPhase = isSameAddress ? formPhase : "idle";
-  // True while the pipeline is running (SSE extraction or queued for browser verification)
-  const isVerifying = effectivePhase === "extracting" || effectivePhase === "queued";
-  const alreadyVerified = effectivePhase === "completed" && !forceRescan;
+  // The parent's disabled/buttonLabel state applies to initialAddress.
+  // When the user types a different address, reset to defaults — they're
+  // starting a fresh scan, so the button should be enabled with default label.
+  const addressChanged = address.trim() !== (initialAddress ?? "");
+  // User typed a new address → ignore parent's disabled/completed state
+  const hasUserOverride = addressChanged || forceRescan;
+  // Actively scanning → disable both button and checkbox
+  const effectiveDisabled = addressChanged ? false : disabled;
+  // Completed + no override → disable only the button (checkbox stays enabled
+  // so the user can check force to re-enable the button)
+  const buttonDisabled = effectiveDisabled || (!hasUserOverride && completed);
+  // Force checkbox or new address overrides a "completed" label back to the
+  // action label — the user is intending to re-scan, not view old results.
+  const effectiveLabel = hasUserOverride ? (actionLabel ?? buttonLabel) : buttonLabel;
 
-  // On submit, pass the current form values to the lifecycle action in the store
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    handleVerify(address, forceRescan);
+    onSubmit(address, forceRescan);
   };
 
   return (
@@ -93,29 +95,28 @@ export const VerificationForm: React.FC<VerificationFormProps> = ({ initialAddre
 
         <Button
           type="submit"
-          disabled={isVerifying || address.trim().length === 0 || alreadyVerified}
+          disabled={buttonDisabled || address.trim().length === 0}
           className="site-header-font h-12 w-full cursor-pointer rounded-md border border-white/22 bg-white/3 px-6
             text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
             hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2
             focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:border-white/15 disabled:bg-white/2
             disabled:text-white/35 disabled:hover:bg-white/2 disabled:hover:text-white/35 md:w-48"
         >
-          {alreadyVerified ? "Already Verified" : `${BUTTON_LABELS[effectivePhase]} Token`}
+          {effectiveLabel}
         </Button>
       </form>
 
-      {/* Force re-verify toggle — bypasses cache and re-runs all pipeline stages */}
       <div className="flex items-center gap-1.5 pt-0.5">
         <Checkbox
           id="force-rescan"
           checked={forceRescan}
           onCheckedChange={(checked) => setForceRescan(checked === true)}
-          disabled={isVerifying}
+          disabled={effectiveDisabled}
           className="bg-surface-0 size-4 rounded-[3px] border-white/12 data-[state=checked]:border-white/22
             data-[state=checked]:bg-white/15"
         />
         <Label htmlFor="force-rescan" className="cursor-pointer text-xs tracking-wide text-white/72 uppercase">
-          Force Reverify
+          {forceLabel}
         </Label>
       </div>
     </div>

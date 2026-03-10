@@ -1,85 +1,29 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { cn } from "../../../lib/utils";
-import { useVerificationStore } from "../../verification/store";
 
 interface DashboardActivityPanelProps {
+  /** Log lines to display in the terminal. Each page builds its own updates array. */
+  updates: string[];
+  /** Shows a green "Live" indicator in the header when true. */
+  isLive: boolean;
   className?: string;
 }
 
 /**
- * Appends a line to the updates array only if it differs from the last entry.
- * Prevents consecutive duplicate messages (e.g. from overlapping SSE + state).
- */
-const pushUnique = (updates: string[], line: string): void => {
-  if (updates[updates.length - 1] === line) return;
-  updates.push(line);
-};
-
-/**
- * Terminal-like activity panel with live update stream.
+ * Terminal-like activity panel that displays a scrollable list of log lines.
  *
- * Reads pipeline phase, verification status, job status, logs, and errors
- * directly from the Zustand verification store. Only accepts `className`
- * as a prop for layout styling.
+ * Pure presentational component — each page builds its own `updates` array
+ * with context-appropriate messages (full-scan job progress vs. sprinter logs).
  */
-export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({ className }) => {
-  // Read lifecycle state from the Zustand store
-  const phase = useVerificationStore((s) => s.phase);
-  const verificationStatus = useVerificationStore((s) => s.statusData)?.status;
-  const jobStatus = useVerificationStore((s) => s.jobData)?.status ?? null;
-  const logs = useVerificationStore((s) => s.logs);
-  const error = useVerificationStore((s) => s.sseError);
-
-  const isExtracting = phase === "extracting" || verificationStatus === "processing";
-  const isQueued = phase === "queued" || verificationStatus === "queued" || jobStatus === "waiting";
-  const isRunning = jobStatus === "active";
-  const isCompleted = verificationStatus === "completed" || jobStatus === "completed";
-  const isLive = isExtracting || isQueued || isRunning;
-
-  const liveUpdates = useMemo(() => {
-    const updates: string[] = [];
-
-    // Real SSE logs from the extraction pipeline — backend sends user-friendly
-    // messages directly, just deduplicate consecutive identical lines.
-    for (const line of logs) {
-      const trimmed = line.trim();
-      if (trimmed) pushUnique(updates, trimmed);
-    }
-
-    // Whether this client triggered SSE extraction — real logs exist when it did.
-    // Used to distinguish "this session ran work" from "results were already cached."
-    const clientTriggeredWork = logs.length > 0;
-
-    // User navigated to a token that was already queued from another session
-    const arrivedWithJobQueued = verificationStatus === "queued" && !clientTriggeredWork;
-    if (arrivedWithJobQueued) {
-      pushUnique(updates, "Verification already queued");
-    }
-
-    // Show job progress messages only for sessions with actual work in progress.
-    // Stage 3 (browser verification) runs as a BullMQ job after the SSE stream
-    // ends, so its status comes from polling — not SSE.
-    if (clientTriggeredWork || arrivedWithJobQueued) {
-      if (isQueued && !arrivedWithJobQueued) pushUnique(updates, "Queued for verification");
-      if (isRunning) pushUnique(updates, "Verification in progress");
-      if (isCompleted) pushUnique(updates, "Verification complete");
-    } else if (isCompleted) {
-      // No SSE logs and status is completed — data was loaded from the database
-      pushUnique(updates, "Fetching existing verification data");
-    }
-
-    if (error) pushUnique(updates, "Verification failed");
-
-    return updates;
-  }, [logs, verificationStatus, isQueued, isRunning, isCompleted, error]);
-
+export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({ updates, isLive, className }) => {
+  // Auto-scroll to the bottom when new lines appear
   const streamRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = streamRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [liveUpdates.length]);
+  }, [updates.length]);
 
   return (
     <div
@@ -101,7 +45,7 @@ export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({ 
         <div className="flex h-full flex-col rounded-md border border-white/12 bg-[#111111] p-2.5">
           <p className="font-mono text-[10px] tracking-[0.14em] text-white/45 uppercase">Live Updates</p>
 
-          {liveUpdates.length > 0 ? (
+          {updates.length > 0 ? (
             <div
               ref={streamRef}
               role="log"
@@ -109,7 +53,7 @@ export const DashboardActivityPanel: React.FC<DashboardActivityPanelProps> = ({ 
               aria-relevant="additions text"
               className="mt-1.5 flex-1 space-y-1 overflow-y-auto pr-1"
             >
-              {liveUpdates.map((message, index) => (
+              {updates.map((message, index) => (
                 <p key={`${message}-${index}`} className="font-mono text-[10px] leading-4 text-white/70">
                   <span className="mr-2 text-white/50">&gt;</span>
                   {message}

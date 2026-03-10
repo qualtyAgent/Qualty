@@ -226,7 +226,7 @@ export const analyzeInteractivity = (refs: Map<string, RefEntry>): Interactivity
 
 /**
  * Deterministic analysis of the website before any LLM calls.
- * Extracted by `runPreflight()` to give the Strategist useful context.
+ * Extracted by `runPreflight()` to give the Investigator useful context.
  */
 export interface PreflightReport {
   /** Framework hints: "Next.js", "React", "Vue", etc. */
@@ -245,7 +245,7 @@ export interface PreflightReport {
 
 /**
  * A persisted learning from a past investigation.
- * Loaded by the Strategist to inform future strategies.
+ * Loaded from DynamoDB to inform future investigations.
  * Scored with decay on failure, pruned when score drops too low.
  */
 export interface Learning {
@@ -270,27 +270,12 @@ export interface Learning {
   times_succeeded: number;
 }
 
-/** Response from the Opus Advisor when the Investigator is stuck. */
-export interface OpusResponse {
-  /** What to try next. */
-  strategy: string;
-  /** Specific actions to take. */
-  steps: string[];
-  /** Advisory verdict — the Judge makes the final decision. */
-  verdict_recommendation: ClaimStatus | null;
-  /** Why this approach should work. */
-  reasoning: string;
-  /** Whether this strategy is worth saving as a learning. */
-  learnable: boolean;
-  /** Generic pattern description for the learning. */
-  learning_summary: string;
-}
-
 /** Output from the Judge agent. */
 export interface JudgeVerdict {
   /**
-   * The verdict from the LLM: verified, broken, larp, or retry.
-   * Programmatic overrides in callJudge() may also set 'untestable' (e.g., auth-gated features).
+   * The verdict: verified, broken, larp, retry, or untestable.
+   * The Judge can return 'untestable' directly (precondition the agent can't fulfill),
+   * and programmatic overrides in callJudge() may also set it (e.g., auth-gated features).
    */
   status: 'verified' | 'broken' | 'larp' | 'retry' | 'untestable';
   /** Concise evidence summary (under 150 chars). */
@@ -316,10 +301,6 @@ export interface SingleClaimResult {
   confidence: number;
   /** Explicit unmet prerequisites (if any). */
   preconditionsMissing: string[];
-  /** Whether the Opus Advisor was consulted. */
-  opusUsed: boolean;
-  /** Opus's response (if used). */
-  opusResponse?: OpusResponse;
   /** All evidence gathered during investigation. */
   evidence: EvidenceArtifact[];
   /** Deterministic attempt counters. */
@@ -328,21 +309,13 @@ export interface SingleClaimResult {
   durationMs: number;
 
   // --- Token usage breakdown ---
-  /** Sonnet input tokens (investigator steps + strategist + judge). */
+  /** Sonnet input tokens (investigator steps + judge). */
   sonnetInputTokens: number;
   sonnetOutputTokens: number;
   /** Opus Input Unlock: `callOpusInputUnlock` mini-loop. */
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
   opusUnlockCalls: number;
-  /** Opus Fallback: Sonnet timeout → Opus retry. */
-  opusFallbackInputTokens: number;
-  opusFallbackOutputTokens: number;
-  opusFallbackCalls: number;
-  /** Opus Advisor: `callOpusAdvisor` escalation. */
-  opusAdvisorInputTokens: number;
-  opusAdvisorOutputTokens: number;
-  opusAdvisorCalls: number;
   /** Number of Sonnet API calls. */
   sonnetCalls: number;
 

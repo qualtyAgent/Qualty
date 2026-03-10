@@ -13,13 +13,22 @@ import { ClaimModule } from '../claim';
 import { ValkeyModule } from '../infrastructure/valkey';
 import { QueueModule } from '../queue/queue.module';
 import { TokenModule } from '../token';
+import { TwitterAgentModule } from '../twitter-agent';
 import { VerificationModule } from '../verification';
 import { ReportImageService } from './report-image.service';
 import { VerificationController } from './verification.controller';
 import { VerificationPipelineService } from './verification-pipeline.service';
 
 @Module({
-  imports: [ThrottlerModule, TokenModule, ClaimModule, VerificationModule, QueueModule, ValkeyModule],
+  imports: [
+    ThrottlerModule,
+    TokenModule,
+    ClaimModule,
+    VerificationModule,
+    QueueModule,
+    ValkeyModule,
+    TwitterAgentModule,
+  ],
   controllers: [VerificationController],
   providers: [VerificationPipelineService, ReportImageService],
 })

@@ -1,7 +1,7 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 20 tools — 15 general-purpose + 4 wallet tools
+// 23 tools — 18 general-purpose + 4 wallet tools + 1 fill_form
 // (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction) + 1 budget declaration.
 // The Investigator figures out what to do on its own.
 // Tools support ref-based element targeting via @eN IDs from the snapshot.
@@ -210,22 +210,7 @@ result), medium=feature page/UI exists but workflow not completed, weak=marketin
       required: ['type', 'claim_fragment', 'location', 'payload', 'strength'],
     },
   },
-  // 11. request_guidance — escalate to Opus Advisor
-  {
-    name: 'request_guidance',
-    description: `\
-Escalate to an expert advisor (Opus) when you're stuck and have tried multiple approaches. Explain what you tried and \
-why you're stuck. The advisor will suggest creative strategies.`,
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        tried: { type: 'string', description: 'What approaches you already tried' },
-        stuck_reason: { type: 'string', description: "Why you can't make progress" },
-      },
-      required: ['tried', 'stuck_reason'],
-    },
-  },
-  // 12. stop_investigation — agent signals it's done investigating
+  // 11. stop_investigation — agent signals it's done investigating
   {
     name: 'stop_investigation',
     description: `\
@@ -475,8 +460,9 @@ provision). Use when you've confirmed the feature exists and requires a transact
 that costs more SOL than the wallet has remaining — whether you discovered this from \
 docs/UI text (proactive) or from a failed transaction (reactive). This is the ONLY \
 correct tool for budget limitations — do NOT use report_evidence + stop_investigation \
-instead. This tool immediately ends investigation for this claim. Requires at least \
-1 evidence artifact before use.`,
+instead. This tool immediately ends investigation for this claim. At least \
+1 evidence artifact must exist when this tool runs — a report_evidence call \
+earlier in the same step counts. Batch both in one response when possible.`,
     input_schema: {
       type: 'object' as const,
       properties: {
