@@ -6,6 +6,8 @@ interface UseCase {
   problem: string;
   agentOutcome: string;
   comingSoon?: boolean;
+  /** When true, renders a "Get Developer Access" link below the agent outcome. */
+  showAccessLink?: boolean;
 }
 
 const USE_CASES: UseCase[] = [
@@ -17,18 +19,23 @@ const USE_CASES: UseCase[] = [
   {
     title: "Qualty Monitor",
     problem:
-      "Continuously scan newly launched utility tokens, store their verification receipts, and refresh results over time as projects evolve.",
+      "Continuously scan newly launched utility tokens, store their " +
+      "verification receipts, and refresh results over time as projects evolve.",
     agentOutcome:
-      "Live stream of scanned tokens with stored receipts, updated claim statuses, and faster “instant” results for previously indexed projects.",
+      "Live stream of scanned tokens with stored receipts, updated claim " +
+      'statuses, and faster "instant" results for previously indexed projects.',
     comingSoon: true,
   },
   {
     title: "Qualty for Developers",
     problem:
-      "Re-test critical product workflows on a schedule to provide continuous QA for builders and detect regressions in live systems.",
+      "Re-test critical product workflows on a schedule to provide " +
+      "continuous QA for builders and detect regressions in live systems.",
     agentOutcome:
-      "Ongoing verification history, regression alerts, and evidence-backed reports showing what changed and what broke.",
+      "Ongoing verification history, regression alerts, and " +
+      "evidence-backed reports showing what changed and what broke.",
     comingSoon: true,
+    showAccessLink: true,
   },
 ];
 
@@ -89,12 +96,12 @@ export const ProblemsSolved: React.FC = () => {
                 <span className="font-semibold text-white/92">Agent output:</span> {useCase.agentOutcome}
               </p>
 
-              {useCase.title === "Qualty for Developers" ? (
+              {useCase.showAccessLink ? (
                 <Link
                   to="/waitlist"
                   className="site-header-font mt-4 inline-flex w-fit items-center gap-2 text-[11px] font-semibold
                     tracking-[0.12em] text-white/84 uppercase transition-colors duration-200 hover:text-white
-                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                    focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none"
                 >
                   Get Developer Access
                   <ArrowRight className="h-3.5 w-3.5" />

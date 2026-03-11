@@ -19,33 +19,24 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ValkeyService.name);
   private readonly client: Redis;
 
-  /** Set to true during shutdown so the retry strategy stops reconnecting. */
-  private shuttingDown = false;
-
   constructor() {
     const { host, port, password } = CONFIG.valkey;
 
     this.logger.log(`Connecting to Valkey at ${host}:${port}`);
 
-    // lazyConnect: true — don't connect in the constructor. We'll connect
-    // explicitly in onModuleInit so we can crash the app if Valkey is down.
     this.client = new Redis({
       host,
       port,
       password,
+      // Don't connect in the constructor — we connect explicitly in
+      // onModuleInit so we can crash the app if Valkey is down.
       lazyConnect: true,
-      // Exponential backoff on connection failures (50ms, 100ms, ... up to 2s).
-      // Returns null during shutdown to stop retrying and let the process exit.
-      retryStrategy: (times) => (this.shuttingDown ? null : Math.min(times * 50, 2000)),
-      maxRetriesPerRequest: 3,
-    });
-
-    this.client.on('error', (err) => {
-      // Suppress connection errors during shutdown — these are expected
-      // as the retry loop winds down.
-      if (!this.shuttingDown) {
-        this.logger.error('Valkey connection error:', err);
-      }
+      // No reconnection retries. Valkey is either up or it isn't — the
+      // whole queue depends on it, so retrying just delays the inevitable.
+      // This also means no retry timers keeping the event loop alive after
+      // shutdown (no shuttingDown flag or error suppression needed).
+      // BullMQ manages its own ioredis connections with its own retry logic.
+      retryStrategy: () => null,
     });
   }
 
@@ -60,8 +51,6 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Connected to Valkey at ${this.client.options.host}:${this.client.options.port}`);
     } catch (error) {
       this.logger.error('Failed to connect to Valkey — is it running?', error);
-      // Disconnect to stop retry loop, then crash
-      this.shuttingDown = true;
       this.client.disconnect();
       throw error;
     }
@@ -114,13 +103,8 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     this.logger.log('Closing Valkey connection');
-
-    // Stop ioredis from retrying — without this, the retry timer keeps
-    // the event loop alive and the process hangs after Ctrl+C.
-    this.shuttingDown = true;
-
-    // disconnect() is forceful (closes the socket immediately), unlike
-    // quit() which sends a QUIT command and needs an active connection.
+    // disconnect() closes the socket immediately. quit() would send a QUIT
+    // command first, but that needs an active connection to work.
     this.client.disconnect();
   }
 }

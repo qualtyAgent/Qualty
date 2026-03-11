@@ -13,6 +13,7 @@ import type { Langfuse } from 'langfuse';
 import { BrowserContext, Page } from 'playwright';
 
 import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
+import { ClaimLane } from '../../types/claim';
 import { ProgressFn } from '../../types/common';
 import { randomId } from '../../utils/random';
 // withTiming — centralized async timing wrapper (Phase 10 instrumentation).
@@ -59,7 +60,6 @@ import {
   analyzeInteractivity,
   ClaimReasonCode,
   ClaimStatus,
-  ClaimType,
   ClaimVerdict,
   computeActivationState,
   EMPTY_INVESTIGATION_STATS,
@@ -93,7 +93,7 @@ import {
 } from './wallet';
 
 interface VerifySingleClaimOptions {
-  claimTypes: ClaimType[];
+  claimTypes: ClaimLane[];
   runId: string;
   costGovernor: CostGovernor;
   adapterHints: string[];

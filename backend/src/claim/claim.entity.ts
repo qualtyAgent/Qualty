@@ -1,4 +1,6 @@
 import {
+  BeforeInsert,
+  BeforeUpdate,
   Column,
   CreateDateColumn,
   Entity,
@@ -10,11 +12,8 @@ import {
 } from 'typeorm';
 
 import { TokenEntity } from '../token/token.entity';
-import { CLAIM_LANES, ClaimPlatform, ExtractedClaim } from '../types/claim';
+import { ClaimLane, ClaimPlatform, ExtractedClaim, normalizeLanes } from '../types/claim';
 import { ClaimVerdictEntity } from './claim-verdict.entity';
-
-/** Type alias for a single lane value from {@link CLAIM_LANES}. */
-type ClaimLane = (typeof CLAIM_LANES)[number];
 
 /**
  * A single utility claim extracted from a token's X/Twitter account.
@@ -57,7 +56,7 @@ export class ClaimEntity {
    * the keyword-based fallback in `classifyClaimTypes()` handles those.
    */
   @Column({ type: 'jsonb', nullable: true })
-  lanes?: string[] | null;
+  lanes?: ClaimLane[] | null;
 
   // ============================
   // Relations
@@ -83,11 +82,30 @@ export class ClaimEntity {
   @UpdateDateColumn({ type: 'timestamptz' })
   readonly updatedAt!: Date;
 
-  /**
-   * Creates a ClaimEntity with the required extraction fields.
-   * All params are optional so TypeORM can call `new ClaimEntity()`
-   * with no arguments when hydrating rows from the DB.
-   */
+  // ============================
+  // Lifecycle hooks
+  // ============================
+
+  /** Ensures lane invariants are enforced before every insert/update. */
+  @BeforeInsert()
+  @BeforeUpdate()
+  normalizeLanes(): void {
+    if (!this.lanes || this.lanes.length === 0) return;
+
+    const normalized = normalizeLanes({
+      claim: this.claim,
+      passCondition: this.passCondition,
+      platform: this.platform,
+      lanes: this.lanes,
+    });
+
+    this.lanes = normalized.lanes ?? null;
+  }
+
+  // ============================
+  // Conversion methods
+  // ============================
+
   /** Maps the entity to a plain {@link ExtractedClaim} object (no DB metadata). */
   toExtractedClaim(): ExtractedClaim {
     return {
@@ -95,8 +113,7 @@ export class ClaimEntity {
       passCondition: this.passCondition,
       platform: this.platform,
       // Convert null → undefined so the optional `lanes` field is absent for old claims.
-      // Cast string[] → ClaimLane[] — DB stores plain strings, but Zod validated them on insert.
-      lanes: (this.lanes as ClaimLane[] | null) ?? undefined,
+      lanes: this.lanes ?? undefined,
     };
   }
 
@@ -105,7 +122,7 @@ export class ClaimEntity {
     claim?: string,
     passCondition?: string,
     platform?: ClaimPlatform,
-    lanes?: string[] | null,
+    lanes?: ClaimLane[] | null,
   ) {
     if (position !== undefined) this.position = position;
     if (claim !== undefined) this.claim = claim;

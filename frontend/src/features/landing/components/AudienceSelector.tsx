@@ -59,7 +59,7 @@ export const AudienceSelector: React.FC = () => {
               and slightly brighter text to signal interactivity. */}
           <Link
             to="/waitlist"
-            className="group flex cursor-pointer flex-col p-5 transition-all duration-200 hover:bg-white/[0.03]
+            className="group flex cursor-pointer flex-col p-5 transition-all duration-200 hover:bg-white/3
               focus-visible:ring-2 focus-visible:ring-white/25 focus-visible:outline-none focus-visible:ring-inset
               md:p-6"
           >

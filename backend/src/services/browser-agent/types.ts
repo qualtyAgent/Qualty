@@ -1,14 +1,8 @@
-import { CLAIM_LANES, ExtractedClaim } from '../../types/claim';
+import { ClaimLane, ExtractedClaim } from '../../types/claim';
 import { ClaimReasonCode, ClaimStatus, ClaimVerdict, VerificationResult } from '../../types/verification';
 import type { DrainReport } from './wallet';
 
 export type { ClaimReasonCode, ClaimStatus, ClaimVerdict, DrainReport, ExtractedClaim, VerificationResult };
-
-/**
- * Claim lanes used by the classifier and evidence gate.
- * Derived from {@link CLAIM_LANES} — single source of truth in `types/claim.ts`.
- */
-export type ClaimType = (typeof CLAIM_LANES)[number];
 
 /** Minimal deterministic attempt counters used by the evidence gate. */
 export interface InvestigationStats {
@@ -251,7 +245,7 @@ export interface SingleClaimResult {
   /** The final verdict for this claim. */
   result: ClaimVerdict;
   /** Lanes assigned by the claim classifier. */
-  claimTypes: ClaimType[];
+  claimTypes: ClaimLane[];
   /** Terminal reason code used for metrics/analysis. */
   reasonCode: ClaimReasonCode;
   /** 0..1 confidence attached to terminal verdict. */

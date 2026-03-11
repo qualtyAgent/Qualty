@@ -18,8 +18,8 @@
 //   (Plan 02's degraded mode). Keyword detection is imperfect but good enough for
 //   pre-classification — the investigation itself determines the actual behavior.
 
-import { ClaimPlatform } from '../../types/claim';
-import { ClaimType, ExtractedClaim } from './types';
+import { ClaimLane, ClaimPlatform } from '../../types/claim';
+import { ExtractedClaim } from './types';
 
 // ============================================
 // Lane keyword arrays — words that suggest a specific execution lane
@@ -275,13 +275,13 @@ const PLATFORM_VALUE_NAMES: Partial<Record<ClaimPlatform, string>> = {
   [ClaimPlatform.BrowserExtension]: 'a browser extension',
 };
 
-export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
+export function classifyClaimTypes(claim: ExtractedClaim): ClaimLane[] {
   // LLM-provided lanes (preferred) — the extraction LLM classifies lanes alongside
   // claim + passCondition + platform in the same API call, giving it full project
   // context (bio + tweets). When present, use them directly instead of keyword heuristics.
   // Falls back to keyword regex below for old claims without LLM lanes.
   if (claim.lanes && claim.lanes.length > 0) {
-    return [...claim.lanes] as ClaimType[];
+    return [...claim.lanes] as ClaimLane[];
   }
 
   // Use claim text ONLY for lane classification — pass conditions contain
@@ -292,7 +292,7 @@ export function classifyClaimTypes(claim: ExtractedClaim): ClaimType[] {
   // Lowercase for case-insensitive comparison (regex is already case-insensitive,
   // but this ensures the input is normalized too).
   const text = claim.claim.toLowerCase();
-  const lanes = new Set<ClaimType>();
+  const lanes = new Set<ClaimLane>();
 
   // LLM-provided platform classification (preferred over keyword heuristics).
   // When present, this is more accurate because the LLM had full project context

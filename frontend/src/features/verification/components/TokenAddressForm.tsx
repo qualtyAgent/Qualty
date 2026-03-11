@@ -87,9 +87,8 @@ export const TokenAddressForm: React.FC<TokenAddressFormProps> = ({
             inputMode="text"
             enterKeyHint="search"
             required
-            className="h-12 rounded-md border border-white/16 bg-[#111111]/80 pl-10 font-mono text-sm tracking-[0.015em]
-              text-white placeholder:text-white/35 focus:border-purple-400/75 focus-visible:ring-2
-              focus-visible:ring-purple-400/35"
+            className="focus-visible:border-brand h-12 rounded-md border border-white/16 bg-[#111111]/80 pl-10 font-mono
+              text-sm tracking-[0.015em] text-white placeholder:text-white/35"
           />
         </div>
 

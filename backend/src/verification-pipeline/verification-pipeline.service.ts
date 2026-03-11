@@ -55,10 +55,7 @@ export class VerificationPipelineService {
    * @param address - Solana token contract address
    * @param force - When true, skips the "already verified" cache check and re-enqueues stage 3
    */
-  async run(
-    address: string,
-    force: boolean,
-  ): Promise<VerificationPipelineResult> {
+  async run(address: string, force: boolean): Promise<VerificationPipelineResult> {
     // Mark this address as having an in-flight pipeline so other requests
     // can detect it via the status endpoint and show "processing" state
     const pipelineKey = `${PIPELINE_RUNNING_PREFIX}${address}`;
@@ -170,10 +167,7 @@ export class VerificationPipelineService {
     return result;
   }
 
-  private async runPipeline(
-    address: string,
-    force: boolean,
-  ): Promise<VerificationPipelineResult> {
+  private async runPipeline(address: string, force: boolean): Promise<VerificationPipelineResult> {
     // Grab the SSE context once — all sendLog calls in this method use it
     const sse = SseContext.getInstance();
     let cacheStatus: CacheStatus = 'fresh';

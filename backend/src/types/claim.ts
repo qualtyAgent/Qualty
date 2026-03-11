@@ -28,6 +28,9 @@ export enum ClaimPlatform {
  */
 export const CLAIM_LANES = ['api', 'ui', 'realtime', 'wallet-connect', 'wallet-transact', 'external-platform'] as const;
 
+/** A single lane value from {@link CLAIM_LANES}. */
+export type ClaimLane = (typeof CLAIM_LANES)[number];
+
 /** Zod schema for a single lane value — derived from {@link CLAIM_LANES}. */
 export const ClaimLaneSchema = z.enum(CLAIM_LANES);
 
@@ -62,24 +65,27 @@ export const ExtractedClaimSchema = z.object({
 export type ExtractedClaim = z.infer<typeof ExtractedClaimSchema>;
 
 /**
- * Post-processing normalization for LLM-provided lanes.
+ * Pure normalization for LLM-provided lanes.
  * Enforces invariants the LLM might miss:
  *   1. `wallet-transact` implies `wallet-connect` — always include both
  *   2. Non-web platform implies `external-platform` lane
  *
- * Mutates the claim's `lanes` array in place for efficiency.
- * Only runs when `lanes` is present — old claims without lanes are untouched.
+ * Returns the claim unchanged if lanes are absent (old claims without lanes).
  */
-export const normalizeLanes = (claim: ExtractedClaim): void => {
-  if (!claim.lanes || claim.lanes.length === 0) return;
+export const normalizeLanes = (claim: ExtractedClaim): ExtractedClaim => {
+  if (!claim.lanes || claim.lanes.length === 0) return claim;
+
+  const lanes = [...claim.lanes];
 
   // wallet-transact implies wallet-connect
-  if (claim.lanes.includes('wallet-transact') && !claim.lanes.includes('wallet-connect')) {
-    claim.lanes.push('wallet-connect');
+  if (lanes.includes('wallet-transact') && !lanes.includes('wallet-connect')) {
+    lanes.push('wallet-connect');
   }
 
   // Non-web platform implies external-platform lane
-  if (claim.platform !== ClaimPlatform.Web && !claim.lanes.includes('external-platform')) {
-    claim.lanes.push('external-platform');
+  if (claim.platform !== ClaimPlatform.Web && !lanes.includes('external-platform')) {
+    lanes.push('external-platform');
   }
+
+  return { ...claim, lanes };
 };

@@ -20,11 +20,9 @@ export const verifyToken = async (
   force: boolean,
   onLog?: (message: string) => void,
 ): Promise<VerificationPipelineResult> => {
-  // Build the URL with query params
-  const params = new URLSearchParams();
-  if (force) params.append("force", "true");
-  const queryString = params.toString();
-  const url = `${API_BASE_URL}/verifications/${encodeURIComponent(address)}${queryString ? `?${queryString}` : ""}`;
+  // Build the URL with optional force query param
+  const forceParam = force ? "?force=true" : "";
+  const url = `${API_BASE_URL}/verifications/${encodeURIComponent(address)}${forceParam}`;
 
   // POST because this endpoint triggers side effects (saves to DB, enqueues jobs)
   const result = await sseRequest<VerificationPipelineResult>(url, { method: "POST" }, { onLog });
