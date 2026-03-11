@@ -1,4 +1,6 @@
 import {
+  BeforeInsert,
+  BeforeUpdate,
   Column,
   CreateDateColumn,
   Entity,
@@ -10,7 +12,7 @@ import {
 } from 'typeorm';
 
 import { TokenEntity } from '../token/token.entity';
-import { ClaimPlatform, ExtractedClaim } from '../types/claim';
+import { ClaimLane, ClaimPlatform, ExtractedClaim, normalizeLanes } from '../types/claim';
 import { ClaimVerdictEntity } from './claim-verdict.entity';
 
 /**
@@ -48,6 +50,14 @@ export class ClaimEntity {
   @Column({ type: 'enum', enum: ClaimPlatform, default: ClaimPlatform.Web })
   platform!: ClaimPlatform;
 
+  /**
+   * Execution lanes classified by the extraction LLM (e.g. `["ui", "wallet-transact"]`).
+   * Nullable for claims extracted before LLM lane classification was added —
+   * the keyword-based fallback in `classifyClaimTypes()` handles those.
+   */
+  @Column({ type: 'jsonb', nullable: true })
+  lanes?: ClaimLane[] | null;
+
   // ============================
   // Relations
   // ============================
@@ -72,20 +82,52 @@ export class ClaimEntity {
   @UpdateDateColumn({ type: 'timestamptz' })
   readonly updatedAt!: Date;
 
-  /**
-   * Creates a ClaimEntity with the required extraction fields.
-   * All params are optional so TypeORM can call `new ClaimEntity()`
-   * with no arguments when hydrating rows from the DB.
-   */
-  /** Maps the entity to a plain {@link ExtractedClaim} object (no DB metadata). */
-  toExtractedClaim(): ExtractedClaim {
-    return { claim: this.claim, passCondition: this.passCondition, platform: this.platform };
+  // ============================
+  // Lifecycle hooks
+  // ============================
+
+  /** Ensures lane invariants are enforced before every insert/update. */
+  @BeforeInsert()
+  @BeforeUpdate()
+  normalizeLanes(): void {
+    if (!this.lanes || this.lanes.length === 0) return;
+
+    const normalized = normalizeLanes({
+      claim: this.claim,
+      passCondition: this.passCondition,
+      platform: this.platform,
+      lanes: this.lanes,
+    });
+
+    this.lanes = normalized.lanes ?? null;
   }
 
-  constructor(position?: number, claim?: string, passCondition?: string, platform?: ClaimPlatform) {
+  // ============================
+  // Conversion methods
+  // ============================
+
+  /** Maps the entity to a plain {@link ExtractedClaim} object (no DB metadata). */
+  toExtractedClaim(): ExtractedClaim {
+    return {
+      claim: this.claim,
+      passCondition: this.passCondition,
+      platform: this.platform,
+      // Convert null → undefined so the optional `lanes` field is absent for old claims.
+      lanes: this.lanes ?? undefined,
+    };
+  }
+
+  constructor(
+    position?: number,
+    claim?: string,
+    passCondition?: string,
+    platform?: ClaimPlatform,
+    lanes?: ClaimLane[] | null,
+  ) {
     if (position !== undefined) this.position = position;
     if (claim !== undefined) this.claim = claim;
     if (passCondition !== undefined) this.passCondition = passCondition;
     if (platform !== undefined) this.platform = platform;
+    if (lanes !== undefined) this.lanes = lanes;
   }
 }

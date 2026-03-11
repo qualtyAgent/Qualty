@@ -30,7 +30,8 @@ Output format:
     {
       "claim": "...",
       "passCondition": "Pass if ...",
-      "platform": "web"
+      "platform": "web",
+      "lanes": ["ui"]
     }
   ]
 }
@@ -166,6 +167,34 @@ Examples:
 
 IMPORTANT: If the project IS a game server/bot/app, ALL its utility features are on that platform, even if described \
 in web-like language (e.g., "dashboard" for a Minecraft server = game_server).
+
+RULES FOR "lanes"
+Classify HOW the feature works — what execution lane(s) the browser agent needs to verify it.
+
+Values:
+- "ui" — interactive UI workflows: forms, buttons, dashboards, pages, galleries, search
+- "api" — HTTP endpoints, REST/GraphQL APIs, webhook integrations, bearer/OAuth auth
+- "realtime" — live/streaming data: WebSocket, SSE, auto-updating feeds, tickers, activity streams
+- "wallet-connect" — read-only wallet interaction: connect wallet, view portfolio, sign message, check balance
+- "wallet-transact" — on-chain writes requiring a funded wallet: swap, stake, mint, bridge, buy, deposit, withdraw
+- "external-platform" — feature lives on a non-web platform (game server, Discord bot, Telegram bot, mobile app)
+
+Rules:
+- Classify based on what the feature IS, not how verification works
+- "wallet-transact" always implies "wallet-connect" — include BOTH when a feature involves on-chain writes
+- If platform is NOT "web", include "external-platform" in lanes
+- Multiple lanes are allowed (e.g., a swap UI = ["wallet-transact", "wallet-connect", "ui"])
+- Default to ["ui"] if unsure
+
+Examples:
+- "Token swap interface" → ["wallet-transact", "wallet-connect", "ui"]
+- "Live price ticker" → ["realtime", "ui"]
+- "REST API with OAuth" → ["api"]
+- "Staking vault" → ["wallet-transact", "wallet-connect", "ui"]
+- "Analytics dashboard" → ["ui"]
+- "Minecraft /deposit command" → ["wallet-transact", "wallet-connect", "external-platform"]
+- "Discord bot trading alerts" → ["external-platform"]
+- "Connect wallet to view portfolio" → ["wallet-connect", "ui"]
 
 STRUCTURE RULES
 - Max 3 claims

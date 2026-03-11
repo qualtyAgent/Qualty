@@ -23,11 +23,7 @@ describe('VerificationService', () => {
     // Mock LangfuseClientService — tracing is disabled in tests
     const langfuseClientService = { getClient: () => null } as any;
 
-    const service = new VerificationService(
-      verificationRepository,
-      claimService,
-      langfuseClientService,
-    );
+    const service = new VerificationService(verificationRepository, claimService, langfuseClientService);
 
     return { service, verificationRepository, claimService };
   };

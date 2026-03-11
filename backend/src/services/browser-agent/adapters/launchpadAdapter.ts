@@ -2,14 +2,14 @@
 // launchpadAdapter.ts — Launchpad / token-creator site adapter
 // ============================================
 // Matches claims about token launch/deploy/create flows (pump.fun-style launchpads)
-// based on claim text and pass condition — not site-level nav links.
+// based on claim text only (not pass condition) — not site-level nav links.
 // Provides a hard investigator directive that forces a real launch attempt and
 // a Judge proof gate that requires on-chain transaction confirmation before "verified".
 
 import { ClaimAdapter } from './types';
 
 // Keywords that indicate a launch/deploy/create-token flow.
-// Tested against claim.claim + claim.passCondition for per-claim matching.
+// Tested against claim text only (not pass condition) for per-claim matching.
 const LAUNCH_HINT = /\b(launch|deploy\s+token|create\s*token|mint\s*token|token\s*launch|launchpad)/i;
 
 export const launchpadAdapter: ClaimAdapter = {
@@ -20,12 +20,12 @@ export const launchpadAdapter: ClaimAdapter = {
   confidence: 0.85,
 
   /**
-   * Per-claim match: checks claim text + pass condition for launch keywords.
+   * Per-claim match: checks claim text for launch keywords.
    * This is the primary gate — a site can have 3 claims and only the one about
    * "token launchpad" will activate this adapter.
    */
   matchesClaim(claim) {
-    return LAUNCH_HINT.test(`${claim.claim} ${claim.passCondition}`);
+    return LAUNCH_HINT.test(claim.claim);
   },
 
   /**
@@ -34,7 +34,7 @@ export const launchpadAdapter: ClaimAdapter = {
    * comes from investigatorDirective() below.
    */
   claimHints(claim) {
-    if (!LAUNCH_HINT.test(`${claim.claim} ${claim.passCondition}`)) return [];
+    if (!LAUNCH_HINT.test(claim.claim)) return [];
     return [
       'This is a token launch claim. Navigate to the launch/deploy flow.',
       'Fill token details with safe test values (name, symbol, image).',
@@ -49,7 +49,7 @@ export const launchpadAdapter: ClaimAdapter = {
    * "ADAPTER DIRECTIVE" that the investigator treats as a hard rule.
    */
   investigatorDirective(claim) {
-    if (!LAUNCH_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
+    if (!LAUNCH_HINT.test(claim.claim)) return null;
     return `\
 LAUNCHPAD VERIFICATION PROTOCOL:
 You MUST attempt to launch a token. This is not optional.
@@ -70,7 +70,7 @@ A button click alone is NOT sufficient proof — on-chain confirmation is requir
    * Without on-chain tx confirmation, the Judge cannot call the claim verified.
    */
   requiredProofArtifacts(claim) {
-    if (!LAUNCH_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
+    if (!LAUNCH_HINT.test(claim.claim)) return null;
     return ['On-chain transaction confirmation via verify_transaction (VERIFIED status)'];
   },
 };

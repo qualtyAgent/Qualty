@@ -140,7 +140,8 @@ Put environment variables in `backend/.env`.
 - `VERIFY_JOB_ATTEMPTS` (default: `3`) — Max attempts per job (includes retries from stalled deploys)
 
 **Browser agent:**
-- `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium with slowMo)
+- `BROWSER_WS_ENDPOINT` (default: `ws://localhost:3001`) — WebSocket endpoint of a remote Playwright browser server. Overridden to `ws://browser:3001` in `docker-compose.prod.yml` for Docker networking. Connects to remote Chromium instead of launching locally.
+- `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium with slowMo). Overrides `BROWSER_WS_ENDPOINT` and launches Chromium locally (Docker can't render a visible window).
 - `HELIUS_RPC_URL` (optional) — Solana RPC endpoint for wallet operations
 - `FUNDER_PRIVATE_KEY` (optional) — Funder wallet private key for on-chain operations
 
@@ -204,7 +205,7 @@ NestJS with dependency injection. The backend uses a **feature module** architec
 **Feature modules (top-level folders, each with barrel `index.ts`):**
 
 - `token/` — Token metadata fetching + persistence. `token.module.ts` registers `TokenEntity` with `TypeORM.forFeature()`, provides `TokenRepository`, `TokenService`, `TokenMetadataService`, exports `TokenService` and `TokenMetadataService`. `token.service.ts` is the persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`. `token-metadata.service.ts` handles DexScreener + pump.fun fetch logic (external API calls). `token.entity.ts` defines the `tokens` table. `token.repository.ts` wraps TypeORM operations.
-- `claim/` — Claim extraction, verdicts, and best-verdict aggregation. `claim.module.ts` registers `ClaimEntity` and `ClaimVerdictEntity`, imports `TwitterAgentModule`, provides repositories + `ClaimService`, exports `ClaimService`. `claim.service.ts` handles claim extraction (`extractClaims()`), verdict persistence (`saveVerdicts()`), and best-verdict aggregation (`findBestVerdicts()`). `claim.entity.ts` and `claim-verdict.entity.ts` define the DB tables.
+- `claim/` — Claim extraction, verdicts, and best-verdict aggregation. `claim.module.ts` registers `ClaimEntity` and `ClaimVerdictEntity`, imports `TwitterAgentModule`, provides repositories + `ClaimService`, exports `ClaimService`. `claim.service.ts` handles claim extraction (`extractClaims()`), verdict persistence (`saveVerdicts()`), and best-verdict aggregation (`findBestVerdicts()`). `claim.entity.ts` defines claims (belong to Token, not Verification) with `@BeforeInsert`/`@BeforeUpdate` lifecycle hooks for lane normalization. `claim-verdict.entity.ts` tracks per-run verdicts for each claim.
 - `verification/` — Verification run lifecycle + BullMQ processor. `verification.module.ts` registers `VerificationEntity`, imports `ClaimModule`, provides `VerificationRepository`, `VerificationService`, `VerificationProcessor`, exports `VerificationService`. `verification.service.ts` manages run lifecycle: `findLatest()`, `createWithClaims()`, `saveResults()`, `verify()` (browser agent with queue support). `verification.processor.ts` is the BullMQ worker for stage 3 jobs (lives here instead of `queue/` to avoid circular deps).
 - `verification-pipeline/` — Pipeline orchestrator + HTTP controller + report image. `verification-pipeline.module.ts` imports `TokenModule`, `ClaimModule`, `VerificationModule`, `QueueModule`, `ThrottlerModule`. `verification-pipeline.service.ts` is the cache-aware orchestrator that checks DB at each stage, only runs what's missing, and enriches results with best historical verdicts. `verification.controller.ts` handles `POST /api/v1/verifications/:address` (SSE), `GET .../status`, `GET .../report-image`. `report-image.service.ts` generates server-side PNG report cards via `@resvg/resvg-js`. `verification-pipeline.dto.ts` is the `:address` route param DTO.
 - `queue/` — BullMQ queue operations + controller + time estimator. `queue.module.ts` registers `BullModule.forRoot()` + `BullModule.registerQueue()`, imports `TokenModule`, provides `QueueService`, `QueueTimeEstimatorService`, `QueueController`, exports `BullModule` + `QueueService`. `queue.service.ts` handles enqueue (with deduplication), queue status, job status. `queue.controller.ts` handles `GET /api/v1/queue` and `GET .../jobs/:jobId`. `queue.types.ts` defines job data, progress, and response interfaces.
@@ -235,7 +236,7 @@ NestJS with dependency injection. The backend uses a **feature module** architec
 
 **Shared code:**
 
-- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`, `dexscreener.ts`, `pumpfun.ts`.
+- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`, `dexscreener.ts`, `pumpfun.ts`. `claim.ts` defines `ClaimPlatform` enum, `ClaimLane` type, `CLAIM_LANES` const, `ExtractedClaimSchema` (Zod), `ExtractedClaim` (inferred type), and `normalizeLanes()` — a pure function enforcing lane invariants (`wallet-transact` implies `wallet-connect`, non-web platform implies `external-platform`).
 - `utils/domain.ts` — Domain classification helper (`runDomainCheck`).
 - `utils/ipfs.ts` — IPFS URL parsing and gateway rewriting (`extractIpfsPath`, `rewriteIpfsUrl`, `IPFS_GATEWAYS`). Used by both `TokenMetadataService` and `ReportImageService`.
 - `utils/parsing.ts` — Typed parsing helpers (`parseInt`, `parseClampedFloat`, `readPositiveIntEnv`, `readBoundedFloatEnv`).
@@ -251,7 +252,7 @@ TypeORM with PostgreSQL. SnakeNamingStrategy converts camelCase properties to sn
 Entities and repositories live in their feature modules (not in `infrastructure/persistence/`):
 - `token/token.entity.ts` — `tokens` table: address (PK), symbol, name, image, marketCap, liquidity, dexUrl, telegram, websites (jsonb), website, twitterUrl, twitterHandle, twitterBio, twitterFollowers. One-to-many with verifications. Has `toToken()` and `toTwitterProfile()` conversion methods.
 - `verification/verification.entity.ts` — `verifications` table: id (PK auto), tweetsUsed (jsonb), cost (jsonb), verificationMetadata (jsonb). Many-to-one FK to tokens, one-to-many with claims. Has `allClaimsVerified` getter and `toVerificationResult()` conversion method.
-- `claim/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, status, evidence, reasonCode, confidence. Many-to-one FK to verifications. Has `toClaimVerdict()` conversion method.
+- `claim/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, platform (enum `ClaimPlatform`), lanes (jsonb, nullable `ClaimLane[]`). Many-to-one FK to tokens, one-to-many with claim verdicts. Has `@BeforeInsert`/`@BeforeUpdate` lifecycle hooks that call `normalizeLanes()` to enforce lane invariants at the DB boundary. Has `toExtractedClaim()` conversion method.
 - `token/token.repository.ts` — `saveToken()`, `findByAddress()`, `updateTwitterProfile()`.
 - `verification/verification.repository.ts` — `findLatestByAddress()`, `createForToken()`, `saveVerificationMetadata()`.
 - `claim/claim.repository.ts` — `updateClaimVerdicts()`.
@@ -276,6 +277,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `routes/dashboard/$address.tsx` — Full scan verification details for a token (supports `?force=true` query param via `validateSearch`)
   - `routes/dashboard/quick-scan/$address.tsx` — Qualty Sprinter quick scan for a token (supports `?force=true` query param via `validateSearch`)
   - `routes/docs.tsx` — Documentation page
+  - `routes/waitlist.tsx` — Waitlist page (renders `WaitlistPage`)
 - **Layouts:** `layouts/RootLayout.tsx` — Shared layout with top nav, footer, background spheres
 - **Pages:**
   - `pages/LandingPage.tsx` — Marketing landing page with address input CTA
@@ -283,6 +285,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `pages/VerificationDetailsPage.tsx` — Full scan verification results for a specific token (stages 1+2 via SSE, stage 3 via job polling). Includes export dialog that displays a server-generated PNG report card (preloaded before dialog opens), with copy-to-clipboard and blob-based download.
   - `pages/QuickScanPage.tsx` — Qualty Sprinter quick scan page. Runs the sprinter lifecycle independently (no queue, no browser verification). Displays TokenCard + SprintResultsPanel + activity logs.
   - `pages/DocsPage.tsx` — Documentation viewer
+  - `pages/WaitlistPage.tsx` — Waitlist page: composes Hero → Problem → Solution → HowItWorks → EarlyAccess sections
 - **Features:** Feature-based organization under `features/`:
   - `features/verification/` — Verification pipeline components, hooks, and state:
     - `store.ts` — Zustand global store for verification lifecycle state. Both the full-scan lifecycle hook and QuickScanPage sync their computed state here via `sync()`; components read individual fields via selectors (`useVerificationStore(s => s.field)`) to avoid unnecessary re-renders. `reset()` clears state on address change. Scan mode is implicit from the route (no `mode` field in the store).
@@ -300,7 +303,14 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `features/dashboard/` — Dashboard page sections:
     - `components/DashboardQueueSection.tsx`, `DashboardActivityPanel.tsx` (reads pipeline state from Zustand store), `DashboardSurface.tsx`
   - `features/landing/` — Landing page sections:
-    - `components/CtaBanner.tsx`, `HowItWorks.tsx`, `LandingAddressInput.tsx`, `ProblemsSolved.tsx`
+    - `components/CtaBanner.tsx`, `HowItWorks.tsx`, `AudienceSelector.tsx`, `ProblemsSolved.tsx`
+  - `features/waitlist/` — Waitlist page sections and forms:
+    - `validation.ts` — Zod schemas for waitlist forms (`waitlistSchema` for the full form, `emailSchema` for the Hero email-only input). Uses `z.string().pipe(z.email())` for email validation (Zod 4 non-deprecated pattern).
+    - `components/Hero.tsx` — Hero section layout (renders `HeroEmailForm`)
+    - `components/HeroEmailForm.tsx` — Email-only form with Zod validation. Dispatches `EMAIL_SUBMITTED_EVENT` custom DOM event and scrolls to `#early-access` on submit.
+    - `components/WaitlistForm.tsx` — Full waitlist form (email, X handle, project name, feature checklist). Zod validation per-field on blur and full-form on submit. Listens for `EMAIL_SUBMITTED_EVENT` to pre-fill email and auto-focus X handle. Normalizes X handle (strips leading `@`) before submission.
+    - `components/EarlyAccess.tsx` — Section wrapper with header, renders `WaitlistForm`
+    - `components/Problem.tsx`, `Solution.tsx`, `HowItWorks.tsx`
   - `features/docs/` — Documentation viewer:
     - `components/DocsContentArea.tsx`, `DocsSidebar.tsx`
 - **Shared components:** `components/ui/` (shadcn/ui: button, card, input, badge, tooltip, etc.), `components/navigation/` (`SiteTopNav.tsx`, `SiteFooter.tsx`), `components/social/SocialIconLink.tsx`, plus these extracted shared components:
@@ -309,12 +319,12 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
   - `components/StatusBadge.tsx` — Pill-shaped status badge with color variants (`success`, `danger`, `muted`, `purple`, `purple-active`). Used by `DashboardQueueSection` (queue job statuses) and `VerificationResultsPanel` (claim verdict statuses).
   - `components/SectionPanel.tsx` — Reusable section card with dot + uppercase title + optional divider. Props: `title`, `dotColor` (`"muted"` | `"purple"`), `hasDivider`. Used for placeholder/empty states across dashboard and verification pages.
 - **API layer:** `api/sse.ts` (SSE stream client), `api/endpoints/verify-token.ts`, `api/endpoints/sprint.ts` (`sprintToken(address, force, onLog)`), `api/endpoints/queue.ts` (`fetchQueueStatus`, `fetchJobStatus`), `api/endpoints/verification-status.ts` (`fetchVerificationStatus`), `api/types/` (response types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `queue.ts`, `sprinter.ts`). Barrel export from `api/index.ts`.
-- **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`)
-- **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd, formatDuration)
+- **Constants:** `constants/api.ts` — API URL constants (`VITE_API_BASE_URL` default: `http://localhost:3000/api/v1`, `VITE_GOOGLE_SHEETS_WEBHOOK_URL` for waitlist form submissions)
+- **Utils:** `utils/string.ts` — Display helpers (cleanUrl, shortenAddress, formatUsd, formatDuration). `utils/validation.ts` — Generic Zod `validateField(schema, value)` helper that returns the first error message or `null`.
 - **Styles:** `index.css` — Tailwind v4 `@import` + `@theme` with brand colors and animations
 
 **Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. Both run via `concurrently`. Local services (Postgres, Valkey) run via `docker-compose.yml`.
-**Prod setup:** Both services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Env vars are SCP'd from `backend/.env` to the VPS (note: `backend/.env.local` is local-only and not deployed — used for local Langfuse keys that differ from prod).
+**Prod setup:** Both services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Frontend deploy sources `frontend/.env.production` for build args (`VITE_API_BASE_URL`, `VITE_GOOGLE_SHEETS_WEBHOOK_URL`). Backend env vars are SCP'd from `backend/.env` to the VPS (note: `backend/.env.local` is local-only and not deployed — used for local Langfuse keys that differ from prod).
 
 ## Lint Rules
 
@@ -421,7 +431,7 @@ AppModule
 - TypeScript strict mode enabled in both packages; backend targets ES2022 (CommonJS), frontend targets ES2020 (ESNext/bundler)
 - Server runs on port 3000 (configurable via PORT env var)
 - Tailwind CSS v4 — uses `@import "tailwindcss"` + `@theme` block in `index.css` (not tailwind.config.js). Vite plugin: `@tailwindcss/vite`
-- Brand color: `#7c5cfc` (purple), available as `bg-brand`, `text-brand`, etc.
+- Brand color: `#9c48e2` (purple), available as `bg-brand`, `text-brand`, etc.
 - Surface colors: `surface-0` through `surface-3` for dark theme layering
 - Components use `React.FC<Props>` arrow function pattern with named exports
 - Prettier (printWidth: 120) + ESLint configured per service
@@ -429,3 +439,6 @@ AppModule
 - Browser agent tools live in `services/browser-agent/tools/` — each tool is a separate file registered in `tools/registry.ts`
 - Report image generation uses `@resvg/resvg-js` (Rust-based SVG→PNG renderer) with bundled TTF fonts (JetBrains Mono + Sora). Static assets in `backend/src/assets/` are copied to `dist/` via `nest-cli.json` `compilerOptions.assets`.
 - Rate limiting uses `@nestjs/throttler` — global defaults in `ThrottlerModule.forRoot()`, enforced only on endpoints that apply `@UseGuards(ThrottlerGuard)` + `@Throttle()` (currently just the report-image endpoint).
+- Frontend form validation uses Zod schemas directly (no react-hook-form). Schemas live in feature folders (e.g. `features/waitlist/validation.ts`). The generic `validateField()` helper in `utils/validation.ts` validates individual field values against any Zod schema.
+- SiteTopNav mobile breakpoint is `md:` (768px) — desktop nav items, Dashboard CTA, and mobile hamburger toggle all switch at `md:`.
+- Base `Input` component uses `focus-visible:ring-0` — consumers control focus borders via `focus-visible:border-*` classes (e.g. `focus-visible:border-brand`).

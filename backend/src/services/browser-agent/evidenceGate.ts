@@ -4,19 +4,20 @@
 // Prevents weak/zero-evidence Judge calls by requiring lane-specific
 // minimum attempts before verdicting.
 
+import { ClaimLane } from '../../types/claim';
 import { ClaimReasonCode } from '../../types/verification';
 import { REALTIME_GATE_MIN_OBSERVATION_MS } from './config';
-import { ClaimType, EvidenceArtifact, InvestigationStats } from './types';
+import { EvidenceArtifact, InvestigationStats } from './types';
 
 export interface EvidenceGateResult {
   met: boolean;
-  unmetLanes: ClaimType[];
+  unmetLanes: ClaimLane[];
   unmetRules: string[];
   reasonCode: ClaimReasonCode | null;
 }
 
 export function evaluateEvidenceGate(
-  claimTypes: ClaimType[],
+  claimTypes: ClaimLane[],
   evidence: EvidenceArtifact[],
   stats: InvestigationStats,
 ): EvidenceGateResult {
@@ -25,7 +26,7 @@ export function evaluateEvidenceGate(
     return { met: true, unmetLanes: [], unmetRules: [], reasonCode: null };
   }
 
-  const unmetLanes: ClaimType[] = [];
+  const unmetLanes: ClaimLane[] = [];
   const unmetRules: string[] = [];
 
   if (claimTypes.includes('api')) {
@@ -37,9 +38,12 @@ export function evaluateEvidenceGate(
   }
 
   if (claimTypes.includes('ui')) {
+    // Accept both ui and negative artifacts — terminal state evidence (all items rented,
+    // sold out, etc.) may be reported as type="negative" but still represents a genuine
+    // execution attempt that the Judge should evaluate.
     const hasExecutionArtifact = evidence.some(
       (e) =>
-        e.type === 'ui' &&
+        (e.type === 'ui' || e.type === 'negative') &&
         (e.stage === 'execution_attempted' || e.stage === 'execution_succeeded' || e.stage === 'real_output_observed'),
     );
     if (stats.uiExecutionAttempts < 1 || !hasExecutionArtifact) {

@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Manrope:wght@400;500;600;700;800&family=Sora:wght@300;400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
 
 /* ============================================
    index.css — Global styles + Tailwind CSS v4 setup
@@ -24,9 +24,9 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --font-heading: "Sora", "Manrope", "Inter", "Avenir Next", "Segoe UI", sans-serif;
-  --font-body: "Manrope", "Inter", "Avenir Next", "Segoe UI", sans-serif;
-  --font-mono-tech: "JetBrains Mono", "SFMono-Regular", "Menlo", "Consolas", monospace;
+  --font-heading: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono-tech: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 .docs-no-overscroll {

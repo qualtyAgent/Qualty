@@ -6,14 +6,15 @@
 // - and its required resource keys overlap with blocked keys from other
 //   claims that already concluded negative proof.
 
+import { ClaimLane } from '../../types/claim';
 import { classifyClaimDataDependency, IngressKindHint } from './dataDependency';
 import { VLog } from './logger';
-import { ClaimReasonCode, ClaimType, ClaimVerdict, EvidenceArtifact, ExtractedClaim } from './types';
+import { ClaimReasonCode, ClaimVerdict, EvidenceArtifact, ExtractedClaim } from './types';
 
 export interface ClaimDependencyContext {
   index: number;
   claim: ExtractedClaim;
-  claimTypes: ClaimType[];
+  claimTypes: ClaimLane[];
   result: ClaimVerdict;
   reasonCode: ClaimReasonCode;
   evidence: EvidenceArtifact[];

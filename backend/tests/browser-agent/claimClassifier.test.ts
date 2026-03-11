@@ -2,6 +2,52 @@ import { classifyClaimTypes, detectPlatformName } from '../../src/services/brows
 import { ClaimPlatform } from '../../src/types/claim';
 
 describe('classifyClaimTypes', () => {
+  // ---- LLM-provided lanes (early return path) ----
+
+  test('returns LLM lanes directly when present', () => {
+    const types = classifyClaimTypes({
+      claim: 'Token swap interface',
+      passCondition: 'Pass if swap form returns a price quote',
+      platform: ClaimPlatform.Web,
+      lanes: ['wallet-transact', 'wallet-connect', 'ui'],
+    });
+    // Should return LLM lanes as-is, not keyword-based classification
+    expect([...types].sort()).toEqual(['ui', 'wallet-connect', 'wallet-transact']);
+  });
+
+  test('LLM lanes override keyword heuristics', () => {
+    // Claim text has "API" keyword, but LLM classified as ui-only
+    const types = classifyClaimTypes({
+      claim: 'Public API exists',
+      passCondition: 'GET /api/v1/repos returns JSON',
+      platform: ClaimPlatform.Web,
+      lanes: ['ui'],
+    });
+    // LLM says ui — keyword regex would say api, but LLM wins
+    expect(types).toEqual(['ui']);
+  });
+
+  test('falls back to keywords when lanes is undefined', () => {
+    const types = classifyClaimTypes({
+      claim: 'Public API exists',
+      passCondition: 'GET /api/v1/repos returns JSON',
+      platform: ClaimPlatform.Web,
+    });
+    // No lanes → keyword fallback → api lane from "API" keyword
+    expect(types.includes('api')).toBe(true);
+  });
+
+  test('falls back to keywords when lanes is empty array', () => {
+    const types = classifyClaimTypes({
+      claim: 'Token swap interface',
+      passCondition: 'Pass if swap returns quote',
+      platform: ClaimPlatform.Web,
+      lanes: [],
+    });
+    // Empty lanes → keyword fallback → wallet-transact from "swap"
+    expect(types.includes('wallet-transact')).toBe(true);
+  });
+
   // ---- LLM-provided platform classification ----
 
   test('claim with platform: "game_server" gets external-platform lane', () => {
@@ -178,13 +224,17 @@ describe('classifyClaimTypes', () => {
 
   // ---- Code/doc override ----
 
-  test('open-source claim with "repository" in passCondition strips wallet + ui lanes', () => {
+  // NOTE: The code/doc override now tests claim.claim only (not passCondition),
+  // consistent with the rest of lane classification — passCondition keywords like
+  // "code review" or "GitHub repository" no longer influence lane assignment.
+
+  test('open-source in claim text strips wallet + ui lanes', () => {
     const types = classifyClaimTypes({
       claim: 'Open-source trading agent',
       passCondition: 'Pass if the GitHub repository contains executable scripts or source code',
       platform: ClaimPlatform.Web,
     });
-    // Should NOT have wallet or ui lanes — should navigate to a repo via HTTP
+    // "open-source" in claim text triggers override, "trade" → wallet-transact stripped
     expect(types.includes('wallet-transact')).toBe(false);
     expect(types.includes('wallet-connect')).toBe(false);
     expect(types.includes('ui')).toBe(false);
@@ -192,44 +242,51 @@ describe('classifyClaimTypes', () => {
     expect(types.includes('api')).toBe(true);
   });
 
-  test('code review passCondition strips misleading lanes', () => {
+  test('code/doc keywords ONLY in passCondition do NOT trigger override', () => {
+    // "code review" and "source code" are in passCondition only — override
+    // should NOT trigger since we now classify from claim text only.
     const types = classifyClaimTypes({
       claim: 'Audited smart contract with trade functionality',
       passCondition: 'Pass if code review shows verified source code on GitHub',
       platform: ClaimPlatform.Web,
     });
-    expect(types.includes('wallet-transact')).toBe(false);
-    expect(types.includes('wallet-connect')).toBe(false);
+    // "trade" in claim text → wallet-transact, override doesn't fire
+    expect(types.includes('wallet-transact')).toBe(true);
+    expect(types.includes('wallet-connect')).toBe(true);
   });
 
-  test('open-source in passCondition triggers override', () => {
+  test('open-source in passCondition only does NOT trigger override', () => {
     const types = classifyClaimTypes({
       claim: 'DeFi protocol with swap',
       passCondition: 'Pass if open-source codebase is publicly accessible',
       platform: ClaimPlatform.Web,
     });
-    expect(types.includes('wallet-transact')).toBe(false);
-    expect(types.includes('wallet-connect')).toBe(false);
+    // "swap" in claim text → wallet-transact, "open-source" only in passCondition
+    expect(types.includes('wallet-transact')).toBe(true);
+    expect(types.includes('wallet-connect')).toBe(true);
   });
 
-  test('code/doc override does NOT trigger on claim text alone', () => {
-    // "repository" is in the claim text, NOT passCondition — should NOT trigger override
+  test('code/doc override triggers from claim text and strips wallet lanes', () => {
+    // "open-source" and "repository" are in the claim text — override fires
     const types = classifyClaimTypes({
       claim: 'Links to open-source repository',
       passCondition: 'Pass if swap interface loads with token pairs',
       platform: ClaimPlatform.Web,
     });
-    // wallet-transact should still be present (from "swap" in passCondition)
-    expect(types.includes('wallet-transact')).toBe(true);
+    // "swap" only in passCondition → no wallet lanes from claim text
+    // Override fires → strips any wallet lanes (none to strip) → falls back to api
+    expect(types.includes('wallet-transact')).toBe(false);
+    expect(types.includes('api')).toBe(true);
   });
 
   test('code/doc override falls back to api when all lanes stripped', () => {
+    // "open-source" in claim text triggers override, no other lane keywords
     const types = classifyClaimTypes({
-      claim: 'Some generic tool',
+      claim: 'Open-source generic tool',
       passCondition: 'Pass if GitHub repository is public',
       platform: ClaimPlatform.Web,
     });
-    // No keyword lanes match except the ones stripped by override — should fall back to api
+    // Override fires from "open-source" in claim → falls back to api
     expect(types.includes('api')).toBe(true);
     expect(types.length).toBeGreaterThanOrEqual(1);
   });
