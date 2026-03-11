@@ -14,7 +14,7 @@ import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
 import { ExtractedClaim } from '../types/claim';
 import { SprintResult } from '../types/sprinter';
-import { ClaimVerdict, STICKY_VERIFIED_TOKEN_ADDRESS } from '../types/verification';
+import { ClaimVerdict } from '../types/verification';
 import { VerificationService } from '../verification/verification.service';
 import {
   PublicApiClaimVerdict,
@@ -83,26 +83,23 @@ export class PublicApiService {
       return { status: 'not_verified', claims: [] };
     }
 
-    // Check the latest non-failed verification run
-    const latestVerification = await this.verificationService.findLatestNonFailed(address);
+    // Check if all claims have been verified via the shared lookup
+    const verdicts = await this.verificationService.getVerifiedVerdicts(address);
 
-    // Claims exist but no verification run → pending (still verifying)
-    if (!latestVerification || !latestVerification.allClaimsVerified) {
+    // Claims exist but not all verified → pending (still verifying)
+    if (!verdicts) {
       return {
         status: 'pending',
         claims: this.mapUnverifiedClaims(extractedClaims),
       };
     }
 
-    // All claims verified → completed with verdicts
-    const verificationResult = latestVerification.toVerificationResult()!;
-
-    // Enrich with best historical verdicts for the sticky token
-    const enrichedResult = await this.enrichWithBestVerdicts(verificationResult.verdicts, address);
+    // All claims verified → completed with enriched verdicts
+    const enrichedVerdicts = await this.claimService.enrichWithBestVerdicts(verdicts, address);
 
     return {
       status: 'completed',
-      claims: this.mapVerifiedClaims(enrichedResult),
+      claims: this.mapVerifiedClaims(enrichedVerdicts),
     };
   }
 
@@ -129,17 +126,6 @@ export class PublicApiService {
       // Only include evidence when it exists
       ...(v.evidence ? { evidence: v.evidence } : {}),
     }));
-  }
-
-  /**
-   * Applies "verified is sticky across runs" enrichment for the special token.
-   * Same logic as VerificationPipelineService.enrichWithBestVerdicts().
-   */
-  private async enrichWithBestVerdicts(verdicts: ClaimVerdict[], address: string): Promise<ClaimVerdict[]> {
-    if (address !== STICKY_VERIFIED_TOKEN_ADDRESS) return verdicts;
-
-    const bestVerdicts = await this.claimService.findBestVerdicts(address);
-    return bestVerdicts.length > 0 ? bestVerdicts : verdicts;
   }
 
   /**

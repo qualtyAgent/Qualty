@@ -203,6 +203,7 @@ export const createMockVerificationService = () =>
   ({
     findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
     findLatestNonFailed: jest.fn<Promise<VerificationEntity | null>, [string]>(),
+    getVerifiedVerdicts: jest.fn().mockResolvedValue(null),
     createRun: jest.fn(),
     setJobId: jest.fn<Promise<void>, [number, string]>(),
     deleteRun: jest.fn<Promise<void>, [number]>(),
@@ -217,13 +218,17 @@ export const createMockTokenMetadataService = () =>
     fetchToken: jest.fn<Promise<Token | null>, [string]>(),
   }) as unknown as jest.Mocked<TokenMetadataService>;
 
-/** Stub for ClaimService — findByToken and findBestVerdicts default to empty arrays. */
+/**
+ * Stub for ClaimService — findByToken and findBestVerdicts default to empty arrays.
+ * enrichWithBestVerdicts defaults to returning verdicts unchanged (non-sticky behavior).
+ */
 export const createMockClaimService = () =>
   ({
     saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
     saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
     findByToken: jest.fn().mockResolvedValue([]),
     findBestVerdicts: jest.fn().mockResolvedValue([]),
+    enrichWithBestVerdicts: jest.fn().mockImplementation((verdicts) => Promise.resolve(verdicts)),
   }) as unknown as jest.Mocked<ClaimService>;
 
 /** Stub for QueueService — enqueueVerification defaults to a fake job result. */

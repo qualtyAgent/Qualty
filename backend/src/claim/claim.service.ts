@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { ExtractedClaim } from '../types/claim';
-import { ClaimVerdict } from '../types/verification';
+import { ClaimVerdict, STICKY_VERIFIED_TOKEN_ADDRESS } from '../types/verification';
 import { ClaimRepository } from './claim.repository';
 import { ClaimVerdictRepository } from './claim-verdict.repository';
 
@@ -85,6 +85,20 @@ export class ClaimService {
     }
 
     return best;
+  }
+
+  /**
+   * Applies "verified is sticky across runs" enrichment.
+   *
+   * For {@link STICKY_VERIFIED_TOKEN_ADDRESS}, replaces the given verdicts
+   * with the best historical verdicts (where `verified` wins over later
+   * flaky results). All other tokens return verdicts unchanged.
+   */
+  async enrichWithBestVerdicts(verdicts: ClaimVerdict[], address: string): Promise<ClaimVerdict[]> {
+    if (address !== STICKY_VERIFIED_TOKEN_ADDRESS) return verdicts;
+
+    const bestVerdicts = await this.findBestVerdicts(address);
+    return bestVerdicts.length > 0 ? bestVerdicts : verdicts;
   }
 
   // ============================

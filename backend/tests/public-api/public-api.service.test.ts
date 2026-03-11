@@ -7,7 +7,6 @@ import {
   createMockTokenService,
   createMockVerificationService,
   mockToken,
-  mockVerificationEntity,
 } from '../mocks/factories';
 
 // ====================================================================
@@ -49,6 +48,12 @@ describe('PublicApiService', () => {
     },
   ];
 
+  /** Default verdicts returned by getVerifiedVerdicts when verification is complete. */
+  const defaultVerdicts = [
+    { claim: 'Token swap', status: 'verified' as const, evidence: 'Swap worked' },
+    { claim: 'Staking rewards', status: 'larp' as const, evidence: 'No staking page found' },
+  ];
+
   /** Builds a sprint result with CA and socials checks. */
   const mockSprintResult = (overrides: Record<string, unknown> = {}) => ({
     checks: [
@@ -88,7 +93,7 @@ describe('PublicApiService', () => {
     expect(result).toBeNull();
     // Should not proceed to check claims/verification/sprint
     expect(claimService.findByToken).not.toHaveBeenCalled();
-    expect(verificationService.findLatestNonFailed).not.toHaveBeenCalled();
+    expect(verificationService.getVerifiedVerdicts).not.toHaveBeenCalled();
     expect(sprinterService.findCached).not.toHaveBeenCalled();
   });
 
@@ -133,7 +138,8 @@ describe('PublicApiService', () => {
   it('returns pending with verifying claims when claims extracted but no verification', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    verificationService.findLatestNonFailed.mockResolvedValue(null);
+    // getVerifiedVerdicts returns null → not all claims verified yet
+    verificationService.getVerifiedVerdicts.mockResolvedValue(null);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
@@ -151,8 +157,8 @@ describe('PublicApiService', () => {
   it('returns pending when verification exists but not all claims are verified', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    // Verification with no verdicts (allClaimsVerified = false)
-    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: false }));
+    // getVerifiedVerdicts returns null → not complete
+    verificationService.getVerifiedVerdicts.mockResolvedValue(null);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
@@ -169,7 +175,7 @@ describe('PublicApiService', () => {
   it('returns completed with verdicts when all claims are verified', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
@@ -187,7 +193,7 @@ describe('PublicApiService', () => {
   it('returns completed verification + completed quick scan when both exist', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(mockSprintResult());
 
     const result = await service.getTokenData(ADDRESS);
@@ -207,7 +213,7 @@ describe('PublicApiService', () => {
   it('returns pending verification + completed quick scan when claims exist but no verdicts', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    verificationService.findLatestNonFailed.mockResolvedValue(null);
+    verificationService.getVerifiedVerdicts.mockResolvedValue(null);
     sprinterService.findCached.mockResolvedValue(mockSprintResult());
 
     const result = await service.getTokenData(ADDRESS);
@@ -228,19 +234,19 @@ describe('PublicApiService', () => {
     const stickyToken = mockToken({ address: STICKY_VERIFIED_TOKEN_ADDRESS, symbol: 'STICKY' });
     tokenService.findCached.mockResolvedValue(stickyToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(null);
 
-    // Best verdicts override — both verified
+    // enrichWithBestVerdicts returns enriched verdicts for the sticky token
     const bestVerdicts = [
       { claim: 'Token swap', status: 'verified' as const, evidence: 'Historically verified' },
       { claim: 'Staking rewards', status: 'verified' as const, evidence: 'Historically verified' },
     ];
-    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
+    claimService.enrichWithBestVerdicts.mockResolvedValue(bestVerdicts);
 
     const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
-    expect(claimService.findBestVerdicts).toHaveBeenCalledWith(STICKY_VERIFIED_TOKEN_ADDRESS);
+    expect(claimService.enrichWithBestVerdicts).toHaveBeenCalledWith(defaultVerdicts, STICKY_VERIFIED_TOKEN_ADDRESS);
     expect(result!.verification.claims).toEqual([
       { claim: 'Token swap', status: 'verified', evidence: 'Historically verified' },
       { claim: 'Staking rewards', status: 'verified', evidence: 'Historically verified' },
@@ -250,25 +256,28 @@ describe('PublicApiService', () => {
   it('does not enrich verdicts for non-sticky token addresses', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(null);
 
     await service.getTokenData(ADDRESS);
 
-    expect(claimService.findBestVerdicts).not.toHaveBeenCalled();
+    // enrichWithBestVerdicts is still called (the method itself handles the sticky check),
+    // but the mock default returns verdicts unchanged
+    expect(claimService.enrichWithBestVerdicts).toHaveBeenCalledWith(defaultVerdicts, ADDRESS);
   });
 
   it('falls back to latest verdicts when best verdicts is empty for sticky token', async () => {
     const stickyToken = mockToken({ address: STICKY_VERIFIED_TOKEN_ADDRESS, symbol: 'STICKY' });
     tokenService.findCached.mockResolvedValue(stickyToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(null);
-    claimService.findBestVerdicts.mockResolvedValue([]);
+    // enrichWithBestVerdicts returns the original verdicts (empty best → fallback)
+    claimService.enrichWithBestVerdicts.mockResolvedValue(defaultVerdicts);
 
     const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
-    // Should fall back to the verification entity's verdicts
+    // Should fall back to the original verdicts
     expect(result!.verification.claims[0].status).toBe('verified');
     expect(result!.verification.claims[1].status).toBe('larp');
   });
@@ -278,11 +287,7 @@ describe('PublicApiService', () => {
   it('strips reasonCode, confidence, and preconditionsMissing from verdicts', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-
-    // Create a verification entity with extra internal fields on verdicts
-    const verEntity = mockVerificationEntity({ allVerified: true });
-    // Add internal fields to the verdict entities (they come through toClaimVerdict)
-    verificationService.findLatestNonFailed.mockResolvedValue(verEntity);
+    verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
@@ -311,15 +316,10 @@ describe('PublicApiService', () => {
   it('omits evidence from claim when verdict has no evidence', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([defaultClaims[0]]);
-
-    // Create a verification with a verdict that has no evidence
-    const verEntity = mockVerificationEntity({ allVerified: true });
-    // Override the toVerificationResult to return a verdict without evidence
-    jest.spyOn(verEntity, 'toVerificationResult').mockReturnValue({
-      verdicts: [{ claim: 'Token swap', status: 'verified' }],
-      metadata: { stepsUsed: 1, totalTimeMs: 1000, runId: 'run-1' },
-    });
-    verificationService.findLatestNonFailed.mockResolvedValue(verEntity);
+    // Return verdicts without evidence
+    verificationService.getVerifiedVerdicts.mockResolvedValue([
+      { claim: 'Token swap', status: 'verified' as const },
+    ]);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);

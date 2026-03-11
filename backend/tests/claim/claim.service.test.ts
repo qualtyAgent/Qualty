@@ -1,6 +1,7 @@
 import { ClaimEntity } from '../../src/claim/claim.entity';
 import { ClaimService } from '../../src/claim/claim.service';
 import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
+import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import { createMockClaimRepository, createMockClaimVerdictRepository } from '../mocks/factories';
 
 describe('ClaimService', () => {
@@ -69,6 +70,53 @@ describe('ClaimService', () => {
       await service.saveForToken('addr123', claims);
 
       expect(claimRepository.saveClaimsForToken).toHaveBeenCalledWith('addr123', claims);
+    });
+  });
+
+  // ============================
+  // enrichWithBestVerdicts()
+  // ============================
+
+  describe('enrichWithBestVerdicts()', () => {
+    test('returns verdicts unchanged for non-sticky token', async () => {
+      const { service } = createService();
+      const verdicts = [{ claim: 'Swap', status: 'verified' as const, evidence: 'Works' }];
+
+      const result = await service.enrichWithBestVerdicts(verdicts, 'non-sticky-addr');
+
+      expect(result).toBe(verdicts);
+    });
+
+    test('returns best verdicts for sticky token when available', async () => {
+      const { service, claimVerdictRepository } = createService();
+      const verdicts = [{ claim: 'Swap', status: 'inconclusive' as const, evidence: 'Flaky' }];
+      const bestVerdicts = [{ claim: 'Swap', status: 'verified' as const, evidence: 'Prior run' }];
+
+      // findAllForToken returns verdict entities that findBestVerdicts aggregates
+      const claimEntity = Object.assign(new ClaimEntity(0, 'Swap', 'Pass'), { id: 1 });
+      claimVerdictRepository.findAllForToken.mockResolvedValue([
+        Object.assign(Object.create(Object.getPrototypeOf(claimEntity)), {
+          id: 10,
+          status: 'verified',
+          evidence: 'Prior run',
+          claim: claimEntity,
+          toClaimVerdict: () => bestVerdicts[0],
+        }),
+      ]);
+
+      const result = await service.enrichWithBestVerdicts(verdicts, STICKY_VERIFIED_TOKEN_ADDRESS);
+
+      expect(result).toEqual(bestVerdicts);
+    });
+
+    test('falls back to input verdicts for sticky token when best verdicts empty', async () => {
+      const { service } = createService();
+      const verdicts = [{ claim: 'Swap', status: 'larp' as const, evidence: 'Not found' }];
+
+      // findAllForToken returns empty → findBestVerdicts returns empty → fallback
+      const result = await service.enrichWithBestVerdicts(verdicts, STICKY_VERIFIED_TOKEN_ADDRESS);
+
+      expect(result).toBe(verdicts);
     });
   });
 

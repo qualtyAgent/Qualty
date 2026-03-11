@@ -435,7 +435,7 @@ describe('VerificationPipelineService.run()', () => {
   // enrichWithBestVerdicts coverage
   // ============================
 
-  test('uses best historical verdicts for the sticky token when findBestVerdicts returns non-empty', async () => {
+  test('uses enriched verdicts for the sticky token', async () => {
     const token = mockToken();
     const cachedVerification = mockVerificationEntity({ allVerified: true });
 
@@ -451,15 +451,15 @@ describe('VerificationPipelineService.run()', () => {
     verificationService.findLatest.mockResolvedValue(cachedVerification);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
 
-    // Make findBestVerdicts return non-empty so line 158 is covered
+    // enrichWithBestVerdicts returns enriched verdicts for the sticky token
     const bestVerdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Works from a prior run' }];
-    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
+    claimService.enrichWithBestVerdicts.mockResolvedValue(bestVerdicts);
 
     const result = await runPipeline(STICKY_VERIFIED_TOKEN_ADDRESS, false);
 
-    // The result should use the best historical verdicts, not the raw ones
+    // The result should use the enriched verdicts
     expect(result.verificationResult!.verdicts).toBe(bestVerdicts);
-    expect(claimService.findBestVerdicts).toHaveBeenCalledWith(STICKY_VERIFIED_TOKEN_ADDRESS);
+    expect(claimService.enrichWithBestVerdicts).toHaveBeenCalled();
   });
 
   test('keeps latest run verdicts for non-sticky tokens', async () => {
@@ -479,17 +479,13 @@ describe('VerificationPipelineService.run()', () => {
     verificationService.findLatest.mockResolvedValue(cachedVerification);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
 
-    const bestVerdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Older run result' }];
-    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
-
+    // Default mock returns verdicts unchanged (non-sticky behavior)
     const result = await runPipeline('non-sticky-token-addr', false);
 
     expect(result.verificationResult!.verdicts).toEqual(sameRunVerdicts);
-    expect(result.verificationResult!.verdicts).not.toBe(bestVerdicts);
-    expect(claimService.findBestVerdicts).not.toHaveBeenCalled();
   });
 
-  test('keeps latest run verdicts for sticky token when no historical best verdicts exist', async () => {
+  test('keeps latest run verdicts for sticky token when enrichment returns them unchanged', async () => {
     const token = mockToken();
     const cachedVerification = mockVerificationEntity({ allVerified: true });
     const sameRunVerdicts = cachedVerification.toVerificationResult()!.verdicts;
@@ -505,12 +501,13 @@ describe('VerificationPipelineService.run()', () => {
     ]);
     verificationService.findLatest.mockResolvedValue(cachedVerification);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
-    claimService.findBestVerdicts.mockResolvedValue([]);
+    // enrichWithBestVerdicts returns the same verdicts (empty best → fallback)
+    claimService.enrichWithBestVerdicts.mockResolvedValue(sameRunVerdicts);
 
     const result = await runPipeline(STICKY_VERIFIED_TOKEN_ADDRESS, false);
 
     expect(result.verificationResult!.verdicts).toEqual(sameRunVerdicts);
-    expect(claimService.findBestVerdicts).toHaveBeenCalledWith(STICKY_VERIFIED_TOKEN_ADDRESS);
+    expect(claimService.enrichWithBestVerdicts).toHaveBeenCalled();
   });
 
   // ============================
@@ -698,9 +695,6 @@ describe('VerificationPipelineService.getStatus()', () => {
     // findLatestNonFailed skips the failed run and returns the previous successful one
     verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
 
-    const bestVerdicts = [{ claim: 'Test', status: 'verified' as const, evidence: 'Works' }];
-    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
-
     const result = await pipeline.getStatus('failed-with-history-addr');
 
     // User sees the last successful results, not "not_found"
@@ -747,9 +741,6 @@ describe('VerificationPipelineService.getStatus()', () => {
     ]);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
     verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
-
-    const bestVerdicts = [{ claim: 'Test', status: 'verified' as const, evidence: 'Works' }];
-    claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
 
     const result = await pipeline.getStatus('completed-addr');
 
