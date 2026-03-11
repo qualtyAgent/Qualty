@@ -54,7 +54,7 @@ export class ClaimEntity {
    * the keyword-based fallback in `classifyClaimTypes()` handles those.
    */
   @Column({ type: 'jsonb', nullable: true })
-  lanes?: string[] | null;
+  lanes?: ClaimLane[] | null;
 
   // ============================
   // Relations
@@ -92,8 +92,7 @@ export class ClaimEntity {
       passCondition: this.passCondition,
       platform: this.platform,
       // Convert null → undefined so the optional `lanes` field is absent for old claims.
-      // Cast string[] → ClaimLane[] — DB stores plain strings, but Zod validated them on insert.
-      lanes: (this.lanes as ClaimLane[] | null) ?? undefined,
+      lanes: this.lanes ?? undefined,
     };
   }
 
@@ -102,7 +101,7 @@ export class ClaimEntity {
     claim?: string,
     passCondition?: string,
     platform?: ClaimPlatform,
-    lanes?: string[] | null,
+    lanes?: ClaimLane[] | null,
   ) {
     if (position !== undefined) this.position = position;
     if (claim !== undefined) this.claim = claim;
