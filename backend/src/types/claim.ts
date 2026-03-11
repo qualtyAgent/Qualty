@@ -28,6 +28,9 @@ export enum ClaimPlatform {
  */
 export const CLAIM_LANES = ['api', 'ui', 'realtime', 'wallet-connect', 'wallet-transact', 'external-platform'] as const;
 
+/** A single lane value from {@link CLAIM_LANES}. */
+export type ClaimLane = (typeof CLAIM_LANES)[number];
+
 /** Zod schema for a single lane value — derived from {@link CLAIM_LANES}. */
 export const ClaimLaneSchema = z.enum(CLAIM_LANES);
 

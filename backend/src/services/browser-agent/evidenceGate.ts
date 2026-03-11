@@ -4,19 +4,20 @@
 // Prevents weak/zero-evidence Judge calls by requiring lane-specific
 // minimum attempts before verdicting.
 
+import { ClaimLane } from '../../types/claim';
 import { ClaimReasonCode } from '../../types/verification';
 import { REALTIME_GATE_MIN_OBSERVATION_MS } from './config';
-import { ClaimType, EvidenceArtifact, InvestigationStats } from './types';
+import { EvidenceArtifact, InvestigationStats } from './types';
 
 export interface EvidenceGateResult {
   met: boolean;
-  unmetLanes: ClaimType[];
+  unmetLanes: ClaimLane[];
   unmetRules: string[];
   reasonCode: ClaimReasonCode | null;
 }
 
 export function evaluateEvidenceGate(
-  claimTypes: ClaimType[],
+  claimTypes: ClaimLane[],
   evidence: EvidenceArtifact[],
   stats: InvestigationStats,
 ): EvidenceGateResult {
@@ -25,7 +26,7 @@ export function evaluateEvidenceGate(
     return { met: true, unmetLanes: [], unmetRules: [], reasonCode: null };
   }
 
-  const unmetLanes: ClaimType[] = [];
+  const unmetLanes: ClaimLane[] = [];
   const unmetRules: string[] = [];
 
   if (claimTypes.includes('api')) {

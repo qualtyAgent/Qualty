@@ -30,9 +30,7 @@ export const Problem: React.FC = () => (
               Most Web3 teams ship features without verifying the real user experience. Traditional QA tools cannot test
               wallet interactions, contract calls, or transaction flows.
             </p>
-            <p>
-              Qualty is being built to test Web3 products the way real users actually interact with them.
-            </p>
+            <p>Qualty is being built to test Web3 products the way real users actually interact with them.</p>
           </div>
         </div>
 

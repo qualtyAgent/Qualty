@@ -14,17 +14,20 @@ const CAPABILITIES: Capability[] = [
   {
     title: "Claims into objectives",
     description:
-      "Qualty extracts public claims from the project's X profile and website, then converts them into testable verification objectives.",
+      "Qualty extracts public claims from the project's X profile and website, " +
+      "then converts them into testable verification objectives.",
   },
   {
     title: "Real product interaction",
     description:
-      "The agent navigates the live product, clicks through flows, checks pages and endpoints, and gathers evidence from what it actually observes.",
+      "The agent navigates the live product, clicks through flows, checks pages " +
+      "and endpoints, and gathers evidence from what it actually observes.",
   },
   {
     title: "Evidence Backed Verdicts",
     description:
-      "Each claim is marked Verified, Disproved, Untestable, or Inconclusive, with a receipt showing what was tested and why the verdict was reached.",
+      "Each claim is marked Verified, Disproved, Untestable, or Inconclusive, " +
+      "with a receipt showing what was tested and why the verdict was reached.",
   },
 ];
 
@@ -72,8 +75,7 @@ export const HowItWorks: React.FC = () => {
       <div className="max-w-[900px]">
         <h2 className={HEADING_CLASS}>How It Works</h2>
         <h3 className={SUBHEADING_CLASS}>
-          Not a scanner. Not a sentiment tool. Qualty verifies utility by interacting with the product like a real
-          user.
+          Not a scanner. Not a sentiment tool. Qualty verifies utility by interacting with the product like a real user.
         </h3>
       </div>
 

@@ -10,11 +10,8 @@ import {
 } from 'typeorm';
 
 import { TokenEntity } from '../token/token.entity';
-import { CLAIM_LANES, ClaimPlatform, ExtractedClaim } from '../types/claim';
+import { ClaimLane, ClaimPlatform, ExtractedClaim } from '../types/claim';
 import { ClaimVerdictEntity } from './claim-verdict.entity';
-
-/** Type alias for a single lane value from {@link CLAIM_LANES}. */
-type ClaimLane = (typeof CLAIM_LANES)[number];
 
 /**
  * A single utility claim extracted from a token's X/Twitter account.

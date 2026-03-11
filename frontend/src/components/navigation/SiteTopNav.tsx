@@ -42,8 +42,8 @@ export const SiteTopNav: React.FC = () => {
 
   return (
     <nav
-      className="bg-surface-0/50 fixed top-(--banner-h,0px) left-0 z-40 w-full border-b border-white/12
-        backdrop-blur-md transition-[top] duration-200"
+      className="bg-surface-0/50 fixed top-(--banner-h,0px) left-0 z-40 w-full border-b border-white/12 backdrop-blur-md
+        transition-[top] duration-200"
     >
       <div className="mx-auto flex h-19 w-full max-w-7xl items-center justify-between px-4 sm:px-6 md:px-8">
         {/* Logo links back to the landing page for easy navigation. */}
