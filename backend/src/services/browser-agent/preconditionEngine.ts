@@ -4,10 +4,11 @@
 // Produces explicit missing prerequisites so claim outcomes can use
 // untestable + reasonCode instead of ambiguous "ui exists but untested".
 
+import { ClaimLane } from '../../types/claim';
 import { ClaimReasonCode } from '../../types/verification';
 import { ClaimDataDependency } from './dataDependency';
 import { IngressProofState } from './ingressProof';
-import { ClaimType, EvidenceArtifact, ExtractedClaim, PreflightReport } from './types';
+import { EvidenceArtifact, ExtractedClaim, PreflightReport } from './types';
 
 export interface PreconditionState {
   missing: string[];
@@ -16,7 +17,7 @@ export interface PreconditionState {
 
 export interface PreconditionInput {
   claim: ExtractedClaim;
-  claimTypes: ClaimType[];
+  claimTypes: ClaimLane[];
   preflight: PreflightReport;
   authBlocked: boolean;
   authType: string | null;

@@ -7,6 +7,7 @@ interface TwitterClaimsProps {
   className?: string;
 }
 
+/** Single claim tile showing the claim number and text. */
 const ClaimTile: React.FC<{ claim: ExtractedClaim; index: number }> = ({ claim, index }) => {
   return (
     <article className="flex h-full flex-col px-0.5">

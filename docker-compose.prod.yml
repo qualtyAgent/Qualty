@@ -49,6 +49,12 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - letsencrypt:/letsencrypt
+    # Expose qualty.io as a DNS alias on the Docker network so backend containers
+    # can reach our own website via Traefik (avoids hairpin NAT timeout).
+    networks:
+      default:
+        aliases:
+          - qualty.io
 
   db:
     image: postgres:17-alpine

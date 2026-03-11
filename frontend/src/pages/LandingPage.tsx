@@ -1,16 +1,16 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { AudienceSelector } from "../features/landing/components/AudienceSelector";
 import { CtaBanner } from "../features/landing/components/CtaBanner";
 import { HowItWorks } from "../features/landing/components/HowItWorks";
-import { LandingAddressInput } from "../features/landing/components/LandingAddressInput";
 import { ProblemsSolved } from "../features/landing/components/ProblemsSolved";
 
 const SCROLL_CUE_HIDE_OFFSET = 24;
 
 /**
  * Product landing page with a split hero:
- * value proposition on the left + terminal-style intent input on the right.
+ * value proposition on the left + audience selector CTA on the right.
  */
 export const LandingPage: React.FC = () => {
   const [isScrollCueVisible, setIsScrollCueVisible] = useState(true);
@@ -39,6 +39,12 @@ export const LandingPage: React.FC = () => {
 
   return (
     <section className="bg-surface-0 relative min-h-screen overflow-x-clip text-white">
+      {/* Blurred purple spotlight */}
+      <div
+        className="bg-brand/8 pointer-events-none absolute top-0 left-1/2 h-[400px] w-[800px] -translate-x-1/2
+          rounded-full blur-[120px]"
+      />
+
       <a
         href="#main-content"
         className="sr-only rounded-md border border-white/20 bg-[#111111] px-3 py-2 text-xs text-white focus:not-sr-only
@@ -64,25 +70,26 @@ export const LandingPage: React.FC = () => {
                 </div>
 
                 <h1
-                  className="site-display-font max-w-2xl text-[clamp(1.75rem,4.6vw,3.6rem)] leading-[0.95] font-medium
-                    tracking-[0.09em] text-balance text-white uppercase"
+                  className="site-display-font max-w-2xl text-[clamp(1.75rem,4.6vw,3.6rem)] leading-[1.08] font-semibold
+                    tracking-[-0.02em] text-balance text-white"
                 >
                   The Web3 Native
                   <span
-                    className="text-brand mt-2 block text-[0.9em] tracking-[0.04em] whitespace-normal
+                    className="text-brand mt-2 block text-[0.9em] tracking-[-0.02em] whitespace-normal
                       sm:whitespace-nowrap"
                   >
-                    Browser Agent.
+                    Verification Agent.
                   </span>
                 </h1>
 
                 <p className="site-body-font mt-7 max-w-xl text-base leading-relaxed text-white/68 md:text-lg">
-                  Seamless utility verification and quality assurance automation.
+                  Qualty turns public claims into testable objectives, runs real product checks, and returns
+                  evidence-backed verification reports.
                 </p>
               </div>
 
-              <div id="dashboard" className="mt-3 lg:mt-0">
-                <LandingAddressInput />
+              <div className="mt-10 lg:mt-0">
+                <AudienceSelector />
               </div>
             </div>
 

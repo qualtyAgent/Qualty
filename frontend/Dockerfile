@@ -19,11 +19,15 @@ RUN npm ci --ignore-scripts
 # Copy all source code
 COPY . .
 
-# VITE_API_BASE_URL is baked into the JS bundle at build time by Vite.
-# For production (same domain), this is "/api/v1" (relative path).
-# The deploy script passes this as a build arg; defaults to /api/v1.
+# VITE_* vars are baked into the JS bundle at build time by Vite.
+# .env files are .dockerignore'd, so each var must be passed explicitly
+# as a --build-arg in the deploy scripts.
 ARG VITE_API_BASE_URL=/api/v1
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+
+# Google Apps Script webhook URL for the waitlist form submissions.
+ARG VITE_GOOGLE_SHEETS_WEBHOOK_URL
+ENV VITE_GOOGLE_SHEETS_WEBHOOK_URL=${VITE_GOOGLE_SHEETS_WEBHOOK_URL}
 
 # Build the Vite app — output goes to /app/dist
 RUN npm run build

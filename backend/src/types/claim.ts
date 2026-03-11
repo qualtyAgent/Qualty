@@ -16,6 +16,25 @@ export enum ClaimPlatform {
 }
 
 /**
+ * All possible claim execution lanes — single source of truth.
+ * Used by the LLM extraction schema and the browser agent's `ClaimType`.
+ *
+ * - `api` — HTTP endpoints, APIs, tokens, headers
+ * - `ui` — interactive UI workflows (forms, buttons, pages)
+ * - `realtime` — live/streaming data (WebSocket, SSE, feeds)
+ * - `wallet-connect` — read-only wallet interaction (no on-chain writes)
+ * - `wallet-transact` — on-chain writes requiring a funded wallet (implies `wallet-connect`)
+ * - `external-platform` — feature lives on a non-web platform (game server, Discord bot, mobile app)
+ */
+export const CLAIM_LANES = ['api', 'ui', 'realtime', 'wallet-connect', 'wallet-transact', 'external-platform'] as const;
+
+/** A single lane value from {@link CLAIM_LANES}. */
+export type ClaimLane = (typeof CLAIM_LANES)[number];
+
+/** Zod schema for a single lane value — derived from {@link CLAIM_LANES}. */
+export const ClaimLaneSchema = z.enum(CLAIM_LANES);
+
+/**
  * Zod schema for a single extracted claim — the single source of truth.
  * The TypeScript type `ExtractedClaim` is derived from this via `z.infer`.
  * Also used by `ClaimExtractionResponseSchema` in the twitter agent.
@@ -27,6 +46,13 @@ export const ExtractedClaimSchema = z.object({
   passCondition: z.string(),
   /** Where the feature lives — classified by the extraction LLM at claim creation time. */
   platform: z.enum(ClaimPlatform),
+  /**
+   * Execution lanes classified by the extraction LLM — tells the browser agent
+   * what kind of verification this claim needs (UI interaction, wallet, API, etc.).
+   * Optional so old claims without lanes (from DB or audit logs) still parse.
+   * When absent, {@link classifyClaimTypes} falls back to keyword regex.
+   */
+  lanes: z.array(ClaimLaneSchema).min(1).optional(),
 });
 
 /**
@@ -37,3 +63,29 @@ export const ExtractedClaimSchema = z.object({
  * Derived from {@link ExtractedClaimSchema} — edit the schema to change this type.
  */
 export type ExtractedClaim = z.infer<typeof ExtractedClaimSchema>;
+
+/**
+ * Pure normalization for LLM-provided lanes.
+ * Enforces invariants the LLM might miss:
+ *   1. `wallet-transact` implies `wallet-connect` — always include both
+ *   2. Non-web platform implies `external-platform` lane
+ *
+ * Returns the claim unchanged if lanes are absent (old claims without lanes).
+ */
+export const normalizeLanes = (claim: ExtractedClaim): ExtractedClaim => {
+  if (!claim.lanes || claim.lanes.length === 0) return claim;
+
+  const lanes = [...claim.lanes];
+
+  // wallet-transact implies wallet-connect
+  if (lanes.includes('wallet-transact') && !lanes.includes('wallet-connect')) {
+    lanes.push('wallet-connect');
+  }
+
+  // Non-web platform implies external-platform lane
+  if (claim.platform !== ClaimPlatform.Web && !lanes.includes('external-platform')) {
+    lanes.push('external-platform');
+  }
+
+  return { ...claim, lanes };
+};

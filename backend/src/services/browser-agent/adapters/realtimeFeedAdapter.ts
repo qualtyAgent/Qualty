@@ -10,7 +10,7 @@
 import { ClaimAdapter } from './types';
 
 // Keywords that indicate a realtime/live data feature.
-// Tested against claim.claim + claim.passCondition for per-claim matching.
+// Tested against claim text only (not pass condition) for per-claim matching.
 const REALTIME_HINT = /\b(live|stream|feed|activity|timeline|realtime|real[\s-]?time)\b/i;
 
 // Words that signal "live" means "operational / currently active" rather than
@@ -26,7 +26,7 @@ export const realtimeFeedAdapter: ClaimAdapter = {
   confidence: 0.75,
 
   /**
-   * Per-claim match: checks claim text + pass condition for realtime keywords.
+   * Per-claim match: checks claim text for realtime keywords.
    * A site can have 3 claims and only the one about "live trading feed"
    * will activate this adapter.
    *
@@ -35,7 +35,7 @@ export const realtimeFeedAdapter: ClaimAdapter = {
    * not "streaming data." Those claims belong to the token-auth API adapter.
    */
   matchesClaim(claim) {
-    const text = `${claim.claim} ${claim.passCondition}`;
+    const text = claim.claim;
     if (!REALTIME_HINT.test(text)) return false;
 
     // If the only realtime keyword is "live" and the claim also has strong
@@ -57,7 +57,7 @@ export const realtimeFeedAdapter: ClaimAdapter = {
    * comes from investigatorDirective() below.
    */
   claimHints(claim) {
-    if (!REALTIME_HINT.test(`${claim.claim} ${claim.passCondition}`)) return [];
+    if (!REALTIME_HINT.test(claim.claim)) return [];
     return [
       'This is a realtime/live data claim. Navigate to the feed or activity page.',
       'Take note of the current content (timestamps, entry count, values), then wait at least 10 seconds.',
@@ -80,7 +80,7 @@ export const realtimeFeedAdapter: ClaimAdapter = {
    * WebSocket frames prove the server IS pushing data.
    */
   investigatorDirective(claim) {
-    if (!REALTIME_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
+    if (!REALTIME_HINT.test(claim.claim)) return null;
     return `\
 REALTIME FEED VERIFICATION PROTOCOL:
 You MUST observe the feed over time. A single snapshot is NOT sufficient.
@@ -116,7 +116,7 @@ Static data styled to look live is a common larp pattern.`;
    * Only fail if neither tier passes (no diff AND no active connections).
    */
   requiredProofArtifacts(claim) {
-    if (!REALTIME_HINT.test(`${claim.claim} ${claim.passCondition}`)) return null;
+    if (!REALTIME_HINT.test(claim.claim)) return null;
     return [
       'Observed data change over time (entries/timestamps updated) ' +
         'OR active WebSocket/SSE connections detected with plausible feed content',

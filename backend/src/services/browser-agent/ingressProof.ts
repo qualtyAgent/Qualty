@@ -5,8 +5,9 @@
 // - broken => claim-coupled negative proof for required dataset ingress
 // - blocked/unavailable => untestable
 
+import { ClaimLane } from '../../types/claim';
 import { ClaimDataDependency } from './dataDependency';
-import { ClaimType, EvidenceArtifact, ExtractedClaim, InvestigationStats, PreflightReport } from './types';
+import { EvidenceArtifact, ExtractedClaim, InvestigationStats, PreflightReport } from './types';
 
 export interface IngressProofState {
   producerPathFound: boolean;
@@ -20,7 +21,7 @@ export interface IngressProofState {
 
 interface EvaluateIngressProofInput {
   claim: ExtractedClaim;
-  claimTypes: ClaimType[];
+  claimTypes: ClaimLane[];
   dataDependency: ClaimDataDependency;
   evidence: EvidenceArtifact[];
   preflight: PreflightReport;

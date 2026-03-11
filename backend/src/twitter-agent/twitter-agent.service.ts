@@ -20,6 +20,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { CONFIG } from '../config';
 import { LlmService } from '../llm';
+import { normalizeLanes } from '../types/claim';
 import { CostBreakdown } from '../types/cost';
 import { TwitterAnalysisResult } from '../types/twitter';
 import { SseContext } from '../utils/sse-context';
@@ -123,7 +124,11 @@ export class TwitterAgentService {
 
     sse.sendLog('Analysis complete');
 
-    // ---- 5. Build cost breakdown ----
+    // ---- 5. Normalize LLM-provided lanes ----
+    // Enforce invariants the LLM might miss (wallet-transact → wallet-connect, non-web → external-platform)
+    const normalizedClaims = llmResult.data.claims.map(normalizeLanes);
+
+    // ---- 6. Build cost breakdown ----
     // SocialData charges per ITEM returned: $cost per tweet + $cost for the profile
     const socialDataCost = (1 + allTweets.length) * twitterConfig.socialDataCostPerItem;
 
@@ -137,10 +142,10 @@ export class TwitterAgentService {
       `Cost: $${cost.total.toFixed(4)} — SocialData $${socialDataCost.toFixed(4)}, LLM $${llmResult.cost.toFixed(4)}`,
     );
 
-    // ---- 6. Return the full analysis result ----
+    // ---- 7. Return the full analysis result ----
     return {
       profile: { handle, bio: profile.bio, followers: profile.followers },
-      claims: llmResult.data.claims,
+      claims: normalizedClaims,
       tweetsUsed: tweetTexts,
       cost,
     };
