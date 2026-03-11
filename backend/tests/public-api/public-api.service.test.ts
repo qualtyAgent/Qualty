@@ -317,9 +317,7 @@ describe('PublicApiService', () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([defaultClaims[0]]);
     // Return verdicts without evidence
-    verificationService.getVerifiedVerdicts.mockResolvedValue([
-      { claim: 'Token swap', status: 'verified' as const },
-    ]);
+    verificationService.getVerifiedVerdicts.mockResolvedValue([{ claim: 'Token swap', status: 'verified' as const }]);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
