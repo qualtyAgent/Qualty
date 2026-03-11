@@ -1,5 +1,7 @@
 import { Blocks } from "lucide-react";
 
+import { cn } from "@/lib/utils";
+
 /** Sample verification log cards — each shows a feature name + reason/evidence + status. */
 const OUTPUT_CARDS = [
   {
@@ -50,7 +52,7 @@ const OUTPUT_CARDS = [
  */
 export const VerificationOutput: React.FC = () => (
   <section className="border-b border-white/12 bg-[#111111]/20 py-14 lg:py-24">
-    <div className="mx-auto max-w-7xl px-6">
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
       {/* Header row — title on the left, tagline pill on the right */}
       <div className="mb-10 flex flex-col justify-between gap-4 md:flex-row md:items-end lg:mb-12">
         <div>
@@ -92,7 +94,12 @@ export const VerificationOutput: React.FC = () => (
             </div>
 
             {/* Card body — feature + reason/evidence */}
-            <div className="flex flex-1 flex-col gap-3 p-4 font-mono text-xs break-words md:gap-4 md:p-5 md:text-sm">
+            <div
+              className={cn(
+                "flex flex-1 flex-col gap-3 p-4 font-mono text-xs wrap-break-word",
+                "md:gap-4 md:p-5 md:text-sm",
+              )}
+            >
               <div>
                 <span className="text-white/40">Feature:</span> <span className="text-white/90">{card.feature}</span>
               </div>

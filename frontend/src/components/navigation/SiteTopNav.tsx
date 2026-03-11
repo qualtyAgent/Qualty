@@ -18,7 +18,7 @@ const navItemClass =
 const dashboardBtnBase =
   "site-header-font ml-2 inline-flex h-9 items-center justify-center cursor-pointer rounded-md border px-4 " +
   "text-[10px] font-semibold tracking-[0.12em] uppercase transition-colors duration-200 focus-visible:ring-2 " +
-  "focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-black sm:px-5 sm:text-[11px]";
+  "focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-black md:px-5 md:text-[11px]";
 
 /** Mobile menu link styles — larger tap targets for touch. */
 const mobileNavLink = cn(
@@ -51,36 +51,36 @@ export const SiteTopNav: React.FC = () => {
           <img src="/images/navbar-logo.png" alt="Qualty logo" className="h-7 w-auto object-contain sm:h-8" />
         </Link>
 
-        {/* ── Desktop navigation (hidden below sm) ──────────────────── */}
-        <div className="hidden items-center gap-2 sm:flex sm:gap-3 md:gap-4">
+        {/* ── Desktop navigation (hidden below md) ──────────────────── */}
+        <div className="hidden items-center gap-2 md:flex md:gap-3 lg:gap-4">
           {/* TanStack Router applies activeProps/inactiveProps based on the current route. */}
           <Link
             to="/"
             activeOptions={{ exact: true }}
-            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand sm:block") }}
-            inactiveProps={{ className: cn(navItemClass, "hidden sm:block") }}
+            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand md:block") }}
+            inactiveProps={{ className: cn(navItemClass, "hidden md:block") }}
           >
             Home
           </Link>
 
           <Link
             to="/waitlist"
-            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand sm:block") }}
-            inactiveProps={{ className: cn(navItemClass, "hidden sm:block") }}
+            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand md:block") }}
+            inactiveProps={{ className: cn(navItemClass, "hidden md:block") }}
           >
             Developer Access
           </Link>
 
           <Link
             to="/docs"
-            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand sm:block") }}
-            inactiveProps={{ className: cn(navItemClass, "hidden sm:block") }}
+            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand md:block") }}
+            inactiveProps={{ className: cn(navItemClass, "hidden md:block") }}
           >
             Docs
           </Link>
 
           {SOCIAL_LINKS.map((link) => (
-            <SocialIconLink key={link.href} {...link} className="hidden sm:inline-flex" />
+            <SocialIconLink key={link.href} {...link} className="hidden md:inline-flex" />
           ))}
 
           <Link
@@ -99,7 +99,7 @@ export const SiteTopNav: React.FC = () => {
           </Link>
         </div>
 
-        {/* ── Mobile hamburger menu (visible below sm) ──────────────── */}
+        {/* ── Mobile hamburger menu (visible below md) ──────────────── */}
         <Sheet>
           <SheetTrigger asChild>
             <Button
@@ -107,7 +107,7 @@ export const SiteTopNav: React.FC = () => {
               variant="ghost"
               size="icon-sm"
               className="h-9 w-9 cursor-pointer border border-white/12 bg-[#111111]/20 text-white/84 hover:bg-white/10
-                hover:text-white focus-visible:ring-2 focus-visible:ring-purple-300/60 sm:hidden"
+                hover:text-white focus-visible:ring-2 focus-visible:ring-purple-300/60 md:hidden"
               aria-label="Open site menu"
             >
               <Menu className="h-4 w-4" />
@@ -117,7 +117,7 @@ export const SiteTopNav: React.FC = () => {
           <SheetContent
             side="left"
             className="gap-0 border-white/12 bg-[#0a0a0a] p-0 text-white data-[state=closed]:duration-150
-              data-[state=open]:duration-300 sm:max-w-[320px]"
+              data-[state=open]:duration-300 md:max-w-[320px]"
             showCloseButton
           >
             {/* ── Header with logo ────────────────────────────────── */}
@@ -234,8 +234,8 @@ export const SiteTopNav: React.FC = () => {
                   <Link
                     to="/dashboard"
                     className="site-header-font flex h-12 w-full items-center justify-center rounded-lg border
-                      border-white/20 bg-white/[0.04] text-[11px] font-semibold tracking-[0.12em] text-white/90
-                      uppercase transition-colors duration-200 active:bg-white/10"
+                      border-white/22 bg-white/3 text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase
+                      transition-colors duration-200 hover:bg-white hover:text-black active:bg-white/90"
                   >
                     Open Dashboard
                   </Link>

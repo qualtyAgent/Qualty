@@ -54,7 +54,7 @@ const TIERS = [
  */
 export const HowItWorks: React.FC = () => (
   <section id="how-it-works" className="py-14 lg:py-24">
-    <div className="mx-auto max-w-7xl px-6">
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
       {/* Section header */}
       <div className="mb-10 max-w-2xl lg:mb-12">
         <h2

@@ -15,7 +15,7 @@ const PROBLEMS = [
  */
 export const Problem: React.FC = () => (
   <section id="problem" className="border-b border-white/12 py-14 lg:py-24">
-    <div className="mx-auto max-w-7xl px-6">
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
       <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2 lg:gap-16">
         {/* Left column — headline + body */}
         <div>

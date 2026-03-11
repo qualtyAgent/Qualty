@@ -107,22 +107,22 @@ export const Hero: React.FC = () => {
                 className={cn(
                   "h-12 w-full rounded-lg bg-[#111111]/55 px-4 text-white placeholder:text-white/40",
                   visibleError
-                    ? "border-red-400/50 focus-visible:ring-red-400/25"
-                    : "border-white/12 focus-visible:ring-white/20",
+                    ? "border-red-400/50 focus-visible:border-red-400/70"
+                    : "focus-visible:border-brand border-white/12",
                 )}
               />
               <FieldError message={visibleError} />
             </div>
             <Button
               type="submit"
-              className="h-12 w-full shrink-0 rounded-lg bg-white px-6 font-medium text-black hover:bg-white/90
-                sm:w-auto"
+              className="h-12 w-full shrink-0 cursor-pointer rounded-lg bg-white px-6 font-medium text-black
+                hover:bg-white/90 sm:w-auto"
             >
               Sign up
             </Button>
           </form>
 
-          <p className="font-mono text-[10px] tracking-[0.2em] text-white/45 uppercase">
+          <p className="ml-1 font-mono text-[10px] tracking-[0.2em] text-white/45 uppercase">
             We'll take you to the full early access form.
           </p>
         </div>

@@ -39,7 +39,7 @@ const FIELD_RULES: Record<string, ValidationRule[]> = {
 
 /** Shared Tailwind classes for valid vs invalid input borders. */
 const inputBorder = (hasError: boolean): string =>
-  hasError ? "border-red-400/50 focus-visible:ring-red-400/25" : "border-white/12 focus-visible:ring-white/20";
+  hasError ? "border-red-400/50 focus-visible:border-red-400/70" : "border-white/12 focus-visible:border-brand";
 
 /**
  * Early-access form section anchored at `#early-access`.

@@ -32,7 +32,7 @@ export const Solution: React.FC = () => (
         -translate-y-1/2 rounded-full blur-[120px]"
     />
 
-    <div className="relative z-10 mx-auto max-w-7xl px-6">
+    <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
       {/* Header + three verification layers */}
       <div className="mb-10 max-w-2xl lg:mb-12">
         <h2
