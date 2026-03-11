@@ -33,6 +33,7 @@ export class PublicApiController {
   async getToken(@Param() params: VerificationPipelineParamsDto): Promise<PublicApiTokenResponse> {
     const result = await this.publicApiService.getTokenData(params.address);
     if (!result) throw new NotFoundException('Token not found');
+
     return result;
   }
 }

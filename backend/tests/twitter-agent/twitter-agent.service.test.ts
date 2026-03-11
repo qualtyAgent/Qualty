@@ -86,8 +86,8 @@ describe('TwitterAgentService', () => {
   /** The structured output the LLM returns (Zod-validated claims). */
   const fakeLlmData = {
     claims: [
-      { claim: 'Staking is live', passCondition: 'Pass if staking page shows APY' },
-      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote' },
+      { claim: 'Staking is live', passCondition: 'Pass if staking page shows APY', platform: 'web', lanes: ['ui'] },
+      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: 'web', lanes: ['ui'] },
     ],
   };
 

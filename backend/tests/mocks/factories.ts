@@ -18,7 +18,7 @@ import { CrawlService } from '../../src/sprinter/crawl.service';
 import { SprintRepository } from '../../src/sprinter/sprint.repository';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
-import { ClaimPlatform } from '../../src/types/claim';
+import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -54,8 +54,18 @@ export const mockTwitterProfile = (overrides: Partial<TwitterProfile> = {}): Twi
 export const mockTwitterResult = (overrides: Record<string, unknown> = {}) => ({
   profile: mockTwitterProfile(),
   claims: [
-    { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
-    { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed', platform: ClaimPlatform.Web },
+    {
+      claim: 'Token swap',
+      passCondition: 'Pass if swap returns a quote',
+      platform: ClaimPlatform.Web,
+      lanes: ['ui'] as ClaimLane[],
+    },
+    {
+      claim: 'Staking rewards',
+      passCondition: 'Pass if staking APY is displayed',
+      platform: ClaimPlatform.Web,
+      lanes: ['ui'] as ClaimLane[],
+    },
   ],
   tweetsUsed: ['tweet1', 'tweet2'],
   cost: { socialData: 0.01, llm: 0.02, total: 0.03 },

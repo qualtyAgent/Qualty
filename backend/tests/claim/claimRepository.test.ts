@@ -71,8 +71,18 @@ describe('ClaimRepository.saveClaimsForToken()', () => {
     const { repo, mockRepo } = createMockRepository();
 
     await repo.saveClaimsForToken('So1anaAddr3ss', [
-      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
-      { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed', platform: ClaimPlatform.Web },
+      {
+        claim: 'Token swap',
+        passCondition: 'Pass if swap returns a quote',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
+      {
+        claim: 'Staking rewards',
+        passCondition: 'Pass if staking APY is displayed',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
     ]);
 
     expect(mockRepo.save).toHaveBeenCalledTimes(1);
@@ -94,7 +104,12 @@ describe('ClaimRepository.saveClaimsForToken()', () => {
     const { repo, mockRepo } = createMockRepository();
 
     await repo.saveClaimsForToken('So1anaAddr3ss', [
-      { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
+      {
+        claim: 'Token swap',
+        passCondition: 'Pass if swap returns a quote',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
     ]);
 
     const saved: ClaimEntity[] = mockRepo.save.mock.calls[0][0];

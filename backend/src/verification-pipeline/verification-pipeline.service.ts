@@ -6,7 +6,7 @@ import { QueueService } from '../queue/queue.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { TwitterAgentService } from '../twitter-agent';
-import { VerificationResult } from '../types/verification';
+import { STICKY_VERIFIED_TOKEN_ADDRESS, VerificationResult } from '../types/verification';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
@@ -17,8 +17,6 @@ const PIPELINE_RUNNING_PREFIX = 'pipeline:running:';
 
 /** TTL for the pipeline tracking key (5 minutes safety net). */
 const PIPELINE_RUNNING_TTL_SECONDS = 300;
-/** Token that keeps "verified is sticky across runs" verdict enrichment behavior. */
-const STICKY_VERIFIED_TOKEN_ADDRESS = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
 
 /**
  * Cache-aware scan orchestrator.

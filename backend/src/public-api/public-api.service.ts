@@ -14,7 +14,7 @@ import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
 import { ExtractedClaim } from '../types/claim';
 import { SprintResult } from '../types/sprinter';
-import { ClaimVerdict } from '../types/verification';
+import { ClaimVerdict, STICKY_VERIFIED_TOKEN_ADDRESS } from '../types/verification';
 import { VerificationService } from '../verification/verification.service';
 import {
   PublicApiClaimVerdict,
@@ -22,12 +22,6 @@ import {
   PublicApiTokenResponse,
   PublicApiVerification,
 } from './public-api.types';
-
-/**
- * Token address that has "verified is sticky across runs" behavior enabled.
- * Matches the same constant in VerificationPipelineService.
- */
-const STICKY_VERIFIED_TOKEN_ADDRESS = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
 
 @Injectable()
 export class PublicApiService {
@@ -139,8 +133,7 @@ export class PublicApiService {
 
   /**
    * Applies "verified is sticky across runs" enrichment for the special token.
-   * Same logic as VerificationPipelineService.enrichWithBestVerdicts() —
-   * duplicated here to avoid coupling to the pipeline module.
+   * Same logic as VerificationPipelineService.enrichWithBestVerdicts().
    */
   private async enrichWithBestVerdicts(verdicts: ClaimVerdict[], address: string): Promise<ClaimVerdict[]> {
     if (address !== STICKY_VERIFIED_TOKEN_ADDRESS) return verdicts;

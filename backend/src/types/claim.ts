@@ -49,10 +49,10 @@ export const ExtractedClaimSchema = z.object({
   /**
    * Execution lanes classified by the extraction LLM — tells the browser agent
    * what kind of verification this claim needs (UI interaction, wallet, API, etc.).
-   * Optional so old claims without lanes (from DB or audit logs) still parse.
-   * When absent, {@link classifyClaimTypes} falls back to keyword regex.
+   * Defaults to `['ui']` when the LLM doesn't provide lanes (e.g. old claims
+   * parsed from DB or audit logs).
    */
-  lanes: z.array(ClaimLaneSchema).min(1).optional(),
+  lanes: z.array(ClaimLaneSchema).min(1).default(['ui']),
 });
 
 /**
@@ -70,22 +70,26 @@ export type ExtractedClaim = z.infer<typeof ExtractedClaimSchema>;
  *   1. `wallet-transact` implies `wallet-connect` — always include both
  *   2. Non-web platform implies `external-platform` lane
  *
- * Returns the claim unchanged if lanes are absent (old claims without lanes).
+ * @example
+ * normalizeLanes(['wallet-transact'], ClaimPlatform.Web)
+ * // → ['wallet-transact', 'wallet-connect']
+ *
+ * @example
+ * normalizeLanes(['api'], ClaimPlatform.DiscordBot)
+ * // → ['api', 'external-platform']
  */
-export const normalizeLanes = (claim: ExtractedClaim): ExtractedClaim => {
-  if (!claim.lanes || claim.lanes.length === 0) return claim;
-
-  const lanes = [...claim.lanes];
+export const normalizeLanes = (lanes: ClaimLane[], platform: ClaimPlatform): ClaimLane[] => {
+  const result = [...lanes];
 
   // wallet-transact implies wallet-connect
-  if (lanes.includes('wallet-transact') && !lanes.includes('wallet-connect')) {
-    lanes.push('wallet-connect');
+  if (result.includes('wallet-transact') && !result.includes('wallet-connect')) {
+    result.push('wallet-connect');
   }
 
   // Non-web platform implies external-platform lane
-  if (claim.platform !== ClaimPlatform.Web && !lanes.includes('external-platform')) {
-    lanes.push('external-platform');
+  if (platform !== ClaimPlatform.Web && !result.includes('external-platform')) {
+    result.push('external-platform');
   }
 
-  return { ...claim, lanes };
+  return result;
 };

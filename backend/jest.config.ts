@@ -90,6 +90,11 @@ const config: Config = {
     '!src/sprinter/sprinter.controller.ts',
     // Barrel re-exports
     '!src/sprinter/index.ts',
+    // Public API module wiring, controller, types, barrel (decorators/interfaces only)
+    '!src/public-api/public-api.module.ts',
+    '!src/public-api/public-api.controller.ts',
+    '!src/public-api/public-api.types.ts',
+    '!src/public-api/index.ts',
   ],
   coverageDirectory: 'coverage',
 };

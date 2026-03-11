@@ -1,4 +1,4 @@
-import { ClaimPlatform } from '../../src/types/claim';
+import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { VerificationService } from '../../src/verification/verification.service';
 import {
   createMockClaimService,
@@ -153,7 +153,14 @@ describe('VerificationService', () => {
   describe('verify()', () => {
     test('delegates to browser-agent verifyClaims orchestrator', async () => {
       const { service } = createService();
-      const claims = [{ claim: 'Test claim', passCondition: 'Pass if it works', platform: ClaimPlatform.Web }];
+      const claims = [
+        {
+          claim: 'Test claim',
+          passCondition: 'Pass if it works',
+          platform: ClaimPlatform.Web,
+          lanes: ['ui'] as ClaimLane[],
+        },
+      ];
 
       const result = await service.verify('https://example.com', claims, 'addr123');
 
@@ -174,7 +181,9 @@ describe('VerificationService', () => {
 
     test('logs "unknown" when tokenAddress is undefined', async () => {
       const { service } = createService();
-      const claims = [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }];
+      const claims = [
+        { claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] as ClaimLane[] },
+      ];
 
       // Spy on the real Logger instance to verify the log message
       const logSpy = jest.spyOn((service as any).logger, 'log').mockImplementation(() => {});

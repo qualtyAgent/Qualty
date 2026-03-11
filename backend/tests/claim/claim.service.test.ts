@@ -1,6 +1,6 @@
 import { ClaimEntity } from '../../src/claim/claim.entity';
 import { ClaimService } from '../../src/claim/claim.service';
-import { ClaimPlatform } from '../../src/types/claim';
+import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { createMockClaimRepository, createMockClaimVerdictRepository } from '../mocks/factories';
 
 describe('ClaimService', () => {
@@ -26,8 +26,18 @@ describe('ClaimService', () => {
       const result = await service.findByToken('addr123');
 
       expect(result).toEqual([
-        { claim: 'Token swap', passCondition: 'Pass if swap works', platform: ClaimPlatform.Web },
-        { claim: 'Staking', passCondition: 'Pass if staking APY', platform: ClaimPlatform.Web },
+        {
+          claim: 'Token swap',
+          passCondition: 'Pass if swap works',
+          platform: ClaimPlatform.Web,
+          lanes: ['ui'] as ClaimLane[],
+        },
+        {
+          claim: 'Staking',
+          passCondition: 'Pass if staking APY',
+          platform: ClaimPlatform.Web,
+          lanes: ['ui'] as ClaimLane[],
+        },
       ]);
     });
 
@@ -47,7 +57,14 @@ describe('ClaimService', () => {
   describe('saveForToken()', () => {
     test('delegates to claimRepository.saveClaimsForToken', async () => {
       const { service, claimRepository } = createService();
-      const claims = [{ claim: 'Token swap', passCondition: 'Pass if swap works', platform: ClaimPlatform.Web }];
+      const claims = [
+        {
+          claim: 'Token swap',
+          passCondition: 'Pass if swap works',
+          platform: ClaimPlatform.Web,
+          lanes: ['ui'] as ClaimLane[],
+        },
+      ];
 
       await service.saveForToken('addr123', claims);
 

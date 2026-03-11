@@ -1,5 +1,6 @@
 import { PublicApiService } from '../../src/public-api/public-api.service';
-import { ClaimPlatform } from '../../src/types/claim';
+import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
+import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import {
   createMockClaimService,
   createMockSprinterService,
@@ -31,12 +32,21 @@ describe('PublicApiService', () => {
 
   // Shared test data
   const ADDRESS = 'So1anaAddr3ss';
-  const STICKY_ADDRESS = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
 
   const defaultToken = mockToken({ address: ADDRESS, symbol: 'TEST', image: 'https://img.test/logo.png' });
   const defaultClaims = [
-    { claim: 'Token swap', passCondition: 'Pass if swap works', platform: ClaimPlatform.Web },
-    { claim: 'Staking rewards', passCondition: 'Pass if APY shown', platform: ClaimPlatform.Web },
+    {
+      claim: 'Token swap',
+      passCondition: 'Pass if swap works',
+      platform: ClaimPlatform.Web,
+      lanes: ['ui'] as ClaimLane[],
+    },
+    {
+      claim: 'Staking rewards',
+      passCondition: 'Pass if APY shown',
+      platform: ClaimPlatform.Web,
+      lanes: ['ui'] as ClaimLane[],
+    },
   ];
 
   /** Builds a sprint result with CA and socials checks. */
@@ -215,7 +225,7 @@ describe('PublicApiService', () => {
   // ── Best-verdict enrichment ──────────────────────────────────────
 
   it('enriches verdicts with best historical verdicts for the sticky token', async () => {
-    const stickyToken = mockToken({ address: STICKY_ADDRESS, symbol: 'STICKY' });
+    const stickyToken = mockToken({ address: STICKY_VERIFIED_TOKEN_ADDRESS, symbol: 'STICKY' });
     tokenService.findCached.mockResolvedValue(stickyToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
     verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
@@ -228,9 +238,9 @@ describe('PublicApiService', () => {
     ];
     claimService.findBestVerdicts.mockResolvedValue(bestVerdicts);
 
-    const result = await service.getTokenData(STICKY_ADDRESS);
+    const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
-    expect(claimService.findBestVerdicts).toHaveBeenCalledWith(STICKY_ADDRESS);
+    expect(claimService.findBestVerdicts).toHaveBeenCalledWith(STICKY_VERIFIED_TOKEN_ADDRESS);
     expect(result!.verification.claims).toEqual([
       { claim: 'Token swap', status: 'verified', evidence: 'Historically verified' },
       { claim: 'Staking rewards', status: 'verified', evidence: 'Historically verified' },
@@ -249,14 +259,14 @@ describe('PublicApiService', () => {
   });
 
   it('falls back to latest verdicts when best verdicts is empty for sticky token', async () => {
-    const stickyToken = mockToken({ address: STICKY_ADDRESS, symbol: 'STICKY' });
+    const stickyToken = mockToken({ address: STICKY_VERIFIED_TOKEN_ADDRESS, symbol: 'STICKY' });
     tokenService.findCached.mockResolvedValue(stickyToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
     verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
     sprinterService.findCached.mockResolvedValue(null);
     claimService.findBestVerdicts.mockResolvedValue([]);
 
-    const result = await service.getTokenData(STICKY_ADDRESS);
+    const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
     // Should fall back to the verification entity's verdicts
     expect(result!.verification.claims[0].status).toBe('verified');

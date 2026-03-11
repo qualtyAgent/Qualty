@@ -14,7 +14,7 @@ const basePreflight: PreflightReport = {
 describe('evaluatePreconditions', () => {
   test('returns ACCESS_BLOCKED when cloudflare is detected', () => {
     const result = evaluatePreconditions({
-      claim: { claim: 'API claim', passCondition: 'GET /api returns data', platform: ClaimPlatform.Web },
+      claim: { claim: 'API claim', passCondition: 'GET /api returns data', platform: ClaimPlatform.Web, lanes: ['ui'] },
       claimTypes: ['api'],
       preflight: { ...basePreflight, cloudflare: true },
       authBlocked: false,
@@ -25,7 +25,12 @@ describe('evaluatePreconditions', () => {
 
   test('returns AUTH_REQUIRED when auth gate is detected', () => {
     const result = evaluatePreconditions({
-      claim: { claim: 'Private API', passCondition: 'POST /api with token works', platform: ClaimPlatform.Web },
+      claim: {
+        claim: 'Private API',
+        passCondition: 'POST /api with token works',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
       claimTypes: ['api'],
       preflight: basePreflight,
       authBlocked: true,
@@ -37,7 +42,12 @@ describe('evaluatePreconditions', () => {
 
   test('returns AUTH_REQUIRED when api evidence shows 401/403 auth-required endpoint access', () => {
     const result = evaluatePreconditions({
-      claim: { claim: 'Private API', passCondition: 'POST /api with token works', platform: ClaimPlatform.Web },
+      claim: {
+        claim: 'Private API',
+        passCondition: 'POST /api with token works',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
       claimTypes: ['api'],
       preflight: basePreflight,
       authBlocked: false,
@@ -59,7 +69,12 @@ describe('evaluatePreconditions', () => {
 
   test('does not return AUTH_REQUIRED from auth keywords without explicit 401/403', () => {
     const result = evaluatePreconditions({
-      claim: { claim: 'Private API', passCondition: 'POST /api with token works', platform: ClaimPlatform.Web },
+      claim: {
+        claim: 'Private API',
+        passCondition: 'POST /api with token works',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
       claimTypes: ['api'],
       preflight: basePreflight,
       authBlocked: false,
@@ -81,7 +96,12 @@ describe('evaluatePreconditions', () => {
 
   test('does not return AUTH_REQUIRED for /api/auth endpoint that returns HTTP 200', () => {
     const result = evaluatePreconditions({
-      claim: { claim: 'Private API', passCondition: 'POST /api with token works', platform: ClaimPlatform.Web },
+      claim: {
+        claim: 'Private API',
+        passCondition: 'POST /api with token works',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
       claimTypes: ['api'],
       preflight: basePreflight,
       authBlocked: false,
@@ -103,7 +123,12 @@ describe('evaluatePreconditions', () => {
 
   test('does not return AUTH_REQUIRED when strong execution success evidence already exists', () => {
     const result = evaluatePreconditions({
-      claim: { claim: 'Private API', passCondition: 'POST /api with token works', platform: ClaimPlatform.Web },
+      claim: {
+        claim: 'Private API',
+        passCondition: 'POST /api with token works',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
       claimTypes: ['api'],
       preflight: basePreflight,
       authBlocked: false,
@@ -133,7 +158,12 @@ describe('evaluatePreconditions', () => {
 
   test('does not mark missing preconditions for absent docs/entrypoints alone', () => {
     const result = evaluatePreconditions({
-      claim: { claim: 'Public API', passCondition: 'GET /api/v1/data returns JSON', platform: ClaimPlatform.Web },
+      claim: {
+        claim: 'Public API',
+        passCondition: 'GET /api/v1/data returns JSON',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
       claimTypes: ['api'],
       preflight: { ...basePreflight, navLinks: ['/home'], footerLinks: ['/about'] },
       authBlocked: false,
@@ -149,6 +179,7 @@ describe('evaluatePreconditions', () => {
         claim: 'Repository browser',
         passCondition: 'Pass if clicking a repo loads its file tree and file contents',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['ui'],
       preflight: basePreflight,
@@ -189,6 +220,7 @@ describe('evaluatePreconditions', () => {
         claim: 'Repository browser',
         passCondition: 'Pass if clicking a repo loads its file tree and file contents',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['ui'],
       preflight: basePreflight,
@@ -237,6 +269,7 @@ describe('evaluatePreconditions', () => {
         claim: 'Live feed',
         passCondition: 'Pass if live feed streams real-time commit activity',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['realtime', 'ui'],
       preflight: basePreflight,
@@ -277,6 +310,7 @@ describe('evaluatePreconditions', () => {
         claim: 'Commit API',
         passCondition: 'Pass if commit endpoint accepts writes and returns commit ID',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['api'],
       preflight: basePreflight,
