@@ -99,8 +99,9 @@ export const TokenAddressForm: React.FC<TokenAddressFormProps> = ({
           className="site-header-font h-12 w-full cursor-pointer rounded-md border border-white/22 bg-white/3 px-6
             text-[11px] font-semibold tracking-[0.12em] text-white/86 uppercase transition-colors duration-200
             hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2
-            focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:border-white/15 disabled:bg-white/2
-            disabled:text-white/35 disabled:hover:bg-white/2 disabled:hover:text-white/35 md:w-48"
+            focus-visible:ring-offset-black disabled:pointer-events-auto disabled:cursor-not-allowed
+            disabled:border-white/15 disabled:bg-white/2 disabled:text-white/35 disabled:hover:bg-white/2
+            disabled:hover:text-white/35 md:w-48"
         >
           {effectiveLabel}
         </Button>

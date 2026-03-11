@@ -30,6 +30,18 @@ services:
       - valkey-data:/data
     command: valkey-server --appendonly yes
 
+  # Isolated Chromium browser for the browser agent (Playwright remote server).
+  # The backend connects via BROWSER_WS_ENDPOINT=ws://localhost:3001.
+  # Runs as non-root pwuser (UID 1001, built into the Playwright image).
+  browser:
+    image: mcr.microsoft.com/playwright:v1.58.2-noble
+    container_name: qualty-browser
+    user: pwuser
+    working_dir: /home/pwuser
+    command: npx -y playwright@1.58.2 run-server --port 3001 --host 0.0.0.0
+    ports:
+      - "3001:3001"
+
 volumes:
   pgdata:
   valkey-data:

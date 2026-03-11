@@ -128,6 +128,17 @@ export const useVerificationLifecycle = ({
     }));
   }, [sseResult?.jobId, address, queryClient]);
 
+  // When SSE completes but the result has no jobId and no verificationResult,
+  // the pipeline was a no-op (e.g. another request was already running).
+  // Invalidate the status query so it re-fetches — the Valkey key will make
+  // it return "processing", which starts polling until the real pipeline finishes.
+  useEffect(() => {
+    if (phase !== "completed") return;
+    if (sseResult?.jobId || sseResult?.verificationResult) return;
+
+    void queryClient.invalidateQueries({ queryKey: queryKeys.verificationStatus(address) });
+  }, [phase, sseResult, address, queryClient]);
+
   // --- Derived state ---
 
   // Merge data from status endpoint and SSE result (SSE takes priority when present)
@@ -150,7 +161,11 @@ export const useVerificationLifecycle = ({
   const isCompleted =
     !isJobFailed && (statusData?.status === "completed" || (phase === "completed" && verificationResult !== null));
 
-  const showRemoteProcessingNotice = isProcessing && triggeredSseAddress.current !== address;
+  // Show the "extraction in progress" banner when the status endpoint reports
+  // "processing" but this page isn't actively running SSE extraction itself.
+  // Covers both cases: another tab started it, or this page's SSE was rejected
+  // by the backend's Valkey duplicate guard.
+  const showRemoteProcessingNotice = isProcessing && !isExtracting;
 
   // --- Actions ---
 

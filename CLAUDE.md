@@ -140,7 +140,8 @@ Put environment variables in `backend/.env`.
 - `VERIFY_JOB_ATTEMPTS` (default: `3`) — Max attempts per job (includes retries from stalled deploys)
 
 **Browser agent:**
-- `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium with slowMo)
+- `BROWSER_WS_ENDPOINT` (default: `ws://localhost:3001`) — WebSocket endpoint of a remote Playwright browser server. Overridden to `ws://browser:3001` in `docker-compose.prod.yml` for Docker networking. Connects to remote Chromium instead of launching locally.
+- `BROWSER_VISIBLE` (default: `false`, set `true` for headed Chromium with slowMo). Overrides `BROWSER_WS_ENDPOINT` and launches Chromium locally (Docker can't render a visible window).
 - `HELIUS_RPC_URL` (optional) — Solana RPC endpoint for wallet operations
 - `FUNDER_PRIVATE_KEY` (optional) — Funder wallet private key for on-chain operations
 

@@ -112,6 +112,15 @@ export interface LangfuseConfig {
 export interface BrowserConfig {
   /** Set `true` for headed Chromium with slowMo (debug mode). */
   visible: boolean;
+  /**
+   * WebSocket endpoint of a remote Playwright browser server (e.g. `ws://browser:3001`).
+   * When set, the backend connects to a remote Chromium via `chromium.connect()` instead
+   * of launching a local process. Used in both local dev and production for network
+   * isolation — the browser container can reach the public internet but not internal
+   * services (db, Valkey, etc.). Falls back to local launch when unset (only needed
+   * for `BROWSER_VISIBLE=true` headed debugging).
+   */
+  wsEndpoint: string | undefined;
   /** Solana RPC endpoint — required together with funderPrivateKey for wallet infrastructure. */
   heliusRpcUrl: string | undefined;
   /** Funder wallet private key — required together with heliusRpcUrl for wallet infrastructure. */
@@ -190,6 +199,7 @@ export const CONFIG: Config = {
 
   browser: {
     visible: process.env.BROWSER_VISIBLE === 'true',
+    wsEndpoint: process.env.BROWSER_WS_ENDPOINT ?? 'ws://localhost:3001',
     heliusRpcUrl: process.env.HELIUS_RPC_URL,
     funderPrivateKey: process.env.FUNDER_PRIVATE_KEY,
   },
