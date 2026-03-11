@@ -117,6 +117,44 @@ describe('VerificationService', () => {
   });
 
   // ============================
+  // getVerifiedVerdicts()
+  // ============================
+
+  describe('getVerifiedVerdicts()', () => {
+    test('returns null when no non-failed verification exists', async () => {
+      const { service, verificationRepository } = createService();
+      verificationRepository.findLatestNonFailed.mockResolvedValue(null);
+
+      const result = await service.getVerifiedVerdicts('addr123');
+
+      expect(result).toBeNull();
+    });
+
+    test('returns null when latest verification is not fully verified', async () => {
+      const { service, verificationRepository } = createService();
+      // allVerified defaults to false → allClaimsVerified getter returns false
+      verificationRepository.findLatestNonFailed.mockResolvedValue(mockVerificationEntity());
+
+      const result = await service.getVerifiedVerdicts('addr123');
+
+      expect(result).toBeNull();
+    });
+
+    test('returns verdicts when latest verification has all claims verified', async () => {
+      const { service, verificationRepository } = createService();
+      const entity = mockVerificationEntity({ allVerified: true });
+      verificationRepository.findLatestNonFailed.mockResolvedValue(entity);
+
+      const result = await service.getVerifiedVerdicts('addr123');
+
+      expect(result).toEqual([
+        { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
+        { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
+      ]);
+    });
+  });
+
+  // ============================
   // markFailed()
   // ============================
 
