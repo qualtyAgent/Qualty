@@ -1,20 +1,18 @@
 import { QueueTimeEstimatorService } from '../../src/queue/queue-time-estimator.service';
 import { QueueJobSummary } from '../../src/queue/queue.types';
 
-// Creates a QueueTimeEstimatorService with a mocked BullMQ Queue.
+/**
+ * Creates a QueueTimeEstimatorService with a mocked BullMQ Queue.
+ * Uses `new` to invoke the real constructor — covers the constructor
+ * function for V8 coverage. NestJS `@InjectQueue` is just metadata
+ * and doesn't affect constructor behavior.
+ */
 const createService = () => {
   const mockQueue = {
     getJobs: jest.fn().mockResolvedValue([]),
   };
 
-  // Bypass DI constructor — inject the mock queue directly
-  const service = Object.create(QueueTimeEstimatorService.prototype) as QueueTimeEstimatorService;
-  Object.assign(service, {
-    queue: mockQueue,
-    msPerClaim: 60000, // Default: 60s per claim
-    refreshTimer: null,
-    logger: { debug: jest.fn(), warn: jest.fn() },
-  });
+  const service = new QueueTimeEstimatorService(mockQueue as any);
 
   return { service, mockQueue };
 };

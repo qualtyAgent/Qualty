@@ -52,11 +52,11 @@ export class ClaimEntity {
 
   /**
    * Execution lanes classified by the extraction LLM (e.g. `["ui", "wallet-transact"]`).
-   * Nullable for claims extracted before LLM lane classification was added —
-   * the keyword-based fallback in `classifyClaimTypes()` handles those.
+   * Defaults to `['ui']` — the DB column has a DEFAULT and all existing NULLs
+   * were backfilled by the migration.
    */
-  @Column({ type: 'jsonb', nullable: true })
-  lanes?: ClaimLane[] | null;
+  @Column({ type: 'jsonb', default: () => '\'["ui"]\'' })
+  lanes!: ClaimLane[];
 
   // ============================
   // Relations
@@ -90,16 +90,8 @@ export class ClaimEntity {
   @BeforeInsert()
   @BeforeUpdate()
   normalizeLanes(): void {
-    if (!this.lanes || this.lanes.length === 0) return;
-
-    const normalized = normalizeLanes({
-      claim: this.claim,
-      passCondition: this.passCondition,
-      platform: this.platform,
-      lanes: this.lanes,
-    });
-
-    this.lanes = normalized.lanes ?? null;
+    if (this.lanes.length === 0) return;
+    this.lanes = normalizeLanes(this.lanes, this.platform);
   }
 
   // ============================
@@ -112,8 +104,7 @@ export class ClaimEntity {
       claim: this.claim,
       passCondition: this.passCondition,
       platform: this.platform,
-      // Convert null → undefined so the optional `lanes` field is absent for old claims.
-      lanes: this.lanes ?? undefined,
+      lanes: this.lanes,
     };
   }
 
@@ -122,12 +113,12 @@ export class ClaimEntity {
     claim?: string,
     passCondition?: string,
     platform?: ClaimPlatform,
-    lanes?: ClaimLane[] | null,
+    lanes: ClaimLane[] = ['ui'],
   ) {
     if (position !== undefined) this.position = position;
     if (claim !== undefined) this.claim = claim;
     if (passCondition !== undefined) this.passCondition = passCondition;
     if (platform !== undefined) this.platform = platform;
-    if (lanes !== undefined) this.lanes = lanes;
+    this.lanes = lanes;
   }
 }

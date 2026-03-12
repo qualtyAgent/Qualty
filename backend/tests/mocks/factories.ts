@@ -16,8 +16,9 @@ import { LlmService } from '../../src/llm';
 import { TwitterAgentService, SocialDataService } from '../../src/twitter-agent';
 import { CrawlService } from '../../src/sprinter/crawl.service';
 import { SprintRepository } from '../../src/sprinter/sprint.repository';
+import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
-import { ClaimPlatform } from '../../src/types/claim';
+import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
 import { ClaimVerdict, VerificationResult } from '../../src/types/verification';
@@ -53,8 +54,18 @@ export const mockTwitterProfile = (overrides: Partial<TwitterProfile> = {}): Twi
 export const mockTwitterResult = (overrides: Record<string, unknown> = {}) => ({
   profile: mockTwitterProfile(),
   claims: [
-    { claim: 'Token swap', passCondition: 'Pass if swap returns a quote', platform: ClaimPlatform.Web },
-    { claim: 'Staking rewards', passCondition: 'Pass if staking APY is displayed', platform: ClaimPlatform.Web },
+    {
+      claim: 'Token swap',
+      passCondition: 'Pass if swap returns a quote',
+      platform: ClaimPlatform.Web,
+      lanes: ['ui'] as ClaimLane[],
+    },
+    {
+      claim: 'Staking rewards',
+      passCondition: 'Pass if staking APY is displayed',
+      platform: ClaimPlatform.Web,
+      lanes: ['ui'] as ClaimLane[],
+    },
   ],
   tweetsUsed: ['tweet1', 'tweet2'],
   cost: { socialData: 0.01, llm: 0.02, total: 0.03 },
@@ -192,6 +203,7 @@ export const createMockVerificationService = () =>
   ({
     findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
     findLatestNonFailed: jest.fn<Promise<VerificationEntity | null>, [string]>(),
+    getVerifiedVerdicts: jest.fn().mockResolvedValue(null),
     createRun: jest.fn(),
     setJobId: jest.fn<Promise<void>, [number, string]>(),
     deleteRun: jest.fn<Promise<void>, [number]>(),
@@ -206,13 +218,17 @@ export const createMockTokenMetadataService = () =>
     fetchToken: jest.fn<Promise<Token | null>, [string]>(),
   }) as unknown as jest.Mocked<TokenMetadataService>;
 
-/** Stub for ClaimService — findByToken and findBestVerdicts default to empty arrays. */
+/**
+ * Stub for ClaimService — findByToken and findBestVerdicts default to empty arrays.
+ * enrichWithBestVerdicts defaults to returning verdicts unchanged (non-sticky behavior).
+ */
 export const createMockClaimService = () =>
   ({
     saveForToken: jest.fn<Promise<void>, [string, unknown[]]>(),
     saveVerdicts: jest.fn<Promise<void>, [number, string, unknown[]]>(),
     findByToken: jest.fn().mockResolvedValue([]),
     findBestVerdicts: jest.fn().mockResolvedValue([]),
+    enrichWithBestVerdicts: jest.fn().mockImplementation((verdicts) => Promise.resolve(verdicts)),
   }) as unknown as jest.Mocked<ClaimService>;
 
 /** Stub for QueueService — enqueueVerification defaults to a fake job result. */
@@ -306,6 +322,13 @@ export const createMockSprintRepository = () =>
     findLatestByAddress: jest.fn(),
     save: jest.fn(),
   }) as unknown as jest.Mocked<SprintRepository>;
+
+/** Stub for SprinterService — cached sprint lookups. */
+export const createMockSprinterService = () =>
+  ({
+    findCached: jest.fn().mockResolvedValue(null),
+    run: jest.fn(),
+  }) as unknown as jest.Mocked<SprinterService>;
 
 /**
  * Stub for ValkeyService — in-memory key-value operations.

@@ -49,7 +49,7 @@ export default defineConfig([
    * - `dist/` — Vite build output
    * - `eslint.config.js` — this file itself (plain JS, not TS)
    */
-  globalIgnores(["**/node_modules", "**/dist", "eslint.config.js"]),
+  globalIgnores(["**/node_modules", "**/dist", "eslint.config.js", "src/routeTree.gen.ts"]),
 
   {
     /**

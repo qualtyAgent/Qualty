@@ -6,7 +6,6 @@ import { QueueService } from '../queue/queue.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { TwitterAgentService } from '../twitter-agent';
-import { VerificationResult } from '../types/verification';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
@@ -17,8 +16,6 @@ const PIPELINE_RUNNING_PREFIX = 'pipeline:running:';
 
 /** TTL for the pipeline tracking key (5 minutes safety net). */
 const PIPELINE_RUNNING_TTL_SECONDS = 300;
-/** Token that keeps "verified is sticky across runs" verdict enrichment behavior. */
-const STICKY_VERIFIED_TOKEN_ADDRESS = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
 
 /**
  * Cache-aware scan orchestrator.
@@ -140,14 +137,16 @@ export class VerificationPipelineService {
     // Enrich with best historical verdicts so a previously `verified` claim
     // isn't overwritten by a later flaky `inconclusive` run.
     if (latestVerification.allClaimsVerified) {
+      // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
+      const result = latestVerification.toVerificationResult()!;
+      const enrichedVerdicts = await this.claimService.enrichWithBestVerdicts(result.verdicts, address);
       return {
         status: 'completed',
         tokenResult: token,
         domainCheckResult,
         twitterResult,
         claims,
-        // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
-        verificationResult: await this.enrichWithBestVerdicts(latestVerification.toVerificationResult()!, address),
+        verificationResult: { ...result, verdicts: enrichedVerdicts },
         cacheStatus: 'full_cache',
       };
     }
@@ -168,24 +167,6 @@ export class VerificationPipelineService {
     // (e.g. verification row created but enqueueing failed)
     this.logger.warn(`Verification ${latestVerification.id} for ${address} has no jobId and is not complete`);
     return { status: 'not_found', tokenResult: token, domainCheckResult, twitterResult, claims };
-  }
-
-  /**
-   * Swaps the verdicts in a {@link VerificationResult} with the best historical
-   * verdicts for the token. This "verified is sticky across runs" behavior is
-   * enabled only for {@link STICKY_VERIFIED_TOKEN_ADDRESS}; all other tokens
-   * return the latest run's verdicts unchanged.
-   *
-   * Only called when `allClaimsVerified` is true, so `result` is always non-null
-   * (toVerificationResult() returns non-null for completed verifications).
-   */
-  private async enrichWithBestVerdicts(result: VerificationResult, address: string): Promise<VerificationResult> {
-    if (address !== STICKY_VERIFIED_TOKEN_ADDRESS) return result;
-
-    const bestVerdicts = await this.claimService.findBestVerdicts(address);
-    if (bestVerdicts.length > 0) return { ...result, verdicts: bestVerdicts };
-
-    return result;
   }
 
   private async runPipeline(address: string, force: boolean): Promise<VerificationPipelineResult> {
@@ -290,13 +271,15 @@ export class VerificationPipelineService {
     if (!force) {
       const existingVerification = await this.verificationService.findLatest(address);
       if (existingVerification?.allClaimsVerified) {
+        // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
+        const result = existingVerification.toVerificationResult()!;
+        const enrichedVerdicts = await this.claimService.enrichWithBestVerdicts(result.verdicts, address);
         return {
           tokenResult: token,
           domainCheckResult,
           twitterResult,
           claims,
-          // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
-          verificationResult: await this.enrichWithBestVerdicts(existingVerification.toVerificationResult()!, address),
+          verificationResult: { ...result, verdicts: enrichedVerdicts },
           cacheStatus: 'full_cache',
         };
       }

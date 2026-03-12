@@ -26,7 +26,7 @@ const makeMockJob = (overrides: Record<string, any> = {}) => ({
   id: 'job-123',
   data: {
     tokenAddress: 'addr123',
-    claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }],
+    claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
     verificationId: 1,
     websiteUrl: 'https://test.com',
   },
@@ -51,7 +51,7 @@ describe('QueueService.enqueueVerification()', () => {
       verificationId: 1,
       tokenAddress: 'addr123',
       websiteUrl: 'https://test.com',
-      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }],
+      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
     });
 
     expect(result.created).toBe(true);
@@ -68,7 +68,7 @@ describe('QueueService.enqueueVerification()', () => {
       verificationId: 2,
       tokenAddress: 'addr123',
       websiteUrl: 'https://test.com',
-      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }],
+      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
     });
 
     expect(result.created).toBe(false);

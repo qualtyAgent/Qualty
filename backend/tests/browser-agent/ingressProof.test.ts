@@ -27,7 +27,12 @@ const realtimeRequiredDependency: ClaimDataDependency = {
 describe('evaluateIngressProof', () => {
   test('marks producer path unavailable for required-empty case without broken proof', () => {
     const state = evaluateIngressProof({
-      claim: { claim: 'Diff viewer', passCondition: 'Pass if commit diff is shown', platform: ClaimPlatform.Web },
+      claim: {
+        claim: 'Diff viewer',
+        passCondition: 'Pass if commit diff is shown',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'],
+      },
       claimTypes: ['ui'],
       dataDependency: requiredDependency,
       evidence: [
@@ -59,6 +64,7 @@ describe('evaluateIngressProof', () => {
         claim: 'Commit API',
         passCondition: 'Pass if POST commit endpoint returns success',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
@@ -99,6 +105,7 @@ describe('evaluateIngressProof', () => {
         claim: 'Private API',
         passCondition: 'Pass if private endpoint works with token',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
@@ -136,6 +143,7 @@ describe('evaluateIngressProof', () => {
         claim: 'Agent API for creating repos and commits',
         passCondition: 'Pass if POST returns repo id',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
@@ -178,6 +186,7 @@ describe('evaluateIngressProof', () => {
         claim: 'Agent API for creating repos and commits',
         passCondition: 'Pass if POST returns repo id',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['api'],
       dataDependency: requiredDependency,
@@ -220,6 +229,7 @@ describe('evaluateIngressProof', () => {
         claim: 'Live feed',
         passCondition: 'Pass if live activity appears in feed',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       claimTypes: ['realtime', 'ui'],
       dataDependency: realtimeRequiredDependency,

@@ -42,6 +42,16 @@ export class SprinterService {
   ) {}
 
   /**
+   * Looks up a cached sprint result for a token address.
+   * Returns the converted SprintResult or null if no sprint has been run.
+   * Read-only — never triggers a crawl. Used by the public API.
+   */
+  async findCached(address: string): Promise<SprintResult | null> {
+    const entity = await this.sprintRepository.findLatestByAddress(address);
+    return entity?.toSprintResult() ?? null;
+  }
+
+  /**
    * Full sprinter flow: fetch token metadata, scan the website,
    * and return traffic-light verdicts for CA and Twitter checks.
    *

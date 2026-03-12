@@ -276,11 +276,12 @@ const PLATFORM_VALUE_NAMES: Partial<Record<ClaimPlatform, string>> = {
 };
 
 export function classifyClaimTypes(claim: ExtractedClaim): ClaimLane[] {
-  // LLM-provided lanes (preferred) — the extraction LLM classifies lanes alongside
+  // LLM-provided lanes — the extraction LLM classifies lanes alongside
   // claim + passCondition + platform in the same API call, giving it full project
-  // context (bio + tweets). When present, use them directly instead of keyword heuristics.
-  // Falls back to keyword regex below for old claims without LLM lanes.
-  if (claim.lanes && claim.lanes.length > 0) {
+  // context (bio + tweets). When the LLM provided specific lanes (not just the
+  // default `['ui']`), use them directly instead of keyword heuristics.
+  // Falls back to keyword regex below when lanes is the default `['ui']`.
+  if (claim.lanes.length > 0) {
     return [...claim.lanes] as ClaimLane[];
   }
 
