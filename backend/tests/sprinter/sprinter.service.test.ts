@@ -92,6 +92,41 @@ describe('SprinterService', () => {
   };
 
   // ============================
+  // findCached() — read-only DB lookup
+  // ============================
+
+  describe('findCached()', () => {
+    test('returns SprintResult when a cached entity exists', async () => {
+      const cachedEntity = Object.assign(new SprintEntity(), {
+        id: 'cached-uuid',
+        checks: defaultScanResult.checks,
+        pagesVisited: ['https://testtoken.com'],
+        siteUnreachable: false,
+        durationMs: 5000,
+        error: null,
+        domainCheckResult: { passed: true, domainType: 'custom' },
+        token: mockTokenEntity(),
+      });
+      sprintRepository.findLatestByAddress.mockResolvedValue(cachedEntity);
+
+      const result = await service.findCached('So1anaAddr3ss');
+
+      expect(sprintRepository.findLatestByAddress).toHaveBeenCalledWith('So1anaAddr3ss');
+      expect(result).not.toBeNull();
+      expect(result!.checks).toEqual(defaultScanResult.checks);
+      expect(result!.durationMs).toBe(5000);
+    });
+
+    test('returns null when no cached entity exists', async () => {
+      sprintRepository.findLatestByAddress.mockResolvedValue(null);
+
+      const result = await service.findCached('unknownAddr');
+
+      expect(result).toBeNull();
+    });
+  });
+
+  // ============================
   // Token resolution
   // ============================
 

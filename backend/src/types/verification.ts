@@ -1,3 +1,11 @@
+/**
+ * Token address with "verified is sticky across runs" behavior.
+ * When returning verdicts for this token, the pipeline and public API
+ * check all previous runs — if any historical run returned `verified`
+ * for a claim, that verdict is kept instead of the latest run's result.
+ */
+export const STICKY_VERIFIED_TOKEN_ADDRESS = '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump';
+
 /** All possible verdicts for a single claim after browser verification. */
 export const CLAIM_STATUSES = [
   'verified',

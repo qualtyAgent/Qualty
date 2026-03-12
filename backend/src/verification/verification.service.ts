@@ -5,7 +5,7 @@ import { LangfuseClientService } from '../infrastructure/langfuse';
 import { verifyClaims } from '../services/browser-agent/orchestrator';
 import { ExtractedClaim } from '../types/claim';
 import { ProgressFn } from '../types/common';
-import { VerificationResult } from '../types/verification';
+import { ClaimVerdict, VerificationResult } from '../types/verification';
 import { VerificationEntity } from './verification.entity';
 import { CreateVerificationInput, VerificationRepository } from './verification.repository';
 
@@ -48,6 +48,20 @@ export class VerificationService {
    */
   async findLatestNonFailed(address: string): Promise<VerificationEntity | null> {
     return this.verificationRepository.findLatestNonFailed(address);
+  }
+
+  /**
+   * Returns the completed verdicts for a token, or null if verification
+   * hasn't finished yet. Encapsulates the "find latest non-failed run →
+   * check allClaimsVerified → extract verdicts" pattern used by both
+   * the pipeline status endpoint and the public API.
+   */
+  async getVerifiedVerdicts(address: string): Promise<ClaimVerdict[] | null> {
+    const latest = await this.verificationRepository.findLatestNonFailed(address);
+    if (!latest?.allClaimsVerified) return null;
+
+    // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
+    return latest.toVerificationResult()!.verdicts;
   }
 
   // ============================

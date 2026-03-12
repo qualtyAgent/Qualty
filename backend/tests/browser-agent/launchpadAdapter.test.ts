@@ -6,12 +6,14 @@ const launchClaim: ExtractedClaim = {
   claim: 'Users can launch tokens on pump.fun through this platform',
   passCondition: 'A token launch transaction is confirmed on-chain',
   platform: ClaimPlatform.Web,
+  lanes: ['ui'],
 };
 
 const swapClaim: ExtractedClaim = {
   claim: 'Users can swap SOL for any token',
   passCondition: 'A swap transaction succeeds',
   platform: ClaimPlatform.Web,
+  lanes: ['ui'],
 };
 
 describe('launchpadAdapter', () => {
@@ -28,6 +30,7 @@ describe('launchpadAdapter', () => {
         claim: 'Token creation service',
         passCondition: 'Token appears after launch on the platform',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       };
       expect(launchpadAdapter.matchesClaim(claim)).toBe(false);
     });
@@ -37,6 +40,7 @@ describe('launchpadAdapter', () => {
         claim: 'Deploy token in one click',
         passCondition: 'Token is live after deployment',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       };
       expect(launchpadAdapter.matchesClaim(claim)).toBe(true);
     });
@@ -46,6 +50,7 @@ describe('launchpadAdapter', () => {
         claim: 'Anyone can create token on this platform',
         passCondition: 'Token is created and tradeable',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       };
       expect(launchpadAdapter.matchesClaim(claim)).toBe(true);
     });
@@ -55,6 +60,7 @@ describe('launchpadAdapter', () => {
         claim: 'Fair launchpad for community tokens',
         passCondition: 'Tokens launch fairly',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       };
       expect(launchpadAdapter.matchesClaim(claim)).toBe(true);
     });
@@ -68,6 +74,7 @@ describe('launchpadAdapter', () => {
         claim: 'LP staking dashboard for rewards',
         passCondition: 'Staked LP earns rewards',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       };
       expect(launchpadAdapter.matchesClaim(claim)).toBe(false);
     });
@@ -77,6 +84,7 @@ describe('launchpadAdapter', () => {
         claim: 'Referral link generator for fee earnings',
         passCondition: "Credits 5% of referred deployer's creator fees to referrer wallet",
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       };
       expect(launchpadAdapter.matchesClaim(claim)).toBe(false);
     });
@@ -86,6 +94,7 @@ describe('launchpadAdapter', () => {
         claim: 'Token pump detection alerts',
         passCondition: 'Alerts fire when pump detected',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       };
       expect(launchpadAdapter.matchesClaim(claim)).toBe(false);
     });

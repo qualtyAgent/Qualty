@@ -126,7 +126,7 @@ export class TwitterAgentService {
 
     // ---- 5. Normalize LLM-provided lanes ----
     // Enforce invariants the LLM might miss (wallet-transact → wallet-connect, non-web → external-platform)
-    const normalizedClaims = llmResult.data.claims.map(normalizeLanes);
+    const normalizedClaims = llmResult.data.claims.map((c) => ({ ...c, lanes: normalizeLanes(c.lanes, c.platform) }));
 
     // ---- 6. Build cost breakdown ----
     // SocialData charges per ITEM returned: $cost per tweet + $cost for the profile

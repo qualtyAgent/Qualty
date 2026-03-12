@@ -1,4 +1,4 @@
-import { ClaimPlatform } from '../../src/types/claim';
+import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { VerificationService } from '../../src/verification/verification.service';
 import {
   createMockClaimService,
@@ -117,6 +117,44 @@ describe('VerificationService', () => {
   });
 
   // ============================
+  // getVerifiedVerdicts()
+  // ============================
+
+  describe('getVerifiedVerdicts()', () => {
+    test('returns null when no non-failed verification exists', async () => {
+      const { service, verificationRepository } = createService();
+      verificationRepository.findLatestNonFailed.mockResolvedValue(null);
+
+      const result = await service.getVerifiedVerdicts('addr123');
+
+      expect(result).toBeNull();
+    });
+
+    test('returns null when latest verification is not fully verified', async () => {
+      const { service, verificationRepository } = createService();
+      // allVerified defaults to false → allClaimsVerified getter returns false
+      verificationRepository.findLatestNonFailed.mockResolvedValue(mockVerificationEntity());
+
+      const result = await service.getVerifiedVerdicts('addr123');
+
+      expect(result).toBeNull();
+    });
+
+    test('returns verdicts when latest verification has all claims verified', async () => {
+      const { service, verificationRepository } = createService();
+      const entity = mockVerificationEntity({ allVerified: true });
+      verificationRepository.findLatestNonFailed.mockResolvedValue(entity);
+
+      const result = await service.getVerifiedVerdicts('addr123');
+
+      expect(result).toEqual([
+        { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
+        { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
+      ]);
+    });
+  });
+
+  // ============================
   // markFailed()
   // ============================
 
@@ -153,7 +191,14 @@ describe('VerificationService', () => {
   describe('verify()', () => {
     test('delegates to browser-agent verifyClaims orchestrator', async () => {
       const { service } = createService();
-      const claims = [{ claim: 'Test claim', passCondition: 'Pass if it works', platform: ClaimPlatform.Web }];
+      const claims = [
+        {
+          claim: 'Test claim',
+          passCondition: 'Pass if it works',
+          platform: ClaimPlatform.Web,
+          lanes: ['ui'] as ClaimLane[],
+        },
+      ];
 
       const result = await service.verify('https://example.com', claims, 'addr123');
 
@@ -174,7 +219,9 @@ describe('VerificationService', () => {
 
     test('logs "unknown" when tokenAddress is undefined', async () => {
       const { service } = createService();
-      const claims = [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web }];
+      const claims = [
+        { claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] as ClaimLane[] },
+      ];
 
       // Spy on the real Logger instance to verify the log message
       const logSpy = jest.spyOn((service as any).logger, 'log').mockImplementation(() => {});

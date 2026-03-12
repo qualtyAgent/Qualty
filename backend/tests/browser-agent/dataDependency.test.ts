@@ -8,6 +8,7 @@ describe('classifyClaimDataDependency', () => {
         claim: 'Live feed',
         passCondition: 'Pass if live feed updates in real-time with new commits',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       ['realtime', 'ui'],
     );
@@ -22,6 +23,7 @@ describe('classifyClaimDataDependency', () => {
         claim: 'Commit API',
         passCondition: 'Pass if POST /api/agent/repos/{id}/commit returns successful commit ID',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       ['api'],
     );
@@ -35,6 +37,7 @@ describe('classifyClaimDataDependency', () => {
         claim: 'Documentation link',
         passCondition: 'Pass if docs link exists and opens manual page',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       ['ui'],
     );
@@ -48,6 +51,7 @@ describe('classifyClaimDataDependency', () => {
         claim: 'Analytics dashboard',
         passCondition: 'Pass if dashboard page renders overview widgets',
         platform: ClaimPlatform.Web,
+        lanes: ['ui'],
       },
       ['ui'],
     );

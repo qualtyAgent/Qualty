@@ -11,30 +11,35 @@ const launchClaim: ExtractedClaim = {
   claim: 'Pumpfun token launchpad with creator fee sharing',
   passCondition: 'Pass if deployed token appears on pumpfun with configurable creator fee split',
   platform: ClaimPlatform.Web,
+  lanes: ['ui'],
 };
 
 const realtimeClaim: ExtractedClaim = {
   claim: 'Live activity feed showing recent events',
   passCondition: 'Pass if the feed updates with new data in realtime',
   platform: ClaimPlatform.Web,
+  lanes: ['ui'],
 };
 
 const apiAuthClaim: ExtractedClaim = {
   claim: 'REST API with OAuth token authentication',
   passCondition: 'Pass if the API returns data with valid bearer token',
   platform: ClaimPlatform.Web,
+  lanes: ['ui'],
 };
 
 const genericClaim: ExtractedClaim = {
   claim: 'Beautiful landing page with gradient design',
   passCondition: 'Pass if the landing page loads with visual styling',
   platform: ClaimPlatform.Web,
+  lanes: ['ui'],
 };
 
 const stakingClaim: ExtractedClaim = {
   claim: 'LP staking dashboard for creator fee rewards',
   passCondition: 'Pass if staked LP position displays accrued creator fee rewards',
   platform: ClaimPlatform.Web,
+  lanes: ['ui'],
 };
 
 describe('pickAdapterForClaim', () => {
@@ -74,6 +79,7 @@ describe('pickAdapterForClaim', () => {
       claim: 'Launch token via API endpoint',
       passCondition: 'Token launch confirmed via API call',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     const adapter = pickAdapterForClaim(multiMatchClaim);
     expect(adapter).not.toBeNull();
@@ -88,6 +94,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Users can watch live stream of transactions',
       passCondition: 'Pass if the stream shows new transactions',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(true);
   });
@@ -99,6 +106,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Protected endpoints for premium users',
       passCondition: 'Pass if endpoints require bearer token auth',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     expect(tokenAuthApiAdapter.matchesClaim(claim)).toBe(true);
   });
@@ -108,6 +116,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Users can deploy token on this platform',
       passCondition: 'Token is live after launch',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     expect(launchpadAdapter.matchesClaim(claim)).toBe(true);
   });
@@ -119,6 +128,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Live x402 endpoint verification database',
       passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(false);
   });
@@ -128,6 +138,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Live x402 endpoint verification database',
       passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     expect(tokenAuthApiAdapter.matchesClaim(claim)).toBe(true);
   });
@@ -137,6 +148,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Live x402 endpoint verification database',
       passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     const adapter = pickAdapterForClaim(claim);
     expect(adapter).not.toBeNull();
@@ -150,6 +162,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Live trading feed',
       passCondition: 'Pass if the feed updates with new trades',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(true);
   });
@@ -161,6 +174,7 @@ describe('adapter matchesClaim consistency', () => {
       claim: 'Live price ticker on homepage',
       passCondition: 'Pass if ticker shows updating prices',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     expect(realtimeFeedAdapter.matchesClaim(claim)).toBe(true);
   });
@@ -182,6 +196,7 @@ describe('tokenAuthApiAdapter directive and proof artifacts', () => {
       claim: 'Live x402 endpoint verification database',
       passCondition: 'Pass if database page loads and displays table of x402 endpoints with status indicators',
       platform: ClaimPlatform.Web,
+      lanes: ['ui'],
     };
     const artifacts = tokenAuthApiAdapter.requiredProofArtifacts!(zauthClaim);
     expect(artifacts).not.toBeNull();
