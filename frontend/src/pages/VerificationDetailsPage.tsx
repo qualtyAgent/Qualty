@@ -59,8 +59,10 @@ export const VerificationDetailsPage: React.FC = () => {
   const showFinalResults = isCompleted && Boolean(verificationResult);
 
   // --- Form button state (derived from lifecycle phase) ---
+  // Include isProcessing so the button stays disabled when the status poll
+  // reports "another extraction in progress" (e.g. after navigating away and back).
   const isVerifying = isExtracting || isQueued;
-  const formDisabled = isVerifying;
+  const formDisabled = isVerifying || isProcessing;
   const formButtonLabel = isVerifying ? "Verifying Token" : isCompleted ? "Already Verified" : "Verify Token";
 
   // --- Build alerts for the pure StatusAlerts component ---

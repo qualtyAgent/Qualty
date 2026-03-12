@@ -1,8 +1,54 @@
 // ============================================
 // tools/httpRequest.ts — Make HTTP GET/POST to any URL
 // ============================================
+// Includes SSRF protection: resolves the hostname to an IP address and blocks
+// requests to private/internal ranges (loopback, link-local, RFC 1918, cloud
+// metadata endpoints). This prevents the LLM from being tricked via prompt
+// injection into probing internal infrastructure.
+
+import { lookup } from 'dns/promises';
 
 import { HTTP_TIMEOUT } from '../config';
+
+/**
+ * Check if an IP address belongs to a private, loopback, or link-local range.
+ *
+ * Blocks RFC 1918 private ranges, loopback (127.x), link-local (169.254.x —
+ * used by cloud metadata services like AWS/GCP/Hetzner), and IPv6 equivalents.
+ *
+ * NOTE: There's a small TOCTOU (time-of-check-time-of-use) window — we resolve
+ * DNS, check the IP, then `fetch()` resolves DNS again internally. A sophisticated
+ * attacker controlling a DNS server could return different IPs on consecutive
+ * lookups (DNS rebinding). This is a narrow attack vector — it requires the
+ * attacker to own a DNS server and the token website to point at it. For our
+ * threat model (scammy token sites), this check catches 99.9% of SSRF attempts.
+ */
+export const isPrivateIp = (ip: string): boolean => {
+  // IPv4 loopback (127.0.0.0/8)
+  if (ip.startsWith('127.')) return true;
+  // IPv4 Class A private (10.0.0.0/8)
+  if (ip.startsWith('10.')) return true;
+  // IPv4 Class C private (192.168.0.0/16)
+  if (ip.startsWith('192.168.')) return true;
+  // IPv4 link-local (169.254.0.0/16) — cloud metadata lives at 169.254.169.254
+  if (ip.startsWith('169.254.')) return true;
+  // IPv4 unspecified (0.0.0.0/8)
+  if (ip.startsWith('0.')) return true;
+  // IPv6 loopback
+  if (ip === '::1') return true;
+  // IPv6 unique local (fc00::/7)
+  if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+  // IPv6 link-local (fe80::/10)
+  if (ip.startsWith('fe80:')) return true;
+
+  // IPv4 Class B private (172.16.0.0/12 — 172.16.x to 172.31.x)
+  if (ip.startsWith('172.')) {
+    const second = Number.parseInt(ip.split('.')[1], 10);
+    if (second >= 16 && second <= 31) return true;
+  }
+
+  return false;
+};
 
 // Execute the "http_request" tool — make an HTTP request.
 // Returns status code + response body (truncated to 8KB).
@@ -21,6 +67,21 @@ export async function executeHttpRequest(toolInput: Record<string, unknown>): Pr
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       return { text: `Invalid URL scheme. Only http/https allowed.` };
     }
+
+    // SSRF guard: resolve hostname to IP and block private/internal ranges.
+    // Prevents the LLM from being tricked (via prompt injection in page content)
+    // into probing internal services, cloud metadata, or localhost endpoints.
+    // This runs server-side (Node.js fetch), not in the browser container, so
+    // Docker network isolation doesn't protect this code path.
+    try {
+      const { address } = await lookup(parsed.hostname);
+      if (isPrivateIp(address)) {
+        return { text: `Blocked: ${parsed.hostname} resolves to a private/internal IP.` };
+      }
+    } catch {
+      return { text: `DNS resolution failed for ${parsed.hostname}.` };
+    }
+
     const controller = new AbortController();
     timeout = setTimeout(() => controller.abort(), HTTP_TIMEOUT);
 

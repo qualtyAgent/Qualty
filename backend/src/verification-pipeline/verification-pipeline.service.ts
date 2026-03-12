@@ -53,9 +53,30 @@ export class VerificationPipelineService {
    * @param force - When true, skips the "already verified" cache check and re-enqueues stage 3
    */
   async run(address: string, force: boolean): Promise<VerificationPipelineResult> {
+    const pipelineKey = `${PIPELINE_RUNNING_PREFIX}${address}`;
+
+    // Guard against concurrent pipelines for the same token. If another
+    // request is already running stages 1+2, return whatever is cached so the
+    // frontend can show partial data. The frontend status poller will detect
+    // "processing" and wait for the real pipeline to finish.
+    const isRunning = await this.valkey.exists(pipelineKey);
+    if (isRunning) {
+      this.logger.log(`Pipeline already in progress for ${address}, skipping duplicate`);
+
+      const token = await this.tokenService.findCached(address);
+      const domainCheckResult = token?.website ? runDomainCheck(token.website) : null;
+
+      return {
+        tokenResult: token ?? undefined,
+        domainCheckResult,
+        twitterResult: null,
+        verificationResult: null,
+        cacheStatus: 'fresh',
+      };
+    }
+
     // Mark this address as having an in-flight pipeline so other requests
     // can detect it via the status endpoint and show "processing" state
-    const pipelineKey = `${PIPELINE_RUNNING_PREFIX}${address}`;
     await this.valkey.set(pipelineKey, true, PIPELINE_RUNNING_TTL_SECONDS);
 
     try {

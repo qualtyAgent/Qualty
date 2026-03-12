@@ -4,6 +4,12 @@
 # Core services: Traefik (reverse proxy + TLS), PostgreSQL, backend, frontend, Watchtower.
 # Observability and Langfuse are pulled in via `include` — each lives in its own file
 # but shares the same Docker network and .env, so cross-service references just work.
+#
+# NETWORK ISOLATION:
+#   The `browser` service (Playwright Chromium) runs on a separate `browser-net` network.
+#   It can reach the public internet (to load websites) but NOT internal services (db,
+#   Valkey, Langfuse, etc.) on the default network. The backend is on both networks so
+#   it can connect to the browser via WebSocket and to internal services via default.
 
 # Pull in observability (Prometheus + Grafana) and Langfuse (LLM tracing) stacks.
 # Docker Compose v2.20+ merges these into the same project/network automatically.
@@ -12,6 +18,15 @@ include:
   - path: ./docker-compose.langfuse.yml
 
 name: qualty
+
+networks:
+  # Default network — all internal services (db, Valkey, Langfuse, Traefik, backend).
+  default:
+  # Isolated network for the browser container. Only the backend and browser are on
+  # this network. NOT marked `internal: true` because the browser needs public internet
+  # access to load token project websites. The browser CANNOT reach services on the
+  # default network (db, Valkey, Langfuse, etc.).
+  browser-net:
 
 services:
   reverse-proxy:
@@ -77,6 +92,30 @@ services:
       timeout: 3s
       retries: 5
 
+  # Isolated Chromium browser for the browser agent (Playwright remote server).
+  # Runs on browser-net ONLY — can reach the public internet to load websites,
+  # but CANNOT reach db, Valkey, Langfuse, or any other service on the default network.
+  # Both backend replicas share this single Chromium process (saves ~300MB vs one per replica).
+  # Runs as non-root pwuser (UID 1001, built into the Playwright image).
+  browser:
+    image: mcr.microsoft.com/playwright:v1.58.2-noble
+    container_name: qualty-browser
+    restart: always
+    user: pwuser
+    working_dir: /home/pwuser
+    command: npx -y playwright@1.58.2 run-server --port 3001 --host 0.0.0.0
+    networks:
+      - browser-net
+    expose:
+      - "3001"
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    labels:
+      # Loki log collection — browser logs are useful for debugging failed verifications.
+      - "loki.collect=true"
+
   backend:
     build:
       context: ./backend
@@ -86,6 +125,10 @@ services:
     restart: always
     deploy:
       replicas: 2
+    # Backend is on both networks: default (db, Valkey, Langfuse) + browser-net (Chromium).
+    networks:
+      - default
+      - browser-net
     expose:
       - "3000"
     env_file:
@@ -95,6 +138,10 @@ services:
       - DB_HOST=db
       - DB_NAME=${DB_NAME_PREFIX:-qualty}-prod
       - BROWSER_VISIBLE=false
+      # Connect to the isolated browser container via WebSocket instead of launching
+      # Chromium locally. The browser container is network-isolated — it can reach the
+      # public internet but not internal services.
+      - BROWSER_WS_ENDPOINT=ws://browser:3001
       # BullMQ connects to Valkey on the shared Docker network
       - VALKEY_HOST=valkey
       # Langfuse tracing — backend pushes traces to langfuse-web on the shared Docker network.
@@ -107,6 +154,8 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
+      browser:
+        condition: service_started
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.backend.rule=Host(`${DOMAIN}`) && PathPrefix(`/api/v1`)"

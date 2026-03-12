@@ -25,10 +25,14 @@
 //   See: 02-RESEARCH.md Pitfall 2 — Multiple addInitScript Order Not Guaranteed
 //
 // SECURITY NOTE:
-//   The private key seed is embedded in the page context. This is acceptable because:
+//   The private key seed is embedded in the page context but scoped inside an IIFE
+//   (see Step 5) so it's invisible to page JavaScript. Even if a malicious site
+//   tried to read __WALLET_CONFIG__, the variable is function-scoped and inaccessible.
+//   Additional safety layers:
 //   - The wallet holds at most 0.1 SOL (bounded loss)
 //   - The keypair is ephemeral (generated fresh each scan, discarded after)
 //   - The browser context is isolated (Playwright creates a fresh context per scan)
+//   - The browser runs in a network-isolated Docker container (can't reach internal services)
 //   - No real user funds are ever at risk
 
 // ============================================
@@ -167,7 +171,7 @@ export async function injectWalletProvider(context: BrowserContext, session: Wal
   // (for cumulative spending cap enforcement in the pre-sign hook).
   const config = JSON.stringify({ seed, publicKeyBytes, publicKeyBase58, rpcUrl, sessionBudgetLamports });
 
-  // ---- Step 5: Assemble the full script ----
+  // ---- Step 5: Assemble the full script (wrapped in IIFE for key isolation) ----
   // We concatenate three parts into a single string. The ORDER MATTERS:
   //
   //   Part 1: Config constant — defines __WALLET_CONFIG__ with the session keypair.
@@ -181,12 +185,29 @@ export async function injectWalletProvider(context: BrowserContext, session: Wal
   //           PhantomProvider and installs it at window.solana and window.phantom.solana.
   //           Runs last because it depends on both __WALLET_CONFIG__ and nacl.
   //
+  //   Part 4: Cleanup — delete self.nacl so the tweetnacl library is inaccessible
+  //           to page JavaScript after the provider has used it for key derivation.
+  //
+  // SECURITY: The entire script is wrapped in an outer IIFE so __WALLET_CONFIG__
+  // (which contains the private key seed) is function-scoped and invisible to page
+  // JavaScript. Without this wrapper, any script on the visited page could access
+  // the seed via the bare identifier __WALLET_CONFIG__. The IIFE doesn't affect
+  // window.solana / window.phantom.solana — the provider sets those explicitly
+  // on the window object, so they survive the IIFE scope.
+  //
+  // nacl-fast.min.js uses the UMD pattern and sets self.nacl (= window.nacl) as
+  // a side effect regardless of IIFE wrapping. We delete it after the provider
+  // has finished key derivation so page JS can't use it either.
+  //
   // By putting everything in ONE addInitScript call, we guarantee execution order.
   // Multiple addInitScript calls have UNDEFINED order (Research Pitfall 2).
   const fullScript = [
-    `const __WALLET_CONFIG__ = ${config};`, // Line 1: config constant
-    NACL_SOURCE, // Lines 2+: tweetnacl (defines nacl global)
-    WALLET_PROVIDER_SOURCE, // Final: provider IIFE (reads __WALLET_CONFIG__ and nacl)
+    '(() => {', // Outer IIFE — scopes __WALLET_CONFIG__ away from page JS
+    `const __WALLET_CONFIG__ = ${config};`, // Function-scoped, not global
+    NACL_SOURCE, // Sets self.nacl via UMD pattern (global side-effect)
+    WALLET_PROVIDER_SOURCE, // Reads __WALLET_CONFIG__ + nacl, sets window.solana
+    'delete self.nacl;', // Clean up nacl global — provider is done with it
+    '})();', // End outer IIFE
   ].join('\n');
 
   // ---- Step 6: Register the LLM review bridge via context.exposeBinding ----
