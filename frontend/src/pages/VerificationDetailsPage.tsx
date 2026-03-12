@@ -63,7 +63,7 @@ export const VerificationDetailsPage: React.FC = () => {
   // reports "another extraction in progress" (e.g. after navigating away and back).
   const isVerifying = isExtracting || isQueued;
   const formDisabled = isVerifying || isProcessing;
-  const formButtonLabel = isVerifying ? "Verifying Token" : isCompleted ? "Already Verified" : "Verify Token";
+  const formButtonLabel = isVerifying ? "Verifying..." : isCompleted ? "Already Verified" : "Verify Token";
 
   // --- Build alerts for the pure StatusAlerts component ---
   const alerts = useMemo<StatusAlert[]>(() => {
@@ -221,6 +221,7 @@ export const VerificationDetailsPage: React.FC = () => {
               disabled={formDisabled}
               completed={isCompleted}
               buttonLabel={formButtonLabel}
+              actionLabel="Verify Token"
             />
           </div>
         }

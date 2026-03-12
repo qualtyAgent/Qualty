@@ -155,8 +155,12 @@ export const useVerificationLifecycle = ({
   const isExtracting = phase === "extracting";
   const isJobFailed = jobData?.status === "failed";
 
-  // A failed job is no longer "queued" — stop showing the processing UI
-  const isQueued = (phase === "queued" || statusData?.status === "queued") && !isJobFailed;
+  // A failed job is no longer "queued", and a completed status means the job
+  // finished — stop showing the processing UI in both cases. The SSE `phase`
+  // stays "queued" after returning a jobId (it never transitions to "completed"
+  // on its own), so we rely on statusData to detect when the job is done.
+  const statusDone = statusData?.status === "completed";
+  const isQueued = !statusDone && (phase === "queued" || statusData?.status === "queued") && !isJobFailed;
 
   const isCompleted =
     !isJobFailed && (statusData?.status === "completed" || (phase === "completed" && verificationResult !== null));

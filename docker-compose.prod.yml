@@ -162,6 +162,10 @@ services:
       - "traefik.http.routers.backend.entrypoints=websecure"
       - "traefik.http.routers.backend.tls.certresolver=letsencrypt"
       - "traefik.http.services.backend.loadbalancer.server.port=3000"
+      # Backend is on two networks (default + browser-net). Without this label,
+      # Traefik may pick browser-net for routing — which it can't reach since
+      # Traefik itself is only on the default network.
+      - "traefik.docker.network=qualty_default"
       # Block public access to /api/v1/metrics — only Prometheus (via Docker
       # network) should scrape it. This router has higher priority than the
       # general /api/v1 PathPrefix router, so it matches first. The ipAllowList

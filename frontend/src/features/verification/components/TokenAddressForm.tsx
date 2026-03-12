@@ -65,6 +65,9 @@ export const TokenAddressForm: React.FC<TokenAddressFormProps> = ({
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
     onSubmit(address, forceRescan);
+    // Uncheck force after submission so it doesn't persist into the next scan.
+    // Both full-scan and quick-scan pages use this component, so this covers both.
+    setForceRescan(false);
   };
 
   return (
