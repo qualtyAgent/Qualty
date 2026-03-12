@@ -221,6 +221,7 @@ export const VerificationDetailsPage: React.FC = () => {
               disabled={formDisabled}
               completed={isCompleted}
               buttonLabel={formButtonLabel}
+              actionLabel="Verify Token"
             />
           </div>
         }
