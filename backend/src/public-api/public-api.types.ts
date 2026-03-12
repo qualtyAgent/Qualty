@@ -8,9 +8,11 @@ import { ClaimStatus, ClaimVerdict } from '../types/verification';
  * (reasonCode, confidence, preconditionsMissing) to keep the
  * external contract simple and stable.
  */
-export type PublicApiClaimVerdict = Pick<ClaimVerdict, 'claim' | 'evidence'> & {
+export type PublicApiClaimVerdict = Pick<ClaimVerdict, 'claim'> & {
   /** Verdict status, or `pending` when browser verification hasn't run yet. */
   status: ClaimStatus | 'pending';
+  /** Evidence summary supporting the verdict — null when still pending. */
+  evidence: string | null;
 };
 
 /**
@@ -34,12 +36,12 @@ export interface PublicApiFullScanResult {
 export interface PublicApiQuickScanResult {
   /** Current state of the quick scan for this token. */
   status: 'completed' | 'not_scanned';
-  /** CA check result — only present when status is `completed`. */
-  caStatus?: SprintCheckStatus;
-  /** Twitter/X social link check — only present when status is `completed`. */
-  socialsStatus?: SprintCheckStatus;
-  /** Whether the site was unreachable — only present when status is `completed`. */
-  siteUnreachable?: boolean;
+  /** CA check result — null when status is `not_scanned`. */
+  caStatus: SprintCheckStatus | null;
+  /** Twitter/X social link check — null when status is `not_scanned`. */
+  socialsStatus: SprintCheckStatus | null;
+  /** Whether the site was unreachable — null when status is `not_scanned`. */
+  siteUnreachable: boolean | null;
 }
 
 /**
@@ -48,7 +50,9 @@ export interface PublicApiQuickScanResult {
  * Always includes both `fullScanResult` and `quickScanResult` sections with
  * explicit status fields, so consumers never have to guess what's available.
  */
-export type PublicApiResponse = Pick<Token, 'address' | 'symbol' | 'image'> & {
+export type PublicApiResponse = Pick<Token, 'address' | 'symbol'> & {
+  /** Token image URL from DexScreener/pump.fun — null if not available. */
+  image: string | null;
   /** Full scan verification section — claims + verdicts. */
   fullScanResult: PublicApiFullScanResult;
   /** Quick scan (sprinter) section — CA + socials checks. */

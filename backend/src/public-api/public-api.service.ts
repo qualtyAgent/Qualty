@@ -39,6 +39,7 @@ export class PublicApiService {
     return claims.map((c) => ({
       claim: c.claim,
       status: 'pending' as const,
+      evidence: null,
     }));
   }
 
@@ -51,8 +52,7 @@ export class PublicApiService {
     return verdicts.map((v) => ({
       claim: v.claim,
       status: v.status,
-      // Only include evidence when it exists
-      ...(v.evidence ? { evidence: v.evidence } : {}),
+      evidence: v.evidence ?? null,
     }));
   }
 
@@ -93,7 +93,7 @@ export class PublicApiService {
    */
   private async buildQuickScanResult(address: string): Promise<PublicApiQuickScanResult> {
     const sprintResult = await this.sprinterService.findCached(address);
-    if (!sprintResult) return { status: 'not_scanned' };
+    if (!sprintResult) return { status: 'not_scanned', caStatus: null, socialsStatus: null, siteUnreachable: null };
 
     // Extract individual check statuses from the checks array.
     // Each check has a `type` field ('ca' or 'social_twitter') and a `status` field.
@@ -102,8 +102,8 @@ export class PublicApiService {
 
     return {
       status: 'completed',
-      caStatus: caCheck?.status,
-      socialsStatus: socialsCheck?.status,
+      caStatus: caCheck?.status ?? null,
+      socialsStatus: socialsCheck?.status ?? null,
       siteUnreachable: sprintResult.siteUnreachable,
     };
   }
@@ -130,7 +130,7 @@ export class PublicApiService {
     return {
       address: token.address,
       symbol: token.symbol,
-      image: token.image,
+      image: token.image ?? null,
       fullScanResult,
       quickScanResult,
     };

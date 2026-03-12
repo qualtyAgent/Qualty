@@ -111,7 +111,7 @@ describe('PublicApiService', () => {
       symbol: 'TEST',
       image: 'https://img.test/logo.png',
       fullScanResult: { status: 'not_verified', claims: [] },
-      quickScanResult: { status: 'not_scanned' },
+      quickScanResult: { status: 'not_scanned', caStatus: null, socialsStatus: null, siteUnreachable: null },
     });
   });
 
@@ -147,11 +147,16 @@ describe('PublicApiService', () => {
     expect(result!.fullScanResult).toEqual({
       status: 'pending',
       claims: [
-        { claim: 'Token swap', status: 'pending' },
-        { claim: 'Staking rewards', status: 'pending' },
+        { claim: 'Token swap', status: 'pending', evidence: null },
+        { claim: 'Staking rewards', status: 'pending', evidence: null },
       ],
     });
-    expect(result!.quickScanResult).toEqual({ status: 'not_scanned' });
+    expect(result!.quickScanResult).toEqual({
+      status: 'not_scanned',
+      caStatus: null,
+      socialsStatus: null,
+      siteUnreachable: null,
+    });
   });
 
   it('returns pending when verification exists but not all claims are verified', async () => {
@@ -165,8 +170,8 @@ describe('PublicApiService', () => {
 
     expect(result!.fullScanResult.status).toBe('pending');
     expect(result!.fullScanResult.claims).toEqual([
-      { claim: 'Token swap', status: 'pending' },
-      { claim: 'Staking rewards', status: 'pending' },
+      { claim: 'Token swap', status: 'pending', evidence: null },
+      { claim: 'Staking rewards', status: 'pending', evidence: null },
     ]);
   });
 
@@ -185,7 +190,12 @@ describe('PublicApiService', () => {
       { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
       { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
     ]);
-    expect(result!.quickScanResult).toEqual({ status: 'not_scanned' });
+    expect(result!.quickScanResult).toEqual({
+      status: 'not_scanned',
+      caStatus: null,
+      socialsStatus: null,
+      siteUnreachable: null,
+    });
   });
 
   // ── State 6: Token + full verification + sprint ──────────────────
@@ -221,8 +231,8 @@ describe('PublicApiService', () => {
     expect(result!.fullScanResult).toEqual({
       status: 'pending',
       claims: [
-        { claim: 'Token swap', status: 'pending' },
-        { claim: 'Staking rewards', status: 'pending' },
+        { claim: 'Token swap', status: 'pending', evidence: null },
+        { claim: 'Staking rewards', status: 'pending', evidence: null },
       ],
     });
     expect(result!.quickScanResult.status).toBe('completed');
@@ -302,7 +312,7 @@ describe('PublicApiService', () => {
 
   // ── Edge cases ───────────────────────────────────────────────────
 
-  it('omits image from response when token has no image', async () => {
+  it('returns null image when token has no image', async () => {
     const tokenNoImage = mockToken({ address: ADDRESS, symbol: 'TEST', image: undefined });
     tokenService.findCached.mockResolvedValue(tokenNoImage);
     claimService.findByToken.mockResolvedValue([]);
@@ -310,10 +320,10 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.image).toBeUndefined();
+    expect(result!.image).toBeNull();
   });
 
-  it('omits evidence from claim when verdict has no evidence', async () => {
+  it('returns null evidence when verdict has no evidence', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([defaultClaims[0]]);
     // Return verdicts without evidence
@@ -322,8 +332,7 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult.claims[0]).toEqual({ claim: 'Token swap', status: 'verified' });
-    expect(result!.fullScanResult.claims[0]).not.toHaveProperty('evidence');
+    expect(result!.fullScanResult.claims[0]).toEqual({ claim: 'Token swap', status: 'verified', evidence: null });
   });
 
   it('handles sprint with only CA check (no socials check)', async () => {
@@ -340,7 +349,7 @@ describe('PublicApiService', () => {
     expect(result!.quickScanResult).toEqual({
       status: 'completed',
       caStatus: 'not_found',
-      socialsStatus: undefined,
+      socialsStatus: null,
       siteUnreachable: false,
     });
   });
