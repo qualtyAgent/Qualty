@@ -26,7 +26,7 @@ export const DashboardPage: React.FC = () => {
       void navigate({
         to: "/dashboard/quick-scan/$address",
         params: { address: trimmed },
-        search: { force: true },
+        search: { force },
       });
     } else {
       void navigate({
