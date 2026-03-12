@@ -110,8 +110,8 @@ describe('PublicApiService', () => {
       address: ADDRESS,
       symbol: 'TEST',
       image: 'https://img.test/logo.png',
-      verification: { status: 'not_verified', claims: [] },
-      quickScan: { status: 'not_scanned' },
+      fullScanResult: { status: 'not_verified', claims: [] },
+      quickScanResult: { status: 'not_scanned' },
     });
   });
 
@@ -124,8 +124,8 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.verification).toEqual({ status: 'not_verified', claims: [] });
-    expect(result!.quickScan).toEqual({
+    expect(result!.fullScanResult).toEqual({ status: 'not_verified', claims: [] });
+    expect(result!.quickScanResult).toEqual({
       status: 'completed',
       caStatus: 'match',
       socialsStatus: 'mismatch',
@@ -135,7 +135,7 @@ describe('PublicApiService', () => {
 
   // ── State 4: Token + claims only (no verdicts) ───────────────────
 
-  it('returns pending with verifying claims when claims extracted but no verification', async () => {
+  it('returns pending with pending claims when claims extracted but no verification', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
     // getVerifiedVerdicts returns null → not all claims verified yet
@@ -144,14 +144,14 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.verification).toEqual({
+    expect(result!.fullScanResult).toEqual({
       status: 'pending',
       claims: [
-        { claim: 'Token swap', status: 'verifying' },
-        { claim: 'Staking rewards', status: 'verifying' },
+        { claim: 'Token swap', status: 'pending' },
+        { claim: 'Staking rewards', status: 'pending' },
       ],
     });
-    expect(result!.quickScan).toEqual({ status: 'not_scanned' });
+    expect(result!.quickScanResult).toEqual({ status: 'not_scanned' });
   });
 
   it('returns pending when verification exists but not all claims are verified', async () => {
@@ -163,10 +163,10 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.verification.status).toBe('pending');
-    expect(result!.verification.claims).toEqual([
-      { claim: 'Token swap', status: 'verifying' },
-      { claim: 'Staking rewards', status: 'verifying' },
+    expect(result!.fullScanResult.status).toBe('pending');
+    expect(result!.fullScanResult.claims).toEqual([
+      { claim: 'Token swap', status: 'pending' },
+      { claim: 'Staking rewards', status: 'pending' },
     ]);
   });
 
@@ -180,12 +180,12 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.verification.status).toBe('completed');
-    expect(result!.verification.claims).toEqual([
+    expect(result!.fullScanResult.status).toBe('completed');
+    expect(result!.fullScanResult.claims).toEqual([
       { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
       { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
     ]);
-    expect(result!.quickScan).toEqual({ status: 'not_scanned' });
+    expect(result!.quickScanResult).toEqual({ status: 'not_scanned' });
   });
 
   // ── State 6: Token + full verification + sprint ──────────────────
@@ -198,9 +198,9 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.verification.status).toBe('completed');
-    expect(result!.verification.claims).toHaveLength(2);
-    expect(result!.quickScan).toEqual({
+    expect(result!.fullScanResult.status).toBe('completed');
+    expect(result!.fullScanResult.claims).toHaveLength(2);
+    expect(result!.quickScanResult).toEqual({
       status: 'completed',
       caStatus: 'match',
       socialsStatus: 'mismatch',
@@ -218,14 +218,14 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.verification).toEqual({
+    expect(result!.fullScanResult).toEqual({
       status: 'pending',
       claims: [
-        { claim: 'Token swap', status: 'verifying' },
-        { claim: 'Staking rewards', status: 'verifying' },
+        { claim: 'Token swap', status: 'pending' },
+        { claim: 'Staking rewards', status: 'pending' },
       ],
     });
-    expect(result!.quickScan.status).toBe('completed');
+    expect(result!.quickScanResult.status).toBe('completed');
   });
 
   // ── Best-verdict enrichment ──────────────────────────────────────
@@ -247,7 +247,7 @@ describe('PublicApiService', () => {
     const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
     expect(claimService.enrichWithBestVerdicts).toHaveBeenCalledWith(defaultVerdicts, STICKY_VERIFIED_TOKEN_ADDRESS);
-    expect(result!.verification.claims).toEqual([
+    expect(result!.fullScanResult.claims).toEqual([
       { claim: 'Token swap', status: 'verified', evidence: 'Historically verified' },
       { claim: 'Staking rewards', status: 'verified', evidence: 'Historically verified' },
     ]);
@@ -278,8 +278,8 @@ describe('PublicApiService', () => {
     const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
     // Should fall back to the original verdicts
-    expect(result!.verification.claims[0].status).toBe('verified');
-    expect(result!.verification.claims[1].status).toBe('larp');
+    expect(result!.fullScanResult.claims[0].status).toBe('verified');
+    expect(result!.fullScanResult.claims[1].status).toBe('larp');
   });
 
   // ── Verdict mapping strips internal fields ───────────────────────
@@ -293,7 +293,7 @@ describe('PublicApiService', () => {
     const result = await service.getTokenData(ADDRESS);
 
     // Verify no internal fields leak through
-    for (const claim of result!.verification.claims) {
+    for (const claim of result!.fullScanResult.claims) {
       expect(claim).not.toHaveProperty('reasonCode');
       expect(claim).not.toHaveProperty('confidence');
       expect(claim).not.toHaveProperty('preconditionsMissing');
@@ -322,8 +322,8 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.verification.claims[0]).toEqual({ claim: 'Token swap', status: 'verified' });
-    expect(result!.verification.claims[0]).not.toHaveProperty('evidence');
+    expect(result!.fullScanResult.claims[0]).toEqual({ claim: 'Token swap', status: 'verified' });
+    expect(result!.fullScanResult.claims[0]).not.toHaveProperty('evidence');
   });
 
   it('handles sprint with only CA check (no socials check)', async () => {
@@ -337,7 +337,7 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.quickScan).toEqual({
+    expect(result!.quickScanResult).toEqual({
       status: 'completed',
       caStatus: 'not_found',
       socialsStatus: undefined,
@@ -357,6 +357,6 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.quickScan.siteUnreachable).toBe(true);
+    expect(result!.quickScanResult.siteUnreachable).toBe(true);
   });
 });

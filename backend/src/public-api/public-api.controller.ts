@@ -3,7 +3,7 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 
 import { VerificationPipelineParamsDto } from '../verification-pipeline/verification-pipeline.dto';
 import { PublicApiService } from './public-api.service';
-import { PublicApiTokenResponse } from './public-api.types';
+import { PublicApiResponse } from './public-api.types';
 
 /**
  * Read-only public API for cached verification results.
@@ -26,11 +26,11 @@ export class PublicApiController {
    * Returns cached scan results for a token. Includes both full scan
    * verification data (claims + verdicts) and quick scan (sprinter) results.
    *
-   * @returns 200 with {@link PublicApiTokenResponse} if the token exists
+   * @returns 200 with {@link PublicApiResponse} if the token exists
    * @throws 404 if the token has never been scanned
    */
   @Get(':address')
-  async getToken(@Param() params: VerificationPipelineParamsDto): Promise<PublicApiTokenResponse> {
+  async getToken(@Param() params: VerificationPipelineParamsDto): Promise<PublicApiResponse> {
     const result = await this.publicApiService.getTokenData(params.address);
     if (!result) throw new NotFoundException('Token not found');
 
