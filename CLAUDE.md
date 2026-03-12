@@ -185,6 +185,8 @@ Cache lookup order:
 
 A `?force=true` query parameter bypasses the cache and runs everything from scratch.
 
+Concurrent pipelines for the same token are prevented via a Valkey key (`pipeline:running:{address}`) with a 120s TTL — if a second request arrives while extraction is in progress, it returns cached token data instead of starting a duplicate run.
+
 **Qualty Sprinter (quick scan):** A separate, lighter pipeline that only crawls the token's website (via Playwright) to check for CA presence and Twitter/X link consistency. No claim extraction, no browser agent verification. Results are cached in the `sprints` table (PostgreSQL). Concurrent crawls for the same token are prevented via a Valkey key (`sprint:running:{address}`) with a 120s TTL. The frontend has a dedicated route (`/dashboard/quick-scan/$address`) with its own page and lifecycle, fully decoupled from the full-scan pipeline.
 
 **Best verdicts:** When returning results, the pipeline checks all previous verification runs for the same token. If any historical run returned `verified` for a claim, that verdict is shown instead of the latest run's potentially flaky result. Only `verified` is sticky — `larp` and other statuses always use the latest run. The `allClaimsVerified` check uses the latest run only.
