@@ -19,13 +19,14 @@
 
 When a claim comes in (like "the site has a working swap feature"), the first thing we do is label it with one or more **lanes** — categories that tell the system what kind of feature this claim is about. We do this by scanning the claim text for keywords. No AI is involved here — it's pure pattern matching.
 
-| Lane | Triggers on | What it means |
-|------|------------|---------------|
-| **API** | "API," "endpoint," "JSON," "HTTP," "bearer," "oauth," "REST," "GraphQL" | The feature involves a backend server |
-| **Realtime** | "live," "stream," "feed," "WebSocket," "subscribe," "timeline" | The feature involves live-updating data |
-| **UI** | "button," "form," "click," "page," "search," "submit," "modal" | The feature involves interactive page elements |
-| **Wallet-connect** | "wallet," "portfolio," "sign message," "token balance" | Needs a crypto wallet connected (read-only) |
-| **Wallet-transact** | "swap," "stake," "mint," "deposit," "withdraw," "liquidity," "launch," "launchpad," "deploy token," "create token" | Needs an actual on-chain transaction (costs money) |
+| Lane                  | Triggers on                                                                                                        | What it means                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| **API**               | "API," "endpoint," "JSON," "HTTP," "bearer," "oauth," "REST," "GraphQL"                                            | The feature involves a backend server                           |
+| **Realtime**          | "live," "stream," "feed," "WebSocket," "subscribe," "timeline"                                                     | The feature involves live-updating data                         |
+| **UI**                | "button," "form," "click," "page," "search," "submit," "modal"                                                     | The feature involves interactive page elements                  |
+| **Wallet-connect**    | "wallet," "portfolio," "sign message," "token balance"                                                             | Needs a crypto wallet connected (read-only)                     |
+| **Wallet-transact**   | "swap," "stake," "mint," "deposit," "withdraw," "liquidity," "launch," "launchpad," "deploy token," "create token" | Needs an actual on-chain transaction (costs money)              |
+| **External-platform** | "Discord," "Telegram," "mobile app," "Minecraft," claims about non-web platforms                                   | Feature lives outside the browser — typically marked untestable |
 
 > [!CAUTION]
 > **FIX NEEDED — `wallet-transact` keywords miss token-gated claims that require token acquisition.**
@@ -126,20 +127,15 @@ Lanes control two things downstream: the evidence gate and the wallet skip logic
 
 A minimum quality bar that must be met before the Judge AI can make a decision. Each lane has its own minimum:
 
-| Lane | Minimum required |
-|------|-----------------|
-| **API** | At least 1 HTTP request was made AND at least 1 API-related evidence artifact exists |
-| **UI** | At least 1 UI interaction was attempted (click, type) AND at least 1 execution-related artifact exists |
-| **Realtime** | At least 10 seconds of observation time AND at least 1 WebSocket/connection probe AND a realtime signal in the evidence |
-| **Wallet** | No gate (wallet lanes are not checked by the evidence gate) |
+| Lane         | Minimum required                                                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| **API**      | At least 1 HTTP request was made AND at least 1 API-related evidence artifact exists                                  |
+| **UI**       | At least 1 UI interaction was attempted (click, type) AND at least 1 execution-related artifact exists                |
+| **Realtime** | At least 10 seconds of observation time OR at least 1 WebSocket/connection probe OR a realtime signal in the evidence |
+| **Wallet**   | No gate (wallet lanes are not checked by the evidence gate)                                                           |
 
-> [!CAUTION]
-> **FIX NEEDED — Realtime evidence gate requires ALL three conditions (observation AND probe AND signal), should be OR.**
-> The realtime gate (`evidenceGate.ts:65-69`) fails when strong realtime proof is absent and ANY of three conditions is unmet: `realtimeObservationMs < 10s` OR `realtimeConnectionProbes < 1` OR no realtime signal in evidence. In practice, investigators that prove the feature works via API probing (e.g. hitting a live database endpoint that returns realtime status data) satisfy the claim but never run a WebSocket probe or timed observation — so the gate reports unmet even though the evidence is strong.
->
-> **Observed in prod:** zauthx402.com C1 — "x402 endpoint verification database" had lanes `api, realtime, ui`. Investigator made 5 HTTP requests, got real JSON with live status fields (`WORKING`/`FAILING`, `lastTested`, `uptime`), but `realtimeObservationMs=0` and `realtimeConnectionProbes=0`. Gate reported unmet; bypassed only because strong positive evidence existed.
->
-> **Fix:** Change the AND to OR in `evidenceGate.ts:67-69`. The gate should pass if the investigator did **any** of: (1) observed for >= 10s, (2) made >= 1 connection probe, (3) found a realtime signal in evidence. Meeting one of these is enough to show the investigator attempted realtime verification. Update the unmet rule text to match: "Realtime lane requires >=10s observation OR >=1 connection probe OR realtime signal in evidence".
+> **FIXED — Realtime evidence gate now uses OR logic.**
+> The realtime gate passes if the investigator did **any** of: (1) observed for >= 10s, (2) made >= 1 connection probe, (3) found a realtime signal in evidence. Meeting one condition is enough.
 
 > [!CAUTION]
 > **FIX NEEDED — `connect_wallet` auto-evidence is too strong, causes false `verified` via success-lock.**
@@ -223,7 +219,7 @@ If funding the test wallet fails and a claim is wallet-transact only, that claim
 
 Adapters are like cheat sheets for common patterns. When a claim matches an adapter's keywords, that adapter injects extra guidance into the investigation. Think of them as "if it looks like this kind of site, here's how to investigate it."
 
-### The Three Adapters
+### The Four Adapters
 
 **Launchpad adapter** (confidence: 0.85 — highest priority)
 - **Triggers on:** "launch," "deploy token," "create token," "mint token," "launchpad"
@@ -245,20 +241,25 @@ Adapters are like cheat sheets for common patterns. When a claim matches an adap
 >
 > Only fail if neither tier passes (no diff AND no active WS/SSE frames).
 
-**Token-auth API adapter** (confidence: 0.70 — lowest priority)
+**Token-auth API adapter** (confidence: 0.70)
 - **Triggers on:** "API," "oauth," "auth," "bearer," "key"
 - **What it does:** Forces the Investigator to look for API documentation on the site first (docs page, Swagger, etc.) before trying common paths. Must make actual HTTP requests and verify response bodies contain real structured data — a 200 status code alone is not proof.
 - **Why it exists:** Many crypto projects claim to have "a working API" but the endpoints return empty responses or don't exist. Docs-first approach avoids guessing and catches real implementations.
+
+**Wallet-transact adapter** (confidence: 0.80)
+- **Triggers on:** wallet transaction claims where the test wallet has insufficient funds
+- **What it does:** Forces an immediate `declare_budget_limited` call when the wallet doesn't have enough funds for the required transaction, instead of wasting tool calls trying and failing.
+- **Why it exists:** Without this, the Investigator would attempt swaps, fail, retry, and burn through its budget before giving up. This short-circuits the waste.
 
 ### What Each Adapter Provides
 
 Every adapter can provide up to three things:
 
-| Component | What it is | Which adapters use it |
-|-----------|-----------|----------------------|
-| **Claim hints** | Advisory tips shown to the Investigator ("navigate to the feed page, wait 10 seconds...") | All three |
-| **Investigator directive** | A hard rule the Investigator MUST follow (injected into its system prompt) | All three |
-| **Required proof artifacts** | Things the Judge must see before saying "verified" | Launchpad + Realtime |
+| Component                    | What it is                                                                                | Which adapters use it |
+| ---------------------------- | ----------------------------------------------------------------------------------------- | --------------------- |
+| **Claim hints**              | Advisory tips shown to the Investigator ("navigate to the feed page, wait 10 seconds...") | All four              |
+| **Investigator directive**   | A hard rule the Investigator MUST follow (injected into its system prompt)                | All four              |
+| **Required proof artifacts** | Things the Judge must see before saying "verified"                                        | Launchpad + Realtime  |
 
 ### Selection
 
@@ -290,15 +291,15 @@ The system validates that type and strength are valid values and that all requir
 
 When the Investigator uses tools, the system automatically records what happened:
 
-| Tool action | Auto-generated evidence |
-|------------|------------------------|
-| HTTP request returns 404 | Negative evidence (the endpoint doesn't exist) |
-| HTTP request returns 401/403 | "Endpoint exists but needs auth" evidence |
-| HTTP request returns 200 | "Endpoint reachable" evidence |
-| Click on an action button (like "Search," "Submit") | "UI action attempted" evidence |
-| File upload succeeds | "Upload workflow works" evidence |
-| HTTP 429 (rate limited) | "Backend reachable but throttled" evidence |
-| HTTP 5xx (server error) | Negative evidence (server is broken) |
+| Tool action                                         | Auto-generated evidence                        |
+| --------------------------------------------------- | ---------------------------------------------- |
+| HTTP request returns 404                            | Negative evidence (the endpoint doesn't exist) |
+| HTTP request returns 401/403                        | "Endpoint exists but needs auth" evidence      |
+| HTTP request returns 200                            | "Endpoint reachable" evidence                  |
+| Click on an action button (like "Search," "Submit") | "UI action attempted" evidence                 |
+| File upload succeeds                                | "Upload workflow works" evidence               |
+| HTTP 429 (rate limited)                             | "Backend reachable but throttled" evidence     |
+| HTTP 5xx (server error)                             | Negative evidence (server is broken)           |
 
 > [!CAUTION]
 > **FIX NEEDED — New tool: `declare_untestable` for claims that live on external platforms (off-web).**
@@ -422,9 +423,9 @@ There are **six categories** of overrides, listed in the order they run.
 
 These fire during investigation, before the Judge ever sees the evidence. Each one short-circuits the entire pipeline for a claim (or all claims).
 
-| Override | When it fires | Result | Logic |
-|----------|--------------|--------|-------|
-| **Cloudflare block** | Site shows a "Just a moment" challenge page | All claims → **untestable** | We can't even load the site. No point investigating. |
+| Override                  | When it fires                                                                                                                                                                                                                                                                     | Result                                                                                   | Logic                                                                                                                 |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Cloudflare block**      | Site shows a "Just a moment" challenge page                                                                                                                                                                                                                                       | All claims → **untestable**                                                              | We can't even load the site. No point investigating.                                                                  |
 | **Hard-unreachable site** | Initial navigation fails with a hard network error (DNS not resolved, connection refused, address unreachable, internet disconnected). The system retries once after a 1.5s backoff with a 12s timeout. If the retry also fails, the site is considered persistently unreachable. | All claims → **site_not_functioning** (confidence 0.85 if persistent, 0.65 if transient) | The site doesn't exist or is completely down. Detection lives in `isHardUnreachableSiteError()` in `orchestrator.ts`. |
 
 > [!CAUTION]
@@ -457,24 +458,24 @@ These fire during investigation, before the Judge ever sees the evidence. Each o
 
 When the Judge returns "retry" (meaning "I need more investigation"), these guardrails decide whether to actually retry or force a verdict immediately.
 
-| Guardrail | When it fires | Result | Logic |
-|-----------|--------------|--------|-------|
-| **Stale UI + retry** | Judge wants retry but the page is basically dead | Forced → **larp** | Nothing to investigate on a dead page — retry would waste steps scrolling the same static content. |
-| **Strong negatives + retry** | Judge wants retry but strong negative proof already exists and no strong positives compete | Forced → **larp** | We already have proof it's fake. No point investigating more. |
-| **No feedback** | Judge wants retry but provided no guidance on what to investigate | Forced → **untestable** | Can't retry without knowing what to look for. |
-| **Hard cost cap** | Judge wants retry but the run already spent > $1.00 | Forced → **untestable** | Budget exhausted. |
-| **Soft cost cap** | Judge wants retry but the run already spent > $0.50 | Forced → **untestable** | Retry disabled by cost policy. |
-| **Non-executable feedback** | Judge gave retry feedback but it doesn't map to any concrete investigator action | Forced → **untestable** | Vague feedback like "look harder" isn't actionable. |
-| **Claim timeout** | Judge wants retry but this claim's time budget is used up | Forced → **untestable** | No time left. |
-| **No new evidence after retry** | Retry ran, Investigator found nothing new, and strong negative evidence already exists | Forced → **larp** | We tried twice, found nothing new, and the negatives stand. |
-| **Double retry** | Judge returns "retry" again after already getting one retry | Forced → **untestable** | We only retry once. A second request means the Judge can't decide. |
+| Guardrail                       | When it fires                                                                              | Result                  | Logic                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------- |
+| **Stale UI + retry**            | Judge wants retry but the page is basically dead                                           | Forced → **larp**       | Nothing to investigate on a dead page — retry would waste steps scrolling the same static content. |
+| **Strong negatives + retry**    | Judge wants retry but strong negative proof already exists and no strong positives compete | Forced → **larp**       | We already have proof it's fake. No point investigating more.                                      |
+| **No feedback**                 | Judge wants retry but provided no guidance on what to investigate                          | Forced → **untestable** | Can't retry without knowing what to look for.                                                      |
+| **Hard cost cap**               | Judge wants retry but the run already spent > $1.00                                        | Forced → **untestable** | Budget exhausted.                                                                                  |
+| **Soft cost cap**               | Judge wants retry but the run already spent > $0.50                                        | Forced → **untestable** | Retry disabled by cost policy.                                                                     |
+| **Non-executable feedback**     | Judge gave retry feedback but it doesn't map to any concrete investigator action           | Forced → **untestable** | Vague feedback like "look harder" isn't actionable.                                                |
+| **Claim timeout**               | Judge wants retry but this claim's time budget is used up                                  | Forced → **untestable** | No time left.                                                                                      |
+| **No new evidence after retry** | Retry ran, Investigator found nothing new, and strong negative evidence already exists     | Forced → **larp**       | We tried twice, found nothing new, and the negatives stand.                                        |
+| **Double retry**                | Judge returns "retry" again after already getting one retry                                | Forced → **untestable** | We only retry once. A second request means the Judge can't decide.                                 |
 
 ### Category 3: Post-Judge Verdict Corrections
 
 These fire inside the Judge function itself, right after the LLM returns a verdict. They catch false positives the AI might produce by enforcing hard evidence rules.
 
-| Override | When it fires | What happens | Why |
-|----------|--------------|-------------|-----|
+| Override                            | When it fires                                                                                                             | What happens           | Why                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------- |
 | **Verified + no execution attempt** | Judge says "verified" but the Investigator never attempted to execute the feature (no click, no form submit, no API call) | Overridden to **larp** | You can't verify something you didn't try. The AI hallucinated success. |
 
 > [!CAUTION]
@@ -500,23 +501,23 @@ These fire inside the Judge function itself, right after the LLM returns a verdi
 
 This fires after all the above, right before the claim result is finalized.
 
-| Override | When it fires | What happens | Why |
-|----------|--------------|-------------|-----|
+| Override                                        | When it fires                                                                                                                                                                             | What happens                 | Why                                                                                                                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Larp + dataset required + not proven broken** | Judge (or a fast path) says "larp," but the claim requires a dataset (e.g., "marketplace shows listings"), the data source wasn't proven broken, and there's no medium+ negative evidence | Downgraded to **untestable** | The feature *might* work with real data — we just saw an empty page because there were no listings. We can't call it fake without stronger evidence. |
 
 ### Category 5: The finalizeClaim Wrapper
 
 Every claim passes through this as the very last step before being returned. It applies one final policy:
 
-| Override | When it fires | What happens | Why |
-|----------|--------------|-------------|-----|
+| Override                                 | When it fires                                                                                                                                                                                                                                    | What happens                                                                                                                                                                     | Why                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Missing prerequisites + not verified** | The claim's investigation identified missing prerequisites (login required, wallet connection needed, etc.) AND the claim wasn't verified AND the verdict is NOT a well-supported negative (`larp`/`broken` backed by medium+ negative evidence) | Status overridden to **untestable**, evidence text changed to "Untestable in beta environment: required prerequisite(s) unavailable (login required; wallet connection failed)." | Product policy: if we couldn't test because of a missing precondition, we don't want to say "larp" — we genuinely couldn't test it. But if the Investigator managed to verify it despite the missing prerequisites, we keep the verified result. And if the Judge said "larp" or "broken" with concrete evidence (console errors, rate limits, broken UI), we preserve that verdict — the issue isn't "missing data," it's "the site is broken." |
 
 ### Category 6: Post-All-Claims Overrides
 
 After ALL claims for a token have been processed, these cross-claim adjustments run:
 
-| Override | When it fires | What happens | Why |
-|----------|--------------|-------------|-----|
-| **Drain detection** | At any point during investigation, the test wallet lost funds unexpectedly | **ALL claims** for the entire token → **larp** (confidence 0.99) | The site stole money. Everything it claims is fraudulent. This is the nuclear option. |
-| **Dependency-aware upgrades** | Claim A proved a shared resource is broken (e.g., "the API returns 404"). Claim B was marked untestable but depends on that same resource. | Claim B upgraded from **untestable** → **larp** | We know WHY Claim B couldn't be tested — the thing it depends on was proven broken by Claim A. |
+| Override                      | When it fires                                                                                                                              | What happens                                                     | Why                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **Drain detection**           | At any point during investigation, the test wallet lost funds unexpectedly                                                                 | **ALL claims** for the entire token → **larp** (confidence 0.99) | The site stole money. Everything it claims is fraudulent. This is the nuclear option.          |
+| **Dependency-aware upgrades** | Claim A proved a shared resource is broken (e.g., "the API returns 404"). Claim B was marked untestable but depends on that same resource. | Claim B upgraded from **untestable** → **larp**                  | We know WHY Claim B couldn't be tested — the thing it depends on was proven broken by Claim A. |

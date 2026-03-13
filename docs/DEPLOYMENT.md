@@ -1,5 +1,25 @@
 # Deployment
 
+## Local Development
+
+```bash
+# Start infrastructure (Postgres + Valkey + browser)
+docker compose up -d
+
+# SSH tunnel to VPS Langfuse (required before starting backend)
+npm run tunnel:langfuse           # Langfuse only
+npm run tunnel                    # All (Grafana + Langfuse + Prometheus)
+
+# Start backend + frontend
+npm run dev                       # Both (NestJS on 3000, Vite on 5173)
+npm run server:dev                # Backend only
+npm run client:dev                # Frontend only
+
+# Stop / reset
+docker compose down               # Stop containers
+docker compose down -v            # Stop + delete database volume (full DB reset)
+```
+
 ## How It Works
 
 The deployment pipeline is fully automated using Docker and Watchtower:

@@ -21,6 +21,11 @@ globs: "**/*.{ts,tsx}"
 
 **Comments explain current state, not history** — no "moved from X", "see Y for where this used to live", "this was extracted from Z". Just describe what the code does now. No historical narrative in comments.
 
+## Naming and Structure
+
+- **Name by behavior, not by generic action** — prefer precise names like `useExtractAndEnqueue` over broad names like `useVerify`. Encode lifecycle in names and types (`extracting`, `queued`, `completed`). Use domain terms in type names (`QueueJobSummary`, `VerificationStatusResponse`).
+- **Prefer guard clauses over deep nesting** — fail fast on missing data (`if (!token) return ...`). Handle edge cases explicitly. Avoid deeply nested logic when guards can flatten the flow.
+
 ## Dependencies and Packages
 
 **Always search for the latest version** when adding new dependencies, updating Dockerfiles, or recommending packages. Never guess versions from memory — training data has a cutoff and may be outdated. Check npm, Docker Hub, or official docs for current versions and whether a package is still actively maintained.
