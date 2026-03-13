@@ -16,6 +16,6 @@ The backend runs as multiple container replicas behind a load balancer (Traefik)
 
 Before proposing an implementation, consider: "does this break if two replicas are running?" Specifically:
 - Would an in-memory cache cause stale/inconsistent reads across replicas? → Use Valkey.
-- Would a lock or deduplication check fail if it's only in-memory? → Use Valkey with a TTL key (see `sprint:running:{address}` pattern in `sprinter.service.ts`).
+- Would a lock or deduplication check fail if it's only in-memory? → Use Valkey with a TTL key (see `pipeline:running:{address}` in the verification pipeline and `sprint:running:{address}` in the sprinter).
 - Would a scheduled task (cron, interval) run on every replica when it should run once? → Coordinate via Valkey or BullMQ.
 - Is there any file written to disk that another replica needs to read? → Use a shared store (DB, S3) instead.
