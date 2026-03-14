@@ -87,7 +87,6 @@ const config: Config = {
     '!src/sprinter/crawl.service.ts',
     // NestJS module wiring
     '!src/sprinter/sprinter.module.ts',
-    '!src/sprinter/sprinter.controller.ts',
     // Barrel re-exports
     '!src/sprinter/index.ts',
     // Public API module wiring, controller, types, barrel (decorators/interfaces only)

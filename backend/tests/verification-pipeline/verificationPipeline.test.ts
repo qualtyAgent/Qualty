@@ -366,6 +366,41 @@ describe('VerificationPipelineService.run()', () => {
   // Pipeline tracking (Valkey)
   // ============================
 
+  test('returns partial result when pipeline is already running (Valkey lock)', async () => {
+    const token = mockToken({ website: 'https://testtoken.com' });
+    valkeyService.exists.mockResolvedValue(true);
+    tokenService.findCached.mockResolvedValue(token);
+
+    const result = await runPipeline('dup-addr', false);
+
+    // Should return a partial result with cached token + domain check
+    expect(result.tokenResult).toEqual(token);
+    expect(result.domainCheckResult).not.toBeNull();
+    expect(result.twitterResult).toBeNull();
+    expect(result.verificationResult).toBeNull();
+    expect(result.cacheStatus).toBe('fresh');
+
+    // Should NOT run any pipeline stages or touch Valkey set/del
+    expect(tokenMetadataService.fetchToken).not.toHaveBeenCalled();
+    expect(twitterAgentService.analyze).not.toHaveBeenCalled();
+    expect(queueService.enqueueVerification).not.toHaveBeenCalled();
+    expect(valkeyService.set).not.toHaveBeenCalled();
+    expect(valkeyService.del).not.toHaveBeenCalled();
+  });
+
+  test('returns minimal result when pipeline is running and no token cached', async () => {
+    valkeyService.exists.mockResolvedValue(true);
+    tokenService.findCached.mockResolvedValue(null);
+
+    const result = await runPipeline('dup-no-token-addr', false);
+
+    expect(result.tokenResult).toBeUndefined();
+    expect(result.domainCheckResult).toBeNull();
+    expect(result.twitterResult).toBeNull();
+    expect(result.verificationResult).toBeNull();
+    expect(result.cacheStatus).toBe('fresh');
+  });
+
   test('sets and clears the pipeline tracking key in Valkey', async () => {
     const token = mockToken({ twitter: undefined });
     tokenMetadataService.fetchToken.mockResolvedValue(token);

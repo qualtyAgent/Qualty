@@ -36,11 +36,11 @@ Returns cached full scan and quick scan results for a Solana token.
 
 #### Response Codes
 
-| Code | Description                                        |
-| ---- | -------------------------------------------------- |
-| 200  | Token found — returns scan results.                |
-| 404  | Token has never been scanned through Qualty.        |
-| 429  | Rate limit exceeded (30 req/min).                  |
+| Code | Description                                  |
+| ---- | -------------------------------------------- |
+| 200  | Token found — returns scan results.          |
+| 404  | Token has never been scanned through Qualty. |
+| 429  | Rate limit exceeded (30 req/min).            |
 
 ---
 
@@ -81,64 +81,64 @@ Returns cached full scan and quick scan results for a Solana token.
 
 ### Top Level
 
-| Field             | Type                       | Description                                                         |
-| ----------------- | -------------------------- | ------------------------------------------------------------------- |
-| `address`         | `string`                   | Solana token mint address.                                          |
-| `symbol`          | `string`                   | Token ticker symbol (e.g. `"QUALTY"`).                              |
-| `image`           | `string \| null`           | Token image URL from DexScreener or pump.fun. `null` if unavailable.|
-| `fullScanResult`  | `PublicApiFullScanResult`  | AI claim extraction + browser verification results.                 |
-| `quickScanResult` | `PublicApiQuickScanResult` | Website crawl results for CA and social link checks.                |
+| Field             | Type                       | Description                                                          |
+| ----------------- | -------------------------- | -------------------------------------------------------------------- |
+| `address`         | `string`                   | Solana token mint address.                                           |
+| `symbol`          | `string`                   | Token ticker symbol (e.g. `"QUALTY"`).                               |
+| `image`           | `string \| null`           | Token image URL from DexScreener or pump.fun. `null` if unavailable. |
+| `fullScanResult`  | `PublicApiFullScanResult`  | AI claim extraction + browser verification results.                  |
+| `quickScanResult` | `PublicApiQuickScanResult` | Website crawl results for CA and social link checks.                 |
 
 ### `fullScanResult`
 
-| Field    | Type                       | Description                                          |
-| -------- | -------------------------- | ---------------------------------------------------- |
-| `status` | `string`                   | One of `"completed"`, `"pending"`, `"not_verified"`. |
-| `claims` | `PublicApiClaimVerdict[]`   | Array of claim verdicts. Empty when `"not_verified"`. |
+| Field    | Type                      | Description                                           |
+| -------- | ------------------------- | ----------------------------------------------------- |
+| `status` | `string`                  | One of `"completed"`, `"pending"`, `"not_verified"`.  |
+| `claims` | `PublicApiClaimVerdict[]` | Array of claim verdicts. Empty when `"not_verified"`. |
 
 **Status values:**
 
-| Status           | Meaning                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| `"completed"`    | All claims have been verified by the browser agent. Verdicts are final.                 |
+| Status           | Meaning                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `"completed"`    | All claims have been verified by the browser agent. Verdicts are final.                                                              |
 | `"pending"`      | Claims have been extracted by AI, but browser verification is still in progress or queued. Each claim will have `status: "pending"`. |
-| `"not_verified"` | No scan has ever been run for this token. `claims` will be an empty array.              |
+| `"not_verified"` | No scan has ever been run for this token. `claims` will be an empty array.                                                           |
 
 ### `fullScanResult.claims[]` (Claim Verdict)
 
-| Field      | Type                       | Description                                                |
-| ---------- | -------------------------- | ---------------------------------------------------------- |
-| `claim`    | `string`                   | Short label describing the claim (e.g. `"Jupiter swap"`).  |
-| `status`   | `ClaimStatus \| "pending"` | Verdict status. `"pending"` if verification hasn't run yet.|
-| `evidence` | `string \| null`           | Text explanation supporting the verdict. `null` when pending.|
+| Field      | Type                       | Description                                                   |
+| ---------- | -------------------------- | ------------------------------------------------------------- |
+| `claim`    | `string`                   | Short label describing the claim (e.g. `"Jupiter swap"`).     |
+| `status`   | `ClaimStatus \| "pending"` | Verdict status. `"pending"` if verification hasn't run yet.   |
+| `evidence` | `string \| null`           | Text explanation supporting the verdict. `null` when pending. |
 
 **`ClaimStatus` values:**
 
-| Status                  | Meaning                                                              |
-| ----------------------- | -------------------------------------------------------------------- |
-| `"verified"`            | The claim was confirmed true by the browser agent.                   |
-| `"larp"`                | The claim was confirmed false or misleading.                         |
-| `"broken"`              | The claimed feature exists but doesn't work properly.                |
-| `"untestable"`          | Couldn't verify due to missing prerequisites (e.g. auth required).   |
-| `"site_not_functioning"`| The website was down or unresponsive during verification.            |
-| `"inconclusive"`        | Insufficient evidence to determine the claim's validity.             |
+| Status                   | Meaning                                                            |
+| ------------------------ | ------------------------------------------------------------------ |
+| `"verified"`             | The claim was confirmed true by the browser agent.                 |
+| `"larp"`                 | The claim was confirmed false or misleading.                       |
+| `"broken"`               | The claimed feature exists but doesn't work properly.              |
+| `"untestable"`           | Couldn't verify due to missing prerequisites (e.g. auth required). |
+| `"site_not_functioning"` | The website was down or unresponsive during verification.          |
+| `"inconclusive"`         | Insufficient evidence to determine the claim's validity.           |
 
 ### `quickScanResult`
 
-| Field             | Type                        | Description                                                    |
-| ----------------- | --------------------------- | -------------------------------------------------------------- |
-| `status`          | `string`                    | One of `"completed"`, `"not_scanned"`.                         |
-| `caStatus`        | `SprintCheckStatus \| null` | Contract address presence check result. `null` when not scanned.|
-| `socialsStatus`   | `SprintCheckStatus \| null` | Twitter/X link consistency check result. `null` when not scanned.|
+| Field             | Type                        | Description                                                                                            |
+| ----------------- | --------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `status`          | `string`                    | One of `"completed"`, `"not_scanned"`.                                                                 |
+| `caStatus`        | `SprintCheckStatus \| null` | Contract address presence check result. `null` when not scanned.                                       |
+| `socialsStatus`   | `SprintCheckStatus \| null` | Twitter/X link consistency check result. `null` when not scanned.                                      |
 | `siteUnreachable` | `boolean \| null`           | Whether the website was unreachable (DNS failure, timeout, Cloudflare block). `null` when not scanned. |
 
 **`SprintCheckStatus` values:**
 
-| Status        | Meaning                                                              |
-| ------------- | -------------------------------------------------------------------- |
+| Status        | Meaning                                                                 |
+| ------------- | ----------------------------------------------------------------------- |
 | `"match"`     | The expected value was found on the website and matches token metadata. |
-| `"mismatch"`  | A value was found but it differs from the token metadata.            |
-| `"not_found"` | The expected value was not found on any crawled page.                |
+| `"mismatch"`  | A value was found but it differs from the token metadata.               |
+| `"not_found"` | The expected value was not found on any crawled page.                   |
 
 ---
 

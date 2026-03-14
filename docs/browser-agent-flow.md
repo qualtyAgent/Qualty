@@ -27,20 +27,20 @@ The browser agent takes a list of claims (like "the website has a working swap f
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                        BROWSER AGENT STARTS                            │
-│                                                                        │
-│  Input: website URL + list of claims to verify                         │
-│  Example claim: "Users can swap tokens on the platform"                │
+│                        BROWSER AGENT STARTS                             │
+│                                                                         │
+│  Input: website URL + list of claims to verify                          │
+│  Example claim: "Users can swap tokens on the platform"                 │
 └────────────────────────────────┬────────────────────────────────────────┘
                                  │
                                  ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    STEP 1: SETUP (runs once)                           │
-│                                                                        │
-│  • Open a real Chromium browser                                        │
-│  • If any claim needs a crypto wallet → fund a test wallet             │
-│  • Visit the website once to do a "preflight check"                    │
-│    (a quick scan of the page before doing anything)                    │
+│                    STEP 1: SETUP (runs once)                            │
+│                                                                         │
+│  • Open a real Chromium browser                                         │
+│  • If any claim needs a crypto wallet → fund a test wallet              │
+│  • Visit the website once to do a "preflight check"                     │
+│    (a quick scan of the page before doing anything)                     │
 └────────────────────────────────┬────────────────────────────────────────┘
                                  │
                                  ▼
@@ -58,33 +58,34 @@ The browser agent takes a list of claims (like "the website has a working swap f
         │ We can't even    │          YES  │  NO
         │ load the site,   │    ┌──────────┘  └──────────┐
         │ so we can't      │    ▼                        ▼
-        │ test anything.   │  ┌──────────────┐   ┌──────────────────┐
-        │                  │  │ Wallet-only   │   │ Process each     │
-        │ DETERMINISTIC    │  │ claims →      │   │ claim in         │
-        │ EXIT #1          │  │ ❓ inconclusive│   │ PARALLEL...      │
-        └──────────────────┘  │               │   └────────┬─────────┘
-                              │ DETERMINISTIC │            │
-                              │ EXIT #2       │            │
-                              └──────────────┘            │
-                                                          ▼
-                              ════════════════════════════════════
+        │ test anything.   │  ┌─────────────────┐   ┌──────────────────┐
+        │                  │  │ Wallet-only     │   │ Process each     │
+        │ DETERMINISTIC    │  │ claims →        │   │ claim in         │
+        │ EXIT #1          │  │ ❓ inconclusive │   │ PARALLEL...      │
+        └──────────────────┘  │                 │   └────────┬─────────┘
+                              │ DETERMINISTIC   │            │
+                              │ EXIT #2         │            │
+                              └─────────────────┘            │
+                                                             ▼
+                              ══════════════════════════════════════
                               ║  FOR EACH CLAIM (runs in parallel) ║
-                              ════════════════════════════════════
+                              ══════════════════════════════════════
                                                           │
                                                           ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    STEP 2: CLASSIFY THE CLAIM                          │
-│                                                                        │
-│  What KIND of claim is this? Assign one or more "lanes":               │
-│                                                                        │
-│  🌐 API lane      → "the site has a working API / backend"             │
-│  📡 Realtime lane → "the site has live data / WebSocket feeds"         │
-│  🖱️ UI lane       → "the site has interactive buttons / forms"         │
-│  👛 Wallet-connect → "the site connects to a crypto wallet" (read)     │
-│  💸 Wallet-transact → "the site does swaps / transactions / launches"  │
-│                                                                        │
-│  The lane decides what MINIMUM EVIDENCE we need later.                 │
-└────────────────────────────────┬────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│                    STEP 2: CLASSIFY THE CLAIM                            │
+│                                                                          │
+│  What KIND of claim is this? Assign one or more "lanes":                 │
+│                                                                          │
+│  🌐 API lane         → "the site has a working API / backend"            │
+│  📡 Realtime lane    → "the site has live data / WebSocket feeds"        │
+│  🖱️ UI lane          → "the site has interactive buttons / forms"        │
+│  👛 Wallet-connect   → "the site connects to a crypto wallet" (read)     │
+│  💸 Wallet-transact  → "the site does swaps / transactions / launches"   │
+│  🌍 External-platform → "feature is on Discord / Telegram / mobile app"  │
+│                                                                          │
+│  The lane decides what MINIMUM EVIDENCE we need later.                   │
+└────────────────────────────────┬─────────────────────────────────────────┘
                                  │
                                  ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -196,11 +197,13 @@ The browser agent takes a list of claims (like "the website has a working swap f
 │                                                                        │
 │  Navigation:     click, type_text, scroll_down, goto_url              │
 │  Reading:        read_page_text, snapshot_interactive                  │
-│  Technical:      http_request, run_javascript, open_tab               │
+│  Technical:      http_request, run_javascript, open_tab, wait         │
 │  UI:             dismiss_overlay, fill_form, upload_file              │
 │  Wallet:         connect_wallet, get_wallet_balance, swap_tokens,     │
 │                  verify_transaction, fetch_token_address              │
-│  Reporting:      report_evidence, request_guidance, stop_investigation│
+│  Reporting:      report_evidence, stop_investigation                  │
+│  Declarations:   declare_untestable, declare_credential_blocked,      │
+│                  declare_budget_limited                                │
 │                                                                        │
 │  The Investigator clicks around, fills forms, makes API calls, and    │
 │  reports what it finds as "evidence artifacts":                        │
@@ -307,13 +310,16 @@ The browser agent takes a list of claims (like "the website has a working swap f
 │  ⚖️ An AI (Claude Sonnet) reviews ALL evidence and decides:            │
 │                                                                        │
 │  Possible verdicts:                                                    │
-│  ✅ verified     → "The evidence proves this claim is real"            │
-│  🔧 broken       → "Real infrastructure exists but doesn't work"      │
-│                    (loading spinners, 429/500 errors, rate limits)     │
-│  🚫 larp         → "Feature doesn't exist or is a static mockup"      │
-│                    (no real backend, hardcoded/fake content)           │
-│  ⚠️ untestable   → "We couldn't properly test this"                   │
-│  🔄 retry        → "I need more investigation" (one retry allowed)     │
+│  ✅ verified            → "The evidence proves this claim is real"     │
+│  🔧 broken              → "Real infrastructure exists but doesn't     │
+│                           work" (loading spinners, 429/500 errors)    │
+│  🚫 larp                → "Feature doesn't exist or is a static       │
+│                           mockup" (no real backend, fake content)     │
+│  ⚠️ untestable          → "We couldn't properly test this"            │
+│  🌐 site_not_functioning → "The entire site is down or unreachable"   │
+│  ❓ inconclusive         → "Evidence is mixed / can't decide"         │
+│  🔄 retry               → "I need more investigation" (one retry      │
+│                           allowed — intermediate, not a final status) │
 │                                                                        │
 │  The Judge also provides:                                              │
 │  • confidence score (0.0 to 1.0)                                       │
@@ -387,20 +393,20 @@ The browser agent takes a list of claims (like "the website has a working swap f
 
 "Deterministic" means the system makes a decision **without asking AI** — it's based on hard rules, not judgment. This table covers the main pipeline exits. For the full list of all overrides (including Judge retry guardrails, post-Judge verdict corrections, data-dependency downgrades, and the finalizeClaim wrapper), see [browser-agent-mechanics.md](browser-agent-mechanics.md#6-all-overrides-that-change-the-final-result).
 
-| # | Name | When it triggers | Result | Why it exists |
-|---|------|-----------------|--------|---------------|
-| 1 | **Cloudflare block** | Site shows "Just a moment..." challenge page | ⚠️ All claims untestable | We can't even load the site — no point trying |
-| 2 | **Wallet funding failed** | Couldn't fund the test wallet + all claims need wallet | ❓ All wallet claims inconclusive | Can't test wallet features without money |
-| 3 | **Stuck loading** | SPA framework detected but page never renders (loading spinner persists after 4s recheck, ≤2 interactive elements) | 🔧 Broken (`SITE_LOAD_STALLED`) | The site's code is deployed but the app never hydrated — no point investigating a loading spinner |
-| 4 | **Stale/dead site** | Page has zero inputs, zero buttons, zero API calls, zero endpoints | 🚫 Strong negative evidence injected | Empty page = nothing to verify |
-| 5 | **Success lock** | Investigator found rock-solid positive proof + zero negatives | ✅ Verified (skip Judge) | No ambiguity — save time and money |
-| 6 | **Evidence gate unmet** | Investigator didn't gather enough evidence for the claim's lane(s) and no strong positive proof exists | ⚠️ Untestable (with detail on what was missing) | Can't judge a claim without the right kind of evidence |
-| 7 | **Strong negative proof** | Investigator found strong proof it's fake | 🚫 Larp | Clear evidence of fakeness |
-| 8 | **Conclusive negative pattern** | 3+ negative artifacts with no positives | 🚫 Larp | Overwhelming negative evidence |
-| 9 | **Cost hard cap** | Run spent over $1.00 in LLM costs | ⚠️ Remaining claims untestable | Budget protection |
-| 10 | **Drain detected** | Test wallet lost funds unexpectedly | 🚫 ALL claims become larp (drainer) | Site is stealing money — everything is fake |
-| 11 | **Producer path broken** | Claim needs real data, but data source is confirmed broken | 🚫 Larp | API/data source is 404 — feature can't work |
-| 12 | **Dependency graph** | Claim is untestable BUT another claim proved shared dependency broken | 🚫 Upgraded to larp | If Claim A proved the API is broken, Claim B that needs the same API is also broken |
+| #   | Name                            | When it triggers                                                                                                   | Result                                         | Why it exists                                                                                     |
+| --- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | **Cloudflare block**            | Site shows "Just a moment..." challenge page                                                                       | ⚠️ All claims untestable                        | We can't even load the site — no point trying                                                     |
+| 2   | **Wallet funding failed**       | Couldn't fund the test wallet + all claims need wallet                                                             | ❓ All wallet claims inconclusive               | Can't test wallet features without money                                                          |
+| 3   | **Stuck loading**               | SPA framework detected but page never renders (loading spinner persists after 4s recheck, ≤2 interactive elements) | 🔧 Broken (`SITE_LOAD_STALLED`)                 | The site's code is deployed but the app never hydrated — no point investigating a loading spinner |
+| 4   | **Stale/dead site**             | Page has zero inputs, zero buttons, zero API calls, zero endpoints                                                 | 🚫 Strong negative evidence injected            | Empty page = nothing to verify                                                                    |
+| 5   | **Success lock**                | Investigator found rock-solid positive proof + zero negatives                                                      | ✅ Verified (skip Judge)                        | No ambiguity — save time and money                                                                |
+| 6   | **Evidence gate unmet**         | Investigator didn't gather enough evidence for the claim's lane(s) and no strong positive proof exists             | ⚠️ Untestable (with detail on what was missing) | Can't judge a claim without the right kind of evidence                                            |
+| 7   | **Strong negative proof**       | Investigator found strong proof it's fake                                                                          | 🚫 Larp                                         | Clear evidence of fakeness                                                                        |
+| 8   | **Conclusive negative pattern** | 3+ negative artifacts with no positives                                                                            | 🚫 Larp                                         | Overwhelming negative evidence                                                                    |
+| 9   | **Cost hard cap**               | Run spent over $1.00 in LLM costs                                                                                  | ⚠️ Remaining claims untestable                  | Budget protection                                                                                 |
+| 10  | **Drain detected**              | Test wallet lost funds unexpectedly                                                                                | 🚫 ALL claims become larp (drainer)             | Site is stealing money — everything is fake                                                       |
+| 11  | **Producer path broken**        | Claim needs real data, but data source is confirmed broken                                                         | 🚫 Larp                                         | API/data source is 404 — feature can't work                                                       |
+| 12  | **Dependency graph**            | Claim is untestable BUT another claim proved shared dependency broken                                              | 🚫 Upgraded to larp                             | If Claim A proved the API is broken, Claim B that needs the same API is also broken               |
 
 ---
 
@@ -490,7 +496,7 @@ Before the Judge can make a verdict, the evidence must pass a minimum quality ba
 ```
                     LLM cost accumulating...
                            │
-              $0.00 ───────┼──────── $0.50 ──────── $1.00
+              $0.00 ───────┼──────── $0.75 ──────── $1.00
                            │           │                │
                       Normal mode   SOFT CAP         HARD CAP
                            │           │                │
@@ -506,9 +512,10 @@ Before the Judge can make a verdict, the evidence must pass a minimum quality ba
 
 Some claims trigger a specialized "adapter" that provides extra guidance:
 
-| Adapter | Triggers on | What it adds |
-|---------|------------|-------------|
-| 🚀 **Launchpad** | "launch token", "mint token", "launchpad" | MUST attempt the full launch flow + verify on-chain. Judge requires tx confirmation. |
-| 📡 **Realtime feed** | "live", "stream", "feed", "activity" | MUST observe over time and confirm data changes. Judge requires observed data change. |
-| 🔑 **Token-auth API** | "API", "oauth", "auth", "bearer" | MUST find API docs first, then probe real endpoints. Verify response bodies have real data. |
+| Adapter               | Triggers on                                       | What it adds                                                                                      |
+| --------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 🚀 **Launchpad**       | "launch token", "mint token", "launchpad"         | MUST attempt the full launch flow + verify on-chain. Judge requires tx confirmation.              |
+| 📡 **Realtime feed**   | "live", "stream", "feed", "activity"              | MUST observe over time and confirm data changes. Judge requires observed data change.             |
+| 🔑 **Token-auth API**  | "API", "oauth", "auth", "bearer"                  | MUST find API docs first, then probe real endpoints. Verify response bodies have real data.       |
+| 💸 **Wallet-transact** | wallet transaction claims with insufficient funds | Forces immediate `declare_budget_limited` when wallet funds are insufficient for the transaction. |
 
