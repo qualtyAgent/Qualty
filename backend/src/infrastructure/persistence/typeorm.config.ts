@@ -32,6 +32,7 @@ export const buildTypeOrmOptions = (overrides: TypeOrmOptionOverrides = {}): Dat
     migrations: [getMigrationsPath()],
     migrationsTableName: db.migrationsTable,
     migrationsRun: overrides.migrationsRun ?? db.runMigrations,
+    migrationsTransactionMode: 'each',
     synchronize: false,
     extra: {
       max: db.poolMax,
