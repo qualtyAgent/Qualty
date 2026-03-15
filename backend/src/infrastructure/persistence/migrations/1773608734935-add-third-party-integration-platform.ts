@@ -2,6 +2,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class AddThirdPartyIntegrationPlatform1773608734935 implements MigrationInterface {
   name = 'AddThirdPartyIntegrationPlatform1773608734935';
+  transaction = false;
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
