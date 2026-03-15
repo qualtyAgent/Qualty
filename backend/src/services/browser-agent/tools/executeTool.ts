@@ -7,6 +7,7 @@
 
 import { BrowserContext, Page } from 'playwright';
 
+import type { EmailToolContext } from '../email';
 import { VLog } from '../logger';
 import { EvidenceArtifact, RefEntry, SnapshotResult } from '../types';
 import { classifyNetworkResult, isCrashError, isHandledError, PageMonitors } from '../utils/pageMonitors';
@@ -16,11 +17,15 @@ import { classifyClientErrorStatus, partitionClientErrors } from './clientErrorP
 import { injectClipboardHook, isCopyAction, readCapturedClipboard } from './clipboardHook';
 import { executeConnectWallet } from './connectWallet';
 import { executeDeclareBudgetLimited } from './declareBudgetLimited';
+import { executeDeclareCaptchaBlocked } from './declareCaptchaBlocked';
 import { executeDeclareCredentialBlocked } from './declareCredentialBlocked';
-import { executeDeclareUntestable } from './declareUntestable';
+import { executeDeclareExternalPlatform } from './declareExternalPlatform';
 import { executeDismissOverlay } from './dismissOverlay';
+import { executeEnterOtp } from './enterOtp';
 import { executeFetchTokenAddress } from './fetchTokenAddress';
 import { executeFillForm } from './fillForm';
+import { executeGetEmail } from './getEmail';
+import { executeGetEmailOtp } from './getEmailOtp';
 import { executeGetWalletBalance } from './getWalletBalance';
 import { executeGotoUrl } from './gotoUrl';
 import { executeHttpRequest } from './httpRequest';
@@ -290,8 +295,9 @@ export async function executeTool(
   vlog: VLog,
   monitors?: PageMonitors, // Ambient console + network monitors (optional — not available in Opus mini-loop)
   walletContext?: WalletToolContext, // Wallet session + scanned token address (optional — null/undefined = no wallet)
+  emailContext?: EmailToolContext, // Email session for get_temp_email / get_email_otp (optional)
   cumulativeWaitMs?: number, // Total ms already waited during this claim (for the wait tool's per-claim cap)
-  totalSteps?: number, // Total investigation steps (httpReq + uiExec) — for declare_untestable guard
+  totalSteps?: number, // Total investigation steps (httpReq + uiExec) — for declare tool premature-exit guards
   siteHost?: string, // Hostname of the website being verified — used to skip off-site 404 auto-evidence
 ): Promise<ToolResult> {
   // Global safety net: catch any unexpected crash from tool handlers.
@@ -715,25 +721,31 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
           };
         }
 
-        // declare_untestable — claim requires an external platform (Minecraft, Discord, etc.)
+        // declare_external_platform — claim requires an external platform (Minecraft, Discord, etc.)
         // that the browser agent cannot access. Includes a premature-exit guard.
         // Returns stopRequested=true so the investigator loop breaks (same as stop_investigation).
-        case 'declare_untestable': {
-          return executeDeclareUntestable(toolInput, evidence, vlog, totalSteps ?? 0);
+        case 'declare_external_platform': {
+          return executeDeclareExternalPlatform(toolInput, evidence, vlog, totalSteps ?? 0);
         }
 
         // declare_credential_blocked — claim requires a third-party API key/credential
         // (Helius, Alchemy, OpenAI) that the browser agent cannot provide.
-        // Same guard + stop pattern as declare_untestable.
+        // Same guard + stop pattern as declare_external_platform.
         case 'declare_credential_blocked': {
           return executeDeclareCredentialBlocked(toolInput, evidence, vlog, totalSteps ?? 0);
         }
 
         // declare_budget_limited — claim requires more SOL than the session wallet has
         // available (e.g., mint fee exceeds remaining balance after token acquisition).
-        // Same guard + stop pattern as declare_untestable and declare_credential_blocked.
+        // Same guard + stop pattern as declare_external_platform and declare_credential_blocked.
         case 'declare_budget_limited': {
           return executeDeclareBudgetLimited(toolInput, evidence, vlog, totalSteps ?? 0);
+        }
+
+        // declare_captcha_blocked — feature is behind auth gated by an unpassable CAPTCHA
+        // (e.g. Cloudflare Turnstile). Same guard + stop pattern as the other declare tools.
+        case 'declare_captcha_blocked': {
+          return executeDeclareCaptchaBlocked(toolInput, evidence, vlog, totalSteps ?? 0);
         }
 
         // wait — pause to let async content finish rendering (streaming AI, animations).
@@ -822,6 +834,26 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
             },
             vlog,
           );
+        }
+
+        // --- Email tools (23-24) ---
+        // These tools interact with the AgentMail temporary email service.
+        // get_temp_email returns the session's email address + password.
+        // get_email_otp polls the inbox for OTP codes or magic links.
+
+        case 'get_temp_email': {
+          vlog.log(`  [get_temp_email] Retrieving temporary email credentials`);
+          return executeGetEmail(emailContext);
+        }
+
+        case 'get_email_otp': {
+          vlog.log(`  [get_email_otp] Waiting for verification code`);
+          return await executeGetEmailOtp(toolInput, emailContext, vlog);
+        }
+
+        case 'enter_otp': {
+          vlog.log(`  [enter_otp] Entering OTP code into page inputs`);
+          return await executeEnterOtp(page, toolInput, vlog);
         }
 
         case 'upload_file': {

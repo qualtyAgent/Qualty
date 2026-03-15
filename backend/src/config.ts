@@ -125,6 +125,8 @@ export interface BrowserConfig {
   heliusRpcUrl: string | undefined;
   /** Funder wallet private key — required together with heliusRpcUrl for wallet infrastructure. */
   funderPrivateKey: string | undefined;
+  /** AgentMail API key for temporary email auth during browser agent verification. */
+  agentmailApiKey: string | undefined;
 }
 
 export interface Config {
@@ -202,5 +204,6 @@ export const CONFIG: Config = {
     wsEndpoint: process.env.BROWSER_WS_ENDPOINT ?? 'ws://localhost:3001',
     heliusRpcUrl: process.env.HELIUS_RPC_URL,
     funderPrivateKey: process.env.FUNDER_PRIVATE_KEY,
+    agentmailApiKey: process.env.AGENTMAIL_API_KEY,
   },
 };

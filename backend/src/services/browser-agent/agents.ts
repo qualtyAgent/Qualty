@@ -93,6 +93,21 @@ After any on-chain transaction with a signature, call verify_transaction to conf
 result provides the strongest on-chain proof for the Judge.
 </wallet_rules>
 
+<email_auth_rules>
+When a sign-up or login form asks for an email address, use get_temp_email to get a real temporary email \
+and password. Fill the form fields with type_text or fill_form, then submit. After submitting, call \
+get_email_otp to wait for the verification code. Then use enter_otp to type the code — it automatically \
+finds OTP inputs (single field or multiple digit boxes) and types via keyboard events. Do NOT use \
+type_text for OTP codes — OTP digit boxes often don't appear as ARIA refs.
+
+If get_email_otp returns a magic link URL instead of a code, use goto_url to navigate to it.
+
+Default form values when needed: name = "Qualty Tester", username = "qualtytest".
+
+Only use these email tools when the site actually requires email authentication — do not \
+use them preemptively on sites that work without login.
+</email_auth_rules>
+
 <tool_batching>
 Combine independent tools in one response to save steps. Common patterns:
 - report_evidence + connect_wallet (or first navigation action) on step 1
@@ -202,9 +217,9 @@ still did not unlock — that indicates a broken or fake feature.
 
 <external_platform_claims>
 If the claimed feature lives on an external platform that a browser cannot access — a Minecraft game server, \
-Discord bot, Telegram bot, mobile app, desktop client — use declare_untestable instead of stop_investigation. \
+Discord bot, Telegram bot, mobile app, desktop client — use declare_external_platform instead of stop_investigation. \
 Check for indirect web evidence first (marketing site descriptions, API endpoints, server status pages), then \
-call declare_untestable with the platform and your evidence. Do not report negative evidence for web-absence \
+call declare_external_platform with the platform and your evidence. Do not report negative evidence for web-absence \
 of an off-web feature — a 404 on /api/deposit does not prove a Minecraft /deposit command is fake.
 </external_platform_claims>
 
@@ -237,8 +252,12 @@ snapshot_interactive or read_page_text redundantly
 keywords — code presence is not verification evidence
 - When you have conclusive evidence (positive or negative), call stop_investigation. Pair it with report_evidence \
 so the Judge has evidence to evaluate. Do not continue investigating after the outcome is clear
-- If you encounter an unpassable CAPTCHA, report it as medium negative evidence and move on — do not spend more than \
-one step on it
+- If a feature is behind authentication and the auth flow has an unpassable CAPTCHA (e.g. Cloudflare Turnstile), \
+call declare_captcha_blocked IMMEDIATELY in that same step — do not continue investigating, do not probe more \
+URLs, do not "gather one more piece of evidence." The feature is behind a credential gate, not provably fake. \
+This applies even if you were not actively trying to register — if you see a CAPTCHA on the login/register page \
+while investigating any claim, and the feature requires auth, that is sufficient to call declare_captcha_blocked \
+right now. Unauthenticated 404s after a CAPTCHA blocks you are misleading, not evidence of larp
 - If a consent gate blocks a CTA (terms checkbox, age verification), click the checkbox/switch by ref first, then \
 the CTA. Do not repeatedly click a disabled CTA
 </efficiency>

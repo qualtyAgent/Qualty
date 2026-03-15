@@ -16,6 +16,7 @@ export type ClaimReasonCode =
   | "EXTERNAL_PLATFORM"
   | "THIRD_PARTY_CREDENTIALS"
   | "WALLET_BUDGET_EXCEEDED"
+  | "CAPTCHA_BLOCKED"
   | "SYSTEM_ERROR";
 
 /** Per-claim verdict from the browser verification agent. */

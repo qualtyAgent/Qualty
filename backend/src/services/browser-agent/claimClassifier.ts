@@ -273,6 +273,7 @@ const PLATFORM_VALUE_NAMES: Partial<Record<ClaimPlatform, string>> = {
   [ClaimPlatform.MobileApp]: 'a mobile app',
   [ClaimPlatform.DesktopApp]: 'a desktop app',
   [ClaimPlatform.BrowserExtension]: 'a browser extension',
+  [ClaimPlatform.ThirdPartyIntegration]: 'a third-party product',
 };
 
 export function classifyClaimTypes(claim: ExtractedClaim): ClaimLane[] {

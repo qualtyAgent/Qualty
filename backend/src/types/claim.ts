@@ -13,6 +13,7 @@ export enum ClaimPlatform {
   MobileApp = 'mobile_app',
   DesktopApp = 'desktop_app',
   BrowserExtension = 'browser_extension',
+  ThirdPartyIntegration = 'third_party_integration',
 }
 
 /**

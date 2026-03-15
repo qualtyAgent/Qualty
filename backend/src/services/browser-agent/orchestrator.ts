@@ -503,6 +503,7 @@ async function verifySingleClaim(
   monitors?: PageMonitors, // Ambient console + network monitors (attached in verifyClaims)
   options?: VerifySingleClaimOptions,
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
+  emailContext?: import('./email').EmailToolContext, // Email session for get_temp_email / get_email_otp
 ): Promise<SingleClaimResult> {
   const startedAt = Date.now();
   const claimTypes = options?.claimTypes ?? ['ui'];
@@ -1209,6 +1210,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         monitors,
         { adapterDirective, sharedDiscovery, claimLabel, siteHost: parsed.hostname },
         walletContext, // Thread wallet context to executeTool for connect_wallet / get_wallet_balance
+        emailContext, // Thread email context to executeTool for get_temp_email / get_email_otp
         tracer, // Langfuse tracer (null when disabled)
         claimSpan, // Langfuse claim span (undefined when disabled)
       );
@@ -1312,7 +1314,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
     // because the investigator was never told to cover the newly-added lanes.
 
     // ---- 7b2. External platform declaration check ----
-    // If the investigator called declare_untestable, the evidence contains an artifact
+    // If the investigator called declare_external_platform, the evidence contains an artifact
     // with claim_fragment starting with "external platform:". Short-circuit to untestable
     // and skip the evidence gate, Judge, and all downstream processing.
     const externalPlatformEvidence = evidence.find(
@@ -1347,7 +1349,19 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       );
     }
 
-    // ---- 7b2c. Budget-limited declaration check ----
+    // ---- 7b2c. CAPTCHA-blocked declaration check ----
+    // If the investigator called declare_captcha_blocked, the evidence contains an artifact
+    // with claim_fragment starting with "captcha blocked:". Short-circuit to untestable
+    // and skip the evidence gate, Judge, and all downstream processing.
+    const captchaBlockedEvidence = evidence.find(
+      (e) => typeof e.claim_fragment === 'string' && e.claim_fragment.startsWith('captcha blocked:'),
+    );
+    if (captchaBlockedEvidence) {
+      vlog.log(`[CAPTCHA_BLOCKED] Claim declared untestable — ${captchaBlockedEvidence.payload}`);
+      return finalizeClaim('untestable', captchaBlockedEvidence.payload, 'CAPTCHA_BLOCKED', 0.9, preconditionsMissing);
+    }
+
+    // ---- 7b2d. Budget-limited declaration check ----
     // If the investigator called declare_budget_limited, the evidence contains an artifact
     // with claim_fragment starting with "budget limited:". Short-circuit to untestable
     // and skip the evidence gate, Judge, and all downstream processing.
@@ -1386,7 +1400,7 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
     }
 
     // ---- 7b3. Classifier-based external platform safety net ----
-    // When the LLM files negative evidence instead of calling declare_untestable,
+    // When the LLM files negative evidence instead of calling declare_external_platform,
     // the early-exit gate kills investigation and the Judge would produce a false "larp."
     // This deterministic check catches claims with the 'external-platform' lane that
     // had no success evidence. If the investigator DID find web-based success evidence
@@ -1759,6 +1773,7 @@ Gather additional evidence addressing this feedback.`,
               monitors,
               { adapterDirective, sharedDiscovery, claimLabel, siteHost: parsed.hostname },
               walletContext,
+              emailContext, // Thread email context for retry investigation
               tracer, // Langfuse tracer
               claimSpan, // Langfuse claim span
             );
@@ -2380,6 +2395,9 @@ export async function verifyClaims(
   // Balance snapshot taken right after wallet funding — the clean starting point
   // for drain detection. null when wallet is not funded or snapshot failed.
   let initialSnapshot: BalanceSnapshot | null = null;
+  // Email session — one temporary inbox per verifyClaims() call.
+  // Created inside the try block, deleted in fire-and-forget cleanup after return.
+  let emailSession: import('./email').EmailSession | null = null;
 
   try {
     // Validate URL
@@ -2806,6 +2824,21 @@ export async function verifyClaims(
       walletContext.fundOnDemand = fundOnDemand;
     }
 
+    // ---- Email session setup ----
+    // Create a temporary email inbox for email-gated sites (one per run, shared across claims).
+    // Only created when EMAIL_ENABLED is true — otherwise emailContext.session stays null.
+    const { EMAIL_ENABLED } = await import('./email/config');
+    if (EMAIL_ENABLED) {
+      try {
+        const { createEmailSession } = await import('./email/service');
+        emailSession = await createEmailSession(runId);
+        vlog.log(`[Email] Temporary inbox created: ${emailSession.emailAddress}`);
+      } catch (err: any) {
+        vlog.log(`[Email] Inbox creation failed — email auth unavailable: ${err.message}`);
+      }
+    }
+    const emailContext: import('./email').EmailToolContext = { session: emailSession };
+
     const targetHost = parsed.hostname;
 
     // ============================================
@@ -3027,6 +3060,7 @@ Launching ${poolClaimCount} claims in parallel (concurrency=${claimConcurrency},
                   sharedDiscovery, // Cross-claim budget block bus
                 },
                 walletContext, // Thread wallet context so executeTool can access wallet tools
+                emailContext, // Thread email context so executeTool can access email tools
               ),
             { sendLog: (msg) => cvlog.human(msg), label: `Claim ${i + 1} investigated` },
           );
@@ -3341,6 +3375,17 @@ out tokens, $${opusUnlockCost.toFixed(4)}`);
     // This handles the happy path where wallet was not enabled.
     void closePage(browserContext).catch(() => {});
     browserContext = null; // Prevent finally block from double-closing
+  }
+
+  // ---- Email inbox cleanup ----
+  // Delete the temporary AgentMail inbox to stay within the free tier limit.
+  // Fire-and-forget — same pattern as wallet cleanup.
+  if (emailSession) {
+    const session = emailSession; // Capture for async closure
+    void import('./email/service')
+      .then(({ deleteEmailSession }) => deleteEmailSession(session.inboxId))
+      .then(() => vlog.log(`[Email] Inbox deleted: ${session.emailAddress}`))
+      .catch((err) => console.error(`[Email] Inbox cleanup failed: ${err.message}`));
   }
 
   return {

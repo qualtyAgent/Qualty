@@ -119,12 +119,21 @@ export const VERIFY_SESSION_LOG_DIR = path.resolve(__dirname, '..', '..', '..', 
 // Placed here (above auth gate config) because AUTH_ENABLED depends on it.
 export const WALLET_ENABLED = !!(process.env.HELIUS_RPC_URL && process.env.FUNDER_PRIVATE_KEY);
 
+// --- Email auth infrastructure ---
+// Whether email auth is configured (AgentMail API key + account workflows enabled).
+// Imported from the email sub-module config (same pattern as WALLET_ENABLED above).
+import { EMAIL_ENABLED } from './email/config';
+export { EMAIL_ENABLED };
+
 // --- Auth gate configuration ---
 // When AUTH_ENABLED is true and the detected auth type is in AUTH_TYPES_ALLOWED,
 // the Investigator will attempt to bypass the auth wall automatically (e.g. by
-// calling connect_wallet). When false, the auth gate triggers early-stop.
-export const AUTH_ENABLED = WALLET_ENABLED;
-export const AUTH_TYPES_ALLOWED: string[] = WALLET_ENABLED ? ['wallet-connect'] : [];
+// calling connect_wallet or get_temp_email). When false, the auth gate triggers early-stop.
+export const AUTH_ENABLED = WALLET_ENABLED || EMAIL_ENABLED;
+export const AUTH_TYPES_ALLOWED: string[] = [
+  ...(WALLET_ENABLED ? ['wallet-connect'] : []),
+  ...(EMAIL_ENABLED ? ['email-oauth'] : []),
+];
 
 // --- Ref-based snapshot system ---
 // Interactive ARIA roles that receive ref IDs in the snapshot.
