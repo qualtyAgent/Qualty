@@ -129,6 +129,15 @@ export interface BrowserConfig {
   agentmailApiKey: string | undefined;
 }
 
+export interface MonitorConfig {
+  /** Whether the monitor feature is enabled (default: true). */
+  enabled: boolean;
+  /** Number of recent tokens to keep in the ring buffer. */
+  ringBufferSize: number;
+  /** TTL in seconds for dedup keys (same website within this window is skipped). */
+  dedupTtlSeconds: number;
+}
+
 export interface Config {
   app: AppConfig;
   db: DbConfig;
@@ -138,6 +147,7 @@ export interface Config {
   twitter: TwitterConfig;
   langfuse: LangfuseConfig;
   browser: BrowserConfig;
+  monitor: MonitorConfig;
 }
 
 // ── The config object (evaluated once at module load) ────────────────
@@ -205,5 +215,11 @@ export const CONFIG: Config = {
     heliusRpcUrl: process.env.HELIUS_RPC_URL,
     funderPrivateKey: process.env.FUNDER_PRIVATE_KEY,
     agentmailApiKey: process.env.AGENTMAIL_API_KEY,
+  },
+
+  monitor: {
+    enabled: process.env.MONITOR_ENABLED !== 'false',
+    ringBufferSize: parseInt(process.env.MONITOR_RING_BUFFER_SIZE, 100) || 100,
+    dedupTtlSeconds: parseInt(process.env.MONITOR_DEDUP_TTL, 3600) || 3600,
   },
 };
