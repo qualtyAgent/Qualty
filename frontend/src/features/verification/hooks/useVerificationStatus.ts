@@ -5,7 +5,13 @@ import { queryKeys } from "../../../api/queryKeys";
 import type { VerificationStatusResponse } from "../../../api/types";
 
 /** How often to poll the status endpoint. */
-const POLL_INTERVAL_MS = 5_000;
+export const POLL_INTERVAL_MS = 5_000;
+
+/** Returns the poll interval when status is transient, `false` when terminal. */
+export const shouldPollVerificationStatus = (status: string | undefined): number | false => {
+  if (status === "processing" || status === "queued") return POLL_INTERVAL_MS;
+  return false;
+};
 
 /**
  * Polls `GET /api/v1/verifications/:address/status` to track
@@ -29,10 +35,6 @@ export const useVerificationStatus = (
 
     // Poll while status is transient (processing/queued).
     // Once completed or not_found, stop — the page handles those.
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      if (status === "processing" || status === "queued") return POLL_INTERVAL_MS;
-      return false;
-    },
+    refetchInterval: (query) => shouldPollVerificationStatus(query.state.data?.status),
   });
 };

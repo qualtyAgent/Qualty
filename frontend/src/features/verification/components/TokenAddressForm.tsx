@@ -5,6 +5,7 @@ import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import { deriveFormButtonState } from "./tokenAddressForm.utils";
 
 interface TokenAddressFormProps {
   /** Pre-filled address from URL params. */
@@ -35,32 +36,16 @@ const TOKEN_ADDRESS_FIELD_ID = "token-contract-address";
  * Knows nothing about verification phases, scan modes, or routing.
  * The parent page controls the button label, disabled state, and submit handler.
  */
-export const TokenAddressForm: React.FC<TokenAddressFormProps> = ({
-  initialAddress,
-  onSubmit,
-  buttonLabel = "Verify Token",
-  disabled = false,
-  completed = false,
-  forceLabel = "Force Reverify",
-  actionLabel,
-}) => {
-  const [address, setAddress] = useState(initialAddress ?? "");
+export const TokenAddressForm: React.FC<TokenAddressFormProps> = (props) => {
+  const { initialAddress = "", onSubmit, forceLabel = "Force Reverify" } = props;
+  const [address, setAddress] = useState(initialAddress);
   const [forceRescan, setForceRescan] = useState(false);
 
-  // The parent's disabled/buttonLabel state applies to initialAddress.
-  // When the user types a different address, reset to defaults — they're
-  // starting a fresh scan, so the button should be enabled with default label.
-  const addressChanged = address.trim() !== (initialAddress ?? "");
-  // User typed a new address → ignore parent's disabled/completed state
-  const hasUserOverride = addressChanged || forceRescan;
-  // Actively scanning → disable both button and checkbox
-  const effectiveDisabled = addressChanged ? false : disabled;
-  // Completed + no override → disable only the button (checkbox stays enabled
-  // so the user can check force to re-enable the button)
-  const buttonDisabled = effectiveDisabled || (!hasUserOverride && completed);
-  // Force checkbox or new address overrides a "completed" label back to the
-  // action label — the user is intending to re-scan, not view old results.
-  const effectiveLabel = hasUserOverride ? (actionLabel ?? buttonLabel) : buttonLabel;
+  const { checkboxDisabled, buttonDisabled, buttonText } = deriveFormButtonState({
+    ...props,
+    address,
+    forceRescan,
+  });
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -105,7 +90,7 @@ export const TokenAddressForm: React.FC<TokenAddressFormProps> = ({
             disabled:border-white/15 disabled:bg-white/2 disabled:text-white/35 disabled:hover:bg-white/2
             disabled:hover:text-white/35 md:w-48"
         >
-          {effectiveLabel}
+          {buttonText}
         </Button>
       </form>
 
@@ -114,7 +99,7 @@ export const TokenAddressForm: React.FC<TokenAddressFormProps> = ({
           id="force-rescan"
           checked={forceRescan}
           onCheckedChange={(checked) => setForceRescan(checked === true)}
-          disabled={effectiveDisabled}
+          disabled={checkboxDisabled}
           className="bg-surface-0 size-4 rounded-[3px] border-white/12 data-[state=checked]:border-white/22
             data-[state=checked]:bg-white/15"
         />

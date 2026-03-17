@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { queryKeys } from "../api/queryKeys";
@@ -10,12 +9,18 @@ import { DashboardActivityPanel } from "../features/dashboard/components/Dashboa
 import { DashboardSurface } from "../features/dashboard/components/DashboardSurface";
 import { ScanModeToggle } from "../features/verification/components/ScanModeToggle";
 import { SprintResultsPanel } from "../features/verification/components/SprintResultsPanel";
-import type { StatusAlert } from "../features/verification/components/StatusAlerts";
 import { StatusAlerts } from "../features/verification/components/StatusAlerts";
 import { TokenAddressForm } from "../features/verification/components/TokenAddressForm";
 import { TokenCard } from "../features/verification/components/TokenCard";
 import { useSprinterLifecycle } from "../features/verification/hooks/useSprinterLifecycle";
 import { useSprintResult } from "../features/verification/hooks/useSprintResult";
+import {
+  buildQuickScanActivityUpdates,
+  buildQuickScanAlerts,
+  deriveQuickScanCompletion,
+  deriveQuickScanFormState,
+  deriveSseHitLock,
+} from "./quickScanPage.utils";
 
 /**
  * Quick Scan page — focused sprinter-only flow.
@@ -71,7 +76,6 @@ export const QuickScanPage: React.FC = () => {
   // Skips on first mount (nothing to reset) and Strict Mode remounts (same address).
   useEffect(() => {
     if (triggeredAddress.current === null) return;
-    if (triggeredAddress.current === address) return;
 
     forceConsumed.current = forceFromUrl === true;
     resetSprinter();
@@ -89,7 +93,7 @@ export const QuickScanPage: React.FC = () => {
   // Polling is enabled when:
   // 1. The SSE hit a Valkey lock ("scan already in progress") — wait for crawl to finish
   // 2. The GET endpoint reports in_progress — another tab/user started a crawl
-  const sseHitLock = sprintPhase === "completed" && sprintResult?.error !== undefined && !sprintResult.checks.length;
+  const sseHitLock = deriveSseHitLock(sprintPhase, sprintResult);
   const { data: cachedResult, isInProgress: isRemoteInProgress } = useSprintResult(
     address,
     sseHitLock || wasRemoteInProgress.current,
@@ -104,7 +108,6 @@ export const QuickScanPage: React.FC = () => {
   // full-scan page, which only auto-triggers on force or status === "not_found".
   useEffect(() => {
     if (!forceConsumed.current) return;
-    if (triggeredAddress.current === address) return;
     triggeredAddress.current = address;
 
     forceConsumed.current = false;
@@ -120,28 +123,17 @@ export const QuickScanPage: React.FC = () => {
     queryClient.setQueryData(queryKeys.sprintResult(address), statusResponse);
   }, [sprintPhase, sprintResult, address, queryClient]);
 
-  // --- Derived state ---
-  // Use the hook's result when available (active scan), fall back to query cache
+  // --- Derived state (pure functions from quickScanPage.utils.ts) ---
   const effectiveResult = sprintResult ?? cachedResult ?? null;
   const isExtracting = sprintPhase === "extracting";
-  // Backend reports a crawl is running (e.g. user navigated away and back, or another tab started it)
   const isRemotelyScanning = isRemoteInProgress && !cachedResult;
-  const isCompleted =
-    effectiveResult !== null &&
-    !sseHitLock &&
-    !isRemotelyScanning &&
-    (sprintPhase === "completed" || sprintPhase === "idle");
-
-  // Form button state — disabled while scanning (locally or remotely).
-  const isScanning = isExtracting || isRemotelyScanning;
-  const formDisabled = isScanning;
-  const formButtonLabel = isScanning ? "Scanning..." : isCompleted ? "Already Scanned" : "Scan Token";
+  const isCompleted = deriveQuickScanCompletion({ effectiveResult, sseHitLock, isRemotelyScanning, sprintPhase });
+  const { isScanning, formButtonLabel } = deriveQuickScanFormState(isExtracting, isRemotelyScanning, isCompleted);
 
   /** Navigate to a (possibly different) token's quick-scan page, or re-scan the current one. */
   const handleVerify = useCallback(
     (nextAddress: string, nextForce: boolean): void => {
       const trimmed = nextAddress.trim();
-      if (!trimmed) return;
 
       if (trimmed === address) {
         // Same address → re-run in-place. Remove stale query cache so
@@ -172,52 +164,16 @@ export const QuickScanPage: React.FC = () => {
     });
   }, [navigate, address]);
 
-  // --- Build alerts from sprint state ---
-  const alerts = useMemo<StatusAlert[]>(() => {
-    const result: StatusAlert[] = [];
-
-    if (isExtracting || isRemotelyScanning) {
-      result.push({
-        variant: "purple",
-        icon: <Loader2 className="animate-spin text-purple-300" />,
-        title: "Crawling web",
-        description: isRemotelyScanning
-          ? "A scan is already running for this token. Results will appear automatically."
-          : "Fetching token metadata and scanning the website for contract address and social links.",
-      });
-    }
-
-    if (sprintError) {
-      result.push({
-        variant: "error",
-        title: "Verification failed",
-        description: sprintError,
-      });
-    }
-
-    return result;
-  }, [isExtracting, isRemotelyScanning, sprintError]);
+  const alerts = useMemo(
+    () => buildQuickScanAlerts(isExtracting, isRemotelyScanning, sprintError),
+    [isExtracting, isRemotelyScanning, sprintError],
+  );
 
   // --- Build activity log updates for DashboardActivityPanel ---
-  const activityUpdates = useMemo(() => {
-    const updates: string[] = [];
-
-    // SSE logs from the sprinter — deduplicate consecutive identical lines
-    for (const line of sprintLogs) {
-      const trimmed = line.trim();
-      if (trimmed && updates[updates.length - 1] !== trimmed) updates.push(trimmed);
-    }
-
-    // Remote in-progress: no SSE logs, just a status message
-    if (isRemotelyScanning && updates.length === 0) {
-      updates.push("Scan in progress");
-    }
-
-    if (isCompleted) updates.push("Scan complete");
-    if (sprintError) updates.push("Scan failed");
-
-    return updates;
-  }, [sprintLogs, isRemotelyScanning, isCompleted, sprintError]);
+  const activityUpdates = useMemo(
+    () => buildQuickScanActivityUpdates({ sprintLogs, isRemotelyScanning, isCompleted, sprintError }),
+    [sprintLogs, isRemotelyScanning, isCompleted, sprintError],
+  );
 
   // --- Conditional panels ---
 
@@ -261,7 +217,7 @@ export const QuickScanPage: React.FC = () => {
               key={address}
               initialAddress={address}
               onSubmit={handleVerify}
-              disabled={formDisabled}
+              disabled={isScanning}
               completed={isCompleted}
               buttonLabel={formButtonLabel}
               actionLabel="Scan Token"
