@@ -10,6 +10,7 @@ export const DOC_NAV: DocsNavItem[] = [
   { id: "verification", title: "Verification", slug: "verification" },
   { id: "results", title: "Results", slug: "results" },
   { id: "accuracy", title: "Accuracy", slug: "accuracy" },
+  { id: "qualty-monitor", title: "Qualty Monitor", slug: "qualty-monitor" },
 
   { id: "how-it-works", title: "HOW IT WORKS", slug: "how-it-works", isHeader: true },
   { id: "claims-extraction", title: "Claims Extraction", slug: "claims-extraction" },
@@ -17,7 +18,6 @@ export const DOC_NAV: DocsNavItem[] = [
   { id: "features", title: "Features", slug: "features" },
 
   { id: "roadmap", title: "ROADMAP", slug: "roadmap", isHeader: true },
-  { id: "qualty-monitor", title: "Qualty Monitor", slug: "qualty-monitor" },
   { id: "qualty-suite", title: "Qualty Suite", slug: "qualty-suite" },
   { id: "quality-assurance", title: "Quality Assurance", slug: "quality-assurance" },
 ];
