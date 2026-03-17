@@ -1,22 +1,16 @@
 import { useState } from "react";
 
-import { MonitorTable, MonitorToolbar } from "../features/monitor/components/MonitorTable";
+import { MonitorTable, MonitorToolbar, type StatusFilter } from "../features/monitor/components/MonitorTable";
 import { useMonitorFeed } from "../features/monitor/hooks/useMonitorFeed";
 import { useMonitorStore } from "../features/monitor/store";
 
-/**
- * Qualty Monitor — live token feed.
- *
- * Connects to the backend WebSocket at `/ws/monitor` and displays
- * a real-time table of pump.fun tokens that have both a Twitter account
- * and a custom website (utility token filter).
- */
 export const MonitorPage: React.FC = () => {
   useMonitorFeed();
 
   const tokens = useMonitorStore((s) => s.tokens);
   const isConnected = useMonitorStore((s) => s.isConnected);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   return (
     <section className="bg-surface-0 relative min-h-screen overflow-x-clip text-white">
@@ -29,11 +23,11 @@ export const MonitorPage: React.FC = () => {
         className="relative z-10 mx-auto w-full max-w-[1280px] px-5 pt-[calc(8rem+var(--banner-h,0px))] pb-16 font-mono
           transition-[padding-top] duration-200 md:px-6 lg:px-8"
       >
-        <header className="mb-6">
-          <div className="flex items-center gap-3">
+        <header className="mb-5 sm:mb-6">
+          <div className="flex items-center gap-2 sm:gap-3">
             <h1
-              className="site-display-font text-[clamp(1.25rem,1.7vw,1.55rem)] leading-[1.08] font-semibold
-                tracking-[0.02em] text-white uppercase"
+              className="site-display-font text-lg leading-[1.08] font-semibold tracking-[0.02em] text-white uppercase
+                sm:text-[clamp(1.25rem,1.7vw,1.55rem)]"
             >
               Qualty Monitor
             </h1>
@@ -48,16 +42,21 @@ export const MonitorPage: React.FC = () => {
               </span>
             </div>
           </div>
-          <p className="mt-2 text-xs text-white/50">
+          <p className="mt-1.5 text-xs text-white/50 sm:mt-2">
             Live feed of newly launched pump.fun tokens with Twitter + custom website.
           </p>
         </header>
 
         <div className="mb-4">
-          <MonitorToolbar search={search} onSearchChange={setSearch} />
+          <MonitorToolbar
+            search={search}
+            onSearchChange={setSearch}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+          />
         </div>
 
-        <MonitorTable tokens={tokens} isConnected={isConnected} search={search} />
+        <MonitorTable tokens={tokens} isConnected={isConnected} search={search} statusFilter={statusFilter} />
       </div>
     </section>
   );

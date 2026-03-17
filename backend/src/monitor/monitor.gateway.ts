@@ -9,9 +9,9 @@ import { MonitorService } from './monitor.service';
 /**
  * WebSocket gateway for the Qualty Monitor live token feed.
  *
- * Listens on `/ws/monitor` and handles two responsibilities:
+ * Listens on `/ws/monitor` and handles:
  * 1. **On connect:** Sends the current ring buffer snapshot as an `init` message.
- * 2. **On new token:** Broadcasts a `token` message to all connected clients.
+ * 2. **On events:** Broadcasts token, mcap update, verified, and removal messages.
  */
 @WebSocketGateway({ path: '/ws/monitor' })
 export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -46,12 +46,29 @@ export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect 
     this.broadcast({ type: 'token', data: token });
   }
 
-  /** Broadcasts a token removal to all connected clients. */
+  /** Broadcasts a live market cap update. Also keeps the ring buffer in sync. */
+  broadcastTokenUpdate(address: string, marketCapSol: number, marketCapUsd: number | null): void {
+    this.monitorService.updateTokenMcap(address, marketCapSol, marketCapUsd);
+    this.broadcast({
+      type: 'token_update',
+      address,
+      marketCapSol,
+      ...(marketCapUsd != null && { marketCapUsd }),
+    });
+  }
+
+  /** Broadcasts a verified event. Also marks the token in the ring buffer. */
+  broadcastTokenVerified(address: string): void {
+    this.monitorService.markTokenVerified(address);
+    this.broadcast({ type: 'token_verified', address });
+  }
+
+  /** Broadcasts a token removal. Also removes from the ring buffer. */
   broadcastTokenRemoved(address: string): void {
+    this.monitorService.removeToken(address);
     this.broadcast({ type: 'token_removed', address });
   }
 
-  /** Sends a JSON payload to all connected clients with an open WebSocket. */
   private broadcast(message: Record<string, unknown>): void {
     if (!this.server) return;
 
