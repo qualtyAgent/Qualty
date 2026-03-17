@@ -49,6 +49,17 @@ TanStack Router with file-based route generation. Routes live in `routes/`, auto
 
 ## Frontend Testing
 
-Vitest (same `describe`/`test`/`expect` API as Jest). Tests live in `frontend/tests/` with pattern `**/*.test.ts`. Config is in the `test` block of `vite.config.ts` with `globals: true`.
+Vitest with three-layer test architecture. Tests live in `frontend/tests/`. Config uses Vitest `projects` in `vite.config.ts` to run two environments from one `vitest run`.
 
-- Zustand store tests use the vanilla API (`useStore.getState()`) — no React rendering or DOM needed. Reset the store in `beforeEach` to prevent state leaking between tests.
+**Layer 1 — Pure functions (node environment):** Files matching `pure-*.test.ts` run in Node with no DOM. Tests extracted utility functions (`quickScanPage.utils.ts`, `verificationDetailsPage.utils.ts`, `tokenAddressForm.utils.ts`) that contain derived-state logic (alerts, activity updates, form state machines).
+
+**Layer 2 — Hooks (browser mode):** Hook tests use `renderHook` from `vitest-browser-react` running in real Chromium via Playwright. Mock the API layer with `vi.mock("@/api")`. Use `vi.waitFor()` for async assertions. Wrap hooks in `createQueryWrapper()` from `tests/helpers/render.tsx`.
+
+**Layer 3 — Components (browser mode):** Component tests use `render` from `vitest-browser-react` + `userEvent`/`page` from `vitest/browser`. Real browser events via Chrome DevTools Protocol.
+
+**Test patterns:**
+- Promise constructor parameters must be named `resolve`/`reject` (or `_resolve`/`_reject`) — the `promise/param-names` ESLint rule rejects shorthand like `r`, `rej`, `res`.
+- Mock factories in `tests/mocks/factories.ts` — always use `mockToken()`, `mockSprintResult()`, etc. Never inline raw objects. Factories compose (e.g. `mockSprintResult` calls `mockToken` internally).
+- Zustand store tests use the vanilla API (`useStore.getState()`) — no React rendering needed. Reset in `beforeEach` via `resetVerificationStore()` from `tests/helpers/render.tsx`.
+- Pure alert functions return `PureStatusAlert` with `iconType?: "spinner" | "clock"` instead of JSX. Pages map to React elements via `mapAlertIcon()`.
+- Browser mode runs headless Chromium. Dependencies that cause Vite re-optimization must be added to `optimizeDeps.include` in the browser project config.
