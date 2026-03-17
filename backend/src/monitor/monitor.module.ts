@@ -8,7 +8,10 @@ import { IpfsMetadataService } from './ipfs-metadata.service';
 import { MonitorController } from './monitor.controller';
 import { MonitorGateway } from './monitor.gateway';
 import { MonitorService } from './monitor.service';
+import { MonitorDailyStatsEntity } from './monitor-daily-stats.entity';
+import { MonitorDailyStatsRepository } from './monitor-daily-stats.repository';
 import { MonitorFilterService } from './monitor-filter.service';
+import { MonitorSnapshotService } from './monitor-snapshot.service';
 import { MonitorStateService } from './monitor-state.service';
 import { MonitorTokenStatusEntity } from './monitor-token-status.entity';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
@@ -32,11 +35,13 @@ import { TradeWatcherService } from './trade-watcher.service';
     ValkeyModule,
     TokenModule,
     forwardRef(() => VerificationPipelineModule),
-    TypeOrmModule.forFeature([MonitorTokenStatusEntity]),
+    TypeOrmModule.forFeature([MonitorTokenStatusEntity, MonitorDailyStatsEntity]),
   ],
   providers: [
     MonitorStateService,
     MonitorTokenStatusRepository,
+    MonitorDailyStatsRepository,
+    MonitorSnapshotService,
     PumpPortalService,
     IpfsMetadataService,
     MonitorFilterService,

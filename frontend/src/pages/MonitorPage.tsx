@@ -1,33 +1,51 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { fetchMonitorTokens } from "../features/monitor/api";
+import { fetchMonitorStats, fetchMonitorTokens } from "../features/monitor/api";
 import { MonitorTable, MonitorToolbar, type StatusFilter } from "../features/monitor/components/MonitorTable";
 import { useMonitorWebSocket } from "../features/monitor/hooks/useMonitorFeed";
 import { useMonitorStore } from "../features/monitor/store";
+import type { MonitorStats } from "../features/monitor/types";
+
+type StatsView = "today" | "allTime";
 
 export const MonitorPage: React.FC = () => {
   useMonitorWebSocket();
 
   const tokens = useMonitorStore((s) => s.tokens);
   const setTokens = useMonitorStore((s) => s.setTokens);
+  const syncStats = useMonitorStore((s) => s.syncStats);
   const isConnected = useMonitorStore((s) => s.isConnected);
+  const allTime = useMonitorStore((s) => s.allTimeStats);
+  const today = useMonitorStore((s) => s.todayStats);
+
+  const [view, setView] = useState<StatsView>("today");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
-  // Load initial tokens from REST — refetch every 30s as a fallback
-  const { data, isLoading } = useQuery({
+  const stats = view === "today" ? today : allTime;
+
+  // Load tokens from REST — refetch every 30s
+  const { data: tokenData, isLoading } = useQuery({
     queryKey: ["monitor-tokens"],
     queryFn: () => fetchMonitorTokens(0, 100),
     refetchInterval: 30_000,
   });
 
-  // Seed the store from REST on first load
+  // Load stats from REST — refetch every 30s (WS also pushes live updates)
+  const { data: statsData } = useQuery({
+    queryKey: ["monitor-stats"],
+    queryFn: fetchMonitorStats,
+    refetchInterval: 30_000,
+  });
+
   useEffect(() => {
-    if (data?.items) {
-      setTokens(data.items);
-    }
-  }, [data, setTokens]);
+    if (tokenData?.items) setTokens(tokenData.items);
+  }, [tokenData, setTokens]);
+
+  useEffect(() => {
+    if (statsData) syncStats(statsData);
+  }, [statsData, syncStats]);
 
   return (
     <section className="bg-surface-0 relative min-h-screen overflow-x-clip text-white">
@@ -64,6 +82,21 @@ export const MonitorPage: React.FC = () => {
           </p>
         </header>
 
+        {/* Stats view toggle */}
+        <div className="mb-4 flex justify-end">
+          <StatsToggle view={view} onChange={setView} />
+        </div>
+
+        {/* Dashboard stat cards */}
+        <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <StatCard label="Tokens Launched" value={stats.totalLaunched.toLocaleString()} />
+          <StatCard label="Utility Detected" value={stats.utilityDetected.toLocaleString()} />
+          <StatCard label="Dropped" value={stats.droppedCount.toLocaleString()} />
+          <StatCard label="Utility Rate" value={utilityRate(stats)} />
+          <StatCard label="Verified" value={stats.verifiedCount.toLocaleString()} variant="success" />
+        </div>
+
+        {/* Search + filter toolbar */}
         <div className="mb-4">
           <MonitorToolbar
             search={search}
@@ -84,3 +117,55 @@ export const MonitorPage: React.FC = () => {
     </section>
   );
 };
+
+// ── Helpers ───────────────────────────────────────────────────────────
+
+const utilityRate = (stats: MonitorStats): string =>
+  stats.totalLaunched > 0 ? ((stats.utilityDetected / stats.totalLaunched) * 100).toFixed(1) + "%" : "\u2014";
+
+// ── Stat card ────────────────────────────────────────────────────────
+
+const STAT_COLORS = {
+  default: "text-white",
+  success: "text-emerald-400",
+  muted: "text-white/40",
+} as const;
+
+interface StatCardProps {
+  label: string;
+  value: string;
+  variant?: keyof typeof STAT_COLORS;
+}
+
+const StatCard: React.FC<StatCardProps> = ({ label, value, variant = "default" }) => (
+  <div className="bg-surface-1 flex flex-col rounded-lg border border-white/12 px-4 py-3">
+    <span className="text-[10px] tracking-[0.14em] text-white/40 uppercase">{label}</span>
+    <span className={`mt-1 text-xl font-semibold tabular-nums ${STAT_COLORS[variant]}`}>{value}</span>
+  </div>
+);
+
+// ── Toggle ───────────────────────────────────────────────────────────
+
+const toggleBtnClass =
+  "cursor-pointer rounded-md px-3 py-1 text-xs font-medium tracking-wide transition-colors duration-150";
+
+const StatsToggle: React.FC<{ view: StatsView; onChange: (v: StatsView) => void }> = ({ view, onChange }) => (
+  <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/2 p-0.5">
+    <button
+      type="button"
+      onClick={() => onChange("today")}
+      className={`${toggleBtnClass} ${ view === "today" ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70"
+        }`}
+    >
+      Today
+    </button>
+    <button
+      type="button"
+      onClick={() => onChange("allTime")}
+      className={`${toggleBtnClass} ${
+        view === "allTime" ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70" }`}
+    >
+      All Time
+    </button>
+  </div>
+);

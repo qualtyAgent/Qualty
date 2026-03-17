@@ -24,6 +24,7 @@ const MAX_BACKOFF_MS = 30_000;
  */
 export const useMonitorWebSocket = (): void => {
   const sync = useMonitorStore((s) => s.sync);
+  const syncStats = useMonitorStore((s) => s.syncStats);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,12 +60,14 @@ export const useMonitorWebSocket = (): void => {
           });
         } else if (message.type === "token_removed") {
           sync({ tokens: store.tokens.filter((t) => t.address !== message.address) });
+        } else if (message.type === "stats") {
+          syncStats(message.data);
         }
       } catch {
         // Malformed JSON — ignore
       }
     },
-    [sync],
+    [sync, syncStats],
   );
 
   const connect = useCallback(() => {

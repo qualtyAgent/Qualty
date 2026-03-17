@@ -1,31 +1,35 @@
 import { create } from "zustand";
 
-import type { MonitorFeedToken } from "./types";
+import type { MonitorFeedToken, MonitorStats, MonitorStatsPayload } from "./types";
 
 /** All state fields + actions for the monitor store. */
 export interface MonitorState {
-  /** Tokens currently displayed (from REST, updated by WS). */
   tokens: MonitorFeedToken[];
-  /** Whether the WebSocket is currently connected. */
   isConnected: boolean;
+  allTimeStats: MonitorStats;
+  todayStats: MonitorStats;
 
-  /** Replace the full token list (from REST fetch). */
   setTokens: (tokens: MonitorFeedToken[]) => void;
-  /** Batch-update fields. */
-  sync: (state: Partial<Omit<MonitorState, "sync" | "reset" | "setTokens">>) => void;
-  /** Reset all fields to defaults. */
+  syncStats: (payload: MonitorStatsPayload) => void;
+  sync: (state: Partial<Omit<MonitorState, "sync" | "reset" | "setTokens" | "syncStats">>) => void;
   reset: () => void;
 }
 
-const INITIAL_STATE: Omit<MonitorState, "sync" | "reset" | "setTokens"> = {
+const EMPTY_STATS: MonitorStats = { totalLaunched: 0, utilityDetected: 0, verifiedCount: 0, droppedCount: 0 };
+
+const INITIAL_STATE: Omit<MonitorState, "sync" | "reset" | "setTokens" | "syncStats"> = {
   tokens: [],
   isConnected: false,
+  allTimeStats: EMPTY_STATS,
+  todayStats: EMPTY_STATS,
 };
 
 export const useMonitorStore = create<MonitorState>((set) => ({
   ...INITIAL_STATE,
 
   setTokens: (tokens) => set({ tokens }),
+
+  syncStats: (payload) => set({ allTimeStats: payload.allTime, todayStats: payload.today }),
 
   sync: (partial) => set(partial),
 

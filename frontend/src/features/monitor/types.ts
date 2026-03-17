@@ -27,6 +27,22 @@ export interface MonitorFeedToken {
 /** Monitor token status values matching the backend enum. */
 export type MonitorTokenStatusValue = "monitoring" | "in_queue" | "verifying" | "verification_complete" | "no_claims";
 
+// ── Stats ─────────────────────────────────────────────────────────────
+
+/** Cumulative counters for the monitor. */
+export interface MonitorStats {
+  totalLaunched: number;
+  utilityDetected: number;
+  verifiedCount: number;
+  droppedCount: number;
+}
+
+/** Combined stats payload — all-time + today. */
+export interface MonitorStatsPayload {
+  allTime: MonitorStats;
+  today: MonitorStats;
+}
+
 // ── WebSocket messages (live updates only — initial load is REST) ────
 
 /** Lightweight init message — signals the WS connection is ready. */
@@ -61,10 +77,17 @@ export interface MonitorTokenRemovedMessage {
   address: string;
 }
 
+/** WebSocket message with updated stats. */
+export interface MonitorStatsMessage {
+  type: "stats";
+  data: MonitorStatsPayload;
+}
+
 /** Union of all WebSocket messages the monitor can receive. */
 export type MonitorWsMessage =
   | MonitorInitMessage
   | MonitorTokenMessage
   | MonitorStatusChangeMessage
   | MonitorTokenUpdateMessage
-  | MonitorTokenRemovedMessage;
+  | MonitorTokenRemovedMessage
+  | MonitorStatsMessage;

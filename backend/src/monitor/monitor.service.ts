@@ -6,6 +6,7 @@ import { TokenService } from '../token/token.service';
 import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
 import { IpfsMetadataService } from './ipfs-metadata.service';
 import { MonitorFilterService } from './monitor-filter.service';
+import { MonitorSnapshotService } from './monitor-snapshot.service';
 import { MonitorStateService } from './monitor-state.service';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
 import { PumpPortalService } from './pump-portal.service';
@@ -31,6 +32,9 @@ export class MonitorService implements OnModuleInit {
   private readonly queue: PumpPortalEvent[] = [];
   private readonly maxQueueSize = 200;
 
+  /** Throttle stats broadcasts to 1/sec max. */
+  private statsBroadcastPending = false;
+
   constructor(
     private readonly pumpPortal: PumpPortalService,
     private readonly ipfsMetadata: IpfsMetadataService,
@@ -41,6 +45,7 @@ export class MonitorService implements OnModuleInit {
     private readonly monitorState: MonitorStateService,
     private readonly tokenService: TokenService,
     private readonly statusRepo: MonitorTokenStatusRepository,
+    private readonly snapshot: MonitorSnapshotService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -69,10 +74,14 @@ export class MonitorService implements OnModuleInit {
     await this.tradeWatcher.rebuildFromDb();
 
     this.tradeWatcher.start();
+    this.snapshot.start();
     this.pumpPortal.connect();
   }
 
   private handleEvent(event: PumpPortalEvent): void {
+    void this.monitorState.incrementStat('totalLaunched');
+    this.scheduleStatsBroadcast();
+
     if (this.inFlightCount < this.maxInFlight) {
       void this.processEvent(event);
     } else if (this.queue.length < this.maxQueueSize) {
@@ -115,6 +124,10 @@ export class MonitorService implements OnModuleInit {
       if (alreadySeen) return;
       await this.valkey.set(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
 
+      // Count as utility detection
+      await this.monitorState.incrementStat('utilityDetected');
+      this.scheduleStatsBroadcast();
+
       // Persist to DB — save token metadata + monitor status
       await this.persistToken(token);
 
@@ -149,6 +162,18 @@ export class MonitorService implements OnModuleInit {
     });
 
     await this.statusRepo.create(token.address);
+  }
+
+  /** Broadcasts stats at most once per second. */
+  private scheduleStatsBroadcast(): void {
+    if (this.statsBroadcastPending) return;
+    this.statsBroadcastPending = true;
+
+    setTimeout(async () => {
+      this.statsBroadcastPending = false;
+      const [allTime, today] = await Promise.all([this.monitorState.getStats(), this.monitorState.getTodayStats()]);
+      await this.monitorState.publish({ type: 'stats', data: { allTime, today } });
+    }, 1000).unref();
   }
 
   private buildDedupKey(url: string): string {

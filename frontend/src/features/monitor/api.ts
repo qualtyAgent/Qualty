@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "../../constants/api";
-import type { MonitorFeedToken } from "./types";
+import type { MonitorFeedToken, MonitorStatsPayload } from "./types";
 
 /** Response from `GET /api/v1/monitor/tokens`. */
 export interface MonitorTokensResponse {
@@ -22,4 +22,11 @@ export const fetchMonitorTokens = async (
   if (!response.ok) throw new Error(`Monitor API error: ${response.status}`);
 
   return response.json() as Promise<MonitorTokensResponse>;
+};
+
+/** Fetches monitor stats (all-time + today). */
+export const fetchMonitorStats = async (): Promise<MonitorStatsPayload> => {
+  const response = await fetch(`${API_BASE_URL}/monitor/stats`);
+  if (!response.ok) throw new Error(`Monitor stats API error: ${response.status}`);
+  return response.json() as Promise<MonitorStatsPayload>;
 };
