@@ -9,14 +9,16 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ClaimModule } from '../claim';
+import { MonitorTokenStatusEntity } from '../monitor/monitor-token-status.entity';
+import { MonitorTokenStatusRepository } from '../monitor/monitor-token-status.repository';
 import { VerificationEntity } from './verification.entity';
 import { VerificationProcessor } from './verification.processor';
 import { VerificationRepository } from './verification.repository';
 import { VerificationService } from './verification.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([VerificationEntity]), ClaimModule],
-  providers: [VerificationRepository, VerificationService, VerificationProcessor],
+  imports: [TypeOrmModule.forFeature([VerificationEntity, MonitorTokenStatusEntity]), ClaimModule],
+  providers: [VerificationRepository, VerificationService, MonitorTokenStatusRepository, VerificationProcessor],
   exports: [VerificationService],
 })
 export class VerificationModule {}

@@ -1,15 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Loader2,
-  Search,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { type KeyboardEvent, memo, useEffect, useMemo, useState } from "react";
 
 import { CopyableAddress } from "../../../components/CopyableAddress";
@@ -21,7 +11,7 @@ import type { MonitorFeedToken, MonitorTokenStatusValue } from "../types";
 
 // ── Types ───────────────────────────────────────────────────────────
 
-export type StatusFilter = "all" | "monitoring" | "in_queue" | "verifying" | "verification_complete";
+export type StatusFilter = "all" | "monitoring" | "in_queue" | "verifying" | "verified";
 type SortField = "detected" | "mcap";
 type SortDirection = "asc" | "desc";
 
@@ -29,25 +19,20 @@ const PAGE_SIZE = 20;
 
 // ── Status badge ────────────────────────────────────────────────────
 
-const STATUS_CONFIG: Record<
-  MonitorTokenStatusValue,
-  { label: string; variant: string; icon?: React.FC<{ className?: string }> }
-> = {
+const STATUS_CONFIG: Record<MonitorTokenStatusValue, { label: string; variant: string }> = {
   monitoring: { label: "Monitoring", variant: "purple" },
-  in_queue: { label: "In Queue", variant: "warning", icon: Clock },
-  verifying: { label: "Verifying", variant: "purple-active", icon: Loader2 },
-  verification_complete: { label: "Verification Complete", variant: "success", icon: CheckCircle2 },
+  in_queue: { label: "In Queue", variant: "warning" },
+  verifying: { label: "Verifying", variant: "purple-active" },
+  verification_complete: { label: "Complete", variant: "success" },
+  no_claims: { label: "No Claims", variant: "default" },
 };
 
 const TokenStatusBadge: React.FC<{ status: MonitorTokenStatusValue; compact?: boolean }> = ({ status, compact }) => {
   const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.monitoring;
-  const padding = compact ? "px-2 py-0.5 text-xs" : "w-fit px-2.5 py-0.5 text-xs";
-  const iconSize = compact ? "mr-1 h-3 w-3" : "mr-1.5 h-3.5 w-3.5";
-  const Icon = config.icon;
+  const padding = compact ? "w-24 justify-center px-2 py-0.5 text-xs" : "w-28 justify-center px-2.5 py-0.5 text-xs";
 
   return (
     <StatusBadge variant={config.variant as "purple" | "warning" | "purple-active" | "success"} className={padding}>
-      {Icon && <Icon className={`${iconSize} ${status === "verifying" ? "animate-spin" : ""}`} />}
       {config.label}
     </StatusBadge>
   );
@@ -69,7 +54,7 @@ const useNow = (): number => {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 10_000);
+    const id = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(id);
   }, []);
 
@@ -95,7 +80,9 @@ const filterTokens = (tokens: MonitorFeedToken[], search: string, status: Status
     );
   }
 
-  if (status !== "all") {
+  if (status === "verified") {
+    filtered = filtered.filter((t) => t.status === "verification_complete" || t.status === "no_claims");
+  } else if (status !== "all") {
     filtered = filtered.filter((t) => t.status === status);
   }
 
@@ -333,6 +320,8 @@ const FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "monitoring", label: "Monitoring" },
   { value: "in_queue", label: "In Queue" },
+  { value: "verifying", label: "Verifying" },
+  { value: "verified", label: "Complete" },
 ];
 
 const filterTabClass =

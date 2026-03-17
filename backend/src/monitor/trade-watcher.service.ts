@@ -3,6 +3,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { CONFIG } from '../config';
 import { MonitorFeedToken } from '../types/monitor';
 import { MonitorTokenStatus } from '../types/monitor-status';
+import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
 import { MonitorStateService } from './monitor-state.service';
 import { MonitorTokenStatusEntity } from './monitor-token-status.entity';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
@@ -47,6 +48,7 @@ export class TradeWatcherService implements OnModuleDestroy {
     private readonly solPrice: SolPriceService,
     private readonly monitorState: MonitorStateService,
     private readonly statusRepo: MonitorTokenStatusRepository,
+    private readonly pipeline: VerificationPipelineService,
   ) {}
 
   /** Starts trade watching. Called by MonitorService when this replica becomes leader. */
@@ -156,7 +158,7 @@ export class TradeWatcherService implements OnModuleDestroy {
     }
   }
 
-  /** Marks a token as verified — crossed the mcap threshold. */
+  /** Token crossed the mcap threshold — trigger the full verification pipeline. */
   private async verifyToken(watched: WatchedToken, marketCapUsd: number): Promise<void> {
     watched.verified = true;
 
@@ -165,15 +167,40 @@ export class TradeWatcherService implements OnModuleDestroy {
     // Clear cached mcap — no longer tracking trades
     await this.monitorState.removeMcap(watched.mint);
 
-    // Update DB status
+    // Update DB status to in_queue + broadcast
     await this.statusRepo.updateStatus(watched.mint, MonitorTokenStatus.InQueue);
-
-    // Broadcast to all replicas
-    await this.monitorState.publish({ type: 'token_verified', address: watched.mint });
+    await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'in_queue' });
 
     this.logger.log(
-      `Verified ${watched.feedToken.symbol} (${watched.mint}) — mcap: $${Math.round(marketCapUsd).toLocaleString()}`,
+      `Threshold crossed for ${watched.feedToken.symbol} (${watched.mint}) — ` +
+        `mcap: $${Math.round(marketCapUsd).toLocaleString()} — triggering verification pipeline`,
     );
+
+    // Fire the full pipeline in the background (claim extraction + browser verification).
+    // SseContext.sendLog is a no-op outside SSE requests, so this works silently.
+    void this.runPipeline(watched);
+  }
+
+  /**
+   * Runs the verification pipeline and updates monitor status based on the result.
+   * If the pipeline returns no claims (community URL, empty account, LLM found nothing),
+   * sets status to `no_claims` instead of leaving it stuck at `in_queue`.
+   */
+  private async runPipeline(watched: WatchedToken): Promise<void> {
+    try {
+      const result = await this.pipeline.run(watched.mint, true);
+
+      // Check if claims were extracted — if not, mark as no_claims
+      const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
+      if (!hasClaims) {
+        await this.statusRepo.updateStatus(watched.mint, MonitorTokenStatus.NoClaims);
+        await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'no_claims' });
+        this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Pipeline failed for ${watched.mint}: ${message}`);
+    }
   }
 
   /** Removes stale tokens — deletes from DB + broadcasts removal. */

@@ -45,11 +45,9 @@ export const useMonitorWebSocket = (): void => {
         if (message.type === "token") {
           if (store.tokens.some((t) => t.address === message.data.address)) return;
           sync({ tokens: [message.data, ...store.tokens] });
-        } else if (message.type === "token_verified") {
+        } else if (message.type === "status_change") {
           sync({
-            tokens: store.tokens.map((t) =>
-              t.address === message.address ? { ...t, status: "in_queue" as const } : t,
-            ),
+            tokens: store.tokens.map((t) => (t.address === message.address ? { ...t, status: message.status } : t)),
           });
         } else if (message.type === "token_update") {
           sync({

@@ -25,7 +25,7 @@ export interface MonitorFeedToken {
 }
 
 /** Monitor token status values matching the backend enum. */
-export type MonitorTokenStatusValue = "monitoring" | "in_queue" | "verifying" | "verification_complete";
+export type MonitorTokenStatusValue = "monitoring" | "in_queue" | "verifying" | "verification_complete" | "no_claims";
 
 // ── WebSocket messages (live updates only — initial load is REST) ────
 
@@ -40,10 +40,11 @@ export interface MonitorTokenMessage {
   data: MonitorFeedToken;
 }
 
-/** A token crossed the mcap threshold. */
-export interface MonitorTokenVerifiedMessage {
-  type: "token_verified";
+/** A token's status changed (e.g. monitoring → in_queue). */
+export interface MonitorStatusChangeMessage {
+  type: "status_change";
   address: string;
+  status: MonitorTokenStatusValue;
 }
 
 /** Live market cap update for a watched token. */
@@ -64,6 +65,6 @@ export interface MonitorTokenRemovedMessage {
 export type MonitorWsMessage =
   | MonitorInitMessage
   | MonitorTokenMessage
-  | MonitorTokenVerifiedMessage
+  | MonitorStatusChangeMessage
   | MonitorTokenUpdateMessage
   | MonitorTokenRemovedMessage;

@@ -1,11 +1,11 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class Migration1773744915664 implements MigrationInterface {
-  name = 'Migration1773744915664';
+export class Migration1773775598895 implements MigrationInterface {
+  name = 'Migration1773775598895';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
-      `CREATE TYPE "public"."monitor_token_status_status_enum" AS ENUM('monitoring', 'in_queue', 'verifying', 'verification_complete')`,
+      `CREATE TYPE "public"."monitor_token_status_status_enum" AS ENUM('monitoring', 'in_queue', 'verifying', 'verification_complete', 'no_claims')`,
     );
     await queryRunner.query(
       `CREATE TABLE "monitor_token_status" ("address" character varying NOT NULL, "status" "public"."monitor_token_status_status_enum" NOT NULL DEFAULT 'monitoring', "detected_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "PK_4dc7cb04401f7a33790d62206c8" PRIMARY KEY ("address"))`,

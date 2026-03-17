@@ -1,8 +1,9 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
 import { TokenModule } from '../token';
+import { VerificationPipelineModule } from '../verification-pipeline';
 import { IpfsMetadataService } from './ipfs-metadata.service';
 import { MonitorController } from './monitor.controller';
 import { MonitorGateway } from './monitor.gateway';
@@ -27,7 +28,12 @@ import { TradeWatcherService } from './trade-watcher.service';
  * All replicas serve WebSocket clients via Pub/Sub forwarding.
  */
 @Module({
-  imports: [ValkeyModule, TokenModule, TypeOrmModule.forFeature([MonitorTokenStatusEntity])],
+  imports: [
+    ValkeyModule,
+    TokenModule,
+    forwardRef(() => VerificationPipelineModule),
+    TypeOrmModule.forFeature([MonitorTokenStatusEntity]),
+  ],
   providers: [
     MonitorStateService,
     MonitorTokenStatusRepository,
@@ -40,5 +46,6 @@ import { TradeWatcherService } from './trade-watcher.service';
     MonitorGateway,
   ],
   controllers: [MonitorController],
+  exports: [MonitorTokenStatusRepository],
 })
 export class MonitorModule {}

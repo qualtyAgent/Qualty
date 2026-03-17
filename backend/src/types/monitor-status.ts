@@ -8,4 +8,6 @@ export enum MonitorTokenStatus {
   Verifying = 'verifying',
   /** Verification completed — results available. */
   VerificationComplete = 'verification_complete',
+  /** No claims could be extracted (community URL, empty account, LLM found nothing). */
+  NoClaims = 'no_claims',
 }

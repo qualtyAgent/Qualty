@@ -4,7 +4,9 @@ import { Job } from 'bullmq';
 
 import { CONFIG } from '../config';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
+import { MonitorTokenStatusRepository } from '../monitor/monitor-token-status.repository';
 import { VERIFICATION_QUEUE, VerificationJobData, VerificationJobProgress } from '../queue/queue.types';
+import { MonitorTokenStatus } from '../types/monitor-status';
 import { formatDurationMs } from '../utils/format';
 import { VerificationService } from './verification.service';
 
@@ -15,8 +17,9 @@ import { VerificationService } from './verification.service';
  * from the `verification` queue, calls the browser agent via
  * {@link VerificationService.verify}, and persists results on completion.
  *
- * Progress is reported via `job.updateProgress()` so the frontend can
- * poll for per-claim completion status.
+ * Also updates `monitor_token_status` for tokens that came from the monitor —
+ * sets status to `verifying` when the job starts and `verification_complete`
+ * when results are saved.
  */
 @Processor(VERIFICATION_QUEUE, {
   concurrency: CONFIG.queue.workerConcurrency,
@@ -24,7 +27,10 @@ import { VerificationService } from './verification.service';
 export class VerificationProcessor extends WorkerHost {
   private readonly logger = new Logger(VerificationProcessor.name);
 
-  constructor(private readonly verificationService: VerificationService) {
+  constructor(
+    private readonly verificationService: VerificationService,
+    private readonly monitorStatusRepo: MonitorTokenStatusRepository,
+  ) {
     super();
   }
 
@@ -35,6 +41,9 @@ export class VerificationProcessor extends WorkerHost {
   async process(job: Job<VerificationJobData>): Promise<void> {
     const { verificationId, tokenAddress, websiteUrl, claims } = job.data;
     this.logger.log(`Processing job ${job.id} for ${tokenAddress} (${claims.length} claims)`);
+
+    // Update monitor status if this token came from the monitor
+    await this.updateMonitorStatus(tokenAddress, MonitorTokenStatus.Verifying);
 
     // Progress callback — the browser agent calls this each time a claim
     // finishes (success or failure). We forward it to BullMQ's updateProgress
@@ -47,6 +56,9 @@ export class VerificationProcessor extends WorkerHost {
 
     // Persist browser agent results (metadata + per-claim verdicts)
     await this.verificationService.saveResults(verificationId, tokenAddress, result);
+
+    // Update monitor status to complete
+    await this.updateMonitorStatus(tokenAddress, MonitorTokenStatus.VerificationComplete);
 
     // Final progress update marking all claims as done
     await job.updateProgress({
@@ -100,5 +112,21 @@ export class VerificationProcessor extends WorkerHost {
         ),
       error.stack,
     );
+  }
+
+  /**
+   * Updates monitor_token_status if a row exists for this address.
+   * No-op for tokens that weren't detected by the monitor (manual scans).
+   */
+  private async updateMonitorStatus(address: string, status: MonitorTokenStatus): Promise<void> {
+    try {
+      const row = await this.monitorStatusRepo.findByAddress(address);
+      if (row) {
+        await this.monitorStatusRepo.updateStatus(address, status);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Failed to update monitor status for ${address}: ${message}`);
+    }
   }
 }
