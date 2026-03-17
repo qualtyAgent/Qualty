@@ -136,6 +136,10 @@ export interface MonitorConfig {
   ringBufferSize: number;
   /** TTL in seconds for dedup keys (same website within this window is skipped). */
   dedupTtlSeconds: number;
+  /** Max tokens in the trade watchlist. */
+  watchlistMaxSize: number;
+  /** Minutes with no trades before a token is considered stale. */
+  watchlistStaleTtlMinutes: number;
 }
 
 export interface Config {
@@ -221,5 +225,7 @@ export const CONFIG: Config = {
     enabled: process.env.MONITOR_ENABLED !== 'false',
     ringBufferSize: parseInt(process.env.MONITOR_RING_BUFFER_SIZE, 100) || 100,
     dedupTtlSeconds: parseInt(process.env.MONITOR_DEDUP_TTL, 3600) || 3600,
+    watchlistMaxSize: parseInt(process.env.MONITOR_WATCHLIST_MAX_SIZE, 50) || 50,
+    watchlistStaleTtlMinutes: parseInt(process.env.MONITOR_WATCHLIST_STALE_TTL, 10) || 10,
   },
 };

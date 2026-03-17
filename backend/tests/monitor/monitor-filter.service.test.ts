@@ -6,6 +6,7 @@ const buildEvent = (overrides: Partial<PumpPortalEvent> = {}): PumpPortalEvent =
   uri: 'ipfs://QmTest',
   name: 'TestToken',
   symbol: 'TST',
+  marketCapSol: null,
   ...overrides,
 });
 

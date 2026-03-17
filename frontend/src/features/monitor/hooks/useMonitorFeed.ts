@@ -40,6 +40,20 @@ export const useMonitorFeed = (): void => {
           const store = useMonitorStore.getState();
           if (store.tokens.some((t) => t.address === message.data.address)) return;
           sync({ tokens: [message.data, ...store.tokens] });
+        } else if (message.type === "token_verified") {
+          const store = useMonitorStore.getState();
+          sync({
+            tokens: store.tokens.map((t) => (t.address === message.address ? { ...t, verified: true } : t)),
+          });
+        } else if (message.type === "token_update") {
+          const store = useMonitorStore.getState();
+          sync({
+            tokens: store.tokens.map((t) =>
+              t.address === message.address
+                ? { ...t, marketCapSol: message.marketCapSol, marketCapUsd: message.marketCapUsd }
+                : t,
+            ),
+          });
         } else if (message.type === "token_removed") {
           const store = useMonitorStore.getState();
           sync({ tokens: store.tokens.filter((t) => t.address !== message.address) });

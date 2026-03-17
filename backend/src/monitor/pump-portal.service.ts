@@ -94,11 +94,15 @@ export class PumpPortalService implements OnModuleDestroy {
         if (!data.mint || typeof data.mint !== 'string') return;
 
         if (data.uri && typeof data.uri === 'string') {
+          const rawMcap = data.marketCapSol ?? data.market_cap_sol;
+          const mcap = typeof rawMcap === 'number' && Number.isFinite(rawMcap) ? rawMcap : null;
+
           const event: PumpPortalEvent = {
             mint: data.mint as string,
             uri: data.uri as string,
             name: (data.name as string) ?? '',
             symbol: (data.symbol as string) ?? '',
+            marketCapSol: mcap,
           };
           this.onTokenCallback?.(event);
         } else {

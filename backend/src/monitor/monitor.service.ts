@@ -7,16 +7,15 @@ import { IpfsMetadataService } from './ipfs-metadata.service';
 import { MonitorGateway } from './monitor.gateway';
 import { MonitorFilterService } from './monitor-filter.service';
 import { PumpPortalService } from './pump-portal.service';
+import { SolPriceService } from './sol-price.service';
+import { TradeWatcherService } from './trade-watcher.service';
 
 /**
  * Orchestrates the monitor pipeline: PumpPortal events → IPFS metadata fetch →
- * filter → dedup → broadcast to connected WebSocket clients.
+ * filter → dedup → broadcast to connected WebSocket clients → trade watching.
  *
  * Uses an in-memory ring buffer to store recent tokens. Newly connected clients
  * receive a snapshot of the buffer so they see recent activity immediately.
- *
- * **Event queue:** When more events arrive than can be processed concurrently,
- * they're queued (up to 200) instead of dropped.
  */
 @Injectable()
 export class MonitorService implements OnModuleInit {
@@ -25,16 +24,9 @@ export class MonitorService implements OnModuleInit {
   /** In-memory ring buffer of recent filtered tokens (most recent first). */
   private readonly ringBuffer: MonitorFeedToken[] = [];
 
-  /** Number of IPFS metadata fetches currently in progress. */
   private inFlightCount = 0;
-
-  /** Max concurrent IPFS fetches. */
   private readonly maxInFlight = 20;
-
-  /** Pending events waiting for a free slot. */
   private readonly queue: PumpPortalEvent[] = [];
-
-  /** Max queued events — prevents unbounded memory growth during extreme bursts. */
   private readonly maxQueueSize = 200;
 
   constructor(
@@ -44,6 +36,8 @@ export class MonitorService implements OnModuleInit {
     @Inject(forwardRef(() => MonitorGateway))
     private readonly gateway: MonitorGateway,
     private readonly valkey: ValkeyService,
+    private readonly solPrice: SolPriceService,
+    private readonly tradeWatcher: TradeWatcherService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -53,6 +47,7 @@ export class MonitorService implements OnModuleInit {
     }
 
     this.pumpPortal.onToken((event) => this.handleEvent(event));
+    this.tradeWatcher.start();
     this.pumpPortal.connect();
   }
 
@@ -61,7 +56,30 @@ export class MonitorService implements OnModuleInit {
     return [...this.ringBuffer];
   }
 
-  /** Handles a raw PumpPortal event — queues if at capacity. */
+  /**
+   * Updates a token's mcap in the ring buffer.
+   * Called by the gateway when it receives a token_update broadcast.
+   */
+  updateTokenMcap(address: string, marketCapSol: number, marketCapUsd: number | null): void {
+    const token = this.ringBuffer.find((t) => t.address === address);
+    if (!token) return;
+
+    token.marketCapSol = marketCapSol;
+    if (marketCapUsd != null) token.marketCapUsd = marketCapUsd;
+  }
+
+  /** Marks a token as verified in the ring buffer. */
+  markTokenVerified(address: string): void {
+    const token = this.ringBuffer.find((t) => t.address === address);
+    if (token) token.verified = true;
+  }
+
+  /** Removes a token from the ring buffer. */
+  removeToken(address: string): void {
+    const idx = this.ringBuffer.findIndex((t) => t.address === address);
+    if (idx !== -1) this.ringBuffer.splice(idx, 1);
+  }
+
   private handleEvent(event: PumpPortalEvent): void {
     if (this.inFlightCount < this.maxInFlight) {
       void this.processEvent(event);
@@ -70,7 +88,6 @@ export class MonitorService implements OnModuleInit {
     }
   }
 
-  /** Pulls the next event from the queue and processes it. */
   private drainQueue(): void {
     if (this.queue.length === 0) return;
     if (this.inFlightCount >= this.maxInFlight) return;
@@ -79,7 +96,6 @@ export class MonitorService implements OnModuleInit {
     void this.processEvent(next);
   }
 
-  /** The async pipeline for a single token event. */
   private async processEvent(event: PumpPortalEvent): Promise<void> {
     this.inFlightCount++;
 
@@ -91,6 +107,15 @@ export class MonitorService implements OnModuleInit {
 
       const token = this.filter.apply(event, metadata);
       if (!token) return;
+
+      // Enrich with initial market cap from the PumpPortal creation event
+      if (event.marketCapSol != null) {
+        token.marketCapSol = event.marketCapSol;
+        const solUsd = this.solPrice.getPrice();
+        if (solUsd !== null) {
+          token.marketCapUsd = event.marketCapSol * solUsd;
+        }
+      }
 
       // Deduplicate by website domain
       const dedupKey = this.buildDedupKey(token.websiteUrl);
@@ -107,6 +132,9 @@ export class MonitorService implements OnModuleInit {
       // Broadcast to all connected WebSocket clients
       this.gateway.broadcastToken(token);
 
+      // Start watching trade activity for this token
+      this.tradeWatcher.watch(token);
+
       this.logger.log(
         `[Monitor] Match: ${token.symbol} — ${token.websiteUrl} — @${token.twitterHandle ?? 'community'}`,
       );
@@ -119,10 +147,6 @@ export class MonitorService implements OnModuleInit {
     }
   }
 
-  /**
-   * Builds a Valkey key for deduplication based on the website domain.
-   * Strips protocol and www. to normalize URLs.
-   */
   private buildDedupKey(url: string): string {
     try {
       const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
