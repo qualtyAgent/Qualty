@@ -29,7 +29,9 @@ const STATUS_CONFIG: Record<MonitorTokenStatusValue, { label: string; variant: s
 
 const TokenStatusBadge: React.FC<{ status: MonitorTokenStatusValue; compact?: boolean }> = ({ status, compact }) => {
   const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.monitoring;
-  const padding = compact ? "px-2 py-0.5 text-xs" : "inline-flex px-2.5 py-0.5 text-xs";
+  const padding = compact
+    ? "min-w-20 justify-center px-2 py-0.5 text-xs"
+    : "inline-flex min-w-24 justify-center px-2.5 py-0.5 text-xs";
 
   return (
     <StatusBadge variant={config.variant as "purple" | "warning" | "purple-active" | "success"} className={padding}>
