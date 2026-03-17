@@ -52,7 +52,7 @@ export class PublicApiService {
     return verdicts.map((v) => ({
       claim: v.claim,
       status: v.status,
-      evidence: v.evidence ?? null,
+      evidence: v.evidence,
     }));
   }
 

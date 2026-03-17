@@ -75,8 +75,20 @@ export const mockTwitterResult = (overrides: Record<string, unknown> = {}) => ({
 /** Builds a VerificationResult with sensible defaults. */
 export const mockVerificationResult = (overrides: Partial<VerificationResult> = {}): VerificationResult => ({
   verdicts: [
-    { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
-    { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
+    {
+      claim: 'Token swap',
+      status: 'verified',
+      evidence: 'Swap worked',
+      reasonCode: 'REAL_OUTPUT_OBSERVED',
+      confidence: 0.85,
+    },
+    {
+      claim: 'Staking rewards',
+      status: 'larp',
+      evidence: 'No staking page found',
+      reasonCode: 'NEGATIVE_PROOF',
+      confidence: 0.75,
+    },
   ],
   metadata: {
     stepsUsed: 12,
@@ -130,9 +142,9 @@ export const mockClaimVerdictEntity = (
   Object.assign(new ClaimVerdictEntity(), {
     id: Math.floor(Math.random() * 10000),
     status: verdict.status ?? 'verified',
-    evidence: verdict.evidence ?? null,
-    reasonCode: verdict.reasonCode ?? null,
-    confidence: verdict.confidence ?? null,
+    evidence: verdict.evidence ?? 'Test evidence',
+    reasonCode: verdict.reasonCode ?? 'REAL_OUTPUT_OBSERVED',
+    confidence: verdict.confidence ?? 0.85,
     claim: claimEntity,
   });
 

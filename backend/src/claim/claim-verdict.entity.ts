@@ -33,16 +33,16 @@ export class ClaimVerdictEntity {
   status!: ClaimStatus;
 
   /** Evidence text from the browser agent explaining the verdict. */
-  @Column({ type: 'text', nullable: true })
-  evidence?: string | null;
+  @Column({ type: 'text' })
+  evidence!: string;
 
   /** Machine-readable reason code, e.g. `"REAL_OUTPUT_OBSERVED"` or `"NEGATIVE_PROOF"`. */
-  @Column({ type: 'enum', enum: [...CLAIM_REASON_CODES], nullable: true })
-  reasonCode?: ClaimReasonCode | null;
+  @Column({ type: 'enum', enum: [...CLAIM_REASON_CODES] })
+  reasonCode!: ClaimReasonCode;
 
   /** Confidence score from 0.0 to 1.0 assigned by the browser agent's judge. */
-  @Column({ type: 'real', nullable: true })
-  confidence?: number | null;
+  @Column({ type: 'real' })
+  confidence!: number;
 
   // ============================
   // Relations
@@ -87,9 +87,9 @@ export class ClaimVerdictEntity {
     return {
       claim: this.claim.claim,
       status: this.status,
-      evidence: this.evidence ?? undefined,
-      reasonCode: this.reasonCode ?? undefined,
-      confidence: this.confidence ?? undefined,
+      evidence: this.evidence,
+      reasonCode: this.reasonCode,
+      confidence: this.confidence,
     };
   }
 
@@ -102,9 +102,9 @@ export class ClaimVerdictEntity {
     if (!verdict || !claimEntity || verificationId === undefined) return;
 
     this.status = verdict.status;
-    this.evidence = verdict.evidence ?? null;
-    this.reasonCode = verdict.reasonCode ?? null;
-    this.confidence = verdict.confidence ?? null;
+    this.evidence = verdict.evidence;
+    this.reasonCode = verdict.reasonCode;
+    this.confidence = verdict.confidence;
     this.claim = claimEntity;
     this.verification = { id: verificationId } as VerificationEntity;
   }

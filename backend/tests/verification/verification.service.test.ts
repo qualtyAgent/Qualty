@@ -10,7 +10,15 @@ import {
 // Mock the browser agent orchestrator — we don't want to import Playwright in tests
 jest.mock('../../src/services/browser-agent/orchestrator', () => ({
   verifyClaims: jest.fn().mockResolvedValue({
-    verdicts: [{ claim: 'Test claim', status: 'verified', evidence: 'Worked' }],
+    verdicts: [
+      {
+        claim: 'Test claim',
+        status: 'verified',
+        evidence: 'Worked',
+        reasonCode: 'REAL_OUTPUT_OBSERVED',
+        confidence: 0.85,
+      },
+    ],
     metadata: { stepsUsed: 5, totalTimeMs: 3000, runId: 'run-mock', apiCost: 0.01, llmCalls: 3 },
   }),
 }));
@@ -148,8 +156,20 @@ describe('VerificationService', () => {
       const result = await service.getVerifiedVerdicts('addr123');
 
       expect(result).toEqual([
-        { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
-        { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
+        {
+          claim: 'Token swap',
+          status: 'verified',
+          evidence: 'Swap worked',
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+        },
+        {
+          claim: 'Staking rewards',
+          status: 'larp',
+          evidence: 'No staking page found',
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+        },
       ]);
     });
   });

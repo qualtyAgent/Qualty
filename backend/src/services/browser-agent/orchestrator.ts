@@ -130,7 +130,13 @@ function mapStatusForFlags(status: ClaimStatus): ClaimStatus {
 function mapClaimForFlags(result: ClaimVerdict): ClaimVerdict {
   const mappedStatus = mapStatusForFlags(result.status);
   if (!shouldExposeExtendedFields()) {
-    return { claim: result.claim, status: mappedStatus, evidence: result.evidence } as ClaimVerdict;
+    return {
+      claim: result.claim,
+      status: mappedStatus,
+      evidence: result.evidence,
+      reasonCode: result.reasonCode,
+      confidence: result.confidence,
+    };
   }
   return { ...result, status: mappedStatus };
 }

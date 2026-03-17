@@ -80,7 +80,15 @@ describe('ClaimService', () => {
   describe('enrichWithBestVerdicts()', () => {
     test('returns verdicts unchanged for non-sticky token', async () => {
       const { service } = createService();
-      const verdicts = [{ claim: 'Swap', status: 'verified' as const, evidence: 'Works' }];
+      const verdicts = [
+        {
+          claim: 'Swap',
+          status: 'verified' as const,
+          evidence: 'Works',
+          reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+          confidence: 0.85,
+        },
+      ];
 
       const result = await service.enrichWithBestVerdicts(verdicts, 'non-sticky-addr');
 
@@ -89,8 +97,24 @@ describe('ClaimService', () => {
 
     test('returns best verdicts for sticky token when available', async () => {
       const { service, claimVerdictRepository } = createService();
-      const verdicts = [{ claim: 'Swap', status: 'inconclusive' as const, evidence: 'Flaky' }];
-      const bestVerdicts = [{ claim: 'Swap', status: 'verified' as const, evidence: 'Prior run' }];
+      const verdicts = [
+        {
+          claim: 'Swap',
+          status: 'inconclusive' as const,
+          evidence: 'Flaky',
+          reasonCode: 'INSUFFICIENT_EVIDENCE' as const,
+          confidence: 0.3,
+        },
+      ];
+      const bestVerdicts = [
+        {
+          claim: 'Swap',
+          status: 'verified' as const,
+          evidence: 'Prior run',
+          reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+          confidence: 0.85,
+        },
+      ];
 
       // findAllForToken returns verdict entities that findBestVerdicts aggregates
       const claimEntity = Object.assign(new ClaimEntity(0, 'Swap', 'Pass'), { id: 1 });
@@ -111,7 +135,15 @@ describe('ClaimService', () => {
 
     test('falls back to input verdicts for sticky token when best verdicts empty', async () => {
       const { service } = createService();
-      const verdicts = [{ claim: 'Swap', status: 'larp' as const, evidence: 'Not found' }];
+      const verdicts = [
+        {
+          claim: 'Swap',
+          status: 'larp' as const,
+          evidence: 'Not found',
+          reasonCode: 'NEGATIVE_PROOF' as const,
+          confidence: 0.75,
+        },
+      ];
 
       // findAllForToken returns empty → findBestVerdicts returns empty → fallback
       const result = await service.enrichWithBestVerdicts(verdicts, STICKY_VERIFIED_TOKEN_ADDRESS);
@@ -131,7 +163,15 @@ describe('ClaimService', () => {
       const claimEntities = [Object.assign(new ClaimEntity(0, 'Token swap', 'Condition'), { id: 1 })];
       claimRepository.findByTokenAddress.mockResolvedValue(claimEntities);
 
-      const verdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Works' }];
+      const verdicts = [
+        {
+          claim: 'Token swap',
+          status: 'verified' as const,
+          evidence: 'Works',
+          reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+          confidence: 0.85,
+        },
+      ];
 
       await service.saveVerdicts(42, 'addr123', verdicts);
 

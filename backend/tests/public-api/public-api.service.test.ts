@@ -50,8 +50,20 @@ describe('PublicApiService', () => {
 
   /** Default verdicts returned by getVerifiedVerdicts when verification is complete. */
   const defaultVerdicts = [
-    { claim: 'Token swap', status: 'verified' as const, evidence: 'Swap worked' },
-    { claim: 'Staking rewards', status: 'larp' as const, evidence: 'No staking page found' },
+    {
+      claim: 'Token swap',
+      status: 'verified' as const,
+      evidence: 'Swap worked',
+      reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+      confidence: 0.85,
+    },
+    {
+      claim: 'Staking rewards',
+      status: 'larp' as const,
+      evidence: 'No staking page found',
+      reasonCode: 'NEGATIVE_PROOF' as const,
+      confidence: 0.75,
+    },
   ];
 
   /** Builds a sprint result with CA and socials checks. */
@@ -249,8 +261,20 @@ describe('PublicApiService', () => {
 
     // enrichWithBestVerdicts returns enriched verdicts for the sticky token
     const bestVerdicts = [
-      { claim: 'Token swap', status: 'verified' as const, evidence: 'Historically verified' },
-      { claim: 'Staking rewards', status: 'verified' as const, evidence: 'Historically verified' },
+      {
+        claim: 'Token swap',
+        status: 'verified' as const,
+        evidence: 'Historically verified',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.9,
+      },
+      {
+        claim: 'Staking rewards',
+        status: 'verified' as const,
+        evidence: 'Historically verified',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.9,
+      },
     ];
     claimService.enrichWithBestVerdicts.mockResolvedValue(bestVerdicts);
 
@@ -323,16 +347,27 @@ describe('PublicApiService', () => {
     expect(result!.image).toBeNull();
   });
 
-  it('returns null evidence when verdict has no evidence', async () => {
+  it('maps evidence from verdicts to public API format', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([defaultClaims[0]]);
-    // Return verdicts without evidence
-    verificationService.getVerifiedVerdicts.mockResolvedValue([{ claim: 'Token swap', status: 'verified' as const }]);
+    verificationService.getVerifiedVerdicts.mockResolvedValue([
+      {
+        claim: 'Token swap',
+        status: 'verified' as const,
+        evidence: 'Swap worked',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.85,
+      },
+    ]);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult.claims[0]).toEqual({ claim: 'Token swap', status: 'verified', evidence: null });
+    expect(result!.fullScanResult.claims[0]).toEqual({
+      claim: 'Token swap',
+      status: 'verified',
+      evidence: 'Swap worked',
+    });
   });
 
   it('handles sprint with only CA check (no socials check)', async () => {

@@ -487,7 +487,15 @@ describe('VerificationPipelineService.run()', () => {
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
 
     // enrichWithBestVerdicts returns enriched verdicts for the sticky token
-    const bestVerdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Works from a prior run' }];
+    const bestVerdicts = [
+      {
+        claim: 'Token swap',
+        status: 'verified' as const,
+        evidence: 'Works from a prior run',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.9,
+      },
+    ];
     claimService.enrichWithBestVerdicts.mockResolvedValue(bestVerdicts);
 
     const result = await runPipeline(STICKY_VERIFIED_TOKEN_ADDRESS, false);
