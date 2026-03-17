@@ -1,0 +1,11 @@
+/** Status lifecycle for a monitored token. */
+export enum MonitorTokenStatus {
+  /** Token passed the filter, being watched for trades. */
+  Monitoring = 'monitoring',
+  /** Token crossed the mcap threshold, queued for verification. */
+  InQueue = 'in_queue',
+  /** Browser agent verification is in progress. */
+  Verifying = 'verifying',
+  /** Verification completed — results available. */
+  VerificationComplete = 'verification_complete',
+}

@@ -4,33 +4,28 @@ import type { MonitorFeedToken } from "./types";
 
 /** All state fields + actions for the monitor store. */
 export interface MonitorState {
-  /** Tokens currently in the feed (most recent first). */
+  /** Tokens currently displayed (from REST, updated by WS). */
   tokens: MonitorFeedToken[];
   /** Whether the WebSocket is currently connected. */
   isConnected: boolean;
 
-  /** Batch-update all store fields at once. */
-  sync: (state: Partial<Omit<MonitorState, "sync" | "reset">>) => void;
+  /** Replace the full token list (from REST fetch). */
+  setTokens: (tokens: MonitorFeedToken[]) => void;
+  /** Batch-update fields. */
+  sync: (state: Partial<Omit<MonitorState, "sync" | "reset" | "setTokens">>) => void;
   /** Reset all fields to defaults. */
   reset: () => void;
 }
 
-const INITIAL_STATE: Omit<MonitorState, "sync" | "reset"> = {
+const INITIAL_STATE: Omit<MonitorState, "sync" | "reset" | "setTokens"> = {
   tokens: [],
   isConnected: false,
 };
 
-/**
- * Global Zustand store for the monitor page.
- *
- * @example
- * ```tsx
- * const tokens = useMonitorStore(s => s.tokens);
- * const isConnected = useMonitorStore(s => s.isConnected);
- * ```
- */
 export const useMonitorStore = create<MonitorState>((set) => ({
   ...INITIAL_STATE,
+
+  setTokens: (tokens) => set({ tokens }),
 
   sync: (partial) => set(partial),
 

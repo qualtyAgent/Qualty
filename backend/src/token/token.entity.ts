@@ -77,6 +77,14 @@ export class TokenEntity {
   twitterFollowers?: number | null;
 
   // ============================
+  // Monitor
+  // ============================
+
+  /** True when this token was detected by the Qualty Monitor (not a manual scan). */
+  @Column({ type: 'boolean', default: false })
+  isFromMonitor!: boolean;
+
+  // ============================
   // Relations
   // ============================
 

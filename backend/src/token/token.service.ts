@@ -33,6 +33,22 @@ export class TokenService {
   }
 
   /**
+   * Persists a token detected by the Qualty Monitor.
+   * Only has basic metadata from IPFS — no marketCap, liquidity, or DexScreener data.
+   */
+  async saveMonitorToken(data: {
+    address: string;
+    symbol: string;
+    name: string;
+    image?: string | null;
+    website?: string;
+    twitterUrl?: string | null;
+    twitterHandle?: string | null;
+  }): Promise<void> {
+    await this.tokenRepository.saveMonitorToken(data);
+  }
+
+  /**
    * Returns the cached twitter profile fields for a token.
    * Returns null if the token doesn't exist or has no twitter data.
    */

@@ -1,28 +1,30 @@
-import { forwardRef, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 
 import { CONFIG } from '../config';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
+import { TokenService } from '../token/token.service';
 import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
 import { IpfsMetadataService } from './ipfs-metadata.service';
-import { MonitorGateway } from './monitor.gateway';
 import { MonitorFilterService } from './monitor-filter.service';
+import { MonitorStateService } from './monitor-state.service';
+import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { TradeWatcherService } from './trade-watcher.service';
 
 /**
  * Orchestrates the monitor pipeline: PumpPortal events → IPFS metadata fetch →
- * filter → dedup → broadcast to connected WebSocket clients → trade watching.
+ * filter → dedup → persist to DB → broadcast via Pub/Sub → trade watching.
  *
- * Uses an in-memory ring buffer to store recent tokens. Newly connected clients
- * receive a snapshot of the buffer so they see recent activity immediately.
+ * Uses leader election — only the leader connects to PumpPortal and processes
+ * the feed. All replicas serve WebSocket clients via Pub/Sub forwarding.
+ *
+ * Tokens are persisted to PostgreSQL (`tokens` + `monitor_token_status` tables)
+ * instead of an in-memory ring buffer. The frontend reads from a REST endpoint.
  */
 @Injectable()
 export class MonitorService implements OnModuleInit {
   private readonly logger = new Logger(MonitorService.name);
-
-  /** In-memory ring buffer of recent filtered tokens (most recent first). */
-  private readonly ringBuffer: MonitorFeedToken[] = [];
 
   private inFlightCount = 0;
   private readonly maxInFlight = 20;
@@ -33,11 +35,12 @@ export class MonitorService implements OnModuleInit {
     private readonly pumpPortal: PumpPortalService,
     private readonly ipfsMetadata: IpfsMetadataService,
     private readonly filter: MonitorFilterService,
-    @Inject(forwardRef(() => MonitorGateway))
-    private readonly gateway: MonitorGateway,
     private readonly valkey: ValkeyService,
     private readonly solPrice: SolPriceService,
     private readonly tradeWatcher: TradeWatcherService,
+    private readonly monitorState: MonitorStateService,
+    private readonly tokenService: TokenService,
+    private readonly statusRepo: MonitorTokenStatusRepository,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -46,38 +49,27 @@ export class MonitorService implements OnModuleInit {
       return;
     }
 
+    // Register what happens when this replica becomes the leader
+    this.monitorState.onBecomeLeader(() => void this.onBecomeLeader());
+
+    // Try to acquire the leader lock
+    const acquired = await this.monitorState.tryAcquireLeader();
+    if (!acquired) {
+      this.logger.log('Another replica is the leader — serving WebSocket clients only');
+    }
+  }
+
+  /** Called when this replica acquires the leader lock. */
+  private async onBecomeLeader(): Promise<void> {
+    this.logger.log('This replica is the monitor leader — starting pipeline');
+
     this.pumpPortal.onToken((event) => this.handleEvent(event));
+
+    // Rebuild trade watchlist from DB (leader failover recovery)
+    await this.tradeWatcher.rebuildFromDb();
+
     this.tradeWatcher.start();
     this.pumpPortal.connect();
-  }
-
-  /** Returns a snapshot of the ring buffer (most recent first). */
-  getRecentTokens(): MonitorFeedToken[] {
-    return [...this.ringBuffer];
-  }
-
-  /**
-   * Updates a token's mcap in the ring buffer.
-   * Called by the gateway when it receives a token_update broadcast.
-   */
-  updateTokenMcap(address: string, marketCapSol: number, marketCapUsd: number | null): void {
-    const token = this.ringBuffer.find((t) => t.address === address);
-    if (!token) return;
-
-    token.marketCapSol = marketCapSol;
-    if (marketCapUsd != null) token.marketCapUsd = marketCapUsd;
-  }
-
-  /** Marks a token as verified in the ring buffer. */
-  markTokenVerified(address: string): void {
-    const token = this.ringBuffer.find((t) => t.address === address);
-    if (token) token.verified = true;
-  }
-
-  /** Removes a token from the ring buffer. */
-  removeToken(address: string): void {
-    const idx = this.ringBuffer.findIndex((t) => t.address === address);
-    if (idx !== -1) this.ringBuffer.splice(idx, 1);
   }
 
   private handleEvent(event: PumpPortalEvent): void {
@@ -108,7 +100,7 @@ export class MonitorService implements OnModuleInit {
       const token = this.filter.apply(event, metadata);
       if (!token) return;
 
-      // Enrich with initial market cap from the PumpPortal creation event
+      // Enrich with initial market cap
       if (event.marketCapSol != null) {
         token.marketCapSol = event.marketCapSol;
         const solUsd = this.solPrice.getPrice();
@@ -123,16 +115,13 @@ export class MonitorService implements OnModuleInit {
       if (alreadySeen) return;
       await this.valkey.set(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
 
-      // Add to ring buffer
-      this.ringBuffer.unshift(token);
-      if (this.ringBuffer.length > CONFIG.monitor.ringBufferSize) {
-        this.ringBuffer.pop();
-      }
+      // Persist to DB — save token metadata + monitor status
+      await this.persistToken(token);
 
-      // Broadcast to all connected WebSocket clients
-      this.gateway.broadcastToken(token);
+      // Broadcast to all replicas via Pub/Sub
+      await this.monitorState.publish({ type: 'token', data: { ...token, status: 'monitoring' } });
 
-      // Start watching trade activity for this token
+      // Start watching trade activity
       this.tradeWatcher.watch(token);
 
       this.logger.log(
@@ -145,6 +134,21 @@ export class MonitorService implements OnModuleInit {
       this.inFlightCount--;
       this.drainQueue();
     }
+  }
+
+  /** Saves a filtered token to the `tokens` table + creates a `monitor_token_status` row. */
+  private async persistToken(token: MonitorFeedToken): Promise<void> {
+    await this.tokenService.saveMonitorToken({
+      address: token.address,
+      symbol: token.symbol,
+      name: token.name,
+      image: token.image,
+      website: token.websiteUrl,
+      twitterUrl: token.twitterUrl,
+      twitterHandle: token.twitterHandle,
+    });
+
+    await this.statusRepo.create(token.address);
   }
 
   private buildDedupKey(url: string): string {

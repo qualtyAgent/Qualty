@@ -43,6 +43,34 @@ export class TokenRepository {
   }
 
   /**
+   * Saves a token detected by the monitor. Only has basic metadata from IPFS
+   * (no marketCap, liquidity, dexUrl, etc. — those come from DexScreener).
+   * Sets `isFromMonitor = true` to distinguish from manually scanned tokens.
+   */
+  async saveMonitorToken(data: {
+    address: string;
+    symbol: string;
+    name: string;
+    image?: string | null;
+    website?: string;
+    twitterUrl?: string | null;
+    twitterHandle?: string | null;
+  }): Promise<TokenEntity> {
+    return this.repository.save(
+      this.repository.create({
+        address: data.address,
+        symbol: data.symbol,
+        name: data.name,
+        image: data.image ?? null,
+        website: data.website ?? null,
+        twitterUrl: data.twitterUrl ?? null,
+        twitterHandle: data.twitterHandle ?? null,
+        isFromMonitor: true,
+      }),
+    );
+  }
+
+  /**
    * Finds a token by contract address and returns the raw entity.
    * Returns null if no token with this address exists in the DB.
    */
