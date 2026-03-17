@@ -44,16 +44,12 @@ export const useSprinterLifecycle = (): UseSprinterLifecycleReturn => {
   const activeRunId = useRef(0);
 
   // Helper to append a single log line
-  const appendLog = (message: string): void => {
-    setLogs((prev) => [...prev, message]);
-  };
+  const appendLog = (message: string): void => setLogs((prev) => [...prev, message]);
 
   // TanStack Query mutation wrapping the SSE sprint call
   const mutation = useMutation({
     mutationFn: ({ address, force }: { address: string; force: boolean; runId: number }) =>
-      sprintToken(address, force, (message) => {
-        appendLog(message);
-      }),
+      sprintToken(address, force, appendLog),
     onSuccess: (data, variables) => {
       // Ignore stale completion from a previous run
       if (variables.runId !== activeRunId.current) return;

@@ -20,7 +20,6 @@ export const DashboardPage: React.FC = () => {
 
   const handleVerify = (address: string, force: boolean): void => {
     const trimmed = address.trim();
-    if (!trimmed) return;
 
     if (mode === "sprinter") {
       void navigate({
