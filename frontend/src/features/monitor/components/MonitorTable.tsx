@@ -29,7 +29,7 @@ const STATUS_CONFIG: Record<MonitorTokenStatusValue, { label: string; variant: s
 
 const TokenStatusBadge: React.FC<{ status: MonitorTokenStatusValue; compact?: boolean }> = ({ status, compact }) => {
   const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.monitoring;
-  const padding = compact ? "w-24 justify-center px-2 py-0.5 text-xs" : "w-28 justify-center px-2.5 py-0.5 text-xs";
+  const padding = compact ? "px-2 py-0.5 text-xs" : "inline-flex px-2.5 py-0.5 text-xs";
 
   return (
     <StatusBadge variant={config.variant as "purple" | "warning" | "purple-active" | "success"} className={padding}>
@@ -54,7 +54,10 @@ const useNow = (): number => {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1_000);
+    // Respect prefers-reduced-motion — slower tick reduces visual churn
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const interval = prefersReducedMotion ? 10_000 : 1_000;
+    const id = setInterval(() => setNow(Date.now()), interval);
     return () => clearInterval(id);
   }, []);
 
@@ -163,7 +166,7 @@ const SortHeader: React.FC<SortHeaderProps> = ({ label, field, activeField, dire
   return (
     <th
       scope="col"
-      className={`cursor-pointer px-2.5 pb-2.5 font-medium transition-colors select-none hover:text-white/70 md:px-3
+      className={`cursor-pointer px-2.5 font-medium transition-colors select-none hover:text-white/70 md:px-3
         ${className ?? ""}`}
       onClick={() => onSort(field)}
     >
@@ -227,7 +230,7 @@ const MonitorRow: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (addr
         {token.marketCapUsd != null ? formatUsd(token.marketCapUsd) : <span className="text-white/25">&mdash;</span>}
       </td>
 
-      <td className="px-2.5 py-5 md:px-3">
+      <td className="px-2.5 py-5 text-center md:px-3">
         <TokenStatusBadge status={token.status} />
       </td>
 
@@ -324,8 +327,10 @@ const FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "verified", label: "Complete" },
 ];
 
-const filterTabClass =
-  "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium tracking-wide transition-colors duration-150";
+const filterTabClass = [
+  "cursor-pointer rounded-md px-3 py-2.5 text-xs font-medium tracking-wide",
+  "transition-colors duration-150 sm:px-2.5 sm:py-1",
+].join(" ");
 
 interface MonitorToolbarProps {
   search: string;
@@ -453,22 +458,25 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full min-w-[720px] table-fixed border-separate border-spacing-0">
           <colgroup>
-            <col style={{ width: "24%" }} />
+            <col style={{ width: "20%" }} />
             <col style={{ width: "16%" }} />
             <col style={{ width: "16%" }} />
-            <col style={{ width: "10%" }} />
-            <col style={{ width: "18%" }} />
-            <col style={{ width: "10%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "16%" }} />
           </colgroup>
           <thead>
             <tr className="text-left font-mono text-xs tracking-[0.18em] text-white/45 uppercase">
-              <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
+              <th
+                scope="col"
+                className="rounded-tl-md border-t border-l border-white/10 bg-[#111111] px-2.5 py-3 font-medium md:px-3"
+              >
                 Name
               </th>
-              <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
+              <th scope="col" className="border-t border-white/10 bg-[#111111] px-2.5 py-3 font-medium md:px-3">
                 X Account
               </th>
-              <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
+              <th scope="col" className="border-t border-white/10 bg-[#111111] px-2.5 py-3 font-medium md:px-3">
                 Website
               </th>
               <SortHeader
@@ -477,9 +485,12 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
                 activeField={sortField}
                 direction={sortDirection}
                 onSort={handleSort}
-                className="text-center"
+                className="border-t border-white/10 bg-[#111111] py-3 text-center"
               />
-              <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
+              <th
+                scope="col"
+                className="border-t border-white/10 bg-[#111111] px-2.5 py-3 text-center font-medium md:px-3"
+              >
                 Status
               </th>
               <SortHeader
@@ -488,18 +499,16 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
                 activeField={sortField}
                 direction={sortDirection}
                 onSort={handleSort}
-                className="text-right"
+                className="rounded-tr-md border-t border-r border-white/10 bg-[#111111] py-3 text-right"
               />
             </tr>
           </thead>
           <tbody
-            className="font-mono [&_td]:bg-[#111111] [&>tr:first-child>td]:border-t
-              [&>tr:first-child>td]:border-white/10 [&>tr:first-child>td:first-child]:rounded-tl-md
-              [&>tr:first-child>td:last-child]:rounded-tr-md [&>tr:hover>td]:bg-white/2.5 [&>tr:last-child>td]:border-b
+            className="font-mono [&_td]:bg-[#111111] [&>tr:hover>td]:bg-white/2.5 [&>tr:last-child>td]:border-b
               [&>tr:last-child>td]:border-white/10 [&>tr:last-child>td:first-child]:rounded-bl-md
-              [&>tr:last-child>td:last-child]:rounded-br-md [&>tr:not(:first-child)>td]:border-t
-              [&>tr:not(:first-child)>td]:border-white/8 [&>tr>td:first-child]:border-l
-              [&>tr>td:first-child]:border-white/10 [&>tr>td:last-child]:border-r [&>tr>td:last-child]:border-white/10"
+              [&>tr:last-child>td:last-child]:rounded-br-md [&>tr>td]:border-t [&>tr>td]:border-white/8
+              [&>tr>td:first-child]:border-l [&>tr>td:first-child]:border-white/10 [&>tr>td:last-child]:border-r
+              [&>tr>td:last-child]:border-white/10"
           >
             {pageTokens.map((token) => (
               <MonitorRow key={token.address} token={token} now={now} onOpen={openReport} />
