@@ -138,7 +138,6 @@ Put environment variables in `backend/.env`.
 - `VALKEY_PASSWORD` (optional)
 
 **Queue:**
-- `VERIFY_USE_QUEUE` (default: `false`, set `true` for queue-based verification)
 - `VERIFY_WORKER_CONCURRENCY` (default: `5`) — BullMQ worker concurrency
 - `VERIFY_JOB_ATTEMPTS` (default: `3`) — Max attempts per job (includes retries from stalled deploys)
 
@@ -177,7 +176,7 @@ Stage 3: Verification     → Browser agent (Playwright + Claude) → claims tab
 ```
 
 **Stages 1+2 run synchronously** via an SSE endpoint that streams progress logs.
-**Stage 3 runs asynchronously** — the SSE result includes a `jobId` for a BullMQ job queued in Valkey. The frontend polls `GET /api/v1/queue/jobs/:jobId` to track progress. When `VERIFY_USE_QUEUE=false`, stage 3 runs inline (no queue).
+**Stage 3 runs asynchronously** — the SSE result includes a `jobId` for a BullMQ job queued in Valkey. The frontend polls `GET /api/v1/queue/jobs/:jobId` to track progress.
 
 Cache lookup order:
 1. Full cache (token + claims + all claims verified) → return instantly

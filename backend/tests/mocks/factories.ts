@@ -164,7 +164,7 @@ export const mockVerificationEntity = (
     claimVerdicts?: ClaimVerdictEntity[];
     allVerified?: boolean;
     metadata?: VerificationResult['metadata'] | null;
-    jobId?: string | null;
+    jobId?: string;
     failedAt?: Date | null;
   } = {},
 ): VerificationEntity => {
@@ -190,7 +190,7 @@ export const mockVerificationEntity = (
     id: opts.id ?? 1,
     claimVerdicts,
     verificationMetadata: opts.metadata ?? (opts.allVerified ? mockVerificationResult().metadata : null),
-    jobId: opts.jobId ?? null,
+    jobId: opts.jobId ?? 'job-mock-default',
     failedAt: opts.failedAt ?? null,
   });
 };

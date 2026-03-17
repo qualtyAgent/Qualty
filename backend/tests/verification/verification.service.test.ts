@@ -220,7 +220,8 @@ describe('VerificationService', () => {
         },
       ];
 
-      const result = await service.verify('https://example.com', claims, 'addr123');
+      const onProgress = jest.fn();
+      const result = await service.verify('https://example.com', claims, 'addr123', onProgress, 'job-test-1');
 
       expect(result.verdicts).toHaveLength(1);
       expect(result.verdicts[0].status).toBe('verified');
@@ -232,24 +233,9 @@ describe('VerificationService', () => {
         'https://example.com',
         null, // langfuse client (disabled in tests)
         'addr123',
-        undefined,
-        undefined,
+        onProgress,
+        'job-test-1',
       );
-    });
-
-    test('logs "unknown" when tokenAddress is undefined', async () => {
-      const { service } = createService();
-      const claims = [
-        { claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] as ClaimLane[] },
-      ];
-
-      // Spy on the real Logger instance to verify the log message
-      const logSpy = jest.spyOn((service as any).logger, 'log').mockImplementation(() => {});
-
-      await service.verify('https://example.com', claims);
-
-      // tokenAddress is undefined → logs 'unknown' instead of the address
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('unknown'));
     });
   });
 });

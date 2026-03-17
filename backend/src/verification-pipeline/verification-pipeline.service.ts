@@ -151,22 +151,15 @@ export class VerificationPipelineService {
       };
     }
 
-    // Has a job ID but not all verdicts → stage 3 is queued or in progress
-    if (latestVerification.jobId) {
-      return {
-        status: 'queued',
-        tokenResult: token,
-        domainCheckResult,
-        twitterResult,
-        claims,
-        jobId: latestVerification.jobId,
-      };
-    }
-
-    // Verification run exists but no job ID and not complete — edge case
-    // (e.g. verification row created but enqueueing failed)
-    this.logger.warn(`Verification ${latestVerification.id} for ${address} has no jobId and is not complete`);
-    return { status: 'not_found', tokenResult: token, domainCheckResult, twitterResult, claims };
+    // Not all verdicts yet → stage 3 is queued or in progress
+    return {
+      status: 'queued',
+      tokenResult: token,
+      domainCheckResult,
+      twitterResult,
+      claims,
+      jobId: latestVerification.jobId,
+    };
   }
 
   private async runPipeline(address: string, force: boolean): Promise<VerificationPipelineResult> {
