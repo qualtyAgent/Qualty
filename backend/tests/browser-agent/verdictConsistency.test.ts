@@ -61,6 +61,8 @@ describe('majorityVote', () => {
     verdict: { status: status as any, evidence: 'test', detail: 'test' },
     inputTokens: 100,
     outputTokens: 50,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
   });
 
   test('unanimous verdict (3x larp)', () => {
@@ -97,13 +99,15 @@ describe('majorityVote', () => {
 
   test('sums token counts from all results', () => {
     const results = [
-      { verdict: { status: 'larp' as any, evidence: 'a', detail: 'a' }, inputTokens: 200, outputTokens: 100 },
-      { verdict: { status: 'larp' as any, evidence: 'b', detail: 'b' }, inputTokens: 300, outputTokens: 150 },
-      { verdict: { status: 'verified' as any, evidence: 'c', detail: 'c' }, inputTokens: 250, outputTokens: 120 },
+      { verdict: { status: 'larp' as any, evidence: 'a', detail: 'a' }, inputTokens: 200, outputTokens: 100, cacheReadTokens: 10, cacheWriteTokens: 5 },
+      { verdict: { status: 'larp' as any, evidence: 'b', detail: 'b' }, inputTokens: 300, outputTokens: 150, cacheReadTokens: 20, cacheWriteTokens: 0 },
+      { verdict: { status: 'verified' as any, evidence: 'c', detail: 'c' }, inputTokens: 250, outputTokens: 120, cacheReadTokens: 0, cacheWriteTokens: 15 },
     ];
     const result = majorityVote(results);
     expect(result.inputTokens).toBe(750);
     expect(result.outputTokens).toBe(370);
+    expect(result.cacheReadTokens).toBe(30);
+    expect(result.cacheWriteTokens).toBe(20);
   });
 });
 

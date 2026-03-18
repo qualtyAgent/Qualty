@@ -8,7 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 // Config constants
-import { JUDGE_THINKING_BUDGET, SONNET_MODEL } from './config';
+import { JUDGE_THINKING_BUDGET, langfuseUsage, SONNET_MODEL } from './config';
 // LLM scheduler — all API calls go through this for rate limiting
 import { LLMScheduler } from './llmScheduler';
 // Logger for debug output — VLog interface accepted so both VerifyLogger and ClaimLogger work
@@ -645,7 +645,13 @@ export async function callJudge(
   claimSpan?: TraceNode,
   requiredProofArtifacts?: string[] | null, // Adapter-specified proof gate — blocks "verified" if missing
   timeline?: TimelineEntry[], // Programmatic tool call log from investigator
-): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
+): Promise<{
+  verdict: JudgeVerdict;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}> {
   vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
   vlog.humanSection(isRetry ? 'JUDGE (RETRY)' : 'JUDGE');
 
@@ -854,6 +860,7 @@ ${dom}${retryNote}`;
           ],
         },
       ],
+      cache: true, // Cache system + tools (Judge prompt is identical across fan-out calls)
       label: judgeGenerationName,
       timeoutMs: 45_000, // Extended thinking takes longer than a plain call
     });
@@ -883,10 +890,7 @@ ${dom}${retryNote}`;
         rawText,
         error: contractError,
       },
-      usage: {
-        input: response.usage?.input_tokens || 0,
-        output: response.usage?.output_tokens || 0,
-      },
+      ...langfuseUsage(SONNET_MODEL, response.usage),
       model: SONNET_MODEL,
     });
     throw new Error(`Judge contract violation: ${contractError}`);
@@ -985,6 +989,8 @@ ${dom}${retryNote}`;
   vlog.human(`Evidence summary: ${verdict.evidence}`);
   vlog.human(`Detail: ${verdict.detail}`);
   if (verdict.feedback) vlog.human(`Feedback: ${verdict.feedback}`);
+  const cacheRead = response.usage?.cache_read_input_tokens ?? 0;
+  const cacheWrite = response.usage?.cache_creation_input_tokens ?? 0;
   judgeGeneration?.end({
     output: {
       rawResponse: raw,
@@ -993,10 +999,7 @@ ${dom}${retryNote}`;
       finalVerdict: verdict,
       overridesApplied,
     },
-    usage: {
-      input: response.usage?.input_tokens || 0,
-      output: response.usage?.output_tokens || 0,
-    },
+    ...langfuseUsage(SONNET_MODEL, response.usage),
     model: SONNET_MODEL,
   });
 
@@ -1004,6 +1007,8 @@ ${dom}${retryNote}`;
     verdict,
     inputTokens: response.usage?.input_tokens || 0,
     outputTokens: response.usage?.output_tokens || 0,
+    cacheReadTokens: cacheRead,
+    cacheWriteTokens: cacheWrite,
   };
 }
 
@@ -1013,10 +1018,24 @@ ${dom}${retryNote}`;
  * Returns the first matching verdict object with summed token counts.
  */
 export const majorityVote = (
-  results: { verdict: JudgeVerdict; inputTokens: number; outputTokens: number }[],
-): { verdict: JudgeVerdict; inputTokens: number; outputTokens: number } => {
+  results: {
+    verdict: JudgeVerdict;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  }[],
+): {
+  verdict: JudgeVerdict;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+} => {
   const totalInput = results.reduce((sum, r) => sum + r.inputTokens, 0);
   const totalOutput = results.reduce((sum, r) => sum + r.outputTokens, 0);
+  const totalCacheRead = results.reduce((sum, r) => sum + r.cacheReadTokens, 0);
+  const totalCacheWrite = results.reduce((sum, r) => sum + r.cacheWriteTokens, 0);
 
   // Count votes per status
   const counts = new Map<string, number>();
@@ -1054,5 +1073,7 @@ export const majorityVote = (
     verdict: winnerResult.verdict,
     inputTokens: totalInput,
     outputTokens: totalOutput,
+    cacheReadTokens: totalCacheRead,
+    cacheWriteTokens: totalCacheWrite,
   };
 };

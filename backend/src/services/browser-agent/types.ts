@@ -279,9 +279,13 @@ export interface SingleClaimResult {
   /** Sonnet input tokens (investigator steps + judge). */
   sonnetInputTokens: number;
   sonnetOutputTokens: number;
+  sonnetCacheReadTokens: number;
+  sonnetCacheWriteTokens: number;
   /** Opus Input Unlock: `callOpusInputUnlock` mini-loop. */
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
+  opusUnlockCacheReadTokens: number;
+  opusUnlockCacheWriteTokens: number;
   opusUnlockCalls: number;
   /** Number of Sonnet API calls. */
   sonnetCalls: number;

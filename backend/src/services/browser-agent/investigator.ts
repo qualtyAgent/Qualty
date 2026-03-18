@@ -23,6 +23,7 @@ import {
   AUTH_TYPES_ALLOWED,
   BONUS_BATCH,
   CLAIM_TIMEOUT,
+  langfuseUsage,
   LARGE_SNAPSHOT_THRESHOLD,
   MAX_BONUS,
   MAX_OPUS_INPUT_STEPS,
@@ -264,6 +265,8 @@ async function callOpusInputUnlock(
   signal: string; // What success signal was detected
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   llmCalls: number;
   updatedSnapshot: SnapshotResult; // Latest snapshot after Opus actions
   drainDetected: boolean; // Whether a drain was detected during Opus tool calls (Phase 8)
@@ -318,6 +321,8 @@ async function callOpusInputUnlock(
   let opusDrainReport: DrainReport | undefined; // Phase 8: the drain report from the tool result
   let iTokens = 0;
   let oTokens = 0;
+  let crTokens = 0;
+  let cwTokens = 0;
   let calls = 0;
 
   // Capture initial disabled button count for unlock detection.
@@ -384,6 +389,7 @@ async function callOpusInputUnlock(
         tools: TOOLS,
         messages: opusMessages,
         timeoutMs: OPUS_TIMEOUT,
+        cache: true,
         label: 'opus-input-unlock',
       });
     } catch (err: any) {
@@ -400,6 +406,8 @@ async function callOpusInputUnlock(
     calls++;
     iTokens += opusResponse.usage?.input_tokens || 0;
     oTokens += opusResponse.usage?.output_tokens || 0;
+    crTokens += opusResponse.usage?.cache_read_input_tokens ?? 0;
+    cwTokens += opusResponse.usage?.cache_creation_input_tokens ?? 0;
     vlog.log(
       `[OPUS_INPUT] Responded (${Date.now() - tStart}ms, ` +
         `${opusResponse.usage?.input_tokens || 0} in + ${opusResponse.usage?.output_tokens || 0} out)`,
@@ -439,10 +447,7 @@ async function callOpusInputUnlock(
         toolUseCount: opusToolUses.length,
         totalToolCallsUsed: totalToolCalls,
       },
-      usage: {
-        input: opusResponse.usage?.input_tokens || 0,
-        output: opusResponse.usage?.output_tokens || 0,
-      },
+      ...langfuseUsage(OPUS_MODEL, opusResponse.usage),
       model: OPUS_MODEL,
     });
 
@@ -603,6 +608,8 @@ async function callOpusInputUnlock(
     signal,
     inputTokens: iTokens,
     outputTokens: oTokens,
+    cacheReadTokens: crTokens,
+    cacheWriteTokens: cwTokens,
     llmCalls: calls,
     updatedSnapshot: latestSnapshot,
     drainDetected: opusDrainDetected, // Phase 8: propagate drain detection to caller
@@ -805,9 +812,13 @@ export async function runInvestigatorLoop(
   stepsUsed: number;
   sonnetInputTokens: number;
   sonnetOutputTokens: number;
+  sonnetCacheReadTokens: number;
+  sonnetCacheWriteTokens: number;
   sonnetLlmCalls: number;
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
+  opusUnlockCacheReadTokens: number;
+  opusUnlockCacheWriteTokens: number;
   opusUnlockCalls: number;
   authBlocked: boolean; // Whether an auth wall was detected
   authType: AuthType | null; // Type of auth wall if detected
@@ -835,10 +846,14 @@ export async function runInvestigatorLoop(
   // Sonnet: regular investigator steps.
   let sonnetInputTokens = 0;
   let sonnetOutputTokens = 0;
+  let sonnetCacheReadTokens = 0;
+  let sonnetCacheWriteTokens = 0;
   let sonnetLlmCalls = 0;
   // Opus Input Unlock: callOpusInputUnlock mini-loop (input gate resolution).
   let opusUnlockInputTokens = 0;
   let opusUnlockOutputTokens = 0;
+  let opusUnlockCacheReadTokens = 0;
+  let opusUnlockCacheWriteTokens = 0;
   let opusUnlockCalls = 0;
   // Progress tracking for dynamic step budget
   let bonusGranted = 0;
@@ -1201,6 +1216,8 @@ Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snaps
       } else {
         // Tier 3: Same page, same content → compact JSON refs (much cheaper)
         // The LLM already saw the DOM — just remind it of the interactive elements.
+        // Skip the screenshot too — the page looks identical to the previous step.
+        // Saves 1,600 tokens per Tier 3 step.
         userText = `\
 Step ${stepsUsed}/${totalBudget}${timeNote}
 URL: ${currentUrl}
@@ -1212,15 +1229,20 @@ ${evidenceState}`;
         if (executionReminder) userText += executionReminder;
         if (staleWarning) userText += staleWarning;
         if (siblingDiscoveryText) userText += siblingDiscoveryText;
+
+        messages.push({ role: 'user', content: userText });
+        needsScreenshot = false; // Prevent stale flag from carrying over
       }
 
-      messages.push({
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
-          { type: 'text', text: userText },
-        ],
-      });
+      if (urlChanged || contentChanged) {
+        messages.push({
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+            { type: 'text', text: userText },
+          ],
+        });
+      }
     } else {
       // Non-visual tool was used — no DOM, no screenshot needed
       let userText = `Step ${stepsUsed}/${totalBudget}${timeNote} (page unchanged)\n\n${evidenceState}`;
@@ -1284,6 +1306,7 @@ ${evidenceState}`;
         tools: TOOLS,
         messages,
         timeoutMs: adaptiveStepTimeout,
+        cache: true, // Cache system + tools + conversation prefix across steps
         label: `investigator-step-${stepsUsed}`,
       });
     } catch (err: any) {
@@ -1315,6 +1338,8 @@ ${evidenceState}`;
     sonnetLlmCalls++;
     sonnetInputTokens += response.usage?.input_tokens || 0;
     sonnetOutputTokens += response.usage?.output_tokens || 0;
+    sonnetCacheReadTokens += response.usage?.cache_read_input_tokens ?? 0;
+    sonnetCacheWriteTokens += response.usage?.cache_creation_input_tokens ?? 0;
     vlog.log(`\
 LLM responded (${Date.now() - tApiStart}ms, \
 ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`);
@@ -1359,10 +1384,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
           toolCallsPlanned: 0,
           termination: 'no_tool_calls',
         },
-        usage: {
-          input: response.usage?.input_tokens || 0,
-          output: response.usage?.output_tokens || 0,
-        },
+        ...langfuseUsage(modelUsed, response.usage),
         model: modelUsed,
       });
       vlog.log('No tool calls — nudging agent');
@@ -1394,10 +1416,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         toolCallsPlanned: toolUses.length,
         termination: 'tool_calls_returned',
       },
-      usage: {
-        input: response.usage?.input_tokens || 0,
-        output: response.usage?.output_tokens || 0,
-      },
+      ...langfuseUsage(modelUsed, response.usage),
       model: modelUsed,
     });
 
@@ -2354,6 +2373,8 @@ Feature UI exists but requires authentication.`,
             // Track Opus tokens
             opusUnlockInputTokens += unlockResult.inputTokens;
             opusUnlockOutputTokens += unlockResult.outputTokens;
+            opusUnlockCacheReadTokens += unlockResult.cacheReadTokens;
+            opusUnlockCacheWriteTokens += unlockResult.cacheWriteTokens;
             opusUnlockCalls += unlockResult.llmCalls;
 
             // Update snapshot from Opus actions
@@ -2494,9 +2515,13 @@ Feature UI exists but requires authentication.`,
     stepsUsed,
     sonnetInputTokens,
     sonnetOutputTokens,
+    sonnetCacheReadTokens,
+    sonnetCacheWriteTokens,
     sonnetLlmCalls,
     opusUnlockInputTokens,
     opusUnlockOutputTokens,
+    opusUnlockCacheReadTokens,
+    opusUnlockCacheWriteTokens,
     opusUnlockCalls,
     authBlocked,
     authType,
