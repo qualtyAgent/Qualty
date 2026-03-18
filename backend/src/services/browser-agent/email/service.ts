@@ -4,17 +4,19 @@
 
 import { AgentMailClient } from 'agentmail';
 
+import { CONFIG } from '../../../config';
 import { randomId } from '../../../utils/random';
-import { AGENTMAIL_API_KEY, DEFAULT_SIGNUP_PASSWORD, OTP_POLL_INTERVAL_MS, OTP_POLL_TIMEOUT_MS } from './config';
 import type { EmailSession, OtpResult } from './types';
+
+const emailConfig = CONFIG.browser.email;
 
 // Lazy-initialized AgentMail client (created on first use).
 let client: AgentMailClient | null = null;
 
 const getClient = (): AgentMailClient => {
   if (!client) {
-    if (!AGENTMAIL_API_KEY) throw new Error('AGENTMAIL_API_KEY is not configured');
-    client = new AgentMailClient({ apiKey: AGENTMAIL_API_KEY });
+    if (!emailConfig.agentmailApiKey) throw new Error('AGENTMAIL_API_KEY is not configured');
+    client = new AgentMailClient({ apiKey: emailConfig.agentmailApiKey });
   }
   return client;
 };
@@ -32,7 +34,7 @@ export const createEmailSession = async (runId: string): Promise<EmailSession> =
   return {
     inboxId: inbox.inboxId,
     emailAddress: `${username}@${domain}`,
-    password: DEFAULT_SIGNUP_PASSWORD,
+    password: emailConfig.defaultSignupPassword,
   };
 };
 
@@ -105,7 +107,7 @@ export const extractOtp = (subject: string, bodyText: string): OtpResult | null 
  */
 export const waitForOtp = async (
   inboxId: string,
-  timeoutMs: number = OTP_POLL_TIMEOUT_MS,
+  timeoutMs: number = emailConfig.otpPollTimeoutMs,
 ): Promise<OtpResult | null> => {
   const agentmail = getClient();
   const deadline = Date.now() + timeoutMs;
@@ -132,7 +134,7 @@ export const waitForOtp = async (
     // Wait before polling again (unless we've exceeded the deadline)
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
-    await new Promise((resolve) => setTimeout(resolve, Math.min(OTP_POLL_INTERVAL_MS, remaining)));
+    await new Promise((resolve) => setTimeout(resolve, Math.min(emailConfig.otpPollIntervalMs, remaining)));
   }
 
   return null;
