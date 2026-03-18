@@ -95,12 +95,18 @@ export async function executeHttpRequest(toolInput: Record<string, unknown>): Pr
     const responseBody = await res.text();
     const truncated = responseBody.slice(0, 8000);
 
-    return {
-      text: `\
+    let text = `\
 HTTP ${res.status} ${method} ${parsed.pathname}
 Headers: content-type=${res.headers.get('content-type') || 'unknown'}
-Body (${responseBody.length} chars, truncated to 8KB):\n${truncated}`,
-    };
+Body (${responseBody.length} chars, truncated to 8KB):\n${truncated}`;
+
+    if (res.status === 404) {
+      text += '\nEndpoint not found. Try checking the page source or docs for the correct API path.';
+    } else if (res.status === 401 || res.status === 403) {
+      text += '\nAuthentication required. Try connecting the wallet or authenticating first.';
+    }
+
+    return { text };
   } catch (err: any) {
     return { text: `HTTP ${method} failed for ${url}: ${err.message}` };
   } finally {

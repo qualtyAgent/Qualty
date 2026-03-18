@@ -434,10 +434,11 @@ Requires at least 1 evidence artifact before use.`,
   {
     name: 'wait',
     description: `\
-Pause for a specified duration to let async content finish rendering (streaming AI \
-responses, delayed API results, animations, lazy-loaded components). Use after triggering \
-an action that produces delayed output. Max 10 seconds per call, 25 seconds cumulative \
-per claim. Take a snapshot after waiting to see the updated page state.`,
+Pause for a specified duration to let an async result arrive. ONLY use after you just \
+triggered a specific action (form submit, API call, video play, transaction sign) and \
+are waiting for its response. Do NOT use after navigation — pages render within the \
+click/goto_url built-in wait. Do NOT call wait twice in a row if the first wait showed \
+no change. Max 10 seconds per call, 25 seconds cumulative per claim.`,
     input_schema: {
       type: 'object' as const,
       properties: {

@@ -46,6 +46,9 @@ export interface LLMCallOptions {
   // not while waiting in the scheduler queue. This avoids false "model timeout"
   // errors caused by queue backlog under multi-claim parallel runs.
   timeoutMs?: number;
+  // Extended thinking budget — when set, enables the model's reasoning scratchpad.
+  // Requires temperature=1 and tool_choice={type:'any'} (Anthropic API constraints).
+  thinking?: { type: 'enabled'; budget_tokens: number };
   // Label for debug logging (e.g., "investigator-step-3", "judge", "opus-input-unlock").
   // Not used in API calls — only for scheduler-level logging.
   label?: string;
@@ -190,6 +193,7 @@ export class LLMScheduler {
         messages: options.messages,
         ...(options.tools ? { tools: options.tools } : {}),
         ...(options.tool_choice ? { tool_choice: options.tool_choice } : {}),
+        ...(options.thinking ? { thinking: options.thinking } : {}),
       });
 
       // Queue-aware timeout: timer starts at DISPATCH time (here), not enqueue time.

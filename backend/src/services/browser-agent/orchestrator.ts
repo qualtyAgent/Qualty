@@ -22,7 +22,7 @@ import { randomId } from '../../utils/random';
 import { withTiming } from '../../utils/timing';
 import { closePage, getContext } from '../browser/browser.runtime';
 import { pickAdapterForClaim } from './adapters';
-import { callJudge, isOutputExpected } from './agents';
+import { callJudge, isOutputExpected, majorityVote } from './agents';
 import { classifyClaimTypes, detectPlatformName } from './claimClassifier';
 import {
   BASE_STEPS,
@@ -260,15 +260,6 @@ function summarizeStrongPositiveEvidence(evidence: EvidenceArtifact[]): string {
   return positiveArtifacts.map((e) => humanizePayload(e.payload)).join(' ');
 }
 
-const EMPTY_UI_STATE_HINT = new RegExp(
-  [
-    '\\bno (repositories|repos|results|items|records|projects|entries|commits|activity)( yet)?\\b',
-    '\\bempty state\\b',
-    '\\b0 results\\b',
-  ].join('|'),
-  'i',
-);
-const API_FAILURE_HINT = /\/api\b|http\s*(4\d\d|5\d\d)|\b404\b|\b401\b|\b403\b|\b500\b/i;
 const UNREACHABLE_RETRY_BACKOFF_MS = 1500;
 const UNREACHABLE_RETRY_TIMEOUT_MS = 12000;
 const PROVIDER_OVERLOAD_USER_MESSAGE =
@@ -1496,154 +1487,34 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
       return finalizeClaim('larp', negativeSummary, reasonCode, confidence, preconditionsMissing);
     }
 
-    if (!gate.met || evidence.length === 0) {
-      const lockedAtGate = tryFinalizeStrongPositiveLock('evidence-gate');
-      if (lockedAtGate) return lockedAtGate;
+    // ---- 7d. Post-gate safety nets (non-blocking) ----
+    // The evidence gate is logged for metrics but never blocks the Judge.
+    // These safety nets handle edge cases that warrant early return before the Judge.
 
-      // ---- Sibling budget block safety net ----
-      // When the evidence gate is unmet AND a sibling published a budget block AND
-      // this claim never achieved execution, the most likely explanation is that
-      // the same budget wall blocked this claim indirectly (e.g., the feature
-      // requires minting a domain, which a sibling already proved is too expensive).
-      // Without this check, the claim falls through to producerPathBroken logic
-      // and gets a false "larp" based on 404s from guessed doc URLs.
-      if (sharedDiscovery && !activation.hasAttempt) {
-        const siblingBudgetBlocks = sharedDiscovery
-          .getForSibling(claimLabel)
-          .filter((e) => e.type === 'budget_blocked');
-        if (siblingBudgetBlocks.length > 0) {
-          const block = siblingBudgetBlocks[0];
-          const detail =
-            `Sibling claim (${block.fromClaim}) could not complete ` +
-            `"${block.action}" due to insufficient wallet balance. ` +
-            `This claim was not directly testable without that prerequisite. ${block.reason}`;
-          vlog.log(
-            `[SIBLING_BUDGET_SAFETY_NET] No execution attempt + ` +
-              `sibling budget block from ${block.fromClaim} → budget_limited`,
-          );
-          return finalizeClaim('untestable', detail, 'WALLET_BUDGET_EXCEEDED', 0.85, preconditionsMissing);
-        }
-      }
+    // Strong positive lock: if conclusive positive evidence exists, finalize immediately
+    const lockedAtGate = tryFinalizeStrongPositiveLock('evidence-gate');
+    if (lockedAtGate) return lockedAtGate;
 
-      if (evidence.length === 0) {
-        MetricsRecorder.getInstance().incZeroEvidenceJudge();
-      }
-
-      // Preconditions can become clearer after deterministic fallback artifacts.
-      const refreshedIngressProof = evaluateIngressProof({
-        claim,
-        claimTypes,
-        dataDependency,
-        evidence,
-        preflight,
-        stats,
-      });
-      ingressProofState = refreshedIngressProof;
-      const refreshedPreconditions = evaluatePreconditions({
-        claim,
-        claimTypes,
-        preflight,
-        authBlocked,
-        authType,
-        evidence,
-        dataDependency,
-        ingressProof: refreshedIngressProof,
-      });
-      if (refreshedPreconditions.missing.length > 0) {
-        preconditionsMissing = [...new Set([...preconditionsMissing, ...refreshedPreconditions.missing])];
-      }
-
-      const postReason = refreshedPreconditions.reasonCode ?? postPreconditions.reasonCode;
-      const gateReason = (gate.reasonCode || 'INSUFFICIENT_EVIDENCE') as ClaimReasonCode;
-      const allowNegativeProofReason = shouldAllowNegativeProofForDependency(dataDependency, refreshedIngressProof);
-      if (
-        dataDependency.datasetDependency === 'required' &&
-        refreshedIngressProof.producerPathBroken &&
-        allowNegativeProofReason &&
-        !hasStrongPositiveProof(evidence)
-      ) {
-        reasonCode = resolveReasonCodeWithPrecedence(
-          'larp',
-          evidence,
-          postReason,
-          'NEGATIVE_PROOF',
-          allowNegativeProofReason,
-        );
-        confidence = confidenceFromEvidence('larp', evidence);
-        const ingressSummary =
-          refreshedIngressProof.brokenSignals.length > 0
-            ? refreshedIngressProof.brokenSignals.map((s) => humanizePayload(s)).join(' ')
-            : summarizeNegativeEvidence(evidence);
-        return finalizeClaim('larp', ingressSummary, reasonCode, confidence, preconditionsMissing);
-      }
-      reasonCode = resolveReasonCodeWithPrecedence(
-        'untestable',
-        evidence,
-        postReason,
-        gateReason,
-        allowNegativeProofReason,
-      );
-      confidence = confidenceFromEvidence('untestable', evidence);
-      const emptyStateSignal = evidence.find((e) => EMPTY_UI_STATE_HINT.test(`${e.location} ${e.payload}`));
-      const apiFailureSignal = evidence.find((e) => API_FAILURE_HINT.test(`${e.location} ${e.payload}`));
-      const hasApiIntent =
-        claimTypes.includes('api') ||
-        /api|endpoint|http|request|token|bearer|header|json|graphql|webhook|status code/i.test(
-          `${claim.claim} ${claim.passCondition}`,
-        ) ||
-        evidence.some((e) => e.type === 'api');
-      const detailParts: string[] = [];
-      // Preconditions are already human-readable sentences from preconditionEngine.
-      // When no preconditions exist, explain per-lane why the evidence gate wasn't met.
-      if (preconditionsMissing.length === 0) {
-        if (gate.unmetLanes.includes('ui')) {
-          detailParts.push(
-            'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
-          );
-        }
-        if (gate.unmetLanes.includes('api')) {
-          detailParts.push('No API endpoints for this feature were found or tested.');
-        }
-        if (gate.unmetLanes.includes('realtime')) {
-          detailParts.push('No live data stream or real-time connection was detected for this feature.');
-        }
-      }
-      if (dataDependency.datasetDependency === 'required' && preconditionsMissing.length === 0) {
-        // Only add data-dependency detail when preconditions don't already cover it
-        if (refreshedIngressProof.producerPathBlockedByAuth) {
-          detailParts.push("The data source requires authentication Qualty doesn't have.");
-        } else if (refreshedIngressProof.producerPathUnavailable) {
-          detailParts.push("This feature needs live data that wasn't available during the scan.");
-        } else if (!refreshedIngressProof.producerPathFound) {
-          detailParts.push('No data source was found to populate this feature.');
-        }
-      }
-      if (gate.unmetLanes.includes('ui') && stats.uiExecutionAttempts === 0 && preconditionsMissing.length > 0) {
-        detailParts.push(
-          'No interactive elements (buttons, forms, or inputs) for this feature were found on the page.',
-        );
-      }
-      if (emptyStateSignal) {
-        detailParts.push('The page was empty — no content was loaded to test against.');
-      }
-      if (apiFailureSignal) {
-        detailParts.push('The API behind this feature returned errors.');
-      } else if (hasApiIntent && stats.httpRequestAttempts === 0) {
-        detailParts.push('No working API was found to power this feature.');
-      }
-      const detail = detailParts.join(' ');
-
-      // When strong positive evidence exists (real_output_observed/execution_succeeded),
-      // do NOT auto-finalize as untestable — let the Judge weigh the evidence.
-      // This handles cases where a lane (e.g. api lane from initial classification)
-      // fails the evidence gate but the primary lane (ui) has conclusive proof.
-      if (hasStrongPositiveProof(evidence)) {
+    // Sibling budget block safety net: when a sibling published a budget block and
+    // this claim never achieved execution, the same budget wall likely blocked it.
+    if (sharedDiscovery && !activation.hasAttempt) {
+      const siblingBudgetBlocks = sharedDiscovery.getForSibling(claimLabel).filter((e) => e.type === 'budget_blocked');
+      if (siblingBudgetBlocks.length > 0) {
+        const block = siblingBudgetBlocks[0];
+        const detail =
+          `Sibling claim (${block.fromClaim}) could not complete ` +
+          `"${block.action}" due to insufficient wallet balance. ` +
+          `This claim was not directly testable without that prerequisite. ${block.reason}`;
         vlog.log(
-          `[EVIDENCE_GATE] gate unmet but strong positive evidence exists — proceeding to Judge instead of untestable`,
+          `[SIBLING_BUDGET_SAFETY_NET] No execution attempt + ` +
+            `sibling budget block from ${block.fromClaim} → budget_limited`,
         );
-      } else {
-        return finalizeClaim('untestable', detail, reasonCode, confidence, preconditionsMissing);
+        return finalizeClaim('untestable', detail, 'WALLET_BUDGET_EXCEEDED', 0.85, preconditionsMissing);
       }
+    }
+
+    if (evidence.length === 0) {
+      MetricsRecorder.getInstance().incZeroEvidenceJudge();
     }
 
     // ---- 8. Judge (first evaluation) ----
@@ -1661,23 +1532,47 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
         `nav=${interactivity.navigationCount} apiCalls=${apiCallCount}`,
     );
 
-    const judgeResult = await callJudge(
-      claim,
-      evidence,
-      judgeScreenshot,
-      judgeSnapshot.full,
-      false,
-      vlog,
-      scheduler,
-      outputExpected,
-      authBlocked,
-      authType,
-      interactivity,
-      apiCallCount,
-      tracer,
-      claimSpan,
-      adapterRequiredProof,
-    );
+    // Collect timeline from both initial and retry investigator runs
+    const investigatorTimeline = investigatorResult?.timeline ?? [];
+
+    // Determine whether to fan out to 3 Judges (non-voluntary stop) or 1 (voluntary stop).
+    // Voluntary: the agent chose to stop (has enough evidence or evidence is conclusive).
+    // Non-voluntary: timeout, no progress, budget, LLM error — verdict is more uncertain.
+    const voluntaryStop =
+      investigatorResult?.stopReason === 'agent_requested_stop' ||
+      investigatorResult?.stopReason === 'evidence_conclusive';
+
+    const callJudgeOnce = () =>
+      callJudge(
+        claim,
+        evidence,
+        judgeScreenshot,
+        judgeSnapshot.full,
+        false,
+        vlog,
+        scheduler,
+        outputExpected,
+        authBlocked,
+        authType,
+        interactivity,
+        apiCallCount,
+        tracer,
+        claimSpan,
+        adapterRequiredProof,
+        investigatorTimeline,
+      );
+
+    let judgeResult: Awaited<ReturnType<typeof callJudge>>;
+    if (voluntaryStop) {
+      judgeResult = await callJudgeOnce();
+    } else {
+      // Fan-out: 3 parallel Judge calls, majority vote picks the winner
+      vlog.log(`[JUDGE_FANOUT] non-voluntary stop (${investigatorResult?.stopReason}) — running 3 judges`);
+      const [r1, r2, r3] = await Promise.all([callJudgeOnce(), callJudgeOnce(), callJudgeOnce()]);
+      judgeResult = majorityVote([r1, r2, r3]);
+      const votes = `${r1.verdict.status}, ${r2.verdict.status}, ${r3.verdict.status}`;
+      vlog.log(`[JUDGE_FANOUT] votes: ${votes} → winner: ${judgeResult.verdict.status}`);
+    }
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
     sonnetCalls++;
@@ -1819,23 +1714,47 @@ Gather additional evidence addressing this feedback.`,
               const retryInteractivity = analyzeInteractivity(retryJudgeSnapshot.refs);
               const retryApiCallCount = monitors ? monitors.network.getApiCalls().length : -1;
 
-              const retryJudgeResult = await callJudge(
-                claim,
-                evidence,
-                retryJudgeScreenshot,
-                retryJudgeSnapshot.full,
-                true,
-                vlog,
-                scheduler,
-                outputExpected,
-                authBlocked,
-                authType,
-                retryInteractivity,
-                retryApiCallCount,
-                tracer,
-                claimSpan,
-                adapterRequiredProof,
-              );
+              // Merge retry timeline into the full timeline for Judge context
+              const retryTimeline = [...investigatorTimeline, ...(retryResult.timeline ?? [])];
+
+              const callRetryJudgeOnce = () =>
+                callJudge(
+                  claim,
+                  evidence,
+                  retryJudgeScreenshot,
+                  retryJudgeSnapshot.full,
+                  true,
+                  vlog,
+                  scheduler,
+                  outputExpected,
+                  authBlocked,
+                  authType,
+                  retryInteractivity,
+                  retryApiCallCount,
+                  tracer,
+                  claimSpan,
+                  adapterRequiredProof,
+                  retryTimeline,
+                );
+
+              // Fan-out for retry Judge when the retry investigator also stopped non-voluntarily
+              const retryVoluntary =
+                retryResult.stopReason === 'agent_requested_stop' || retryResult.stopReason === 'evidence_conclusive';
+
+              let retryJudgeResult: Awaited<ReturnType<typeof callJudge>>;
+              if (retryVoluntary) {
+                retryJudgeResult = await callRetryJudgeOnce();
+              } else {
+                vlog.log(`[JUDGE_FANOUT] retry non-voluntary stop (${retryResult.stopReason}) — running 3 judges`);
+                const [rr1, rr2, rr3] = await Promise.all([
+                  callRetryJudgeOnce(),
+                  callRetryJudgeOnce(),
+                  callRetryJudgeOnce(),
+                ]);
+                retryJudgeResult = majorityVote([rr1, rr2, rr3]);
+                const retryVotes = `${rr1.verdict.status}, ${rr2.verdict.status}, ${rr3.verdict.status}`;
+                vlog.log(`[JUDGE_FANOUT] retry votes: ${retryVotes} → winner: ${retryJudgeResult.verdict.status}`);
+              }
               sonnetInputTokens += retryJudgeResult.inputTokens;
               sonnetOutputTokens += retryJudgeResult.outputTokens;
               sonnetCalls++;

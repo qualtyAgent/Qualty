@@ -298,6 +298,20 @@ export async function executeConnectWallet(
   );
   const clickedConnectUi = await clickByPattern(page, walletConnectRe);
 
+  // Phantom wallet picker locators — used in the initial modal click and in the
+  // post-reload retry. Hoisted here so both paths can access them.
+  const phantomLocators: Array<{ locator: ReturnType<Page['getByRole']>; label: string }> = [
+    { locator: page.getByRole('button', { name: /phantom/i }).first(), label: 'button[phantom]' },
+    {
+      locator: page
+        .getByRole('listitem')
+        .filter({ hasText: /phantom/i })
+        .first(),
+      label: 'listitem[phantom]',
+    },
+    { locator: page.getByText(/phantom/i).first(), label: 'text[phantom]' },
+  ];
+
   // Track whether the Phantom wallet option was clicked in the adapter modal.
   // Used in step 5 to give the adapter extra time for React state sync.
   let walletOptionClicked = false;
@@ -307,21 +321,7 @@ export async function executeConnectWallet(
     vlog.log('  [connect_wallet] UI-first connect click dispatched');
     await page.waitForTimeout(400);
 
-    // After clickByPattern opens the modal, find and click Phantom in the picker.
-    // Use Playwright's native getByRole — same mechanism as the regular click tool.
-    // Priority: Phantom button first (our mock), then listitem, then broad text match.
-    const phantomLocators: Array<{ locator: ReturnType<Page['getByRole']>; label: string }> = [
-      { locator: page.getByRole('button', { name: /phantom/i }).first(), label: 'button[phantom]' },
-      {
-        locator: page
-          .getByRole('listitem')
-          .filter({ hasText: /phantom/i })
-          .first(),
-        label: 'listitem[phantom]',
-      },
-      { locator: page.getByText(/phantom/i).first(), label: 'text[phantom]' },
-    ];
-
+    // Phase 1: Try Playwright native click on each locator
     for (const { locator, label } of phantomLocators) {
       try {
         await locator.click({ timeout: 2000 });
@@ -331,6 +331,22 @@ export async function executeConnectWallet(
         break;
       } catch {
         // Try next locator
+      }
+    }
+
+    // Phase 2: If native clicks all failed, retry with dispatchEvent (bypasses
+    // stability/hit-test checks on animated modals and overlay backdrops).
+    if (!walletOptionClicked) {
+      for (const { locator, label } of phantomLocators) {
+        try {
+          await locator.dispatchEvent('click');
+          walletOptionClicked = true;
+          vlog.log(`  [connect_wallet] Wallet option clicked via dispatchEvent (${label})`);
+          await page.waitForTimeout(600);
+          break;
+        } catch {
+          // Try next locator
+        }
       }
     }
 
@@ -367,7 +383,7 @@ export async function executeConnectWallet(
       if (!jsResult.connected) {
         vlog.log(`  [connect_wallet] JS connect failed: ${jsResult.error}`);
         return {
-          text: `Wallet connect failed: ${jsResult.error}`,
+          text: `FAILED: Wallet connect failed: ${jsResult.error}`,
         };
       }
       connectResult = jsResult;
@@ -465,10 +481,16 @@ export async function executeConnectWallet(
   // will discover isConnected=true + publicKey during its autoConnect check.
   if (siteStillGated && connectResult.connected) {
     vlog.log('  [connect_wallet] Provider connected but app still gated — reloading page');
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    // Give the SPA time to fully hydrate and run autoConnect.
-    // 1500ms covers React hydration + adapter initialization + any async checks.
-    await page.waitForTimeout(1500);
+    // Use networkidle to wait for the SPA to fully hydrate + make its initial API calls.
+    // domcontentloaded fires too early — the wallet adapter hasn't run autoConnect yet.
+    await page.reload({ waitUntil: 'networkidle', timeout: 10_000 }).catch(() => {
+      // networkidle can timeout on sites with persistent WebSocket connections.
+      // Fall through — the page is still loaded, just not "idle" by Playwright's definition.
+    });
+    // Give the adapter time to discover isConnected=true during its autoConnect cycle.
+    // 3000ms covers React hydration + adapter mount + autoConnect + state propagation.
+    // Previous 1500ms was too short — successful manual connects take median 2.0s, P90 2.9s.
+    await page.waitForTimeout(3000);
     postSnapshot = await extractDOM(page);
     pageChanged = true; // Reload always produces a fresh page
 
@@ -476,6 +498,32 @@ export async function executeConnectWallet(
     // state, the "Connect Wallet" controls should be gone.
     postSiteState = (await page.evaluate(ASSESS_SITE_WALLET_STATE_JS)) as SiteWalletStateResult;
     siteStillGated = isSiteStillWalletGated(postSiteState);
+
+    // If still gated after reload, try clicking the Connect button one more time.
+    // Some adapters need both autoConnect (sets internal state) AND a UI click
+    // (triggers the React context update that re-renders the page).
+    if (siteStillGated) {
+      vlog.log('  [connect_wallet] Still gated after reload — trying Connect button click');
+      const postReloadClicked = await clickByPattern(page, walletConnectRe);
+      if (postReloadClicked) {
+        await page.waitForTimeout(800);
+        // If the adapter modal opened, click Phantom again
+        for (const { locator, label } of phantomLocators) {
+          try {
+            await locator.dispatchEvent('click');
+            vlog.log(`  [connect_wallet] Post-reload Phantom clicked via dispatchEvent (${label})`);
+            await page.waitForTimeout(800);
+            break;
+          } catch {
+            // Try next
+          }
+        }
+        postSnapshot = await extractDOM(page);
+        postSiteState = (await page.evaluate(ASSESS_SITE_WALLET_STATE_JS)) as SiteWalletStateResult;
+        siteStillGated = isSiteStillWalletGated(postSiteState);
+      }
+    }
+
     if (!siteStillGated) {
       vlog.log('  [connect_wallet] Reload succeeded — wallet gate cleared');
     } else {
@@ -532,12 +580,15 @@ export async function executeConnectWallet(
   // Include whether the page changed so the agent knows if it needs to re-check content.
   const shortAddr = connectResult.publicKey ? connectResult.publicKey.slice(0, 8) + '...' : 'unknown';
   const summary = walletConnectedForApp
-    ? `Wallet connected (${shortAddr}). Page content updated — take a snapshot to see new state.`
+    ? `CONNECTED: Wallet connected (${shortAddr}). Page content updated. ` +
+      `Next: call snapshot_interactive to see the new state.`
     : siteStillGated
-      ? `Wallet provider connected (${shortAddr}), but app UI still shows wallet-connect gate. ` +
-        `This may be a wallet picker/menu state, not a completed in-app connection.`
-      : `Wallet connected (${shortAddr}) but page didn't react. ` +
-        `Site may not support wallet integration or may need a page refresh.`;
+      ? `PARTIAL: Wallet provider connected (${shortAddr}), but app UI still shows wallet-connect gate. ` +
+        `Try: (1) snapshot_interactive to check for remaining Connect buttons, (2) click any remaining ` +
+        `Connect/Sign-in buttons, (3) reload the page.`
+      : `PARTIAL: Wallet connected (${shortAddr}) but page didn't react. ` +
+        `Try: (1) snapshot_interactive to check current state, (2) navigate to a wallet-gated page, ` +
+        `(3) reload the page.`;
 
   // Always return updatedSnapshot so the investigator loop gets fresh refs
   // after the page state change (or the current state if no change).

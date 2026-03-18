@@ -80,6 +80,12 @@ export const SONNET_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNE
 export const SONNET_JUDGE_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_JUDGE_TEMPERATURE', 0);
 export const OPUS_INPUT_UNLOCK_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INPUT_UNLOCK_TEMPERATURE', 0);
 
+// --- Judge extended thinking ---
+// Budget tokens for the Judge's extended thinking block. Gives the Judge reasoning
+// space to enumerate evidence, check override conditions, and handle edge cases.
+// Extended thinking requires temperature=1 and tool_choice={type:'any'} (Anthropic API requirement).
+export const JUDGE_THINKING_BUDGET = readPositiveIntEnv('VERIFY_JUDGE_THINKING_BUDGET', 4000);
+
 // --- Pricing ($ per million tokens, from shared registry) ---
 // Imported from the centralized model pricing registry to avoid duplication.
 // Note: Opus 4.6 pricing is $5/$25, NOT the $15/$75 from older Opus 4.1.
