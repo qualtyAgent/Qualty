@@ -3,8 +3,8 @@
  *
  * Read-only service that assembles cached scan data for the public API.
  * Never triggers scans — only returns what's already in the database.
- * Orchestrates lookups across TokenService, ClaimService,
- * VerificationService, and SprinterService.
+ * Returns version-agnostic domain data — versioned controllers and DTOs
+ * handle shaping it into API responses.
  */
 
 import { Injectable } from '@nestjs/common';
@@ -12,15 +12,8 @@ import { Injectable } from '@nestjs/common';
 import { ClaimService } from '../claim/claim.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
-import { ExtractedClaim } from '../types/claim';
-import { ClaimVerdict } from '../types/verification';
 import { VerificationService } from '../verification/verification.service';
-import {
-  PublicApiClaimVerdict,
-  PublicApiFullScanResult,
-  PublicApiQuickScanResult,
-  PublicApiResponse,
-} from './public-api.types';
+import { FullScanData, QuickScanData, TokenScanData } from './public-api.types';
 
 @Injectable()
 export class PublicApiService {
@@ -32,107 +25,49 @@ export class PublicApiService {
   ) {}
 
   /**
-   * Maps extracted claims to public API format when no verdicts exist yet.
-   * Each claim gets `status: 'pending'` to signal it's awaiting verification.
-   */
-  private mapUnverifiedClaims(claims: ExtractedClaim[]): PublicApiClaimVerdict[] {
-    return claims.map((c) => ({
-      claim: c.claim,
-      status: 'pending' as const,
-      evidence: null,
-    }));
-  }
-
-  /**
-   * Maps verified claim verdicts to the public API format.
-   * Strips internal fields (reasonCode, confidence, preconditionsMissing)
-   * to keep the external contract stable.
-   */
-  private mapVerifiedClaims(verdicts: ClaimVerdict[]): PublicApiClaimVerdict[] {
-    return verdicts.map((v) => ({
-      claim: v.claim,
-      status: v.status,
-      evidence: v.evidence,
-    }));
-  }
-
-  /**
-   * Builds the `fullScanResult` section of the public API response.
+   * Builds the full scan section from domain services.
    *
    * Three states:
-   *   - No claims extracted → `not_verified` with empty claims array
-   *   - Claims extracted but not all verified → `pending` with `pending` status on each claim
-   *   - All claims verified → `completed` with full verdicts (enriched with best historical verdicts)
+   *   - No claims extracted → `not_verified`
+   *   - Claims extracted but not all verified → `pending` with raw claims
+   *   - All claims verified → `completed` with enriched verdicts
    */
-  private async buildFullScanResult(address: string): Promise<PublicApiFullScanResult> {
-    // Check if any claims have been extracted for this token
+  private async buildFullScan(address: string): Promise<FullScanData> {
     const extractedClaims = await this.claimService.findByToken(address);
+    if (extractedClaims.length === 0) return { status: 'not_verified' };
 
-    // No claims at all → nothing has been extracted yet
-    if (extractedClaims.length === 0) return { status: 'not_verified', claims: [] };
-
-    // Check if all claims have been verified via the shared lookup
     const verdicts = await this.verificationService.getVerifiedVerdicts(address);
+    if (!verdicts) return { status: 'pending', claims: extractedClaims };
 
-    // Claims exist but not all verified → pending (still verifying)
-    if (!verdicts) return { status: 'pending', claims: this.mapUnverifiedClaims(extractedClaims) };
-
-    // All claims verified → completed with enriched verdicts
     const enrichedVerdicts = await this.claimService.enrichWithBestVerdicts(verdicts, address);
-
-    return {
-      status: 'completed',
-      claims: this.mapVerifiedClaims(enrichedVerdicts),
-    };
+    return { status: 'completed', verdicts: enrichedVerdicts };
   }
 
   /**
-   * Builds the `quickScanResult` section by looking up cached sprint data.
-   * Returns `not_scanned` if no sprint has been run, otherwise extracts
-   * the CA and socials check statuses from the sprint checks array.
+   * Builds the quick scan section by looking up cached sprint data.
+   * Returns raw sprint check results for the DTOs to shape.
    */
-  private async buildQuickScanResult(address: string): Promise<PublicApiQuickScanResult> {
+  private async buildQuickScan(address: string): Promise<QuickScanData> {
     const sprintResult = await this.sprinterService.findCached(address);
-    if (!sprintResult) return { status: 'not_scanned', caStatus: null, socialsStatus: null, siteUnreachable: null };
-
-    // Extract individual check statuses from the checks array.
-    // Each check has a `type` field ('ca' or 'social_twitter') and a `status` field.
-    const caCheck = sprintResult.checks.find((c) => c.type === 'ca');
-    const socialsCheck = sprintResult.checks.find((c) => c.type === 'social_twitter');
+    if (!sprintResult) return { status: 'not_scanned' };
 
     return {
       status: 'completed',
-      caStatus: caCheck?.status ?? null,
-      socialsStatus: socialsCheck?.status ?? null,
+      checks: sprintResult.checks,
       siteUnreachable: sprintResult.siteUnreachable,
     };
   }
 
   /**
-   * Assembles a complete public API response for a token address.
+   * Assembles version-agnostic token scan data for a given address.
    * Returns null if the token has never been scanned (not in DB at all).
-   *
-   * Checks each data layer independently:
-   *   1. Token metadata (required — 404 without this)
-   *   2. Full scan + quick scan sections (built in parallel)
    */
-  async getTokenData(address: string): Promise<PublicApiResponse | null> {
-    // 1. Token must exist — if not, the token has never been scanned
+  async getTokenData(address: string): Promise<TokenScanData | null> {
     const token = await this.tokenService.findCached(address);
     if (!token) return null;
 
-    // 2. Build both scan sections in parallel
-    const [fullScanResult, quickScanResult] = await Promise.all([
-      this.buildFullScanResult(address),
-      this.buildQuickScanResult(address),
-    ]);
+    const [fullScan, quickScan] = await Promise.all([this.buildFullScan(address), this.buildQuickScan(address)]);
 
-    return {
-      address: token.address,
-      symbol: token.symbol,
-      image: token.image ?? null,
-      fullScanResult,
-      quickScanResult,
-    };
+    return { token, fullScan, quickScan };
   }
 }

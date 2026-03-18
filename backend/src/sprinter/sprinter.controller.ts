@@ -11,10 +11,10 @@
 import { Controller, Get, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 
+import { AddressParamDto } from '../common/address-param.dto';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { SprintResult, SprintStatusResponse } from '../types/sprinter';
 import { withSse } from '../utils/sse';
-import { VerificationPipelineParamsDto } from '../verification-pipeline/verification-pipeline.dto';
 import { SprintRepository } from './sprint.repository';
 import { SprinterService } from './sprinter.service';
 
@@ -38,7 +38,7 @@ export class SprinterController {
    * - 404 when no result exists and nothing is running
    */
   @Get(':address')
-  async getStatus(@Param() params: VerificationPipelineParamsDto): Promise<SprintStatusResponse> {
+  async getStatus(@Param() params: AddressParamDto): Promise<SprintStatusResponse> {
     // Check Valkey first — if a crawl is running (including forced rescans),
     // report in_progress so the frontend shows scanning state instead of stale results.
     const isRunning = await this.valkey.exists(`${SPRINT_RUNNING_PREFIX}${params.address}`);
@@ -60,7 +60,7 @@ export class SprinterController {
    */
   @Post(':address')
   async sprint(
-    @Param() params: VerificationPipelineParamsDto,
+    @Param() params: AddressParamDto,
     @Query('force') force: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
