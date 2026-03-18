@@ -111,13 +111,17 @@ export const waitForOtp = async (
 ): Promise<OtpResult | null> => {
   const agentmail = getClient();
   const deadline = Date.now() + timeoutMs;
+  const checkedIds = new Set<string>();
 
   while (Date.now() < deadline) {
     const listResponse = await agentmail.inboxes.messages.list(inboxId);
     const messageItems = listResponse.messages ?? [];
 
-    // Check messages from newest to oldest (list is ordered by timestamp desc)
+    // Check only new messages (skip already-checked ones)
     for (const item of messageItems) {
+      if (checkedIds.has(item.messageId)) continue;
+      checkedIds.add(item.messageId);
+
       // First try subject + preview (avoids full message fetch)
       const subject = item.subject ?? '';
       const preview = item.preview ?? '';
