@@ -41,11 +41,13 @@ qualty/
         │── claim/             # Claim extraction, verdicts, best-verdict aggregation
         │── verification/      # Verification run lifecycle + BullMQ processor
         │── verification-pipeline/  # Pipeline orchestrator + HTTP controller + report image
-        │── public-api/        # Public read-only API for token data
+        │── public-api/        # Versioned public API (v1 + v2) with Swagger docs
         │── queue/             # BullMQ queue operations + controller + time estimator
         │── llm/               # Provider-agnostic LLM service (abstract + Anthropic impl)
         │── twitter-agent/     # NestJS module: SocialData + LLM claim extraction
         │── sprinter/          # Fast website scanner (CA + socials checks)
+        │
+        │── common/            # Shared DTOs (AddressParamDto)
         │
         ├── services/
         │   ├── browser-agent/ # Browser verification (Playwright + Claude)
