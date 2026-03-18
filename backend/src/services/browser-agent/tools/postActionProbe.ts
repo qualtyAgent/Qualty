@@ -186,6 +186,7 @@ export async function runPostActionProbe(
       location: probe.url,
       payload: successPayload,
       strength: 'strong',
+      auto: true,
     });
   }
 }

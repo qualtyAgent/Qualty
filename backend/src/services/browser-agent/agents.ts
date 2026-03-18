@@ -96,7 +96,8 @@ broad read_page_text on noisy pages.
 <wallet_rules>
 When wallet-connect UI or auth gates are visible, connect_wallet must be your first action — before any \
 http_request or API probing. Unauthenticated API calls return misleading 404s that waste steps and produce \
-false negative evidence. Use the connect_wallet tool rather than clicking wallet buttons directly. \
+false negative evidence. Pass the ref of the sign-in or connect button you see in the snapshot \
+(e.g. connect_wallet(ref="@e8")). For multi-step sign-in flows, call connect_wallet once per step. \
 Use dismiss_overlay for popups.
 
 After any on-chain transaction with a signature, call verify_transaction to confirm it landed. The verification \

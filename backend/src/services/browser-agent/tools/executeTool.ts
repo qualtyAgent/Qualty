@@ -418,6 +418,7 @@ export async function executeTool(
                   .join('; ')
                   .slice(0, 300)}`,
                 strength: 'medium',
+                auto: true,
               });
               vlog.log(`  [MONITOR] ${crashErrors.length} crash error(s) after "${actionLabel}"`);
             }
@@ -441,6 +442,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(`  [MONITOR] Server error(s): ${serverErrors.map((c) => `${c.status}`).join(', ')}`);
               }
@@ -456,6 +458,7 @@ export async function executeTool(
                   location: page.url(),
                   payload: `Backend semantically processed request after "${actionLabel}": ${validationSummary}`,
                   strength: 'strong',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -475,6 +478,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -492,6 +496,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -511,6 +516,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -528,6 +534,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -548,6 +555,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'strong',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -588,6 +596,7 @@ export async function executeTool(
                       payload: `\
 Handled backend rejection observed after "${actionLabel}": "${handledToast.slice(0, 120)}"`,
                       strength: 'medium',
+                      auto: true,
                     });
                     vlog.log(`  [MONITOR] Handled error toast captured: "${handledToast.slice(0, 60)}"`);
                   }
@@ -605,6 +614,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
                 location: page.url(),
                 payload: `No API calls detected after clicking "${actionLabel}"`,
                 strength: 'weak',
+                auto: true,
               });
               vlog.log(`  [MONITOR] No API calls after "${actionLabel}" — weak negative signal`);
             }
@@ -788,8 +798,9 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
         // verify_transaction confirms on-chain transaction outcomes with balance + account checks.
 
         case 'connect_wallet': {
-          vlog.log(`  [connect_wallet] Triggering wallet connect flow`);
-          return await executeConnectWallet(page, evidence, vlog);
+          const connectRef = typeof toolInput.ref === 'string' ? toolInput.ref : undefined;
+          vlog.log(`  [connect_wallet] Triggering wallet connect flow${connectRef ? ` (ref=${connectRef})` : ''}`);
+          return await executeConnectWallet(page, evidence, vlog, refMap, connectRef);
         }
 
         case 'get_wallet_balance': {

@@ -265,14 +265,25 @@ Which token source to fetch from. live_pump = currently live-streaming token on 
       required: ['source'],
     },
   },
-  // 14. connect_wallet — trigger wallet connect flow on the current page
+  // 14. connect_wallet — click through the site's wallet sign-in flow
   {
     name: 'connect_wallet',
     description: `\
-Connect the session wallet to the current page. Triggers the Phantom wallet's connect() flow. Use when a page \
-requires wallet connection to access content or features. Idempotent — safe to call multiple times. Returns the \
-updated page state after connection. Do NOT click "Connect Wallet" buttons directly — always use this tool instead.`,
-    input_schema: { type: 'object' as const, properties: {} },
+Connect the session wallet by clicking through the site's own sign-in UI. Pass the ref of the sign-in or \
+connect button you see in the snapshot (e.g. ref="@e8"). The tool clicks that button, then auto-detects and \
+clicks any Phantom wallet option that appears in a modal. For multi-step flows (e.g. "Sign in" → "Wallet" tab \
+→ "Connect with Phantom"), call this tool once per step — it returns the updated snapshot so you can see the \
+next button to click. If no ref is provided, the tool tries to auto-detect common "Connect Wallet" buttons. \
+Idempotent — safe to call multiple times.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        ref: {
+          type: 'string',
+          description: 'Ref ID of the sign-in or connect button to click (e.g. "@e8"). Omit to auto-detect.',
+        },
+      },
+    },
   },
   // 15. get_wallet_balance — check SOL and scanned token balance
   {
