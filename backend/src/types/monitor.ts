@@ -56,23 +56,6 @@ export interface IpfsTokenMetadata {
   image: string | null;
 }
 
-/**
- * A single trade event parsed from PumpPortal's WebSocket stream.
- * Only `mint` is guaranteed — everything else is best-effort.
- */
-export interface ParsedTradeEvent {
-  /** Solana mint address of the traded token. */
-  mint: string;
-  /** SOL amount involved in the trade. Null when the field is missing or unparseable. */
-  solAmount: number | null;
-  /** Number of tokens traded. Null when unavailable. */
-  tokenAmount: number | null;
-  /** Market cap in SOL at the time of the trade. Null when unavailable. */
-  marketCapSol: number | null;
-  /** Whether this was a buy (true) or sell (false). Null when unavailable. */
-  isBuy: boolean | null;
-}
-
 // ── WebSocket messages ────────────────────────────────────────────────
 
 /** WebSocket message sent on initial connection — ring buffer snapshot. */

@@ -92,11 +92,10 @@ export class MonitorService implements OnModuleInit {
       const token = this.filter.apply(event, metadata);
       if (!token) return;
 
-      // Deduplicate by website domain
+      // Deduplicate by website domain (atomic set-if-not-exists)
       const dedupKey = this.buildDedupKey(token.websiteUrl);
-      const alreadySeen = await this.valkey.exists(dedupKey);
-      if (alreadySeen) return;
-      await this.valkey.set(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
+      const isNew = await this.valkey.setNx(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
+      if (!isNew) return;
 
       // Add to ring buffer
       this.ringBuffer.unshift(token);
