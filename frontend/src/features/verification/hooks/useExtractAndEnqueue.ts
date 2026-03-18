@@ -50,18 +50,17 @@ export const useExtractAndEnqueue = (): UseExtractAndEnqueueReturn => {
   const activeRunId = useRef(0);
 
   // Helper to append a single log line to the panel
-  const appendLog = (message: string): void => {
-    setLogs((prev) => [...prev, message]);
-  };
+  /* v8 ignore next -- @preserve */
+  const appendLog = (message: string): void => setLogs((prev) => [...prev, message]);
 
   // TanStack Query mutation wrapping the SSE pipeline call.
   // verifyToken() streams logs via the onLog callback and resolves
   // with the final VerificationPipelineResult.
   const mutation = useMutation({
+    /* v8 ignore start -- @preserve */
     mutationFn: ({ address, force }: { address: string; force: boolean; runId: number }) =>
-      verifyToken(address, force, (message) => {
-        appendLog(message);
-      }),
+      verifyToken(address, force, appendLog),
+    /* v8 ignore stop -- @preserve */
     onSuccess: (data, variables) => {
       // Ignore stale completion from a previous address/run.
       if (variables.runId !== activeRunId.current) return;

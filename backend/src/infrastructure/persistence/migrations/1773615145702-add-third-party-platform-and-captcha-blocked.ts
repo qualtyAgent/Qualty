@@ -5,12 +5,11 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * - 'third_party_integration' to claims_platform_enum (for features inside another product's UI)
  * - 'CAPTCHA_BLOCKED' to claim_verdicts_reason_code_enum (for auth gated by unpassable CAPTCHA)
  *
- * Runs outside a transaction because PostgreSQL's ALTER TYPE ... ADD VALUE
- * cannot be used inside a transaction that later references the new value.
+ * ALTER TYPE ... ADD VALUE IF NOT EXISTS is idempotent — safe to run even if
+ * the value somehow already exists.
  */
 export class AddThirdPartyPlatformAndCaptchaBlocked1773615145702 implements MigrationInterface {
   name = 'AddThirdPartyPlatformAndCaptchaBlocked1773615145702';
-  transaction = false;
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
