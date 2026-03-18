@@ -47,12 +47,15 @@ describe('QueueService.enqueueVerification()', () => {
     // getJobs returns empty — no existing active/waiting jobs
     mockQueue.getJobs.mockResolvedValue([]);
 
-    const result = await service.enqueueVerification({
-      verificationId: 1,
-      tokenAddress: 'addr123',
-      websiteUrl: 'https://test.com',
-      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
-    });
+    const result = await service.enqueueVerification(
+      {
+        verificationId: 1,
+        tokenAddress: 'addr123',
+        websiteUrl: 'https://test.com',
+        claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
+      },
+      'new-job-uuid',
+    );
 
     expect(result.created).toBe(true);
     expect(result.jobId).toBe('new-job-uuid');
@@ -64,12 +67,15 @@ describe('QueueService.enqueueVerification()', () => {
     // Simulate an active job for the same token
     mockQueue.getJobs.mockResolvedValue([makeMockJob({ id: 'existing-job' })]);
 
-    const result = await service.enqueueVerification({
-      verificationId: 2,
-      tokenAddress: 'addr123',
-      websiteUrl: 'https://test.com',
-      claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
-    });
+    const result = await service.enqueueVerification(
+      {
+        verificationId: 2,
+        tokenAddress: 'addr123',
+        websiteUrl: 'https://test.com',
+        claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
+      },
+      'new-job-uuid',
+    );
 
     expect(result.created).toBe(false);
     expect(result.jobId).toBe('existing-job');

@@ -71,25 +71,11 @@ describe('VerificationService', () => {
       const entity = mockVerificationEntity({ id: 42 });
       verificationRepository.createForToken.mockResolvedValue(entity);
 
-      const input = { address: 'addr123', tweetsUsed: ['tweet1'], cost: null };
+      const input = { address: 'addr123', jobId: 'job-test-1', tweetsUsed: ['tweet1'], cost: null };
       const result = await service.createRun(input);
 
       expect(result).toBe(entity);
       expect(verificationRepository.createForToken).toHaveBeenCalledWith(input);
-    });
-  });
-
-  // ============================
-  // setJobId()
-  // ============================
-
-  describe('setJobId()', () => {
-    test('delegates to verificationRepository.setJobId', async () => {
-      const { service, verificationRepository } = createService();
-
-      await service.setJobId(42, 'job-uuid');
-
-      expect(verificationRepository.setJobId).toHaveBeenCalledWith(42, 'job-uuid');
     });
   });
 

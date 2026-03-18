@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Injectable, Logger } from '@nestjs/common';
 
 import { ClaimService } from '../claim/claim.service';
@@ -305,30 +307,36 @@ export class VerificationPipelineService {
       };
     }
 
+    // Generate the job ID upfront so the verification row and BullMQ job
+    // share the same ID from the start (no separate setJobId update needed).
+    const jobId = randomUUID();
+
     // Create a new verification run and enqueue the BullMQ job.
     // enqueueVerification deduplicates by token address — if an active/waiting
     // job already exists, it returns the existing job ID with created=false.
-    // In that case we skip creating a new verification row to avoid orphaned
-    // rows that never receive verdicts (the processor saves results on the
+    // In that case we delete the verification row to avoid orphaned rows
+    // that never receive verdicts (the processor saves results on the
     // original verification from the job data).
     const verification = await this.verificationService.createRun({
       address,
+      jobId,
       tweetsUsed: twitterResult?.tweetsUsed,
       cost: twitterResult?.cost,
     });
 
-    const { jobId, created } = await this.queueService.enqueueVerification({
-      verificationId: verification.id,
-      tokenAddress: address,
-      websiteUrl: token.website,
-      claims,
-    });
+    const enqueueResult = await this.queueService.enqueueVerification(
+      {
+        verificationId: verification.id,
+        tokenAddress: address,
+        websiteUrl: token.website,
+        claims,
+      },
+      jobId,
+    );
 
-    if (created) {
-      // Link the job ID to the verification row for future lookups
-      await this.verificationService.setJobId(verification.id, jobId);
-    } else {
-      // Job was deduplicated — delete the orphaned verification row
+    if (!enqueueResult.created) {
+      // Job was deduplicated — delete the orphaned verification row.
+      // Return the existing job's ID so the frontend polls the right job.
       await this.verificationService.deleteRun(verification.id);
     }
 
@@ -337,7 +345,7 @@ export class VerificationPipelineService {
       domainCheckResult,
       twitterResult,
       claims,
-      jobId,
+      jobId: enqueueResult.jobId,
       verificationResult: null,
       cacheStatus,
     };

@@ -77,14 +77,6 @@ export class VerificationService {
   }
 
   /**
-   * Links a BullMQ job ID to a verification run so the frontend
-   * can poll job progress for a specific verification.
-   */
-  async setJobId(verificationId: number, jobId: string): Promise<void> {
-    await this.verificationRepository.setJobId(verificationId, jobId);
-  }
-
-  /**
    * Deletes an orphaned verification run.
    * Called when job deduplication means the new row would never receive verdicts.
    */

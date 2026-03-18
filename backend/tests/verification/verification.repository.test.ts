@@ -79,12 +79,14 @@ describe('VerificationRepository.createForToken()', () => {
 
     await repo.createForToken({
       address: 'addr123',
+      jobId: 'job-test-1',
       tweetsUsed: ['tweet1', 'tweet2'],
       cost: { socialData: 0.01, llm: 0.02, total: 0.03 },
     });
 
     expect(mockRepo.create).toHaveBeenCalledWith({
       token: { address: 'addr123' },
+      jobId: 'job-test-1',
       tweetsUsed: ['tweet1', 'tweet2'],
       cost: { socialData: 0.01, llm: 0.02, total: 0.03 },
     });
@@ -94,25 +96,11 @@ describe('VerificationRepository.createForToken()', () => {
   test('maps null tweetsUsed and cost', async () => {
     const { repo, mockRepo } = createMockRepository();
 
-    await repo.createForToken({ address: 'addr123' });
+    await repo.createForToken({ address: 'addr123', jobId: 'job-test-2' });
 
     const createArg = mockRepo.create.mock.calls[0][0];
     expect(createArg.tweetsUsed).toBeNull();
     expect(createArg.cost).toBeNull();
-  });
-});
-
-// ====================================================================
-// setJobId()
-// ====================================================================
-
-describe('VerificationRepository.setJobId()', () => {
-  test('calls update with verificationId and jobId', async () => {
-    const { repo, mockRepo } = createMockRepository();
-
-    await repo.setJobId(42, 'job-uuid-abc');
-
-    expect(mockRepo.update).toHaveBeenCalledWith(42, { jobId: 'job-uuid-abc' });
   });
 });
 

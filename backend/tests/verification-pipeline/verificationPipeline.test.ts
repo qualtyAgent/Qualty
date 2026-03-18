@@ -145,7 +145,6 @@ describe('VerificationPipelineService.run()', () => {
     expect(claimService.saveForToken).toHaveBeenCalled();
     expect(verificationService.createRun).toHaveBeenCalled();
     expect(queueService.enqueueVerification).toHaveBeenCalled();
-    expect(verificationService.setJobId).toHaveBeenCalledWith(42, 'job-uuid-123');
   });
 
   test('returns full cache when token + claims + verdicts all exist', async () => {
@@ -253,8 +252,7 @@ describe('VerificationPipelineService.run()', () => {
 
     await runPipeline('new-job-addr', false);
 
-    // New job → link job ID to verification, do NOT delete the row
-    expect(verificationService.setJobId).toHaveBeenCalledWith(10, 'new-job-id');
+    // New job → do NOT delete the row
     expect(verificationService.deleteRun).not.toHaveBeenCalled();
   });
 
@@ -278,9 +276,8 @@ describe('VerificationPipelineService.run()', () => {
 
     const result = await runPipeline('dedup-addr', false);
 
-    // Dedup → delete the orphaned verification row, do NOT link job ID
+    // Dedup → delete the orphaned verification row
     expect(verificationService.deleteRun).toHaveBeenCalledWith(20);
-    expect(verificationService.setJobId).not.toHaveBeenCalled();
 
     // Should still return the existing job ID so the frontend can poll it
     expect(result.jobId).toBe('existing-job-id');

@@ -75,8 +75,8 @@ const config: Config = {
     // NestJS module wiring + controller (decorators only)
     '!src/verification-pipeline/verification-pipeline.module.ts',
     '!src/verification-pipeline/verification.controller.ts',
-    // DTO (decorators only)
-    '!src/verification-pipeline/verification-pipeline.dto.ts',
+    // DTOs (decorators only)
+    '!src/common/address-param.dto.ts',
     // --- Other infra ---
     '!src/utils/load-env.ts',
     '!src/utils/sse-context.ts',
@@ -89,11 +89,12 @@ const config: Config = {
     '!src/sprinter/sprinter.module.ts',
     // Barrel re-exports
     '!src/sprinter/index.ts',
-    // Public API module wiring, controller, types, barrel (decorators/interfaces only)
+    // Public API module wiring, controllers, types, barrel (decorators/interfaces only)
     '!src/public-api/public-api.module.ts',
-    '!src/public-api/public-api.controller.ts',
     '!src/public-api/public-api.types.ts',
     '!src/public-api/index.ts',
+    '!src/public-api/v1/v1.controller.ts',
+    '!src/public-api/v2/v2.controller.ts',
   ],
   coverageDirectory: 'coverage',
 };
