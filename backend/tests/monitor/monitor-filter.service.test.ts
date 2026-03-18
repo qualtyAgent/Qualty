@@ -119,4 +119,31 @@ describe('MonitorFilterService', () => {
     const result = filter.apply(buildEvent(), buildMetadata({ website: 'https://example.com/some/page' }));
     expect(result).toBeNull();
   });
+
+  it('passes through unrecognized HTTP twitter URL as twitterUrl', () => {
+    const result = filter.apply(buildEvent(), buildMetadata({ twitter: 'https://some-random-site.com/profile' }));
+    expect(result).not.toBeNull();
+    expect(result!.twitterHandle).toBeNull();
+    expect(result!.twitterUrl).toBe('https://some-random-site.com/profile');
+  });
+
+  it('sets twitterUrl to null for unrecognized non-HTTP twitter string', () => {
+    const result = filter.apply(buildEvent(), buildMetadata({ twitter: '!!!invalid!!!' }));
+    expect(result).not.toBeNull();
+    expect(result!.twitterHandle).toBeNull();
+    expect(result!.twitterUrl).toBeNull();
+  });
+
+  it('prepends https:// to community URL without protocol', () => {
+    const result = filter.apply(buildEvent(), buildMetadata({ twitter: 'x.com/i/communities/123456' }));
+    expect(result).not.toBeNull();
+    expect(result!.twitterUrl).toBe('https://x.com/i/communities/123456');
+  });
+
+  it('falls back to "Unknown" name and "???" symbol when both sources are empty', () => {
+    const result = filter.apply(buildEvent({ name: '', symbol: '' }), buildMetadata({ name: '', symbol: '' }));
+    expect(result).not.toBeNull();
+    expect(result!.name).toBe('Unknown');
+    expect(result!.symbol).toBe('???');
+  });
 });

@@ -4,6 +4,19 @@
  * Shared between monitor services and the WebSocket gateway.
  */
 
+import { z } from 'zod';
+
+/** Zod schema for pump.fun IPFS token metadata (set at token creation time). */
+export const IpfsTokenMetadataSchema = z.object({
+  name: z.string().default(''),
+  symbol: z.string().default(''),
+  twitter: z.string().default(''),
+  website: z.string().default(''),
+  image: z.string().nullable().default(null),
+});
+
+export type IpfsTokenMetadata = z.output<typeof IpfsTokenMetadataSchema>;
+
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {
   /** Solana token contract address (mint). */
@@ -37,23 +50,6 @@ export interface PumpPortalEvent {
   name: string;
   /** Token symbol from PumpPortal (may differ from IPFS metadata). */
   symbol: string;
-}
-
-/**
- * Parsed IPFS metadata for a pump.fun token.
- * Only the fields relevant to the monitor filter.
- */
-export interface IpfsTokenMetadata {
-  /** Token name from metadata. */
-  name: string;
-  /** Token symbol from metadata. */
-  symbol: string;
-  /** Twitter handle or URL from metadata. Empty string when not set. */
-  twitter: string;
-  /** Website URL from metadata. Empty string when not set. */
-  website: string;
-  /** Token image URL from metadata. Null when not set. */
-  image: string | null;
 }
 
 // ── WebSocket messages ────────────────────────────────────────────────

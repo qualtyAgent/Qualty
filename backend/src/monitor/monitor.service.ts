@@ -2,8 +2,8 @@ import { forwardRef, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/co
 
 import { CONFIG } from '../config';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
+import { TokenMetadataService } from '../token/token-metadata.service';
 import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
-import { IpfsMetadataService } from './ipfs-metadata.service';
 import { MonitorGateway } from './monitor.gateway';
 import { MonitorFilterService } from './monitor-filter.service';
 import { PumpPortalService } from './pump-portal.service';
@@ -39,7 +39,7 @@ export class MonitorService implements OnModuleInit {
 
   constructor(
     private readonly pumpPortal: PumpPortalService,
-    private readonly ipfsMetadata: IpfsMetadataService,
+    private readonly tokenMetadata: TokenMetadataService,
     private readonly filter: MonitorFilterService,
     @Inject(forwardRef(() => MonitorGateway))
     private readonly gateway: MonitorGateway,
@@ -86,7 +86,7 @@ export class MonitorService implements OnModuleInit {
     try {
       if (!event.uri) return;
 
-      const metadata = await this.ipfsMetadata.fetchMetadata(event.uri);
+      const metadata = await this.tokenMetadata.fetchFromIpfs(event.uri);
       if (!metadata) return;
 
       const token = this.filter.apply(event, metadata);
