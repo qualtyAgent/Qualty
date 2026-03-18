@@ -109,6 +109,19 @@ export interface LangfuseConfig {
   release: string;
 }
 
+export interface AgentMailConfig {
+  /** AgentMail API key — if not set, email auth is disabled. */
+  agentmailApiKey: string | undefined;
+  /** Whether email auth is configured (API key is present). */
+  enabled: boolean;
+  /** Interval (ms) between polls when waiting for an OTP email. */
+  otpPollIntervalMs: number;
+  /** Default timeout (ms) for waiting for an OTP email. */
+  otpPollTimeoutMs: number;
+  /** Default password used for filling sign-up forms. */
+  defaultSignupPassword: string;
+}
+
 export interface BrowserConfig {
   /** Set `true` for headed Chromium with slowMo (debug mode). */
   visible: boolean;
@@ -125,6 +138,8 @@ export interface BrowserConfig {
   heliusRpcUrl: string | undefined;
   /** Funder wallet private key — required together with heliusRpcUrl for wallet infrastructure. */
   funderPrivateKey: string | undefined;
+  /** Email auth configuration for browser agent verification. */
+  email: AgentMailConfig;
 }
 
 export interface Config {
@@ -202,5 +217,12 @@ export const CONFIG: Config = {
     wsEndpoint: process.env.BROWSER_WS_ENDPOINT ?? 'ws://localhost:3001',
     heliusRpcUrl: process.env.HELIUS_RPC_URL,
     funderPrivateKey: process.env.FUNDER_PRIVATE_KEY,
+    email: {
+      agentmailApiKey: process.env.AGENTMAIL_API_KEY,
+      enabled: !!process.env.AGENTMAIL_API_KEY,
+      otpPollIntervalMs: 2_000,
+      otpPollTimeoutMs: 30_000,
+      defaultSignupPassword: 'QualtyTest_2024!',
+    },
   },
 };

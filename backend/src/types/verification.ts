@@ -37,6 +37,8 @@ export const CLAIM_REASON_CODES = [
   'THIRD_PARTY_CREDENTIALS',
   // Session wallet doesn't have enough SOL to complete the required on-chain operation (mint fee, stake, etc.)
   'WALLET_BUDGET_EXCEEDED',
+  // Feature is behind auth gated by an unpassable CAPTCHA (e.g. Cloudflare Turnstile)
+  'CAPTCHA_BLOCKED',
   'SYSTEM_ERROR',
 ] as const;
 

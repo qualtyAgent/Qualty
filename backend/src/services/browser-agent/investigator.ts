@@ -37,6 +37,7 @@ import {
   SONNET_MODEL,
   STEP_TIMEOUT,
 } from './config';
+import type { EmailToolContext } from './email';
 // LLM scheduler — all API calls go through this for rate limiting
 import { LLMScheduler } from './llmScheduler';
 // Logger — VLog interface accepted so both VerifyLogger and ClaimLogger work
@@ -247,6 +248,7 @@ async function callOpusInputUnlock(
   scheduler: LLMScheduler, // Centralized LLM gateway — all API calls go through this
   monitors?: PageMonitors, // Ambient console + network monitors — forwarded to executeTool for post-action probes
   walletContext?: WalletToolContext, // Wallet session — forwarded to executeTool for wallet tool dispatch
+  emailContext?: EmailToolContext, // Email session — forwarded to executeTool for email tool dispatch
   tracer?: BrowserAgentTracer | null,
   stepSpan?: LangfuseSpanClient,
   investigatorStep?: number,
@@ -473,6 +475,7 @@ async function callOpusInputUnlock(
         vlog,
         monitors, // Forward monitors so Opus-driven clicks get post-action probes
         walletContext, // Forward wallet context so Opus-driven wallet tool calls work
+        emailContext, // Forward email context so Opus-driven email tool calls work
       );
       vlog.human(`Executed tool: ${toolUse.name}`);
       vlog.human(`Tool input: ${formatToolInputHuman(toolUse.input as Record<string, unknown>)}`);
@@ -782,6 +785,7 @@ export async function runInvestigatorLoop(
     siteHost?: string; // Hostname of the website being verified — for off-site 404 filtering
   },
   walletContext?: WalletToolContext, // Wallet session + scanned token address (threaded to executeTool)
+  emailContext?: EmailToolContext, // Email session for get_temp_email / get_email_otp (threaded to executeTool)
   tracer?: BrowserAgentTracer | null, // Langfuse tracer — null when tracing is disabled
   claimSpan?: TraceNode, // Langfuse claim-level trace/span for nesting investigation spans
 ): Promise<{
@@ -1056,7 +1060,7 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}${adapte
         `Next action must target the main transaction flow (connect_wallet then primary buy/swap/ticket CTA). ` +
         `Do not detour into FAQ/docs/how-it-works/chat unless proving a blocker. ` +
         `Exception: if the feature lives on an external platform (game server, Discord, Telegram, mobile app), ` +
-        `use declare_untestable instead.`
+        `use declare_external_platform instead.`
       : '';
 
     // --- Check shared discovery bus for sibling budget blocks ---
@@ -1361,7 +1365,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         stepSpan && tracer
           ? tracer.spanTool(stepSpan, toolUse.name, toolUse.input as Record<string, unknown>)
           : undefined;
-      // Total investigation steps so far — used by declare_untestable's premature-exit guard.
+      // Total investigation steps so far — used by declare tool premature-exit guards.
       // An agent that has already made 2+ HTTP requests or UI executions has done enough
       // work to legitimately conclude a claim is untestable.
       const totalSteps = stats.httpRequestAttempts + stats.uiExecutionAttempts;
@@ -1376,8 +1380,9 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         vlog,
         monitors,
         walletContext, // Thread wallet context for connect_wallet / get_wallet_balance
+        emailContext, // Thread email context for get_temp_email / get_email_otp
         cumulativeWaitMs, // Per-claim cumulative wait budget for the wait tool
-        totalSteps, // For declare_untestable premature-exit guard
+        totalSteps, // For declare tool premature-exit guards
         options?.siteHost, // Skip off-site 404 auto-evidence (docs, GitHub, etc.)
       );
       vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
@@ -2238,6 +2243,7 @@ Feature UI exists but requires authentication.`,
               scheduler,
               monitors,
               walletContext, // Forward wallet context so Opus-driven wallet tool calls work
+              emailContext, // Forward email context so Opus-driven email tool calls work
               tracer,
               stepSpan,
               stepsUsed,

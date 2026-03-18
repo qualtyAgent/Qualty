@@ -152,8 +152,14 @@ Values:
 - "mobile_app" — feature is a native iOS or Android app
 - "desktop_app" — feature is a desktop application
 - "browser_extension" — feature is a browser extension (Chrome extension, Firefox add-on, sidebar panel)
+- "third_party_integration" — feature lives inside another product's interface (a plugin, snap, or integration \
+that a user accesses from within that other product, NOT from the project's own website)
 
 Default to "web" unless the feature clearly lives on another platform.
+
+The key test for "third_party_integration": would a user need to open ANOTHER PRODUCT to use this feature? \
+If yes, it's third_party_integration. If the feature is on the project's own website or app, it's "web" \
+(even if it uses a third-party SDK or embeds another product's widget).
 
 Examples:
 - "Minecraft server /deposit command" → "game_server"
@@ -164,6 +170,10 @@ Examples:
 - "Telegram trading bot" → "telegram_bot"
 - "Chrome extension sidebar swap" → "browser_extension"
 - "Browser extension wallet scanner" → "browser_extension"
+- "Integration in Solflare wallet" → "third_party_integration" (user opens Solflare to use it)
+- "Plugin for Phantom wallet" → "third_party_integration" (user opens Phantom to use it)
+- "Backpack xNFT app" → "third_party_integration" (user opens Backpack to use it)
+- "Jupiter terminal on our site" → "web" (embedded widget on their own site)
 
 IMPORTANT: If the project IS a game server/bot/app, ALL its utility features are on that platform, even if described \
 in web-like language (e.g., "dashboard" for a Minecraft server = game_server).

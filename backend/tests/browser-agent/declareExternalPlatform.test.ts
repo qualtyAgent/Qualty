@@ -1,19 +1,24 @@
-import { executeDeclareUntestable } from '../../src/services/browser-agent/tools/declareUntestable';
+import { executeDeclareExternalPlatform } from '../../src/services/browser-agent/tools/declareExternalPlatform';
 import { EvidenceArtifact } from '../../src/services/browser-agent/types';
 
-// Minimal VLog mock — only the methods used by declareUntestable
+// Minimal VLog mock — only the methods used by declareExternalPlatform
 const mockVlog = { log: jest.fn(), human: jest.fn(), humanSection: jest.fn(), section: jest.fn() } as any;
 
-describe('executeDeclareUntestable', () => {
+describe('executeDeclareExternalPlatform', () => {
   beforeEach(() => jest.clearAllMocks());
 
   test('blocks when no evidence and totalSteps < 2 (premature exit guard)', () => {
     const evidence: EvidenceArtifact[] = [];
-    const result = executeDeclareUntestable({ platform: 'Discord bot', reason: 'Cannot test' }, evidence, mockVlog, 0);
+    const result = executeDeclareExternalPlatform(
+      { platform: 'Discord bot', reason: 'Cannot test' },
+      evidence,
+      mockVlog,
+      0,
+    );
 
     // Should NOT stop investigation — agent needs to investigate more first
     expect(result.stopRequested).toBeUndefined();
-    expect(result.text).toContain('Cannot declare untestable yet');
+    expect(result.text).toContain('Cannot declare external platform yet');
     // Should NOT push evidence (guard blocked it)
     expect(evidence.length).toBe(0);
   });
@@ -29,7 +34,7 @@ describe('executeDeclareUntestable', () => {
         strength: 'weak',
       },
     ];
-    const result = executeDeclareUntestable(
+    const result = executeDeclareExternalPlatform(
       { platform: 'Minecraft game server', reason: 'Feature is an in-game /battle command' },
       evidence,
       mockVlog,
@@ -50,7 +55,7 @@ describe('executeDeclareUntestable', () => {
 
   test('allows call with 0 evidence but totalSteps >= 2', () => {
     const evidence: EvidenceArtifact[] = [];
-    const result = executeDeclareUntestable(
+    const result = executeDeclareExternalPlatform(
       { platform: 'Telegram bot', reason: 'Bot commands only work in Telegram' },
       evidence,
       mockVlog,
@@ -76,7 +81,7 @@ describe('executeDeclareUntestable', () => {
         strength: 'weak',
       },
     ];
-    const result = executeDeclareUntestable({}, evidence, mockVlog, 0);
+    const result = executeDeclareExternalPlatform({}, evidence, mockVlog, 0);
 
     expect(result.stopRequested).toBe(true);
     expect(evidence[1].claim_fragment).toBe('external platform: unknown platform');

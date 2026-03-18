@@ -34,6 +34,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "@solana-program/system": "^0.12.0",
     "@solana/kit": "^6.1.0",
+    "agentmail": "^0.4.6",
     "axios": "^1.13.6",
     "axios-retry": "^4.5.0",
     "bullmq": "^5.70.1",
