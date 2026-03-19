@@ -50,7 +50,7 @@ export interface PublicApiQuickScanResult {
  * Always includes both `fullScanResult` and `quickScanResult` sections with
  * explicit status fields, so consumers never have to guess what's available.
  */
-export type PublicApiResponse = Pick<Token, 'address' | 'symbol'> & {
+export type PublicApiResponse = Pick<Token, 'address' | 'name' | 'symbol'> & {
   /** Token image URL from DexScreener/pump.fun — null if not available. */
   image: string | null;
   /** Full scan verification section — claims + verdicts. */
