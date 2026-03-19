@@ -12,7 +12,7 @@ import { MonitorService } from './monitor.service';
  * 1. **On connect:** Sends the current ring buffer snapshot as an `init` message.
  * 2. **On new token:** Broadcasts a `token` message to all connected clients.
  */
-@WebSocketGateway({ path: '/ws/monitor' })
+@WebSocketGateway({ path: '/api/v1/ws/monitor' })
 export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(MonitorGateway.name);
 

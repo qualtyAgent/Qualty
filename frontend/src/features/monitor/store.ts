@@ -2,6 +2,10 @@ import { create } from "zustand";
 
 import type { MonitorFeedToken } from "./types";
 
+// TODO: replace with a plain hook returning { tokens, isConnected } via useState.
+// Nothing outside MonitorPage reads this data, so Zustand adds no value over useState.
+// The hook would merge REST (TanStack Query) + WebSocket updates internally.
+
 /** All state fields + actions for the monitor store. */
 export interface MonitorState {
   /** Tokens currently in the feed (most recent first). */
