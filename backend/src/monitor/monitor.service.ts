@@ -5,6 +5,7 @@ import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
+import { ensureProtocol } from '../utils/url';
 import { MonitorGateway } from './monitor.gateway';
 import { MonitorFilterService } from './monitor-filter.service';
 import { PumpPortalService } from './pump-portal.service';
@@ -125,7 +126,7 @@ export class MonitorService implements OnModuleInit {
    */
   private buildDedupKey(url: string): string {
     try {
-      const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
+      const parsed = new URL(ensureProtocol(url));
       const domain = parsed.hostname.replace(/^www\./, '').toLowerCase();
       return `monitor:seen:${domain}`;
     } catch {

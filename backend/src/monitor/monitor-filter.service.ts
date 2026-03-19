@@ -4,12 +4,10 @@ import { IpfsTokenMetadata, MonitorFeedToken, PumpPortalEvent } from '../types/m
 import { isCustomWebsite } from '../utils/domain';
 import { rewriteIpfsUrl } from '../utils/ipfs';
 import { extractTwitterHandle } from '../utils/twitter';
+import { ensureProtocol, hasProtocol } from '../utils/url';
 
 /** Regex to detect X community URLs (e.g. `x.com/i/communities/123`). */
 const X_COMMUNITY_REGEX = /(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/i\/communities\/\d+/i;
-
-/** Returns true if the string starts with `http://` or `https://`. */
-const hasProtocol = (url: string): boolean => url.startsWith('https://') || url.startsWith('http://');
 
 /**
  * Deterministic filter for the monitor feed.
@@ -48,7 +46,7 @@ export class MonitorFilterService {
       twitterUrl = `https://x.com/${twitterHandle}`;
     } else if (X_COMMUNITY_REGEX.test(rawTwitter)) {
       // Community link — no handle extractable, but URL is valid
-      twitterUrl = hasProtocol(rawTwitter) ? rawTwitter : `https://${rawTwitter}`;
+      twitterUrl = ensureProtocol(rawTwitter);
     } else {
       // Unrecognized X/Twitter format — still pass through if non-empty
       twitterUrl = hasProtocol(rawTwitter) ? rawTwitter : null;
@@ -57,7 +55,7 @@ export class MonitorFilterService {
     const name = event.name || metadata.name || 'Unknown';
     const symbol = event.symbol || metadata.symbol || '???';
     const image = metadata.image ? rewriteIpfsUrl(metadata.image) : null;
-    const websiteUrl = hasProtocol(rawWebsite) ? rawWebsite : `https://${rawWebsite}`;
+    const websiteUrl = ensureProtocol(rawWebsite);
 
     return {
       address: event.mint,
