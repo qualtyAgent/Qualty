@@ -5,7 +5,6 @@ import { MonitorFeedToken } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { MonitorStateService } from './monitor-state.service';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
-import { MonitoredTokenEntity } from './monitored-token.entity';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { parseTradeEvent } from './trade-event-parser';
@@ -75,7 +74,7 @@ export class TradeWatcherService implements OnModuleDestroy {
     const active = await this.statusRepo.findActiveForWatchlist();
 
     for (const entity of active) {
-      const feedToken = this.entityToFeedToken(entity);
+      const feedToken = entity.toFeedToken();
       const now = Date.now();
       this.watchlist.set(entity.address, {
         mint: entity.address,
@@ -228,19 +227,5 @@ export class TradeWatcherService implements OnModuleDestroy {
     await this.monitorState.publish({ type: 'token_removed', address: victim.mint });
 
     this.logger.debug(`Evicted oldest token ${victim.mint} — ${this.watchlist.size} remaining`);
-  }
-
-  /** Converts a status entity to a MonitorFeedToken for the watchlist. */
-  private entityToFeedToken(entity: MonitoredTokenEntity): MonitorFeedToken {
-    return {
-      address: entity.address,
-      symbol: entity.token.symbol,
-      name: entity.token.name,
-      image: entity.token.image ?? null,
-      twitterUrl: entity.token.twitterUrl ?? null,
-      twitterHandle: entity.token.twitterHandle ?? null,
-      websiteUrl: entity.token.website ?? '',
-      detectedAt: entity.detectedAt.toISOString(),
-    };
   }
 }

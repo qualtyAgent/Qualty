@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 
 import { TokenEntity } from '../token/token.entity';
+import { MonitorFeedToken } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 
 /**
@@ -39,4 +40,19 @@ export class MonitoredTokenEntity {
 
   @UpdateDateColumn({ type: 'timestamptz' })
   readonly updatedAt!: Date;
+
+  /** Converts to a {@link MonitorFeedToken} for WebSocket broadcast or watchlist rebuild. */
+  toFeedToken(): MonitorFeedToken {
+    return {
+      address: this.address,
+      symbol: this.token.symbol,
+      name: this.token.name,
+      image: this.token.image ?? null,
+      twitterUrl: this.token.twitterUrl ?? null,
+      twitterHandle: this.token.twitterHandle ?? null,
+      websiteUrl: this.token.website ?? '',
+      // TODO: is this UTC safe?
+      detectedAt: this.detectedAt.toISOString(),
+    };
+  }
 }
