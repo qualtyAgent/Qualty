@@ -70,4 +70,15 @@ describe('parseTradeEvent', () => {
     const result = parseTradeEvent({ mint: 'T', marketCapSol: NaN });
     expect(result!.marketCapSol).toBeNull();
   });
+
+  it('returns null for non-numeric/non-string values', () => {
+    const result = parseTradeEvent({ mint: 'T', marketCapSol: { nested: true }, isBuy: [1, 2] });
+    expect(result!.marketCapSol).toBeNull();
+    expect(result!.isBuy).toBeNull();
+  });
+
+  it('returns null for non-finite string values', () => {
+    const result = parseTradeEvent({ mint: 'T', marketCapSol: 'not-a-number' });
+    expect(result!.marketCapSol).toBeNull();
+  });
 });

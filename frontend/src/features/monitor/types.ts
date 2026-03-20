@@ -40,13 +40,13 @@ export interface MonitorTokenMessage {
   data: MonitorFeedToken;
 }
 
-/** A token crossed the mcap threshold. */
+/** WebSocket message sent when a token crosses the mcap threshold. */
 export interface MonitorTokenVerifiedMessage {
   type: "token_verified";
   address: string;
 }
 
-/** Live market cap update for a watched token. */
+/** WebSocket message sent when a token's live market cap updates. */
 export interface MonitorTokenUpdateMessage {
   type: "token_update";
   address: string;
@@ -54,7 +54,7 @@ export interface MonitorTokenUpdateMessage {
   marketCapUsd?: number;
 }
 
-/** A stale token was removed from the feed. */
+/** WebSocket message sent when a stale token is removed from the feed. */
 export interface MonitorTokenRemovedMessage {
   type: "token_removed";
   address: string;

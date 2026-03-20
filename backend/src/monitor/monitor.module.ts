@@ -3,7 +3,6 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
 import { TokenModule } from '../token';
-import { IpfsMetadataService } from './ipfs-metadata.service';
 import { MonitorController } from './monitor.controller';
 import { MonitorGateway } from './monitor.gateway';
 import { MonitorService } from './monitor.service';
@@ -19,9 +18,9 @@ import { TradeWatcherService } from './trade-watcher.service';
  * Feature module for the Qualty Monitor — live pump.fun utility token feed.
  *
  * Connects to PumpPortal WebSocket to receive newly launched tokens,
- * fetches IPFS metadata, filters for utility tokens, persists to DB,
- * tracks market cap via trade events, and broadcasts to frontend via
- * WebSocket + REST.
+ * fetches IPFS metadata via {@link TokenMetadataService}, filters for utility
+ * tokens, persists to DB, tracks market cap via trade events, and broadcasts
+ * to frontend via WebSocket + REST.
  *
  * Uses leader election (Valkey) so only one replica processes the feed.
  * All replicas serve WebSocket clients via Pub/Sub forwarding.
@@ -32,7 +31,6 @@ import { TradeWatcherService } from './trade-watcher.service';
     MonitorStateService,
     MonitorTokenStatusRepository,
     PumpPortalService,
-    IpfsMetadataService,
     MonitorFilterService,
     SolPriceService,
     TradeWatcherService,
