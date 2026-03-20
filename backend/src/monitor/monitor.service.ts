@@ -31,6 +31,7 @@ export class MonitorService implements OnModuleInit {
   /** In-memory ring buffer of recent filtered tokens (most recent first). */
   private readonly ringBuffer: MonitorFeedToken[] = [];
 
+  /** Number of IPFS metadata fetches currently in progress. */
   private inFlightCount = 0;
 
   /** Pending events waiting for a free slot. */
