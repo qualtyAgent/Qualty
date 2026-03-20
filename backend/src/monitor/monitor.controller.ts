@@ -1,9 +1,12 @@
 import { Controller, Get, Query } from '@nestjs/common';
 
-import { MonitorTokenStatus } from '../types/monitor-status';
+import { MonitoredTokenStatus } from '../types/monitor-status';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitorTokenStatusEntity } from './monitor-token-status.entity';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
+import { MonitoredTokenEntity } from './monitored-token.entity';
+
+// TODO: convert response interfaces to Swagger DTOs with @ApiProperty decorators
+// TODO: move business logic (mcap merge, toResponse) to a MonitorService method — controller should only delegate
 
 /** Response shape for the paginated monitor tokens endpoint. */
 interface MonitorTokenResponse {
@@ -14,7 +17,7 @@ interface MonitorTokenResponse {
   twitterUrl: string | null;
   twitterHandle: string | null;
   websiteUrl: string | null;
-  status: MonitorTokenStatus;
+  status: MonitoredTokenStatus;
   detectedAt: string;
   marketCapSol?: number;
   marketCapUsd?: number;
@@ -28,7 +31,7 @@ interface PaginatedResponse {
 }
 
 /** Converts a status entity to the API response shape (without mcap — merged separately). */
-const toResponse = (entity: MonitorTokenStatusEntity): MonitorTokenResponse => ({
+const toResponse = (entity: MonitoredTokenEntity): MonitorTokenResponse => ({
   address: entity.address,
   symbol: entity.token.symbol,
   name: entity.token.name,
@@ -56,7 +59,7 @@ export class MonitorController {
   async getTokens(
     @Query('page') pageStr?: string,
     @Query('limit') limitStr?: string,
-    @Query('status') status?: MonitorTokenStatus,
+    @Query('status') status?: MonitoredTokenStatus,
   ): Promise<PaginatedResponse> {
     const page = Math.max(0, Number(pageStr) || 0);
     const limit = Math.min(100, Math.max(1, Number(limitStr) || 20));

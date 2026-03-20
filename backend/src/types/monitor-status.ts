@@ -1,5 +1,5 @@
 /** Status lifecycle for a monitored token. */
-export enum MonitorTokenStatus {
+export enum MonitoredTokenStatus {
   /** Token passed the filter, being watched for trades. */
   Monitoring = 'monitoring',
   /** Token crossed the mcap threshold, queued for verification. */

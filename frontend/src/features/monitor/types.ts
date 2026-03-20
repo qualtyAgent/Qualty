@@ -1,3 +1,6 @@
+/** Monitor token status values matching the backend enum. */
+export type MonitoredTokenStatus = "monitoring" | "in_queue" | "verifying" | "verification_complete" | "no_claims";
+
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {
   /** Solana token contract address. */
@@ -17,15 +20,12 @@ export interface MonitorFeedToken {
   /** ISO timestamp of when this token was detected by the monitor. */
   detectedAt: string;
   /** Current monitoring status. */
-  status: MonitorTokenStatusValue;
+  status: MonitoredTokenStatus;
   /** Live market cap in SOL — updated by `token_update` WS messages. */
   marketCapSol?: number;
   /** Live market cap in USD — updated by `token_update` WS messages. */
   marketCapUsd?: number;
 }
-
-/** Monitor token status values matching the backend enum. */
-export type MonitorTokenStatusValue = "monitoring" | "in_queue" | "verifying" | "verification_complete" | "no_claims";
 
 // ── WebSocket messages (live updates only — initial load is REST) ────
 
@@ -34,20 +34,20 @@ export interface MonitorInitMessage {
   type: "init";
 }
 
-/** A new token passed the filter. */
+/** WebSocket message sent when a new token passes the filter. */
 export interface MonitorTokenMessage {
   type: "token";
   data: MonitorFeedToken;
 }
 
-/** A token's status changed (e.g. monitoring → in_queue). */
+/** WebSocket message sent when a token's monitoring status changes. */
 export interface MonitorStatusChangeMessage {
   type: "status_change";
   address: string;
-  status: MonitorTokenStatusValue;
+  status: MonitoredTokenStatus;
 }
 
-/** Live market cap update for a watched token. */
+/** WebSocket message sent when a token's live market cap updates. */
 export interface MonitorTokenUpdateMessage {
   type: "token_update";
   address: string;
@@ -55,7 +55,7 @@ export interface MonitorTokenUpdateMessage {
   marketCapUsd?: number;
 }
 
-/** A stale token was removed from the feed. */
+/** WebSocket message sent when a stale token is removed from the feed. */
 export interface MonitorTokenRemovedMessage {
   type: "token_removed";
   address: string;

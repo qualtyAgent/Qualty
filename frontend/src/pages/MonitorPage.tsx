@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { fetchMonitorTokens } from "../features/monitor/api";
+import { fetchMonitoredTokensPaginated } from "../features/monitor/api";
 import { MonitorTable, MonitorToolbar, type StatusFilter } from "../features/monitor/components/MonitorTable";
 import { useMonitorWebSocket } from "../features/monitor/hooks/useMonitorFeed";
 import { useMonitorStore } from "../features/monitor/store";
@@ -18,7 +18,7 @@ export const MonitorPage: React.FC = () => {
   // Load initial tokens from REST — refetch every 30s as a fallback
   const { data, isLoading } = useQuery({
     queryKey: ["monitor-tokens"],
-    queryFn: () => fetchMonitorTokens(0, 100),
+    queryFn: () => fetchMonitoredTokensPaginated(0, 100),
     refetchInterval: 30_000,
   });
 

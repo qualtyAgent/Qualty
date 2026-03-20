@@ -1,54 +1,77 @@
-import { Logger } from '@nestjs/common';
+import { z } from 'zod';
 
-import { ParsedTradeEvent } from '../types/monitor';
+/** Coerces a value to a finite number, or null. */
+const finiteNumber = z
+  .unknown()
+  .transform((v) => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string') {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  })
+  .nullable();
 
-const logger = new Logger('TradeEventParser');
+/** Coerces a value to a boolean, or null. */
+const coercedBoolean = z
+  .unknown()
+  .transform((v) => {
+    if (typeof v === 'boolean') return v;
+    if (v === 'true' || v === '1') return true;
+    if (v === 'false' || v === '0') return false;
+    return null;
+  })
+  .nullable();
 
-/** Whether we've already logged the raw shape of a trade event. */
-let hasLoggedRawShape = false;
+/**
+ * Zod schema for a PumpPortal trade event.
+ *
+ * PumpPortal uses inconsistent field names across event types, so the schema
+ * accepts multiple variants per field (camelCase, snake_case, alternate names)
+ * via a preprocess step that normalizes to canonical field names.
+ */
+const TradeEventSchema = z
+  .object({
+    mint: z.string(),
+    solAmount: finiteNumber.optional(),
+    tokenAmount: finiteNumber.optional(),
+    marketCapSol: finiteNumber.optional(),
+    isBuy: coercedBoolean.optional(),
+  })
+  .transform((data) => ({
+    mint: data.mint,
+    solAmount: data.solAmount ?? null,
+    tokenAmount: data.tokenAmount ?? null,
+    marketCapSol: data.marketCapSol ?? null,
+    isBuy: data.isBuy ?? null,
+  }));
 
-/** Safely extracts a finite number from an unknown value. */
-const toNumber = (value: unknown): number | null => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
+/** Picks the first defined value from a raw object for a set of candidate keys. */
+const pick = (raw: Record<string, unknown>, ...keys: string[]): unknown => {
+  for (const key of keys) {
+    if (raw[key] !== undefined) return raw[key];
   }
-  return null;
+  return undefined;
 };
 
-/** Safely extracts a boolean from an unknown value. */
-const toBoolean = (value: unknown): boolean | null => {
-  if (typeof value === 'boolean') return value;
-  if (value === 'true' || value === '1') return true;
-  if (value === 'false' || value === '0') return false;
-  return null;
-};
+/** Normalizes PumpPortal's inconsistent field names to canonical form. */
+const normalize = (raw: Record<string, unknown>): Record<string, unknown> => ({
+  mint: raw.mint,
+  solAmount: pick(raw, 'solAmount', 'sol_amount', 'vSolInBondingCurve'),
+  tokenAmount: pick(raw, 'tokenAmount', 'token_amount', 'vTokensInBondingCurve'),
+  marketCapSol: pick(raw, 'marketCapSol', 'market_cap_sol'),
+  isBuy: pick(raw, 'isBuy', 'is_buy') ?? (typeof raw.txType === 'string' ? raw.txType === 'buy' : undefined),
+});
+
+export type ParsedTradeEvent = z.output<typeof TradeEventSchema>;
 
 /**
  * Parses a raw PumpPortal trade event into a typed {@link ParsedTradeEvent}.
  *
- * Best-effort: only `mint` is required (returns `null` without it).
- * All other fields are extracted if present but default to `null`.
- *
- * @param raw - The parsed JSON object from the PumpPortal WebSocket.
- * @returns Parsed event or `null` if `mint` is missing.
+ * Returns `null` if the event is missing a `mint` field or fails validation.
  */
 export const parseTradeEvent = (raw: Record<string, unknown>): ParsedTradeEvent | null => {
-  const mint = raw.mint;
-  if (!mint || typeof mint !== 'string') return null;
-
-  if (!hasLoggedRawShape) {
-    hasLoggedRawShape = true;
-    logger.log(`First trade event raw shape: ${JSON.stringify(raw)}`);
-  }
-
-  return {
-    mint,
-    solAmount: toNumber(raw.solAmount) ?? toNumber(raw.sol_amount) ?? toNumber(raw.vSolInBondingCurve),
-    tokenAmount: toNumber(raw.tokenAmount) ?? toNumber(raw.token_amount) ?? toNumber(raw.vTokensInBondingCurve),
-    marketCapSol: toNumber(raw.marketCapSol) ?? toNumber(raw.market_cap_sol),
-    isBuy:
-      toBoolean(raw.isBuy) ?? toBoolean(raw.is_buy) ?? (typeof raw.txType === 'string' ? raw.txType === 'buy' : null),
-  };
+  const result = TradeEventSchema.safeParse(normalize(raw));
+  return result.success ? result.data : null;
 };

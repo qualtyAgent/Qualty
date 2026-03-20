@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { Token } from '../types/token';
+import { MonitoredTokenData, Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
 import { TokenRepository } from './token.repository';
 
@@ -36,16 +36,8 @@ export class TokenService {
    * Persists a token detected by the Qualty Monitor.
    * Only has basic metadata from IPFS — no marketCap, liquidity, or DexScreener data.
    */
-  async saveMonitorToken(data: {
-    address: string;
-    symbol: string;
-    name: string;
-    image?: string | null;
-    website?: string;
-    twitterUrl?: string | null;
-    twitterHandle?: string | null;
-  }): Promise<void> {
-    await this.tokenRepository.saveMonitorToken(data);
+  async saveMonitoredToken(data: MonitoredTokenData): Promise<void> {
+    await this.tokenRepository.saveMonitoredToken(data);
   }
 
   /**
