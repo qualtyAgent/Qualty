@@ -101,6 +101,8 @@ export class MonitorService implements OnModuleInit {
 
   private drainQueue(): void {
     if (this.queue.length === 0) return;
+    /* v8 ignore next -- defensive: unreachable since inFlightCount is decremented before drainQueue */
+    if (this.inFlightCount >= CONFIG.monitor.maxInFlight) return;
 
     const next = this.queue.shift()!;
     this.metrics.setMonitorQueueDepth(this.queue.length);

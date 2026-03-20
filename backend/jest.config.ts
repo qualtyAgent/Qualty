@@ -94,8 +94,10 @@ const config: Config = {
     '!src/public-api/public-api.controller.ts',
     '!src/public-api/public-api.types.ts',
     '!src/public-api/index.ts',
-    // Monitor module wiring, WebSocket gateway, WebSocket client (lifecycle/infra)
+    // Monitor module wiring (decorators only)
     '!src/monitor/monitor.module.ts',
+    // TODO: add tests for gateway and pump-portal once the business logic
+    // is cleaned up (PR #39 moves broadcast responsibility out of gateway)
     '!src/monitor/monitor.gateway.ts',
     '!src/monitor/pump-portal.service.ts',
     // Barrel re-export
