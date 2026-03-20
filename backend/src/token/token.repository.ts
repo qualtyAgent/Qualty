@@ -43,8 +43,9 @@ export class TokenRepository {
   }
 
   /**
-   * Saves a token detected by the monitor. Only has basic metadata from IPFS
-   * (no marketCap, liquidity, dexUrl, etc. — those come from DexScreener).
+   * Saves a token detected by the monitor. If the token already exists
+   * (e.g., from a manual scan with full DexScreener data), only fills in
+   * fields that are currently null — never overwrites existing data.
    * Sets `isFromMonitor = true` to distinguish from manually scanned tokens.
    */
   async saveMonitorToken(data: {
@@ -56,6 +57,19 @@ export class TokenRepository {
     twitterUrl?: string | null;
     twitterHandle?: string | null;
   }): Promise<TokenEntity> {
+    const existing = await this.repository.findOne({ where: { address: data.address } });
+
+    if (existing) {
+      existing.symbol = existing.symbol || data.symbol;
+      existing.name = existing.name || data.name;
+      existing.image = existing.image ?? data.image ?? null;
+      existing.website = existing.website ?? data.website ?? null;
+      existing.twitterUrl = existing.twitterUrl ?? data.twitterUrl ?? null;
+      existing.twitterHandle = existing.twitterHandle ?? data.twitterHandle ?? null;
+      existing.isFromMonitor = true;
+      return this.repository.save(existing);
+    }
+
     return this.repository.save(
       this.repository.create({
         address: data.address,

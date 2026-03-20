@@ -72,7 +72,8 @@ export class MonitorService implements OnModuleInit {
 
     this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
 
-    // Rebuild trade watchlist from DB (leader failover recovery)
+    // Clear stale mcap cache from previous leader, then rebuild watchlist from DB
+    await this.monitorState.clearMcapCache();
     await this.tradeWatcher.rebuildFromDb();
 
     this.tradeWatcher.start();
