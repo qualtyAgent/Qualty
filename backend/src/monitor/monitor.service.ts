@@ -9,10 +9,12 @@ import { ensureProtocol } from '../utils/url';
 import { MonitorGateway } from './monitor.gateway';
 import { MonitorFilterService } from './monitor-filter.service';
 import { PumpPortalService } from './pump-portal.service';
+import { SolPriceService } from './sol-price.service';
+import { TradeWatcherService } from './trade-watcher.service';
 
 /**
  * Orchestrates the monitor pipeline: PumpPortal events → IPFS metadata fetch →
- * filter → dedup → broadcast to connected WebSocket clients.
+ * filter → dedup → broadcast to connected WebSocket clients → trade watching.
  *
  * Uses an in-memory ring buffer to store recent tokens. Newly connected clients
  * receive a snapshot of the buffer so they see recent activity immediately.
@@ -42,6 +44,8 @@ export class MonitorService implements OnModuleInit {
     @Inject(forwardRef(() => MonitorGateway))
     private readonly gateway: MonitorGateway,
     private readonly valkey: ValkeyService,
+    private readonly solPrice: SolPriceService,
+    private readonly tradeWatcher: TradeWatcherService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -51,12 +55,37 @@ export class MonitorService implements OnModuleInit {
     }
 
     this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
+    this.tradeWatcher.start();
     this.pumpPortal.connect();
   }
 
   /** Returns a snapshot of the ring buffer (most recent first). */
   getRecentTokens(): MonitorFeedToken[] {
     return [...this.ringBuffer];
+  }
+
+  /**
+   * Updates a token's mcap in the ring buffer.
+   * Called by the gateway when it receives a token_update broadcast.
+   */
+  updateTokenMcap(address: string, marketCapSol: number, marketCapUsd: number | null): void {
+    const token = this.ringBuffer.find((t) => t.address === address);
+    if (!token) return;
+
+    token.marketCapSol = marketCapSol;
+    if (marketCapUsd != null) token.marketCapUsd = marketCapUsd;
+  }
+
+  /** Marks a token as verified in the ring buffer. */
+  markTokenVerified(address: string): void {
+    const token = this.ringBuffer.find((t) => t.address === address);
+    if (token) token.verified = true;
+  }
+
+  /** Removes a token from the ring buffer. */
+  removeToken(address: string): void {
+    const idx = this.ringBuffer.findIndex((t) => t.address === address);
+    if (idx !== -1) this.ringBuffer.splice(idx, 1);
   }
 
   /** Handles a raw PumpPortal event — queues if at capacity, drops if queue is full. */
@@ -74,6 +103,7 @@ export class MonitorService implements OnModuleInit {
   /** Pulls the next event from the queue and processes it. */
   private drainQueue(): void {
     if (this.queue.length === 0) return;
+    /* v8 ignore next -- defensive: unreachable since inFlightCount is decremented before drainQueue */
     if (this.inFlightCount >= CONFIG.monitor.maxInFlight) return;
 
     const next = this.queue.shift()!;
@@ -94,6 +124,15 @@ export class MonitorService implements OnModuleInit {
       const token = this.filterService.tryBuild(event, metadata);
       if (!token) return;
 
+      // Enrich with initial market cap from the PumpPortal creation event
+      if (event.marketCapSol != null) {
+        token.marketCapSol = event.marketCapSol;
+        const solUsd = this.solPrice.getPrice();
+        if (solUsd !== null) {
+          token.marketCapUsd = event.marketCapSol * solUsd;
+        }
+      }
+
       // Deduplicate by website domain (atomic set-if-not-exists)
       const dedupKey = this.buildDedupKey(token.websiteUrl);
       const isNew = await this.valkey.setNx(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
@@ -107,6 +146,9 @@ export class MonitorService implements OnModuleInit {
 
       // Broadcast to all connected WebSocket clients
       this.gateway.broadcastToken(token);
+
+      // Start watching trade activity for this token
+      this.tradeWatcher.watch(token);
 
       this.logger.log(
         `[Monitor] Match: ${token.symbol} — ${token.websiteUrl} — @${token.twitterHandle ?? 'community'}`,

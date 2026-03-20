@@ -35,6 +35,12 @@ export interface MonitorFeedToken {
   websiteUrl: string;
   /** ISO timestamp of when this token was detected by the monitor. */
   detectedAt: string;
+  /** Market cap in SOL — updated by trade events. */
+  marketCapSol?: number;
+  /** Market cap in USD (SOL × price) — updated by trade events. */
+  marketCapUsd?: number;
+  /** Whether this token crossed the mcap threshold and was verified. */
+  verified?: boolean;
 }
 
 /**
@@ -50,6 +56,8 @@ export interface PumpPortalEvent {
   name: string;
   /** Token symbol from PumpPortal (may differ from IPFS metadata). */
   symbol: string;
+  /** Initial market cap in SOL from the creation event. Null when missing. */
+  marketCapSol: number | null;
 }
 
 // ── WebSocket messages ────────────────────────────────────────────────
@@ -66,6 +74,20 @@ export interface MonitorTokenMessage {
   data: MonitorFeedToken;
 }
 
+/** WebSocket message sent when a token crosses the mcap threshold. */
+export interface MonitorTokenVerifiedMessage {
+  type: 'token_verified';
+  address: string;
+}
+
+/** WebSocket message sent with live market cap updates for watched tokens. */
+export interface MonitorTokenUpdateMessage {
+  type: 'token_update';
+  address: string;
+  marketCapSol: number;
+  marketCapUsd?: number;
+}
+
 /** WebSocket message sent when a stale token is removed from the feed. */
 export interface MonitorTokenRemovedMessage {
   type: 'token_removed';
@@ -73,4 +95,9 @@ export interface MonitorTokenRemovedMessage {
 }
 
 /** Union of all WebSocket messages the monitor gateway can send. */
-export type MonitorWsMessage = MonitorInitMessage | MonitorTokenMessage | MonitorTokenRemovedMessage;
+export type MonitorWsMessage =
+  | MonitorInitMessage
+  | MonitorTokenMessage
+  | MonitorTokenVerifiedMessage
+  | MonitorTokenUpdateMessage
+  | MonitorTokenRemovedMessage;

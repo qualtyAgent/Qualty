@@ -70,11 +70,15 @@ export class PumpPortalService implements OnModuleDestroy {
       if (!data.mint || typeof data.mint !== 'string') return;
 
       if (data.uri && typeof data.uri === 'string') {
+        const rawMcap = data.marketCapSol ?? data.market_cap_sol;
+        const mcap = typeof rawMcap === 'number' && Number.isFinite(rawMcap) ? rawMcap : null;
+
         this.tokenSubject.next({
           mint: data.mint,
           uri: data.uri,
           name: (data.name as string) ?? '',
           symbol: (data.symbol as string) ?? '',
+          marketCapSol: mcap,
         });
       } else {
         this.tradeSubject.next(data);

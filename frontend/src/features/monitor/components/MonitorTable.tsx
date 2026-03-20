@@ -1,19 +1,42 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { type KeyboardEvent, memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { CopyableAddress } from "../../../components/CopyableAddress";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { TokenImage } from "../../../components/TokenImage";
 import { Input } from "../../../components/ui/input";
-import { cleanUrl } from "../../../utils/string";
+import { cleanUrl, formatUsd } from "../../../utils/string";
 import type { MonitorFeedToken } from "../types";
 
 // ── Types ───────────────────────────────────────────────────────────
 
+export type StatusFilter = "all" | "monitoring" | "verified";
+type SortField = "detected" | "mcap";
 type SortDirection = "asc" | "desc";
 
 const PAGE_SIZE = 20;
+
+// ── Status badge ────────────────────────────────────────────────────
+
+const TokenStatusBadge: React.FC<{ verified?: boolean; compact?: boolean }> = ({ verified, compact }) => {
+  const padding = compact ? "px-2 py-0.5 text-xs" : "w-fit px-2.5 py-0.5 text-xs";
+
+  if (verified) {
+    return (
+      <StatusBadge variant="success" className={padding}>
+        <CheckCircle2 className={compact ? "mr-1 h-3 w-3" : "mr-1.5 h-3.5 w-3.5"} />
+        Verification Complete
+      </StatusBadge>
+    );
+  }
+
+  return (
+    <StatusBadge variant="purple" className={padding}>
+      Monitoring
+    </StatusBadge>
+  );
+};
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
@@ -42,24 +65,44 @@ const externalLinkClass = "text-xs text-white/60 transition-colors hover:text-br
 
 // ── Filtering + sorting ─────────────────────────────────────────────
 
-const filterTokens = (tokens: MonitorFeedToken[], search: string): MonitorFeedToken[] => {
-  if (!search) return tokens;
+const filterTokens = (tokens: MonitorFeedToken[], search: string, status: StatusFilter): MonitorFeedToken[] => {
+  let filtered = tokens;
 
-  const q = search.toLowerCase();
-  return tokens.filter(
-    (t) =>
-      t.symbol.toLowerCase().includes(q) ||
-      t.name.toLowerCase().includes(q) ||
-      t.address.toLowerCase().includes(q) ||
-      t.websiteUrl.toLowerCase().includes(q) ||
-      (t.twitterHandle && t.twitterHandle.toLowerCase().includes(q)),
-  );
+  if (search) {
+    const q = search.toLowerCase();
+    filtered = filtered.filter(
+      (t) =>
+        t.symbol.toLowerCase().includes(q) ||
+        t.name.toLowerCase().includes(q) ||
+        t.address.toLowerCase().includes(q) ||
+        t.websiteUrl.toLowerCase().includes(q) ||
+        (t.twitterHandle && t.twitterHandle.toLowerCase().includes(q)),
+    );
+  }
+
+  if (status === "verified") {
+    filtered = filtered.filter((t) => t.verified);
+  } else if (status === "monitoring") {
+    filtered = filtered.filter((t) => !t.verified);
+  }
+
+  return filtered;
 };
 
-const sortTokens = (tokens: MonitorFeedToken[], direction: SortDirection): MonitorFeedToken[] => {
+const sortTokens = (tokens: MonitorFeedToken[], field: SortField, direction: SortDirection): MonitorFeedToken[] => {
   const sorted = [...tokens];
   const dir = direction === "asc" ? 1 : -1;
-  sorted.sort((a, b) => (new Date(a.detectedAt).getTime() - new Date(b.detectedAt).getTime()) * dir);
+
+  sorted.sort((a, b) => {
+    if (field === "detected") {
+      return (new Date(a.detectedAt).getTime() - new Date(b.detectedAt).getTime()) * dir;
+    }
+    if (field === "mcap") {
+      return ((a.marketCapUsd ?? 0) - (b.marketCapUsd ?? 0)) * dir;
+    }
+    return 0;
+  });
+
   return sorted;
 };
 
@@ -100,6 +143,36 @@ const XAccountCell: React.FC<{ twitterUrl: string | null; twitterHandle: string 
   }
 
   return <span className="text-xs text-white/25">&mdash;</span>;
+};
+
+// ── Sort header ─────────────────────────────────────────────────────
+
+interface SortHeaderProps {
+  label: string;
+  field: SortField;
+  activeField: SortField;
+  direction: SortDirection;
+  onSort: (field: SortField) => void;
+  className?: string;
+}
+
+const SortHeader: React.FC<SortHeaderProps> = ({ label, field, activeField, direction, onSort, className }) => {
+  const isActive = activeField === field;
+  const Icon = isActive ? (direction === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
+
+  return (
+    <th
+      scope="col"
+      className={`cursor-pointer px-2.5 pb-2.5 font-medium transition-colors select-none hover:text-white/70 md:px-3
+        ${className ?? ""}`}
+      onClick={() => onSort(field)}
+    >
+      <span className="inline-flex items-center gap-1">
+        {label}
+        <Icon className={`h-3 w-3 ${isActive ? "text-white/60" : "text-white/25"}`} />
+      </span>
+    </th>
+  );
 };
 
 // ── Desktop row ─────────────────────────────────────────────────────
@@ -149,10 +222,12 @@ const MonitorRow: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (addr
           </a>
         </td>
 
+        <td className="px-2.5 py-5 text-center text-xs text-white/50 md:px-3">
+          {token.marketCapUsd != null ? formatUsd(token.marketCapUsd) : <span className="text-white/25">&mdash;</span>}
+        </td>
+
         <td className="px-2.5 py-5 md:px-3">
-          <StatusBadge variant="purple" className="w-fit px-2.5 py-0.5 text-xs">
-            Monitoring
-          </StatusBadge>
+          <TokenStatusBadge verified={token.verified} />
         </td>
 
         <td className="px-2.5 py-5 text-right text-xs text-white/45 md:px-3">{formatTime(token.detectedAt, now)}</td>
@@ -176,25 +251,34 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
         e.preventDefault();
         onOpen(token.address);
       }}
-      className="cursor-pointer rounded-md border border-white/10 bg-[#111111] p-3 font-mono transition-colors
-        hover:bg-white/1.5 focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:outline-none"
+      className="cursor-pointer rounded-lg border border-white/10 bg-[#111111] p-3.5 font-mono transition-colors
+        focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:outline-none active:bg-white/3"
     >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5 rounded-sm p-0.5">
+      {/* Top — token identity + status badge */}
+      <div className="mb-2.5 flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
           <TokenImage src={token.image ?? undefined} symbol={token.symbol} size="sm" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-white">{token.symbol}</p>
             <p className="truncate text-xs text-white/48">{token.name}</p>
           </div>
         </div>
-        <StatusBadge variant="purple" className="px-2 py-0.5 text-xs">
-          Monitoring
-        </StatusBadge>
+        <TokenStatusBadge verified={token.verified} compact />
       </div>
 
+      {/* Address */}
       <CopyableAddress address={token.address} className="text-xs text-white/62 hover:text-white/80" />
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/55">
+      {/* Mcap + time row */}
+      <div className="mt-2.5 flex items-center justify-between">
+        <span className="text-xs font-medium text-white/60">
+          {token.marketCapUsd != null ? formatUsd(token.marketCapUsd) : "\u2014"}
+        </span>
+        <span className="text-xs text-white/35">{formatTime(token.detectedAt, now)}</span>
+      </div>
+
+      {/* Links row */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         <XAccountCell twitterUrl={token.twitterUrl} twitterHandle={token.twitterHandle} />
         <a
           href={token.websiteUrl}
@@ -205,7 +289,6 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
         >
           {cleanUrl(token.websiteUrl)}
         </a>
-        <span className="text-white/40">{formatTime(token.detectedAt, now)}</span>
       </div>
     </article>
   ),
@@ -214,22 +297,54 @@ MonitorCard.displayName = "MonitorCard";
 
 // ── Toolbar (exported for page-level layout) ────────────────────────
 
+const FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "monitoring", label: "Monitoring" },
+  { value: "verified", label: "Verified" },
+];
+
+const filterTabClass =
+  "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium tracking-wide transition-colors duration-150";
+
 interface MonitorToolbarProps {
   search: string;
   onSearchChange: (value: string) => void;
+  statusFilter: StatusFilter;
+  onStatusFilterChange: (value: StatusFilter) => void;
 }
 
-export const MonitorToolbar: React.FC<MonitorToolbarProps> = ({ search, onSearchChange }) => (
-  <div className="relative max-w-xs">
-    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-white/30" />
-    <Input
-      type="text"
-      placeholder="Search by name, symbol, address..."
-      value={search}
-      onChange={(e) => onSearchChange(e.target.value)}
-      className="focus-visible:border-brand h-8 border-white/12 bg-white/3 pl-8 text-xs text-white/80
-        placeholder:text-white/30"
-    />
+export const MonitorToolbar: React.FC<MonitorToolbarProps> = ({
+  search,
+  onSearchChange,
+  statusFilter,
+  onStatusFilterChange,
+}) => (
+  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="relative w-full sm:max-w-xs sm:flex-1">
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-white/30" />
+      <Input
+        type="text"
+        placeholder="Search by name, symbol, address..."
+        value={search}
+        onChange={(e) => onSearchChange(e.target.value)}
+        className="focus-visible:border-brand h-8 border-white/12 bg-white/3 pl-8 text-xs text-white/80
+          placeholder:text-white/30"
+      />
+    </div>
+
+    <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/2 p-0.5">
+      {FILTER_OPTIONS.map((opt) => (
+        <button
+          key={opt.value}
+          type="button"
+          onClick={() => onStatusFilterChange(opt.value)}
+          className={`${filterTabClass} ${
+          statusFilter === opt.value ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70" }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
   </div>
 );
 
@@ -239,22 +354,33 @@ interface MonitorTableProps {
   tokens: MonitorFeedToken[];
   isConnected: boolean;
   search: string;
+  statusFilter: StatusFilter;
 }
 
-/** Live token feed table with search, sort, and pagination. */
-export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected, search }) => {
+/** Live token feed table with search, filter, sort, and pagination. */
+export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected, search, statusFilter }) => {
   const navigate = useNavigate();
   const now = useNow();
 
+  const [sortField, setSortField] = useState<SortField>("detected");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [page, setPage] = useState(0);
 
-  useEffect(() => setPage(0), [search, sortDirection]);
+  useEffect(() => setPage(0), [search, statusFilter, sortField, sortDirection]);
+
+  const handleSort = (field: SortField): void => {
+    if (field === sortField) {
+      setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDirection(field === "detected" ? "desc" : "asc");
+    }
+  };
 
   const processed = useMemo(() => {
-    const filtered = filterTokens(tokens, search);
-    return sortTokens(filtered, sortDirection);
-  }, [tokens, search, sortDirection]);
+    const filtered = filterTokens(tokens, search, statusFilter);
+    return sortTokens(filtered, sortField, sortDirection);
+  }, [tokens, search, statusFilter, sortField, sortDirection]);
 
   const totalPages = Math.max(1, Math.ceil(processed.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
@@ -282,7 +408,7 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
   if (processed.length === 0) {
     return (
       <div className="rounded-md border border-white/10 bg-[#111111] px-3 py-8 text-center">
-        <p className="text-xs text-white/45">No tokens match your search.</p>
+        <p className="text-xs text-white/45">No tokens match your search or filter.</p>
       </div>
     );
   }
@@ -298,13 +424,14 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
 
       {/* Desktop table */}
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[640px] table-fixed border-separate border-spacing-0">
+        <table className="w-full min-w-[720px] table-fixed border-separate border-spacing-0">
           <colgroup>
-            <col style={{ width: "28%" }} />
-            <col style={{ width: "20%" }} />
-            <col style={{ width: "20%" }} />
+            <col style={{ width: "24%" }} />
             <col style={{ width: "16%" }} />
             <col style={{ width: "16%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "18%" }} />
+            <col style={{ width: "10%" }} />
           </colgroup>
           <thead>
             <tr className="text-left font-mono text-xs tracking-[0.18em] text-white/45 uppercase">
@@ -317,17 +444,25 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
               <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
                 Website
               </th>
+              <SortHeader
+                label="Mcap"
+                field="mcap"
+                activeField={sortField}
+                direction={sortDirection}
+                onSort={handleSort}
+                className="text-center"
+              />
               <th scope="col" className="px-2.5 pb-2.5 font-medium md:px-3">
                 Status
               </th>
-              <th
-                scope="col"
-                className="cursor-pointer px-2.5 pb-2.5 text-right font-medium transition-colors select-none
-                  hover:text-white/70 md:px-3"
-                onClick={() => setSortDirection((d) => (d === "asc" ? "desc" : "asc"))}
-              >
-                Detected {sortDirection === "asc" ? "\u2191" : "\u2193"}
-              </th>
+              <SortHeader
+                label="Detected"
+                field="detected"
+                activeField={sortField}
+                direction={sortDirection}
+                onSort={handleSort}
+                className="text-right"
+              />
             </tr>
           </thead>
           <tbody
@@ -351,15 +486,15 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
         <div className="flex items-center justify-between pt-1">
           <p className="text-xs text-white/40">
             {processed.length} token{processed.length !== 1 && "s"}
-            {search ? " matched" : ""}
+            {search || statusFilter !== "all" ? " matched" : ""}
           </p>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={safePage === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="rounded-md border border-white/10 p-1.5 text-white/50 transition-colors hover:bg-white/5
-                hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+              className="rounded-md border border-white/10 p-2 text-white/50 transition-colors hover:bg-white/5
+                hover:text-white active:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30 sm:p-1.5"
               aria-label="Previous page"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
@@ -371,8 +506,8 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
               type="button"
               disabled={safePage >= totalPages - 1}
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className="rounded-md border border-white/10 p-1.5 text-white/50 transition-colors hover:bg-white/5
-                hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+              className="rounded-md border border-white/10 p-2 text-white/50 transition-colors hover:bg-white/5
+                hover:text-white active:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30 sm:p-1.5"
               aria-label="Next page"
             >
               <ChevronRight className="h-3.5 w-3.5" />

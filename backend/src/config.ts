@@ -153,6 +153,10 @@ export interface MonitorConfig {
   maxInFlight: number;
   /** Max queued events waiting for a free IPFS fetch slot. */
   maxQueueSize: number;
+  /** Max tokens in the trade watchlist. */
+  watchlistMaxSize: number;
+  /** Minutes with no trades before a token is considered stale. */
+  watchlistStaleTtlMinutes: number;
 }
 
 export interface Config {
@@ -246,5 +250,7 @@ export const CONFIG: Config = {
     dedupTtlSeconds: parseInt(process.env.MONITOR_DEDUP_TTL, 3600),
     maxInFlight: parseInt(process.env.MONITOR_MAX_IN_FLIGHT, 20),
     maxQueueSize: parseInt(process.env.MONITOR_MAX_QUEUE_SIZE, 200),
+    watchlistMaxSize: parseInt(process.env.MONITOR_WATCHLIST_MAX_SIZE, 50),
+    watchlistStaleTtlMinutes: parseInt(process.env.MONITOR_WATCHLIST_STALE_TTL, 10),
   },
 };
