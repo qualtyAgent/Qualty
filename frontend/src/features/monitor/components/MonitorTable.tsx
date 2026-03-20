@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { type KeyboardEvent, memo, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { CopyableAddress } from "../../../components/CopyableAddress";
 import { StatusBadge } from "../../../components/StatusBadge";
@@ -127,7 +127,7 @@ const MonitorRow: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (addr
             <TokenImage src={token.image ?? undefined} symbol={token.symbol} size="sm" />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-white group-hover:text-purple-200">{token.symbol}</p>
-              <CopyableAddress address={token.address} className="text-[11px] text-white/48 hover:text-white/70" />
+              <CopyableAddress address={token.address} className="text-xs text-white/48 hover:text-white/70" />
             </div>
           </div>
         </td>
@@ -195,28 +195,7 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
       <CopyableAddress address={token.address} className="text-xs text-white/62 hover:text-white/80" />
 
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/55">
-        {token.twitterHandle && token.twitterUrl && (
-          <a
-            href={token.twitterUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className={externalLinkClass}
-          >
-            @{token.twitterHandle}
-          </a>
-        )}
-        {!token.twitterHandle && token.twitterUrl && (
-          <a
-            href={token.twitterUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className={externalLinkClass}
-          >
-            Community
-          </a>
-        )}
+        <XAccountCell twitterUrl={token.twitterUrl} twitterHandle={token.twitterHandle} />
         <a
           href={token.websiteUrl}
           target="_blank"
@@ -281,9 +260,12 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
   const safePage = Math.min(page, totalPages - 1);
   const pageTokens = processed.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
 
-  const openReport = (address: string): void => {
-    void navigate({ to: "/dashboard/$address", params: { address }, search: { force: false } });
-  };
+  const openReport = useCallback(
+    (address: string): void => {
+      void navigate({ to: "/dashboard/$address", params: { address }, search: { force: false } });
+    },
+    [navigate],
+  );
 
   if (tokens.length === 0) {
     return (
@@ -382,7 +364,7 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-[4rem] text-center text-xs text-white/50 tabular-nums">
+            <span className="min-w-16 text-center text-xs text-white/50 tabular-nums">
               {safePage + 1} / {totalPages}
             </span>
             <button
