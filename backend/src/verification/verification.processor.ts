@@ -4,9 +4,9 @@ import { Job } from 'bullmq';
 
 import { CONFIG } from '../config';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
-import { MonitorTokenStatusRepository } from '../monitor/monitor-token-status.repository';
+import { MonitoredTokenRepository } from '../monitor/monitored-token.repository';
 import { VERIFICATION_QUEUE, VerificationJobData, VerificationJobProgress } from '../queue/queue.types';
-import { MonitorTokenStatus } from '../types/monitor-status';
+import { MonitoredTokenStatus } from '../types/monitor-status';
 import { formatDurationMs } from '../utils/format';
 import { VerificationService } from './verification.service';
 
@@ -29,7 +29,7 @@ export class VerificationProcessor extends WorkerHost {
 
   constructor(
     private readonly verificationService: VerificationService,
-    private readonly monitorStatusRepo: MonitorTokenStatusRepository,
+    private readonly monitorStatusRepo: MonitoredTokenRepository,
   ) {
     super();
   }
@@ -43,7 +43,7 @@ export class VerificationProcessor extends WorkerHost {
     this.logger.log(`Processing job ${job.id} for ${tokenAddress} (${claims.length} claims)`);
 
     // Update monitor status if this token came from the monitor
-    await this.updateMonitorStatus(tokenAddress, MonitorTokenStatus.Verifying);
+    await this.updateMonitorStatus(tokenAddress, MonitoredTokenStatus.Verifying);
 
     // Progress callback — the browser agent calls this each time a claim
     // finishes (success or failure). We forward it to BullMQ's updateProgress
@@ -58,7 +58,7 @@ export class VerificationProcessor extends WorkerHost {
     await this.verificationService.saveResults(verificationId, tokenAddress, result);
 
     // Update monitor status to complete
-    await this.updateMonitorStatus(tokenAddress, MonitorTokenStatus.VerificationComplete);
+    await this.updateMonitorStatus(tokenAddress, MonitoredTokenStatus.VerificationComplete);
 
     // Final progress update marking all claims as done
     await job.updateProgress({
@@ -118,7 +118,7 @@ export class VerificationProcessor extends WorkerHost {
    * Updates monitor_token_status if a row exists for this address.
    * No-op for tokens that weren't detected by the monitor (manual scans).
    */
-  private async updateMonitorStatus(address: string, status: MonitorTokenStatus): Promise<void> {
+  private async updateMonitorStatus(address: string, status: MonitoredTokenStatus): Promise<void> {
     try {
       const row = await this.monitorStatusRepo.findByAddress(address);
       if (row) {

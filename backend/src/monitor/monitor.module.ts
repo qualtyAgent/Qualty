@@ -1,4 +1,4 @@
-import { forwardRef, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
@@ -9,8 +9,8 @@ import { MonitorGateway } from './monitor.gateway';
 import { MonitorService } from './monitor.service';
 import { MonitorFilterService } from './monitor-filter.service';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
 import { MonitoredTokenEntity } from './monitored-token.entity';
+import { MonitoredTokenRepository } from './monitored-token.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { TradeWatcherService } from './trade-watcher.service';
@@ -27,15 +27,10 @@ import { TradeWatcherService } from './trade-watcher.service';
  * All replicas serve WebSocket clients via Pub/Sub forwarding.
  */
 @Module({
-  imports: [
-    ValkeyModule,
-    TokenModule,
-    forwardRef(() => VerificationPipelineModule),
-    TypeOrmModule.forFeature([MonitoredTokenEntity]),
-  ],
+  imports: [ValkeyModule, TokenModule, VerificationPipelineModule, TypeOrmModule.forFeature([MonitoredTokenEntity])],
   providers: [
     MonitorStateService,
-    MonitorTokenStatusRepository,
+    MonitoredTokenRepository,
     PumpPortalService,
     MonitorFilterService,
     SolPriceService,
@@ -44,6 +39,6 @@ import { TradeWatcherService } from './trade-watcher.service';
     MonitorGateway,
   ],
   controllers: [MonitorController],
-  exports: [MonitorTokenStatusRepository],
+  exports: [MonitoredTokenRepository],
 })
 export class MonitorModule {}

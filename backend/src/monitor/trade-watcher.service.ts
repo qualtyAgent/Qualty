@@ -5,7 +5,7 @@ import { MonitorFeedToken } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
+import { MonitoredTokenRepository } from './monitored-token.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { parseTradeEvent } from './trade-event-parser';
@@ -54,7 +54,7 @@ export class TradeWatcherService implements OnModuleDestroy {
     private readonly pumpPortal: PumpPortalService,
     private readonly solPrice: SolPriceService,
     private readonly monitorState: MonitorStateService,
-    private readonly statusRepo: MonitorTokenStatusRepository,
+    private readonly statusRepo: MonitoredTokenRepository,
     private readonly pipeline: VerificationPipelineService,
   ) {}
 

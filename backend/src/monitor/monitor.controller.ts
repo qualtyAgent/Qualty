@@ -2,8 +2,8 @@ import { Controller, Get, Query } from '@nestjs/common';
 
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
 import { MonitoredTokenEntity } from './monitored-token.entity';
+import { MonitoredTokenRepository } from './monitored-token.repository';
 
 // TODO: convert response interfaces to Swagger DTOs with @ApiProperty decorators
 // TODO: move business logic (mcap merge, toResponse) to a MonitorService method — controller should only delegate
@@ -46,7 +46,7 @@ const toResponse = (entity: MonitoredTokenEntity): MonitorTokenResponse => ({
 @Controller('monitor')
 export class MonitorController {
   constructor(
-    private readonly statusRepo: MonitorTokenStatusRepository,
+    private readonly statusRepo: MonitoredTokenRepository,
     private readonly monitorState: MonitorStateService,
   ) {}
 
