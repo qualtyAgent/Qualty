@@ -79,6 +79,14 @@ export const SiteTopNav: React.FC = () => {
             Docs
           </Link>
 
+          <Link
+            to="/monitor"
+            activeProps={{ className: cn(navItemClass, "hidden text-brand hover:text-brand md:block") }}
+            inactiveProps={{ className: cn(navItemClass, "hidden md:block") }}
+          >
+            Monitor
+          </Link>
+
           {SOCIAL_LINKS.map((link) => (
             <SocialIconLink key={link.href} {...link} className="hidden md:inline-flex" />
           ))}
@@ -152,6 +160,13 @@ export const SiteTopNav: React.FC = () => {
                 <SheetClose asChild>
                   <Link to="/docs" className={cn(mobileNavLink, isDocsRoute && "text-brand")}>
                     Docs
+                    <ChevronRight className="h-3.5 w-3.5 text-white/25" />
+                  </Link>
+                </SheetClose>
+
+                <SheetClose asChild>
+                  <Link to="/monitor" className={cn(mobileNavLink, location.pathname === "/monitor" && "text-brand")}>
+                    Monitor
                     <ChevronRight className="h-3.5 w-3.5 text-white/25" />
                   </Link>
                 </SheetClose>

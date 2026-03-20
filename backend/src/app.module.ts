@@ -8,6 +8,7 @@ import { DynamoDBModule } from './infrastructure/dynamodb';
 import { LangfuseModule } from './infrastructure/langfuse';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
 import { LlmModule } from './llm';
+import { MonitorModule } from './monitor';
 import { PublicApiModule } from './public-api';
 import { QueueModule } from './queue/queue.module';
 import { SprinterModule } from './sprinter';
@@ -30,6 +31,7 @@ import { VerificationPipelineModule } from './verification-pipeline';
     VerificationPipelineModule,
     SprinterModule,
     PublicApiModule,
+    MonitorModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints
     // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),

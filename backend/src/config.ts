@@ -142,6 +142,19 @@ export interface BrowserConfig {
   email: AgentMailConfig;
 }
 
+export interface MonitorConfig {
+  /** Whether the monitor feature is enabled (default: true). */
+  enabled: boolean;
+  /** Number of recent tokens to keep in the ring buffer. */
+  ringBufferSize: number;
+  /** TTL in seconds for dedup keys (same website within this window is skipped). */
+  dedupTtlSeconds: number;
+  /** Max concurrent IPFS metadata fetches. */
+  maxInFlight: number;
+  /** Max queued events waiting for a free IPFS fetch slot. */
+  maxQueueSize: number;
+}
+
 export interface Config {
   app: AppConfig;
   db: DbConfig;
@@ -151,6 +164,7 @@ export interface Config {
   twitter: TwitterConfig;
   langfuse: LangfuseConfig;
   browser: BrowserConfig;
+  monitor: MonitorConfig;
 }
 
 // ── The config object (evaluated once at module load) ────────────────
@@ -224,5 +238,13 @@ export const CONFIG: Config = {
       otpPollTimeoutMs: 30_000,
       defaultSignupPassword: 'QualtyTest_2024!',
     },
+  },
+
+  monitor: {
+    enabled: process.env.MONITOR_ENABLED !== 'false',
+    ringBufferSize: parseInt(process.env.MONITOR_RING_BUFFER_SIZE, 100),
+    dedupTtlSeconds: parseInt(process.env.MONITOR_DEDUP_TTL, 3600),
+    maxInFlight: parseInt(process.env.MONITOR_MAX_IN_FLIGHT, 20),
+    maxQueueSize: parseInt(process.env.MONITOR_MAX_QUEUE_SIZE, 200),
   },
 };

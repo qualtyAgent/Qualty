@@ -96,6 +96,16 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
     return result === 1;
   }
 
+  /**
+   * Sets a key only if it doesn't already exist (atomic SET NX).
+   * Returns `true` if the key was set, `false` if it already existed.
+   */
+  async setNx(key: string, value: unknown, ttlSeconds: number): Promise<boolean> {
+    const serialized = JSON.stringify(value);
+    const result = await this.client.set(key, serialized, 'EX', ttlSeconds, 'NX');
+    return result === 'OK';
+  }
+
   /** Exposes the raw ioredis client for advanced operations. */
   getClient(): Redis {
     return this.client;

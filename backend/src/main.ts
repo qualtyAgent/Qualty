@@ -2,6 +2,7 @@ import 'reflect-metadata';
 
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { NestFactory } from '@nestjs/core';
+import { WsAdapter } from '@nestjs/platform-ws';
 
 import { AppModule } from './app.module';
 import { CONFIG } from './config';
@@ -31,6 +32,7 @@ async function bootstrap(): Promise<void> {
     credentials: true, // Allow cookies and auth headers
   };
   app.enableCors(corsOptions);
+  app.useWebSocketAdapter(new WsAdapter(app));
 
   app.setGlobalPrefix(API_PREFIX);
   app.useGlobalPipes(new ApiValidationPipe());

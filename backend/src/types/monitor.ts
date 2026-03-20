@@ -1,0 +1,76 @@
+/**
+ * Types for the Qualty Monitor — live pump.fun utility token feed.
+ *
+ * Shared between monitor services and the WebSocket gateway.
+ */
+
+import { z } from 'zod';
+
+/** Zod schema for pump.fun IPFS token metadata (set at token creation time). */
+export const IpfsTokenMetadataSchema = z.object({
+  name: z.string().default(''),
+  symbol: z.string().default(''),
+  twitter: z.string().default(''),
+  website: z.string().default(''),
+  image: z.string().nullable().default(null),
+});
+
+export type IpfsTokenMetadata = z.output<typeof IpfsTokenMetadataSchema>;
+
+/** A single token entry in the Qualty Monitor live feed. */
+export interface MonitorFeedToken {
+  /** Solana token contract address (mint). */
+  address: string;
+  /** Token ticker symbol (e.g. "MYTOKEN"). */
+  symbol: string;
+  /** Human-readable token name. */
+  name: string;
+  /** URL to the token's image/logo from IPFS metadata. Null when unavailable. */
+  image: string | null;
+  /** Full X/Twitter URL. Null when the token has no linked X account. */
+  twitterUrl: string | null;
+  /** X/Twitter handle without the @ prefix. Null for community links or missing X. */
+  twitterHandle: string | null;
+  /** Full website URL — always present because the filter guarantees it. */
+  websiteUrl: string;
+  /** ISO timestamp of when this token was detected by the monitor. */
+  detectedAt: string;
+}
+
+/**
+ * Raw event received from the PumpPortal WebSocket.
+ * Only the fields we care about — PumpPortal sends more.
+ */
+export interface PumpPortalEvent {
+  /** Solana mint address of the newly created token. */
+  mint: string;
+  /** IPFS or HTTP URI pointing to the token's metadata JSON. */
+  uri: string;
+  /** Token name from PumpPortal (may differ from IPFS metadata). */
+  name: string;
+  /** Token symbol from PumpPortal (may differ from IPFS metadata). */
+  symbol: string;
+}
+
+// ── WebSocket messages ────────────────────────────────────────────────
+
+/** WebSocket message sent on initial connection — ring buffer snapshot. */
+export interface MonitorInitMessage {
+  type: 'init';
+  tokens: MonitorFeedToken[];
+}
+
+/** WebSocket message sent when a new token passes the filter. */
+export interface MonitorTokenMessage {
+  type: 'token';
+  data: MonitorFeedToken;
+}
+
+/** WebSocket message sent when a stale token is removed from the feed. */
+export interface MonitorTokenRemovedMessage {
+  type: 'token_removed';
+  address: string;
+}
+
+/** Union of all WebSocket messages the monitor gateway can send. */
+export type MonitorWsMessage = MonitorInitMessage | MonitorTokenMessage | MonitorTokenRemovedMessage;
