@@ -21,11 +21,19 @@ interface WatchedToken {
 const STALE_CHECK_INTERVAL_MS = 30_000;
 
 /**
+ * pump.fun tokens migrate to Raydium at 360 SOL bonding curve completion.
+ * We verify tokens that reach 45% of this migration mcap in USD.
+ */
+const PUMPFUN_MIGRATION_SOL = 360;
+const MIGRATION_VERIFY_RATIO = 0.45;
+
+/**
  * Watches trade activity for tokens detected by the monitor.
  *
  * After a token passes the filter, this service subscribes to its PumpPortal
- * trade stream for live mcap updates. Single threshold at $15K — when crossed,
- * the token is marked verified and unsubscribed from trades.
+ * trade stream for live mcap updates. When a token's USD mcap crosses 45% of
+ * pump.fun's migration threshold (360 SOL × SOL price × 0.45), it's marked
+ * verified and unsubscribed from trades.
  *
  * Stale tokens (no trades for N minutes, not verified) are evicted from the
  * watchlist and the frontend feed.
@@ -53,9 +61,9 @@ export class TradeWatcherService implements OnModuleDestroy {
         `verify at 45% migration mcap, stale after ${CONFIG.monitor.watchlistStaleTtlMinutes}m`,
     );
 
-    this.pumpPortal.trade$.subscribe((raw) => void this.handleTrade(raw));
+    this.pumpPortal.trade$.subscribe((raw) => this.handleTrade(raw));
 
-    this.staleTimer = setInterval(() => void this.evictStale(), STALE_CHECK_INTERVAL_MS);
+    this.staleTimer = setInterval(() => this.evictStale(), STALE_CHECK_INTERVAL_MS);
     this.staleTimer.unref();
   }
 
@@ -63,9 +71,9 @@ export class TradeWatcherService implements OnModuleDestroy {
   watch(token: MonitorFeedToken): void {
     if (this.watchlist.has(token.address)) return;
 
-    void this.evictStale();
+    this.evictStale();
     if (this.watchlist.size >= CONFIG.monitor.watchlistMaxSize) {
-      void this.evictOldest();
+      this.evictOldest();
     }
 
     const now = Date.now();
@@ -96,7 +104,7 @@ export class TradeWatcherService implements OnModuleDestroy {
   }
 
   /** Handles a raw trade event from PumpPortal. */
-  private async handleTrade(raw: Record<string, unknown>): Promise<void> {
+  private handleTrade(raw: Record<string, unknown>): void {
     const parsed = parseTradeEvent(raw);
     if (!parsed) return;
 
@@ -114,9 +122,9 @@ export class TradeWatcherService implements OnModuleDestroy {
       // Broadcast mcap update to frontend
       this.gateway.broadcastTokenUpdate(watched.mint, parsed.marketCapSol, marketCapUsd);
 
-      // Check threshold — 45% of pump.fun migration mcap (360 SOL × price × 0.45)
+      // Check threshold — 45% of pump.fun migration mcap
       if (solUsd !== null && !watched.verified) {
-        const migrationThreshold = 360 * solUsd * 0.45;
+        const migrationThreshold = PUMPFUN_MIGRATION_SOL * solUsd * MIGRATION_VERIFY_RATIO;
         if (marketCapUsd !== null && marketCapUsd >= migrationThreshold) {
           this.verifyToken(watched, marketCapUsd);
         }
@@ -140,7 +148,7 @@ export class TradeWatcherService implements OnModuleDestroy {
   }
 
   /** Removes tokens with no trades for longer than the stale TTL. */
-  private async evictStale(): Promise<void> {
+  private evictStale(): void {
     const staleCutoff = Date.now() - CONFIG.monitor.watchlistStaleTtlMinutes * 60 * 1000;
     const toEvict: string[] = [];
 
@@ -163,7 +171,7 @@ export class TradeWatcherService implements OnModuleDestroy {
   }
 
   /** Evicts the oldest unverified token to make room in the watchlist. */
-  private async evictOldest(): Promise<void> {
+  private evictOldest(): void {
     let victim: WatchedToken | null = null;
 
     for (const watched of this.watchlist.values()) {
