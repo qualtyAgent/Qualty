@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Observable, Subject } from 'rxjs';
 import WebSocket from 'ws';
 
 import { PumpPortalEvent } from '../types/monitor';
@@ -11,7 +12,7 @@ const PUMP_PORTAL_WS_URL = 'wss://pumpportal.fun/api/data';
  * and listens for newly launched pump.fun tokens.
  *
  * On connect, subscribes to `subscribeNewToken` events. Each incoming
- * message with a `mint` field is parsed and forwarded to a callback.
+ * message with a `mint` field is parsed and emitted via RxJS observables.
  * Auto-reconnects with exponential backoff (1s → 30s cap).
  *
  * Unlike the MVP, this service does NOT auto-connect in `onModuleInit`.
@@ -27,21 +28,17 @@ export class PumpPortalService implements OnModuleDestroy {
   private reconnectDelay = 1000;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  private onTokenCallback: ((event: PumpPortalEvent) => void) | null = null;
-  private onTradeCallback: ((raw: Record<string, unknown>) => void) | null = null;
+  private readonly tokenSubject = new Subject<PumpPortalEvent>();
+  private readonly tradeSubject = new Subject<Record<string, unknown>>();
+
+  /** Emits parsed new-token creation events. */
+  readonly token$: Observable<PumpPortalEvent> = this.tokenSubject.asObservable();
+
+  /** Emits raw trade events (parsed by consumers via trade-event-parser). */
+  readonly trade$: Observable<Record<string, unknown>> = this.tradeSubject.asObservable();
 
   /** Mints currently subscribed to trade events — re-subscribed on reconnect. */
   private readonly activeTradeSubscriptions = new Set<string>();
-
-  /** Registers a callback for new token events. */
-  onToken(callback: (event: PumpPortalEvent) => void): void {
-    this.onTokenCallback = callback;
-  }
-
-  /** Registers a callback for trade events. */
-  onTrade(callback: (raw: Record<string, unknown>) => void): void {
-    this.onTradeCallback = callback;
-  }
 
   /** Subscribes to trade events for the given mint addresses. */
   subscribeTrades(mints: string[]): void {
@@ -64,16 +61,57 @@ export class PumpPortalService implements OnModuleDestroy {
   }
 
   /**
+   * Parses a raw WebSocket message and emits it to the appropriate subject.
+   * Messages with a `uri` field are new token events; others are trade events.
+   */
+  private handleMessage(raw: WebSocket.Data): void {
+    try {
+      const data = JSON.parse(raw.toString()) as Record<string, unknown>;
+      if (!data.mint || typeof data.mint !== 'string') return;
+
+      if (data.uri && typeof data.uri === 'string') {
+        const rawMcap = data.marketCapSol ?? data.market_cap_sol;
+        const mcap = typeof rawMcap === 'number' && Number.isFinite(rawMcap) ? rawMcap : null;
+
+        this.tokenSubject.next({
+          mint: data.mint,
+          uri: data.uri,
+          name: (data.name as string) ?? '',
+          symbol: (data.symbol as string) ?? '',
+          marketCapSol: mcap,
+        });
+      } else {
+        this.tradeSubject.next(data);
+      }
+    } catch {
+      // Malformed JSON — skip
+    }
+  }
+
+  /** Schedules a reconnection attempt with exponential backoff (1s → 30s cap). */
+  private scheduleReconnect(): void {
+    if (this.shuttingDown) return;
+
+    this.logger.log(`Reconnecting to PumpPortal in ${this.reconnectDelay / 1000}s...`);
+
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, this.reconnectDelay);
+    this.reconnectTimer.unref();
+
+    this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30_000);
+  }
+
+  /**
    * Connects to PumpPortal WebSocket. Called by MonitorService when this
    * replica becomes the leader.
    */
   connect(): void {
     if (this.shuttingDown) return;
 
-    const url = PUMP_PORTAL_WS_URL;
-    this.logger.log(`Connecting to PumpPortal at ${url}`);
-
-    this.ws = new WebSocket(url);
+    this.logger.log(`Connecting to PumpPortal at ${PUMP_PORTAL_WS_URL}`);
+    this.ws = new WebSocket(PUMP_PORTAL_WS_URL);
 
     this.ws.on('open', () => {
       this.logger.log('Connected to PumpPortal — subscribing to new token events');
@@ -88,30 +126,7 @@ export class PumpPortalService implements OnModuleDestroy {
       }
     });
 
-    this.ws.on('message', (raw: WebSocket.Data) => {
-      try {
-        const data = JSON.parse(raw.toString()) as Record<string, unknown>;
-        if (!data.mint || typeof data.mint !== 'string') return;
-
-        if (data.uri && typeof data.uri === 'string') {
-          const rawMcap = data.marketCapSol ?? data.market_cap_sol;
-          const mcap = typeof rawMcap === 'number' && Number.isFinite(rawMcap) ? rawMcap : null;
-
-          const event: PumpPortalEvent = {
-            mint: data.mint as string,
-            uri: data.uri as string,
-            name: (data.name as string) ?? '',
-            symbol: (data.symbol as string) ?? '',
-            marketCapSol: mcap,
-          };
-          this.onTokenCallback?.(event);
-        } else {
-          this.onTradeCallback?.(data);
-        }
-      } catch {
-        // Malformed JSON — skip
-      }
-    });
+    this.ws.on('message', (raw: WebSocket.Data) => this.handleMessage(raw));
 
     this.ws.on('close', () => {
       this.logger.warn('PumpPortal connection closed');
@@ -136,20 +151,8 @@ export class PumpPortalService implements OnModuleDestroy {
       this.ws.close();
       this.ws = null;
     }
-  }
 
-  /** Schedules a reconnection attempt with exponential backoff (1s → 30s cap). */
-  private scheduleReconnect(): void {
-    if (this.shuttingDown) return;
-
-    this.logger.log(`Reconnecting to PumpPortal in ${this.reconnectDelay / 1000}s...`);
-
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      this.connect();
-    }, this.reconnectDelay);
-    this.reconnectTimer.unref();
-
-    this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30_000);
+    this.tokenSubject.complete();
+    this.tradeSubject.complete();
   }
 }

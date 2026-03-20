@@ -4,6 +4,7 @@ import { IpfsTokenMetadata, MonitorFeedToken, PumpPortalEvent } from '../types/m
 import { isCustomWebsite } from '../utils/domain';
 import { rewriteIpfsUrl } from '../utils/ipfs';
 import { extractTwitterHandle } from '../utils/twitter';
+import { ensureProtocol, hasProtocol } from '../utils/url';
 
 /** Regex to detect X community URLs (e.g. `x.com/i/communities/123`). */
 const X_COMMUNITY_REGEX = /(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/i\/communities\/\d+/i;
@@ -20,14 +21,14 @@ const X_COMMUNITY_REGEX = /(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/i\/comm
 @Injectable()
 export class MonitorFilterService {
   /**
-   * Applies the filter to a raw PumpPortal event + its IPFS metadata.
+   * Tries to build a {@link MonitorFeedToken} from a raw event + IPFS metadata.
    *
-   * @returns A fully-formed {@link MonitorFeedToken} if the token passes,
+   * @returns A fully-formed feed token if it qualifies (has twitter + custom website),
    *          or `null` if it should be discarded.
    */
-  apply(event: PumpPortalEvent, metadata: IpfsTokenMetadata): MonitorFeedToken | null {
-    const rawTwitter = metadata.twitter;
-    if (!rawTwitter || !rawTwitter.trim()) return null;
+  tryBuild(event: PumpPortalEvent, metadata: IpfsTokenMetadata): MonitorFeedToken | null {
+    const rawTwitter = metadata.twitter.trim();
+    if (!rawTwitter) return null;
 
     const rawWebsite = metadata.website;
     if (!isCustomWebsite(rawWebsite)) return null;
@@ -45,16 +46,16 @@ export class MonitorFilterService {
       twitterUrl = `https://x.com/${twitterHandle}`;
     } else if (X_COMMUNITY_REGEX.test(rawTwitter)) {
       // Community link — no handle extractable, but URL is valid
-      twitterUrl = rawTwitter.startsWith('http') ? rawTwitter : `https://${rawTwitter}`;
+      twitterUrl = ensureProtocol(rawTwitter);
     } else {
       // Unrecognized X/Twitter format — still pass through if non-empty
-      twitterUrl = rawTwitter.startsWith('http') ? rawTwitter : null;
+      twitterUrl = hasProtocol(rawTwitter) ? rawTwitter : null;
     }
 
     const name = event.name || metadata.name || 'Unknown';
     const symbol = event.symbol || metadata.symbol || '???';
     const image = metadata.image ? rewriteIpfsUrl(metadata.image) : null;
-    const websiteUrl = rawWebsite.startsWith('http') ? rawWebsite : `https://${rawWebsite}`;
+    const websiteUrl = ensureProtocol(rawWebsite);
 
     return {
       address: event.mint,

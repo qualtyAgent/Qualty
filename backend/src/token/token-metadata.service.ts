@@ -1,13 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
+import axios from 'axios';
 
 import { DexScreenerPair, DexScreenerResponseSchema } from '../types/dexscreener';
+import { IpfsTokenMetadata, IpfsTokenMetadataSchema } from '../types/monitor';
 import { PumpFunCoinSchema } from '../types/pumpfun';
 import { Token } from '../types/token';
-import { rewriteIpfsUrl } from '../utils/ipfs';
+import { extractIpfsPath, IPFS_GATEWAYS, rewriteIpfsUrl } from '../utils/ipfs';
 import { extractTwitterHandle } from '../utils/twitter';
 
 const DEXSCREENER_API = 'https://api.dexscreener.com/tokens/v1';
 const PUMPFUN_API = 'https://frontend-api-v3.pump.fun/coins-v2';
+const IPFS_RACE_TIMEOUT_MS = 6000;
 
 /**
  * Merges token data from DexScreener and pump.fun into a single Token.
@@ -75,9 +78,7 @@ export class TokenMetadataService {
     if (!merged) return null;
 
     // Rewrite IPFS image URLs (common for pump.fun tokens) to Pinata gateway
-    if (merged.image) {
-      merged.image = rewriteIpfsUrl(merged.image);
-    }
+    if (merged.image) merged.image = rewriteIpfsUrl(merged.image);
 
     return merged;
   }
@@ -196,6 +197,45 @@ export class TokenMetadataService {
       // Always clear the 5s abort timer — prevents handle leaks when fetch()
       // resolves (or rejects) before the timeout fires.
       clearTimeout(timeout);
+    }
+  }
+
+  // ============================
+  // IPFS metadata (for newly created pump.fun tokens)
+  // ============================
+
+  /**
+   * Fetches token metadata from an IPFS or HTTP URI.
+   *
+   * Newly created pump.fun tokens aren't indexed by DexScreener or pump.fun's
+   * coin API yet — the only immediate metadata source is the IPFS JSON uploaded
+   * during token creation. Races all IPFS gateways in parallel; the first
+   * successful response wins (typically 1-2s).
+   *
+   * @returns Parsed metadata or `null` if all gateways fail or the JSON is invalid.
+   */
+  async fetchFromIpfs(uri: string): Promise<IpfsTokenMetadata | null> {
+    if (!uri) return null;
+
+    const ipfsPath = extractIpfsPath(uri);
+    const urls = ipfsPath ? IPFS_GATEWAYS.map((gw) => `${gw}${ipfsPath}`) : [uri];
+
+    try {
+      return await Promise.any(
+        urls.map(async (url) => {
+          const response = await axios.get(url, {
+            timeout: IPFS_RACE_TIMEOUT_MS,
+            headers: { Accept: '*/*' },
+          });
+
+          const result = IpfsTokenMetadataSchema.safeParse(response.data);
+          if (!result.success) throw new Error('Invalid IPFS metadata');
+
+          return result.data;
+        }),
+      );
+    } catch {
+      return null;
     }
   }
 }

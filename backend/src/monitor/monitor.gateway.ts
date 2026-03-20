@@ -1,7 +1,6 @@
 import { forwardRef, Inject, Logger } from '@nestjs/common';
 import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
-import type WebSocket from 'ws';
-import { Server } from 'ws';
+import WebSocket, { Server } from 'ws';
 
 import { MonitorFeedToken, MonitorInitMessage } from '../types/monitor';
 import { MonitorService } from './monitor.service';
@@ -13,7 +12,7 @@ import { MonitorService } from './monitor.service';
  * 1. **On connect:** Sends the current ring buffer snapshot as an `init` message.
  * 2. **On events:** Broadcasts token, mcap update, verified, and removal messages.
  */
-@WebSocketGateway({ path: '/ws/monitor' })
+@WebSocketGateway({ path: '/api/v1/ws/monitor' })
 export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(MonitorGateway.name);
 
@@ -69,14 +68,23 @@ export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect 
     this.broadcast({ type: 'token_removed', address });
   }
 
+  /**
+   * Sends a JSON payload to all connected clients with an open WebSocket.
+   * If slow clients cause OOM, add a `client.bufferedAmount` check to skip
+   * clients with too much queued data.
+   */
   private broadcast(message: Record<string, unknown>): void {
     if (!this.server) return;
 
     const payload = JSON.stringify(message);
 
     this.server.clients.forEach((client) => {
-      if (client.readyState === 1) {
+      if (client.readyState !== WebSocket.OPEN) return;
+
+      try {
         client.send(payload);
+      } catch {
+        // Client socket broke mid-send — skip it, don't kill the broadcast
       }
     });
   }
