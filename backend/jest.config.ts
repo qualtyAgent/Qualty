@@ -94,6 +94,12 @@ const config: Config = {
     '!src/public-api/public-api.controller.ts',
     '!src/public-api/public-api.types.ts',
     '!src/public-api/index.ts',
+    // Monitor module wiring, WebSocket gateway, WebSocket client (lifecycle/infra)
+    '!src/monitor/monitor.module.ts',
+    '!src/monitor/monitor.gateway.ts',
+    '!src/monitor/pump-portal.service.ts',
+    // Barrel re-export
+    '!src/monitor/index.ts',
   ],
   coverageDirectory: 'coverage',
 };
