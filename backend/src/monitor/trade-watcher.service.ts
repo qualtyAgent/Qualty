@@ -53,7 +53,7 @@ export class TradeWatcherService implements OnModuleDestroy {
         `verify at 45% migration mcap, stale after ${CONFIG.monitor.watchlistStaleTtlMinutes}m`,
     );
 
-    this.pumpPortal.onTrade((raw) => void this.handleTrade(raw));
+    this.pumpPortal.trade$.subscribe((raw) => void this.handleTrade(raw));
 
     this.staleTimer = setInterval(() => void this.evictStale(), STALE_CHECK_INTERVAL_MS);
     this.staleTimer.unref();
