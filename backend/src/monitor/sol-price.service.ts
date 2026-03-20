@@ -1,8 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import axios from 'axios';
 import { z } from 'zod';
-
-import { CONFIG } from '../config';
 
 /** Binance public API — returns SOL/USDT spot price. No auth required. */
 const BINANCE_PRICE_URL = 'https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT';
@@ -25,7 +23,7 @@ const BinancePriceSchema = z.object({
  * On fetch failure, the last known price is kept (not reset to null).
  */
 @Injectable()
-export class SolPriceService implements OnModuleInit, OnModuleDestroy {
+export class SolPriceService implements OnModuleDestroy {
   private readonly logger = new Logger(SolPriceService.name);
 
   /** Current SOL/USD price. Null until the first successful fetch. */
@@ -33,11 +31,8 @@ export class SolPriceService implements OnModuleInit, OnModuleDestroy {
 
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
 
-  // TODO: this polls on every replica. Only the leader needs the price —
-  // move startup to MonitorService.onBecomeLeader() once leader election lands.
-  async onModuleInit(): Promise<void> {
-    if (!CONFIG.monitor.enabled) return;
-
+  /** Starts polling. Called by MonitorService when this replica becomes leader. */
+  async start(): Promise<void> {
     await this.fetchPrice();
 
     this.refreshTimer = setInterval(() => void this.fetchPrice(), REFRESH_INTERVAL_SECONDS * 1000);

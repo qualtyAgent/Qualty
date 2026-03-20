@@ -76,6 +76,7 @@ export class MonitorService implements OnModuleInit {
     await this.monitorState.clearMcapCache();
     await this.tradeWatcher.rebuildFromDb();
 
+    await this.solPrice.start();
     this.tradeWatcher.start();
     this.pumpPortal.connect();
   }
@@ -151,7 +152,7 @@ export class MonitorService implements OnModuleInit {
 
   /** Saves a filtered token to the `tokens` table + creates a `monitor_token_status` row. */
   private async persistToken(token: MonitorFeedToken): Promise<void> {
-    await this.tokenService.saveMonitorToken({
+    await this.tokenService.saveMonitoredToken({
       address: token.address,
       symbol: token.symbol,
       name: token.name,

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
-import { Token } from '../types/token';
+import { MonitoredTokenData, Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
 import { TokenEntity } from './token.entity';
 
@@ -48,15 +48,7 @@ export class TokenRepository {
    * fields that are currently null — never overwrites existing data.
    * Sets `isFromMonitor = true` to distinguish from manually scanned tokens.
    */
-  async saveMonitorToken(data: {
-    address: string;
-    symbol: string;
-    name: string;
-    image?: string | null;
-    website?: string;
-    twitterUrl?: string | null;
-    twitterHandle?: string | null;
-  }): Promise<TokenEntity> {
+  async saveMonitoredToken(data: MonitoredTokenData): Promise<TokenEntity> {
     const existing = await this.repository.findOne({ where: { address: data.address } });
 
     if (existing) {
@@ -72,13 +64,18 @@ export class TokenRepository {
 
     return this.repository.save(
       this.repository.create({
+        // Core identity
         address: data.address,
         symbol: data.symbol,
         name: data.name,
+
+        // Token metadata
         image: data.image ?? null,
         website: data.website ?? null,
         twitterUrl: data.twitterUrl ?? null,
         twitterHandle: data.twitterHandle ?? null,
+
+        // Monitor
         isFromMonitor: true,
       }),
     );

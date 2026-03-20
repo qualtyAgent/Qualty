@@ -5,6 +5,9 @@ import { MonitorStateService } from './monitor-state.service';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
 import { MonitoredTokenEntity } from './monitored-token.entity';
 
+// TODO: convert response interfaces to Swagger DTOs with @ApiProperty decorators
+// TODO: move business logic (mcap merge, toResponse) to a MonitorService method — controller should only delegate
+
 /** Response shape for the paginated monitor tokens endpoint. */
 interface MonitorTokenResponse {
   address: string;
