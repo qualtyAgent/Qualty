@@ -1,19 +1,22 @@
-import { forwardRef, Inject, Logger } from '@nestjs/common';
+import { Logger, OnModuleInit } from '@nestjs/common';
 import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import WebSocket, { Server } from 'ws';
 
-import { MonitorFeedToken, MonitorInitMessage } from '../types/monitor';
-import { MonitorService } from './monitor.service';
+import { CONFIG } from '../config';
+import { MonitorStateService } from './monitor-state.service';
 
 /**
  * WebSocket gateway for the Qualty Monitor live token feed.
  *
- * Listens on `/ws/monitor` and handles:
- * 1. **On connect:** Sends the current ring buffer snapshot as an `init` message.
- * 2. **On events:** Broadcasts token, mcap update, verified, and removal messages.
+ * Listens on `/api/v1/ws/monitor`. All replicas run this gateway.
+ * Live data flows from the leader → Valkey Pub/Sub → all gateways → all clients.
+ *
+ * The gateway no longer depends on MonitorService (no circular dep).
+ * New clients receive a lightweight `init` message; the full token list
+ * is loaded via the REST endpoint (`GET /api/v1/monitor/tokens`).
  */
 @WebSocketGateway({ path: '/api/v1/ws/monitor' })
-export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit {
   private readonly logger = new Logger(MonitorGateway.name);
 
   @WebSocketServer()
@@ -21,51 +24,26 @@ export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect 
 
   private clientCount = 0;
 
-  constructor(
-    @Inject(forwardRef(() => MonitorService))
-    private readonly monitorService: MonitorService,
-  ) {}
+  constructor(private readonly monitorState: MonitorStateService) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!CONFIG.monitor.enabled) return;
+
+    // Forward all Pub/Sub events to local WebSocket clients
+    this.monitorState.onBroadcast((event) => this.broadcast(event));
+  }
 
   handleConnection(client: WebSocket): void {
     this.clientCount++;
     this.logger.log(`Client connected (${this.clientCount} total)`);
 
-    const tokens = this.monitorService.getRecentTokens();
-    const initMessage: MonitorInitMessage = { type: 'init', tokens };
-    client.send(JSON.stringify(initMessage));
+    // Send a lightweight init — frontend loads the full list via REST
+    client.send(JSON.stringify({ type: 'init' }));
   }
 
   handleDisconnect(): void {
     this.clientCount = Math.max(0, this.clientCount - 1);
     this.logger.log(`Client disconnected (${this.clientCount} total)`);
-  }
-
-  /** Broadcasts a newly filtered token to all connected WebSocket clients. */
-  broadcastToken(token: MonitorFeedToken): void {
-    this.broadcast({ type: 'token', data: token });
-  }
-
-  /** Broadcasts a live market cap update. Also keeps the ring buffer in sync. */
-  broadcastTokenUpdate(address: string, marketCapSol: number, marketCapUsd: number | null): void {
-    this.monitorService.updateTokenMcap(address, marketCapSol, marketCapUsd);
-    this.broadcast({
-      type: 'token_update',
-      address,
-      marketCapSol,
-      ...(marketCapUsd != null && { marketCapUsd }),
-    });
-  }
-
-  /** Broadcasts a verified event. Also marks the token in the ring buffer. */
-  broadcastTokenVerified(address: string): void {
-    this.monitorService.markTokenVerified(address);
-    this.broadcast({ type: 'token_verified', address });
-  }
-
-  /** Broadcasts a token removal. Also removes from the ring buffer. */
-  broadcastTokenRemoved(address: string): void {
-    this.monitorService.removeToken(address);
-    this.broadcast({ type: 'token_removed', address });
   }
 
   /**

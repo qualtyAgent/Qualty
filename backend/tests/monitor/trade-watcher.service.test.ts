@@ -24,19 +24,25 @@ const createMocks = () => {
     unsubscribeTrades: jest.fn(),
   };
 
-  const gateway = {
-    broadcastTokenUpdate: jest.fn(),
-    broadcastTokenVerified: jest.fn(),
-    broadcastTokenRemoved: jest.fn(),
-  };
-
   const solPrice = {
     getPrice: jest.fn().mockReturnValue(140),
   };
 
-  const service = new TradeWatcherService(pumpPortal as any, gateway as any, solPrice as any);
+  const monitorState = {
+    setMcap: jest.fn().mockResolvedValue(undefined),
+    removeMcap: jest.fn().mockResolvedValue(undefined),
+    publish: jest.fn().mockResolvedValue(undefined),
+  };
 
-  return { service, pumpPortal, gateway, solPrice, tradeSubject };
+  const statusRepo = {
+    findActiveForWatchlist: jest.fn().mockResolvedValue([]),
+    updateStatus: jest.fn().mockResolvedValue(undefined),
+    remove: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const service = new TradeWatcherService(pumpPortal as any, solPrice as any, monitorState as any, statusRepo as any);
+
+  return { service, pumpPortal, solPrice, monitorState, statusRepo, tradeSubject };
 };
 
 describe('TradeWatcherService', () => {
@@ -64,115 +70,142 @@ describe('TradeWatcherService', () => {
       expect(pumpPortal.subscribeTrades).toHaveBeenCalledTimes(1);
     });
 
-    it('evicts oldest unverified token when watchlist is full', () => {
-      const { service, pumpPortal, gateway } = createMocks();
+    it('evicts oldest unverified token when watchlist is full', async () => {
+      const { service, pumpPortal, monitorState } = createMocks();
 
       // Fill the watchlist (default max: 50)
       for (let i = 0; i < 50; i++) {
         jest.advanceTimersByTime(1); // ensure different addedAt timestamps
         service.watch(mockToken({ address: `Token${i}` }));
+        await jest.advanceTimersByTimeAsync(0); // flush async eviction
       }
 
       // Add one more — should evict Token0 (oldest)
       service.watch(mockToken({ address: 'TokenNew' }));
+      await jest.advanceTimersByTimeAsync(0);
 
       expect(pumpPortal.unsubscribeTrades).toHaveBeenCalledWith(['Token0']);
-      expect(gateway.broadcastTokenRemoved).toHaveBeenCalledWith('Token0');
+      expect(monitorState.publish).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'token_removed', address: 'Token0' }),
+      );
     });
   });
 
   describe('trade handling', () => {
     it('broadcasts mcap update on trade with marketCapSol', () => {
-      const { service, gateway, tradeSubject } = createMocks();
+      const { service, monitorState, tradeSubject } = createMocks();
       service.start();
       service.watch(mockToken());
 
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 100 });
 
-      expect(gateway.broadcastTokenUpdate).toHaveBeenCalledWith('TokenMint1', 100, 14000);
+      expect(monitorState.setMcap).toHaveBeenCalledWith('TokenMint1', 100, 14000);
     });
 
     it('ignores trades for tokens not in the watchlist', () => {
-      const { service, gateway, tradeSubject } = createMocks();
+      const { service, monitorState, tradeSubject } = createMocks();
       service.start();
 
       tradeSubject.next({ mint: 'UnknownToken', marketCapSol: 100 });
 
-      expect(gateway.broadcastTokenUpdate).not.toHaveBeenCalled();
+      expect(monitorState.setMcap).not.toHaveBeenCalled();
     });
 
     it('ignores trades with no mint field', () => {
-      const { service, gateway, tradeSubject } = createMocks();
+      const { service, monitorState, tradeSubject } = createMocks();
       service.start();
       service.watch(mockToken());
 
       tradeSubject.next({ solAmount: 1.5 });
 
-      expect(gateway.broadcastTokenUpdate).not.toHaveBeenCalled();
+      expect(monitorState.setMcap).not.toHaveBeenCalled();
+    });
+
+    it('updates lastTradeAt but skips mcap when marketCapSol is null', async () => {
+      const { service, monitorState, tradeSubject } = createMocks();
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1' });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(monitorState.setMcap).not.toHaveBeenCalled();
     });
 
     it('broadcasts null marketCapUsd when SOL price is unavailable', () => {
-      const { service, gateway, solPrice, tradeSubject } = createMocks();
+      const { service, monitorState, solPrice, tradeSubject } = createMocks();
       solPrice.getPrice.mockReturnValue(null);
       service.start();
       service.watch(mockToken());
 
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 100 });
 
-      expect(gateway.broadcastTokenUpdate).toHaveBeenCalledWith('TokenMint1', 100, null);
+      expect(monitorState.setMcap).toHaveBeenCalledWith('TokenMint1', 100, null);
     });
 
-    it('verifies token when mcap crosses 45% of migration threshold', () => {
-      const { service, gateway, pumpPortal, tradeSubject } = createMocks();
+    it('verifies token when mcap crosses 45% of migration threshold', async () => {
+      const { service, monitorState, pumpPortal, tradeSubject } = createMocks();
       // At $140 SOL: threshold = 360 * 140 * 0.45 = $22,680
       service.start();
       service.watch(mockToken());
 
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 }); // 200 * 140 = $28,000 > $22,680
+      await jest.advanceTimersByTimeAsync(0);
 
-      expect(gateway.broadcastTokenVerified).toHaveBeenCalledWith('TokenMint1');
+      expect(monitorState.publish).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'token_verified', address: 'TokenMint1' }),
+      );
       expect(pumpPortal.unsubscribeTrades).toHaveBeenCalledWith(['TokenMint1']);
     });
 
-    it('does not verify token below threshold', () => {
-      const { service, gateway, tradeSubject } = createMocks();
+    it('does not verify token below threshold', async () => {
+      const { service, monitorState, tradeSubject } = createMocks();
       service.start();
       service.watch(mockToken());
 
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 50 }); // 50 * 140 = $7,000 < $22,680
+      await jest.advanceTimersByTimeAsync(0);
 
-      expect(gateway.broadcastTokenVerified).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'token_verified' }));
     });
 
-    it('does not re-verify an already verified token', () => {
-      const { service, gateway, tradeSubject } = createMocks();
+    it('does not re-verify an already verified token', async () => {
+      const { service, monitorState, tradeSubject } = createMocks();
       service.start();
       service.watch(mockToken());
 
       // First trade verifies
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
       // Second trade at higher mcap should not re-verify
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 300 });
+      await jest.advanceTimersByTimeAsync(0);
 
-      expect(gateway.broadcastTokenVerified).toHaveBeenCalledTimes(1);
+      const verifiedCalls = monitorState.publish.mock.calls.filter(
+        ([arg]: [Record<string, unknown>]) => arg.type === 'token_verified',
+      );
+      expect(verifiedCalls).toHaveLength(1);
     });
   });
 
   describe('stale eviction', () => {
-    it('evicts tokens with no trades past the stale TTL', () => {
-      const { service, pumpPortal, gateway } = createMocks();
+    it('evicts tokens with no trades past the stale TTL', async () => {
+      const { service, pumpPortal, monitorState } = createMocks();
       service.start();
       service.watch(mockToken());
 
       // Advance past stale TTL (default: 10 minutes)
-      jest.advanceTimersByTime(11 * 60 * 1000);
+      await jest.advanceTimersByTimeAsync(11 * 60 * 1000);
+      await jest.advanceTimersByTimeAsync(0);
 
       expect(pumpPortal.unsubscribeTrades).toHaveBeenCalledWith(['TokenMint1']);
-      expect(gateway.broadcastTokenRemoved).toHaveBeenCalledWith('TokenMint1');
+      expect(monitorState.publish).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'token_removed', address: 'TokenMint1' }),
+      );
     });
 
-    it('does not evict verified tokens', () => {
-      const { service, gateway, tradeSubject } = createMocks();
+    it('does not evict verified tokens', async () => {
+      const { service, monitorState, tradeSubject } = createMocks();
       service.start();
       service.watch(mockToken());
 
@@ -180,14 +213,38 @@ describe('TradeWatcherService', () => {
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
 
       // Advance past stale TTL
-      jest.advanceTimersByTime(11 * 60 * 1000);
+      await jest.advanceTimersByTimeAsync(11 * 60 * 1000);
 
-      // broadcastTokenRemoved should NOT have been called (only broadcastTokenVerified)
-      expect(gateway.broadcastTokenRemoved).not.toHaveBeenCalled();
+      // token_removed should NOT have been published (only token_update + token_verified)
+      expect(monitorState.publish).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'token_removed' }));
     });
 
-    it('does not evict verified tokens when watchlist is full', () => {
-      const { service, gateway, tradeSubject } = createMocks();
+    it('evicts oldest unverified token, skipping verified ones', async () => {
+      const { service, pumpPortal, monitorState, tradeSubject } = createMocks();
+      service.start();
+
+      // Fill watchlist: verify first 49, leave last one unverified
+      for (let i = 0; i < 49; i++) {
+        jest.advanceTimersByTime(1);
+        service.watch(mockToken({ address: `Token${i}`, symbol: `T${i}` }));
+        tradeSubject.next({ mint: `Token${i}`, marketCapSol: 200 });
+        await jest.advanceTimersByTimeAsync(0);
+      }
+      jest.advanceTimersByTime(1);
+      service.watch(mockToken({ address: 'Unverified' }));
+
+      monitorState.publish.mockClear();
+      pumpPortal.unsubscribeTrades.mockClear();
+
+      // Add one more — should evict 'Unverified' (only unverified token)
+      service.watch(mockToken({ address: 'TokenNew' }));
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(pumpPortal.unsubscribeTrades).toHaveBeenCalledWith(['Unverified']);
+    });
+
+    it('does not evict verified tokens when watchlist is full', async () => {
+      const { service, monitorState, tradeSubject } = createMocks();
       service.start();
 
       // Fill watchlist with tokens and verify them all
@@ -195,14 +252,61 @@ describe('TradeWatcherService', () => {
         jest.advanceTimersByTime(1);
         service.watch(mockToken({ address: `Token${i}`, symbol: `T${i}` }));
         tradeSubject.next({ mint: `Token${i}`, marketCapSol: 200 }); // triggers verification
+        await jest.advanceTimersByTimeAsync(0);
       }
 
-      gateway.broadcastTokenRemoved.mockClear();
+      monitorState.publish.mockClear();
 
       // Adding another token — all existing are verified, so evictOldest finds no victim
       service.watch(mockToken({ address: 'TokenNew' }));
+      await jest.advanceTimersByTimeAsync(0);
 
-      expect(gateway.broadcastTokenRemoved).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'token_removed' }));
+    });
+  });
+
+  describe('rebuildFromDb()', () => {
+    it('rebuilds watchlist from active DB entities', async () => {
+      const { service, statusRepo, pumpPortal } = createMocks();
+      statusRepo.findActiveForWatchlist.mockResolvedValue([
+        {
+          address: 'Mint1',
+          detectedAt: new Date(),
+          token: {
+            symbol: 'TST',
+            name: 'Test',
+            image: null,
+            twitterUrl: null,
+            twitterHandle: null,
+            website: 'https://test.com',
+          },
+        },
+        {
+          address: 'Mint2',
+          detectedAt: new Date(),
+          token: {
+            symbol: 'FOO',
+            name: 'Foo',
+            image: 'img.png',
+            twitterUrl: 'https://x.com/foo',
+            twitterHandle: 'foo',
+            website: null,
+          },
+        },
+      ]);
+
+      await service.rebuildFromDb();
+
+      expect(pumpPortal.subscribeTrades).toHaveBeenCalledWith(['Mint1', 'Mint2']);
+    });
+
+    it('does nothing when no active entities', async () => {
+      const { service, statusRepo, pumpPortal } = createMocks();
+      statusRepo.findActiveForWatchlist.mockResolvedValue([]);
+
+      await service.rebuildFromDb();
+
+      expect(pumpPortal.subscribeTrades).not.toHaveBeenCalled();
     });
   });
 

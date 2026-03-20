@@ -1,3 +1,6 @@
+/** Monitor token status values matching the backend enum. */
+export type MonitoredTokenStatus = "monitoring" | "in_queue" | "verifying" | "verification_complete";
+
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {
   /** Solana token contract address. */
@@ -12,22 +15,23 @@ export interface MonitorFeedToken {
   twitterUrl: string | null;
   /** X/Twitter handle without the @ prefix. Null for community links or missing X. */
   twitterHandle: string | null;
-  /** Full website URL — always present because the monitor filter guarantees it. */
-  websiteUrl: string;
+  /** Full website URL. Null when unavailable. */
+  websiteUrl: string | null;
   /** ISO timestamp of when this token was detected by the monitor. */
   detectedAt: string;
-  /** Live market cap in SOL — updated by `token_update` messages. */
+  /** Current monitoring status. */
+  status: MonitoredTokenStatus;
+  /** Live market cap in SOL — updated by `token_update` WS messages. */
   marketCapSol?: number;
-  /** Live market cap in USD — updated by `token_update` messages. */
+  /** Live market cap in USD — updated by `token_update` WS messages. */
   marketCapUsd?: number;
-  /** Whether this token crossed the mcap threshold. */
-  verified?: boolean;
 }
 
-/** WebSocket message sent on initial connection. */
+// ── WebSocket messages (live updates only — initial load is REST) ────
+
+/** Lightweight init message — signals the WS connection is ready. */
 export interface MonitorInitMessage {
   type: "init";
-  tokens: MonitorFeedToken[];
 }
 
 /** WebSocket message sent when a new token passes the filter. */
@@ -42,7 +46,7 @@ export interface MonitorTokenVerifiedMessage {
   address: string;
 }
 
-/** WebSocket message sent with live market cap updates. */
+/** WebSocket message sent when a token's live market cap updates. */
 export interface MonitorTokenUpdateMessage {
   type: "token_update";
   address: string;

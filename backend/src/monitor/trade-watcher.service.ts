@@ -1,8 +1,10 @@
-import { forwardRef, Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 
 import { CONFIG } from '../config';
 import { MonitorFeedToken } from '../types/monitor';
-import { MonitorGateway } from './monitor.gateway';
+import { MonitoredTokenStatus } from '../types/monitor-status';
+import { MonitorStateService } from './monitor-state.service';
+import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { parseTradeEvent } from './trade-event-parser';
@@ -35,45 +37,68 @@ const MIGRATION_VERIFY_RATIO = 0.45;
  * pump.fun's migration threshold (360 SOL × SOL price × 0.45), it's marked
  * verified and unsubscribed from trades.
  *
- * Stale tokens (no trades for N minutes, not verified) are evicted from the
- * watchlist and the frontend feed.
+ * Stale tokens (no trades for N minutes, not verified) are evicted — deleted
+ * from both the watchlist and the DB.
  */
 @Injectable()
 export class TradeWatcherService implements OnModuleDestroy {
   private readonly logger = new Logger(TradeWatcherService.name);
 
-  /** In-memory watchlist of tokens being tracked for trade activity. */
+  /** In-memory watchlist of tokens being tracked for trade activity. Only the leader maintains this. */
   private readonly watchlist = new Map<string, WatchedToken>();
 
   private staleTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly pumpPortal: PumpPortalService,
-    @Inject(forwardRef(() => MonitorGateway))
-    private readonly gateway: MonitorGateway,
     private readonly solPrice: SolPriceService,
+    private readonly monitorState: MonitorStateService,
+    private readonly statusRepo: MonitorTokenStatusRepository,
   ) {}
 
-  /** Starts trade watching. Called by MonitorService during init. */
+  /** Starts trade watching. Called by MonitorService when this replica becomes leader. */
   start(): void {
     this.logger.log(
       `Trade watcher started — max ${CONFIG.monitor.watchlistMaxSize} tokens, ` +
         `verify at 45% migration mcap, stale after ${CONFIG.monitor.watchlistStaleTtlMinutes}m`,
     );
 
-    this.pumpPortal.trade$.subscribe((raw) => this.handleTrade(raw));
+    this.pumpPortal.trade$.subscribe((raw) => void this.handleTrade(raw));
 
-    this.staleTimer = setInterval(() => this.evictStale(), STALE_CHECK_INTERVAL_MS);
+    this.staleTimer = setInterval(() => void this.evictStale(), STALE_CHECK_INTERVAL_MS);
     this.staleTimer.unref();
+  }
+
+  /** Rebuilds the watchlist from DB after leader failover. */
+  async rebuildFromDb(): Promise<void> {
+    const active = await this.statusRepo.findActiveForWatchlist();
+
+    for (const entity of active) {
+      const feedToken = entity.toFeedToken();
+      const now = Date.now();
+      this.watchlist.set(entity.address, {
+        mint: entity.address,
+        feedToken,
+        addedAt: entity.detectedAt.getTime(),
+        lastTradeAt: now,
+        verified: false,
+        lastMarketCapSol: null,
+      });
+    }
+
+    if (active.length > 0) {
+      this.pumpPortal.subscribeTrades(active.map((e) => e.address));
+      this.logger.log(`Rebuilt watchlist from DB — ${active.length} token(s)`);
+    }
   }
 
   /** Adds a token to the watchlist and subscribes to its trade events. */
   watch(token: MonitorFeedToken): void {
     if (this.watchlist.has(token.address)) return;
 
-    this.evictStale();
+    void this.evictStale();
     if (this.watchlist.size >= CONFIG.monitor.watchlistMaxSize) {
-      this.evictOldest();
+      void this.evictOldest();
     }
 
     const now = Date.now();
@@ -104,7 +129,7 @@ export class TradeWatcherService implements OnModuleDestroy {
   }
 
   /** Handles a raw trade event from PumpPortal. */
-  private handleTrade(raw: Record<string, unknown>): void {
+  private async handleTrade(raw: Record<string, unknown>): Promise<void> {
     const parsed = parseTradeEvent(raw);
     if (!parsed) return;
 
@@ -113,50 +138,61 @@ export class TradeWatcherService implements OnModuleDestroy {
 
     watched.lastTradeAt = Date.now();
 
-    if (parsed.marketCapSol !== null) {
-      watched.lastMarketCapSol = parsed.marketCapSol;
+    if (parsed.marketCapSol == null) return;
 
-      const solUsd = this.solPrice.getPrice();
-      const marketCapUsd = solUsd !== null ? parsed.marketCapSol * solUsd : null;
+    // Cache mcap in memory
+    watched.lastMarketCapSol = parsed.marketCapSol;
 
-      // Broadcast mcap update to frontend
-      this.gateway.broadcastTokenUpdate(watched.mint, parsed.marketCapSol, marketCapUsd);
+    const solUsd = this.solPrice.getPrice();
+    const marketCapUsd = solUsd !== null ? parsed.marketCapSol * solUsd : null;
 
-      // Check threshold — 45% of pump.fun migration mcap
-      if (solUsd !== null && !watched.verified) {
-        const migrationThreshold = PUMPFUN_MIGRATION_SOL * solUsd * MIGRATION_VERIFY_RATIO;
-        if (marketCapUsd !== null && marketCapUsd >= migrationThreshold) {
-          this.verifyToken(watched, marketCapUsd);
-        }
-      }
+    // Cache mcap in Valkey (survives page refresh) + broadcast to all replicas
+    await this.monitorState.setMcap(watched.mint, parsed.marketCapSol, marketCapUsd);
+    await this.monitorState.publish({
+      type: 'token_update',
+      address: watched.mint,
+      marketCapSol: parsed.marketCapSol,
+      ...(marketCapUsd != null && { marketCapUsd }),
+    });
+
+    // Check threshold — 45% of pump.fun migration mcap
+    if (solUsd == null || watched.verified) return;
+
+    const migrationThreshold = PUMPFUN_MIGRATION_SOL * solUsd * MIGRATION_VERIFY_RATIO;
+    if (marketCapUsd !== null && marketCapUsd >= migrationThreshold) {
+      await this.verifyToken(watched, marketCapUsd);
     }
   }
 
   /** Marks a token as verified — crossed the mcap threshold. */
-  private verifyToken(watched: WatchedToken, marketCapUsd: number): void {
+  private async verifyToken(watched: WatchedToken, marketCapUsd: number): Promise<void> {
     watched.verified = true;
 
-    // Unsubscribe from trades — we don't need more data
     this.pumpPortal.unsubscribeTrades([watched.mint]);
 
-    // Notify frontend
-    this.gateway.broadcastTokenVerified(watched.mint);
+    // Clear cached mcap — no longer tracking trades
+    await this.monitorState.removeMcap(watched.mint);
+
+    // Update DB status
+    await this.statusRepo.updateStatus(watched.mint, MonitoredTokenStatus.InQueue);
+
+    // Broadcast to all replicas
+    await this.monitorState.publish({ type: 'token_verified', address: watched.mint });
 
     this.logger.log(
       `Verified ${watched.feedToken.symbol} (${watched.mint}) — mcap: $${Math.round(marketCapUsd).toLocaleString()}`,
     );
   }
 
-  /** Removes tokens with no trades for longer than the stale TTL. */
-  private evictStale(): void {
+  /** Removes stale tokens — deletes from DB + broadcasts removal. */
+  private async evictStale(): Promise<void> {
     const staleCutoff = Date.now() - CONFIG.monitor.watchlistStaleTtlMinutes * 60 * 1000;
     const toEvict: string[] = [];
 
     for (const [mint, watched] of this.watchlist) {
       if (watched.verified) continue;
-      if (watched.lastTradeAt < staleCutoff) {
-        toEvict.push(mint);
-      }
+
+      if (watched.lastTradeAt < staleCutoff) toEvict.push(mint);
     }
 
     if (toEvict.length === 0) return;
@@ -164,28 +200,31 @@ export class TradeWatcherService implements OnModuleDestroy {
     this.pumpPortal.unsubscribeTrades(toEvict);
     for (const mint of toEvict) {
       this.watchlist.delete(mint);
-      this.gateway.broadcastTokenRemoved(mint);
+      await this.statusRepo.remove(mint);
+      await this.monitorState.removeMcap(mint);
+      await this.monitorState.publish({ type: 'token_removed', address: mint });
     }
 
     this.logger.debug(`Removed ${toEvict.length} stale token(s) — ${this.watchlist.size} remaining`);
   }
 
   /** Evicts the oldest unverified token to make room in the watchlist. */
-  private evictOldest(): void {
+  private async evictOldest(): Promise<void> {
     let victim: WatchedToken | null = null;
 
     for (const watched of this.watchlist.values()) {
       if (watched.verified) continue;
-      if (!victim || watched.addedAt < victim.addedAt) {
-        victim = watched;
-      }
+
+      if (!victim || watched.addedAt < victim.addedAt) victim = watched;
     }
 
     if (!victim) return;
 
     this.pumpPortal.unsubscribeTrades([victim.mint]);
     this.watchlist.delete(victim.mint);
-    this.gateway.broadcastTokenRemoved(victim.mint);
+    await this.statusRepo.remove(victim.mint);
+    await this.monitorState.removeMcap(victim.mint);
+    await this.monitorState.publish({ type: 'token_removed', address: victim.mint });
 
     this.logger.debug(`Evicted oldest token ${victim.mint} — ${this.watchlist.size} remaining`);
   }

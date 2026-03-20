@@ -1,16 +1,33 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
+import { fetchMonitoredTokensPaginated } from "../features/monitor/api";
 import { MonitorTable, MonitorToolbar, type StatusFilter } from "../features/monitor/components/MonitorTable";
-import { useMonitorFeed } from "../features/monitor/hooks/useMonitorFeed";
+import { useMonitorWebSocket } from "../features/monitor/hooks/useMonitorFeed";
 import { useMonitorStore } from "../features/monitor/store";
 
 export const MonitorPage: React.FC = () => {
-  useMonitorFeed();
+  useMonitorWebSocket();
 
   const tokens = useMonitorStore((s) => s.tokens);
+  const setTokens = useMonitorStore((s) => s.setTokens);
   const isConnected = useMonitorStore((s) => s.isConnected);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+
+  // Load initial tokens from REST — refetch every 30s as a fallback
+  const { data, isLoading } = useQuery({
+    queryKey: ["monitor-tokens"],
+    queryFn: () => fetchMonitoredTokensPaginated(0, 100),
+    refetchInterval: 30_000,
+  });
+
+  // Seed the store from REST on first load
+  useEffect(() => {
+    if (data?.items) {
+      setTokens(data.items);
+    }
+  }, [data, setTokens]);
 
   return (
     <section className="bg-surface-0 relative min-h-screen overflow-x-clip text-white">
@@ -56,7 +73,13 @@ export const MonitorPage: React.FC = () => {
           />
         </div>
 
-        <MonitorTable tokens={tokens} isConnected={isConnected} search={search} statusFilter={statusFilter} />
+        <MonitorTable
+          tokens={tokens}
+          isConnected={isConnected}
+          search={search}
+          statusFilter={statusFilter}
+          isLoading={isLoading}
+        />
       </div>
     </section>
   );

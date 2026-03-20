@@ -1,5 +1,15 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Loader2,
+  Search,
+} from "lucide-react";
 import { type KeyboardEvent, memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { CopyableAddress } from "../../../components/CopyableAddress";
@@ -7,11 +17,11 @@ import { StatusBadge } from "../../../components/StatusBadge";
 import { TokenImage } from "../../../components/TokenImage";
 import { Input } from "../../../components/ui/input";
 import { cleanUrl, formatUsd } from "../../../utils/string";
-import type { MonitorFeedToken } from "../types";
+import type { MonitoredTokenStatus, MonitorFeedToken } from "../types";
 
 // ── Types ───────────────────────────────────────────────────────────
 
-export type StatusFilter = "all" | "monitoring" | "verified";
+export type StatusFilter = MonitoredTokenStatus | "all";
 type SortField = "detected" | "mcap";
 type SortDirection = "asc" | "desc";
 
@@ -19,21 +29,26 @@ const PAGE_SIZE = 20;
 
 // ── Status badge ────────────────────────────────────────────────────
 
-const TokenStatusBadge: React.FC<{ verified?: boolean; compact?: boolean }> = ({ verified, compact }) => {
-  const padding = compact ? "px-2 py-0.5 text-xs" : "w-fit px-2.5 py-0.5 text-xs";
+const STATUS_CONFIG: Record<
+  MonitoredTokenStatus,
+  { label: string; variant: string; icon?: React.FC<{ className?: string }> }
+> = {
+  monitoring: { label: "Monitoring", variant: "purple" },
+  in_queue: { label: "In Queue", variant: "warning", icon: Clock },
+  verifying: { label: "Verifying", variant: "purple-active", icon: Loader2 },
+  verification_complete: { label: "Verification Complete", variant: "success", icon: CheckCircle2 },
+};
 
-  if (verified) {
-    return (
-      <StatusBadge variant="success" className={padding}>
-        <CheckCircle2 className={compact ? "mr-1 h-3 w-3" : "mr-1.5 h-3.5 w-3.5"} />
-        Verification Complete
-      </StatusBadge>
-    );
-  }
+const TokenStatusBadge: React.FC<{ status: MonitoredTokenStatus; compact?: boolean }> = ({ status, compact }) => {
+  const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.monitoring;
+  const padding = compact ? "px-2 py-0.5 text-xs" : "w-fit px-2.5 py-0.5 text-xs";
+  const iconSize = compact ? "mr-1 h-3 w-3" : "mr-1.5 h-3.5 w-3.5";
+  const Icon = config.icon;
 
   return (
-    <StatusBadge variant="purple" className={padding}>
-      Monitoring
+    <StatusBadge variant={config.variant as "purple" | "warning" | "purple-active" | "success"} className={padding}>
+      {Icon && <Icon className={`${iconSize} ${status === "verifying" ? "animate-spin" : ""}`} />}
+      {config.label}
     </StatusBadge>
   );
 };
@@ -42,7 +57,7 @@ const TokenStatusBadge: React.FC<{ verified?: boolean; compact?: boolean }> = ({
 
 const formatTime = (iso: string, now: number): string => {
   const diffMs = now - new Date(iso).getTime();
-  const diffSec = Math.round(diffMs / 1000);
+  const diffSec = Math.max(0, Math.round(diffMs / 1000));
 
   if (diffSec < 60) return `${diffSec}s ago`;
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
@@ -75,15 +90,13 @@ const filterTokens = (tokens: MonitorFeedToken[], search: string, status: Status
         t.symbol.toLowerCase().includes(q) ||
         t.name.toLowerCase().includes(q) ||
         t.address.toLowerCase().includes(q) ||
-        t.websiteUrl.toLowerCase().includes(q) ||
-        (t.twitterHandle && t.twitterHandle.toLowerCase().includes(q)),
+        t.websiteUrl?.toLowerCase().includes(q) ||
+        t.twitterHandle?.toLowerCase().includes(q),
     );
   }
 
-  if (status === "verified") {
-    filtered = filtered.filter((t) => t.verified);
-  } else if (status === "monitoring") {
-    filtered = filtered.filter((t) => !t.verified);
+  if (status !== "all") {
+    filtered = filtered.filter((t) => t.status === status);
   }
 
   return filtered;
@@ -210,16 +223,20 @@ const MonitorRow: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (addr
         </td>
 
         <td className="px-2.5 py-5 md:px-3">
-          <a
-            href={token.websiteUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            className={externalLinkClass}
-          >
-            {cleanUrl(token.websiteUrl)}
-          </a>
+          {token.websiteUrl ? (
+            <a
+              href={token.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              className={externalLinkClass}
+            >
+              {cleanUrl(token.websiteUrl)}
+            </a>
+          ) : (
+            <span className="text-xs text-white/25">&mdash;</span>
+          )}
         </td>
 
         <td className="px-2.5 py-5 text-center text-xs text-white/50 md:px-3">
@@ -227,7 +244,7 @@ const MonitorRow: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (addr
         </td>
 
         <td className="px-2.5 py-5 md:px-3">
-          <TokenStatusBadge verified={token.verified} />
+          <TokenStatusBadge status={token.status} />
         </td>
 
         <td className="px-2.5 py-5 text-right text-xs text-white/45 md:px-3">{formatTime(token.detectedAt, now)}</td>
@@ -263,7 +280,7 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
             <p className="truncate text-xs text-white/48">{token.name}</p>
           </div>
         </div>
-        <TokenStatusBadge verified={token.verified} compact />
+        <TokenStatusBadge status={token.status} compact />
       </div>
 
       {/* Address */}
@@ -280,27 +297,29 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
       {/* Links row */}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         <XAccountCell twitterUrl={token.twitterUrl} twitterHandle={token.twitterHandle} />
-        <a
-          href={token.websiteUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className={externalLinkClass}
-        >
-          {cleanUrl(token.websiteUrl)}
-        </a>
+        {token.websiteUrl && (
+          <a
+            href={token.websiteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className={externalLinkClass}
+          >
+            {cleanUrl(token.websiteUrl)}
+          </a>
+        )}
       </div>
     </article>
   ),
 );
 MonitorCard.displayName = "MonitorCard";
 
-// ── Toolbar (exported for page-level layout) ────────────────────────
+// ── Toolbar ─────────────────────────────────────────────────────────
 
 const FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "monitoring", label: "Monitoring" },
-  { value: "verified", label: "Verified" },
+  { value: "in_queue", label: "In Queue" },
 ];
 
 const filterTabClass =
@@ -355,10 +374,11 @@ interface MonitorTableProps {
   isConnected: boolean;
   search: string;
   statusFilter: StatusFilter;
+  isLoading?: boolean;
 }
 
-/** Live token feed table with search, filter, sort, and pagination. */
-export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected, search, statusFilter }) => {
+/** Monitor token table with search, filter, sort, and pagination. */
+export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected, search, statusFilter, isLoading }) => {
   const navigate = useNavigate();
   const now = useNow();
 
@@ -392,6 +412,14 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
     },
     [navigate],
   );
+
+  if (isLoading) {
+    return (
+      <div className="rounded-md border border-white/10 bg-[#111111] px-3 py-10 text-center">
+        <p className="text-xs text-white/45">Loading tokens...</p>
+      </div>
+    );
+  }
 
   if (tokens.length === 0) {
     return (

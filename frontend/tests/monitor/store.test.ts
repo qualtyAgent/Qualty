@@ -10,6 +10,7 @@ const mockToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken 
   twitterHandle: "test",
   websiteUrl: "https://test.com",
   detectedAt: new Date().toISOString(),
+  status: "monitoring",
   ...overrides,
 });
 
@@ -24,20 +25,21 @@ describe("useMonitorStore", () => {
     expect(state.isConnected).toBe(false);
   });
 
-  it("syncs tokens", () => {
+  it("setTokens replaces the full token list", () => {
     const tokens = [mockToken({ address: "A" }), mockToken({ address: "B" })];
-    useMonitorStore.getState().sync({ tokens });
+    useMonitorStore.getState().setTokens(tokens);
     expect(useMonitorStore.getState().tokens).toEqual(tokens);
   });
 
-  it("syncs isConnected", () => {
+  it("sync updates partial state", () => {
     useMonitorStore.getState().sync({ isConnected: true });
     expect(useMonitorStore.getState().isConnected).toBe(true);
   });
 
   it("partial sync preserves other fields", () => {
     const tokens = [mockToken()];
-    useMonitorStore.getState().sync({ tokens, isConnected: true });
+    useMonitorStore.getState().setTokens(tokens);
+    useMonitorStore.getState().sync({ isConnected: true });
     useMonitorStore.getState().sync({ isConnected: false });
 
     const state = useMonitorStore.getState();
@@ -46,7 +48,8 @@ describe("useMonitorStore", () => {
   });
 
   it("reset clears all fields", () => {
-    useMonitorStore.getState().sync({ tokens: [mockToken()], isConnected: true });
+    useMonitorStore.getState().setTokens([mockToken()]);
+    useMonitorStore.getState().sync({ isConnected: true });
     useMonitorStore.getState().reset();
 
     const state = useMonitorStore.getState();

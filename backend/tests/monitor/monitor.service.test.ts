@@ -37,10 +37,6 @@ const createMocks = () => {
     tryBuild: jest.fn().mockReturnValue(mockFeedToken()),
   };
 
-  const gateway = {
-    broadcastToken: jest.fn(),
-  };
-
   const valkey = {
     setNx: jest.fn().mockResolvedValue(true),
   };
@@ -52,201 +48,193 @@ const createMocks = () => {
   const tradeWatcher = {
     start: jest.fn(),
     watch: jest.fn(),
+    rebuildFromDb: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const monitorState = {
+    onBecomeLeader: jest.fn().mockImplementation((cb: () => void) => cb()),
+    tryAcquireLeader: jest.fn().mockResolvedValue(true),
+    publish: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const tokenService = {
+    saveMonitorToken: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const statusRepo = {
+    create: jest.fn().mockResolvedValue(undefined),
   };
 
   const service = new MonitorService(
     pumpPortal as any,
     tokenMetadata as any,
     filterService as any,
-    gateway as any,
     valkey as any,
     solPrice as any,
     tradeWatcher as any,
+    monitorState as any,
+    tokenService as any,
+    statusRepo as any,
   );
 
-  return { service, pumpPortal, tokenMetadata, filterService, gateway, valkey, solPrice, tradeWatcher, tokenSubject };
+  return {
+    service,
+    pumpPortal,
+    tokenMetadata,
+    filterService,
+    valkey,
+    solPrice,
+    tradeWatcher,
+    monitorState,
+    tokenService,
+    statusRepo,
+    tokenSubject,
+  };
 };
 
 describe('MonitorService', () => {
-  describe('getRecentTokens()', () => {
-    it('returns empty array initially', () => {
-      const { service } = createMocks();
-      expect(service.getRecentTokens()).toEqual([]);
+  describe('onModuleInit', () => {
+    it('registers leader callback and acquires lock', async () => {
+      const { service, monitorState } = createMocks();
+
+      await service.onModuleInit();
+
+      expect(monitorState.onBecomeLeader).toHaveBeenCalled();
+      expect(monitorState.tryAcquireLeader).toHaveBeenCalled();
     });
 
-    it('returns a copy of the ring buffer', () => {
-      const { service } = createMocks();
-      const a = service.getRecentTokens();
-      const b = service.getRecentTokens();
-      expect(a).not.toBe(b);
+    it('does not connect when monitor is disabled', async () => {
+      const { service, pumpPortal } = createMocks();
+      const { CONFIG } = await import('../../src/config');
+      const original = CONFIG.monitor.enabled;
+      CONFIG.monitor.enabled = false;
+
+      await service.onModuleInit();
+
+      expect(pumpPortal.connect).not.toHaveBeenCalled();
+      CONFIG.monitor.enabled = original;
+    });
+
+    it('logs when not the leader', async () => {
+      const { service, monitorState, pumpPortal } = createMocks();
+      monitorState.onBecomeLeader.mockImplementation(() => {});
+      monitorState.tryAcquireLeader.mockResolvedValue(false);
+
+      await service.onModuleInit();
+
+      expect(pumpPortal.connect).not.toHaveBeenCalled();
     });
   });
 
-  describe('updateTokenMcap()', () => {
-    it('updates mcap for a token in the ring buffer', async () => {
-      const { service, tokenSubject } = createMocks();
+  describe('onBecomeLeader', () => {
+    it('subscribes to tokens, rebuilds watchlist, starts watcher, connects', async () => {
+      const { service, pumpPortal, tradeWatcher } = createMocks();
 
-      // Process a token to populate the ring buffer
       await service.onModuleInit();
-      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
-      await new Promise((resolve) => setTimeout(resolve, 10));
 
-      service.updateTokenMcap('Mint1', 100, 14000);
-
-      const tokens = service.getRecentTokens();
-      expect(tokens[0].marketCapSol).toBe(100);
-      expect(tokens[0].marketCapUsd).toBe(14000);
-    });
-
-    it('no-ops for unknown address', () => {
-      const { service } = createMocks();
-      expect(() => service.updateTokenMcap('unknown', 100, null)).not.toThrow();
-    });
-
-    it('skips marketCapUsd when null', async () => {
-      const { service, tokenSubject } = createMocks();
-      await service.onModuleInit();
-      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      service.updateTokenMcap('Mint1', 50, null);
-
-      const tokens = service.getRecentTokens();
-      expect(tokens[0].marketCapSol).toBe(50);
-      expect(tokens[0].marketCapUsd).toBeUndefined();
-    });
-  });
-
-  describe('markTokenVerified()', () => {
-    it('marks a token as verified in the ring buffer', async () => {
-      const { service, tokenSubject } = createMocks();
-      await service.onModuleInit();
-      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      service.markTokenVerified('Mint1');
-
-      expect(service.getRecentTokens()[0].verified).toBe(true);
-    });
-
-    it('no-ops for unknown address', () => {
-      const { service } = createMocks();
-      expect(() => service.markTokenVerified('unknown')).not.toThrow();
-    });
-  });
-
-  describe('removeToken()', () => {
-    it('removes a token from the ring buffer', async () => {
-      const { service, tokenSubject } = createMocks();
-      await service.onModuleInit();
-      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      service.removeToken('Mint1');
-
-      expect(service.getRecentTokens()).toEqual([]);
-    });
-
-    it('no-ops for unknown address', () => {
-      const { service } = createMocks();
-      expect(() => service.removeToken('unknown')).not.toThrow();
+      expect(tradeWatcher.rebuildFromDb).toHaveBeenCalled();
+      expect(tradeWatcher.start).toHaveBeenCalled();
+      expect(pumpPortal.connect).toHaveBeenCalled();
     });
   });
 
   describe('processEvent pipeline', () => {
     it('processes a token through the full pipeline', async () => {
-      const { service, tokenSubject, gateway, tradeWatcher } = createMocks();
+      const { service, tokenSubject, monitorState, tokenService, statusRepo, tradeWatcher } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(gateway.broadcastToken).toHaveBeenCalled();
+      expect(tokenService.saveMonitorToken).toHaveBeenCalled();
+      expect(statusRepo.create).toHaveBeenCalledWith('Mint1');
+      expect(monitorState.publish).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'token', data: expect.objectContaining({ address: 'Mint1' }) }),
+      );
       expect(tradeWatcher.watch).toHaveBeenCalled();
-      expect(service.getRecentTokens()).toHaveLength(1);
     });
 
     it('skips events with no uri', async () => {
-      const { service, tokenSubject, gateway } = createMocks();
+      const { service, tokenSubject, monitorState } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: '', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(gateway.broadcastToken).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalled();
     });
 
     it('skips when IPFS metadata fetch returns null', async () => {
-      const { service, tokenSubject, tokenMetadata, gateway } = createMocks();
+      const { service, tokenSubject, tokenMetadata, monitorState } = createMocks();
       tokenMetadata.fetchFromIpfs.mockResolvedValue(null);
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(gateway.broadcastToken).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalled();
     });
 
     it('skips when filter returns null', async () => {
-      const { service, tokenSubject, filterService, gateway } = createMocks();
+      const { service, tokenSubject, filterService, monitorState } = createMocks();
       filterService.tryBuild.mockReturnValue(null);
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(gateway.broadcastToken).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalled();
     });
 
     it('skips duplicate domains (dedup)', async () => {
-      const { service, tokenSubject, valkey, gateway } = createMocks();
+      const { service, tokenSubject, valkey, monitorState } = createMocks();
       valkey.setNx.mockResolvedValue(false);
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(gateway.broadcastToken).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalled();
     });
 
     it('enriches token with marketCapSol and marketCapUsd', async () => {
-      const { service, tokenSubject, gateway } = createMocks();
+      const { service, tokenSubject, monitorState } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      const token = gateway.broadcastToken.mock.calls[0][0] as MonitorFeedToken;
-      expect(token.marketCapSol).toBe(100);
-      expect(token.marketCapUsd).toBe(14000);
+      const published = monitorState.publish.mock.calls[0][0] as Record<string, any>;
+      expect(published.data.marketCapSol).toBe(100);
+      expect(published.data.marketCapUsd).toBe(14000);
     });
 
     it('skips marketCapUsd when SOL price is unavailable', async () => {
-      const { service, tokenSubject, solPrice, gateway } = createMocks();
+      const { service, tokenSubject, solPrice, monitorState } = createMocks();
       solPrice.getPrice.mockReturnValue(null);
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      const token = gateway.broadcastToken.mock.calls[0][0] as MonitorFeedToken;
-      expect(token.marketCapSol).toBe(100);
-      expect(token.marketCapUsd).toBeUndefined();
+      const published = monitorState.publish.mock.calls[0][0] as Record<string, any>;
+      expect(published.data.marketCapSol).toBe(100);
+      expect(published.data.marketCapUsd).toBeUndefined();
     });
 
-    it('handles Error exceptions in processEvent gracefully', async () => {
-      const { service, tokenSubject, tokenMetadata, gateway } = createMocks();
+    it('handles Error exceptions gracefully', async () => {
+      const { service, tokenSubject, tokenMetadata, monitorState } = createMocks();
       tokenMetadata.fetchFromIpfs.mockRejectedValue(new Error('IPFS down'));
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(gateway.broadcastToken).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalled();
     });
 
-    it('handles non-Error exceptions in processEvent gracefully', async () => {
-      const { service, tokenSubject, tokenMetadata, gateway } = createMocks();
+    it('handles non-Error exceptions gracefully', async () => {
+      const { service, tokenSubject, tokenMetadata, monitorState } = createMocks();
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
       tokenMetadata.fetchFromIpfs.mockRejectedValue('raw string');
       await service.onModuleInit();
@@ -254,7 +242,7 @@ describe('MonitorService', () => {
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(gateway.broadcastToken).not.toHaveBeenCalled();
+      expect(monitorState.publish).not.toHaveBeenCalled();
     });
 
     it('logs community when twitterHandle is null', async () => {
@@ -264,8 +252,6 @@ describe('MonitorService', () => {
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
-
-      // Covers the `?? 'community'` branch — no assertion needed, just coverage
     });
   });
 
@@ -294,11 +280,13 @@ describe('MonitorService', () => {
 
   describe('queue and concurrency', () => {
     it('queues events when at max in-flight', async () => {
-      const { service, tokenSubject, tokenMetadata, gateway } = createMocks();
-      // Make IPFS fetch hang so in-flight slots stay occupied
+      const { service, tokenSubject, tokenMetadata } = createMocks();
       let resolveIpfs!: (value: any) => void;
       tokenMetadata.fetchFromIpfs.mockImplementation(
-        () => new Promise((resolve) => { resolveIpfs = resolve; }),
+        () =>
+          new Promise((resolve) => {
+            resolveIpfs = resolve;
+          }),
       );
 
       await service.onModuleInit();
@@ -308,17 +296,15 @@ describe('MonitorService', () => {
         tokenSubject.next({ mint: `M${i}`, uri: `ipfs://t${i}`, name: 'T', symbol: 'T', marketCapSol: null });
       }
 
-      // This one should be queued, not processed
+      // This one should be queued
       tokenSubject.next({ mint: 'Queued', uri: 'ipfs://queued', name: 'T', symbol: 'T', marketCapSol: null });
 
-      // Only 20 fetches should be in-flight
       expect(tokenMetadata.fetchFromIpfs).toHaveBeenCalledTimes(20);
 
       // Resolve one to drain the queue
       resolveIpfs(null);
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      // Now the queued event should be processing
       expect(tokenMetadata.fetchFromIpfs).toHaveBeenCalledTimes(21);
     });
 
@@ -328,54 +314,15 @@ describe('MonitorService', () => {
 
       await service.onModuleInit();
 
-      // Fill in-flight (20) + queue (200) = 220 events
+      // Fill in-flight (20) + queue (200) = 220
       for (let i = 0; i < 220; i++) {
         tokenSubject.next({ mint: `M${i}`, uri: `ipfs://t${i}`, name: 'T', symbol: 'T', marketCapSol: null });
       }
 
-      // 221st event should be dropped (no more queue space)
+      // 221st should be dropped
       tokenSubject.next({ mint: 'Dropped', uri: 'ipfs://dropped', name: 'T', symbol: 'T', marketCapSol: null });
 
-      // Only 20 in-flight fetches
       expect(tokenMetadata.fetchFromIpfs).toHaveBeenCalledTimes(20);
-    });
-  });
-
-  describe('ring buffer overflow', () => {
-    it('evicts oldest token when buffer exceeds configured size', async () => {
-      const { service, tokenSubject, filterService } = createMocks();
-      let counter = 0;
-      filterService.tryBuild.mockImplementation(() =>
-        mockFeedToken({ address: `Token${counter++}` }),
-      );
-
-      await service.onModuleInit();
-
-      // Push more tokens than ringBufferSize (default 100)
-      for (let i = 0; i < 101; i++) {
-        tokenSubject.next({ mint: `M${i}`, uri: `ipfs://t${i}`, name: 'T', symbol: 'T', marketCapSol: null });
-        await new Promise((resolve) => setTimeout(resolve, 1));
-      }
-
-      const tokens = service.getRecentTokens();
-      expect(tokens).toHaveLength(100);
-      // Oldest token (Token0) should have been evicted
-      expect(tokens.find((t) => t.address === 'Token0')).toBeUndefined();
-    });
-  });
-
-  describe('onModuleInit disabled', () => {
-    it('does not connect when monitor is disabled', async () => {
-      const { service, pumpPortal } = createMocks();
-
-      const originalEnabled = (await import('../../src/config')).CONFIG.monitor.enabled;
-      (await import('../../src/config')).CONFIG.monitor.enabled = false;
-
-      await service.onModuleInit();
-
-      expect(pumpPortal.connect).not.toHaveBeenCalled();
-
-      (await import('../../src/config')).CONFIG.monitor.enabled = originalEnabled;
     });
   });
 });

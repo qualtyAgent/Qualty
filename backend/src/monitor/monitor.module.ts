@@ -1,10 +1,15 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
 import { TokenModule } from '../token';
+import { MonitorController } from './monitor.controller';
 import { MonitorGateway } from './monitor.gateway';
 import { MonitorService } from './monitor.service';
 import { MonitorFilterService } from './monitor-filter.service';
+import { MonitorStateService } from './monitor-state.service';
+import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
+import { MonitoredTokenEntity } from './monitored-token.entity';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { TradeWatcherService } from './trade-watcher.service';
@@ -14,15 +19,17 @@ import { TradeWatcherService } from './trade-watcher.service';
  *
  * Connects to PumpPortal WebSocket to receive newly launched tokens,
  * fetches IPFS metadata via {@link TokenMetadataService}, filters for utility
- * tokens, tracks market cap via trade events, and broadcasts to frontend
- * clients via WebSocket.
+ * tokens, persists to DB, tracks market cap via trade events, and broadcasts
+ * to frontend via WebSocket + REST.
  *
- * Depends on {@link ValkeyModule} for website deduplication keys and
- * {@link TokenModule} for IPFS metadata fetching.
+ * Uses leader election (Valkey) so only one replica processes the feed.
+ * All replicas serve WebSocket clients via Pub/Sub forwarding.
  */
 @Module({
-  imports: [ValkeyModule, TokenModule],
+  imports: [ValkeyModule, TokenModule, TypeOrmModule.forFeature([MonitoredTokenEntity])],
   providers: [
+    MonitorStateService,
+    MonitorTokenStatusRepository,
     PumpPortalService,
     MonitorFilterService,
     SolPriceService,
@@ -30,5 +37,6 @@ import { TradeWatcherService } from './trade-watcher.service';
     MonitorService,
     MonitorGateway,
   ],
+  controllers: [MonitorController],
 })
 export class MonitorModule {}

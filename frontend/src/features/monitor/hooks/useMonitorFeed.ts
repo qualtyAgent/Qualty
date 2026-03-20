@@ -16,12 +16,13 @@ const buildWsUrl = (): string => {
 const MAX_BACKOFF_MS = 30_000;
 
 /**
- * Connects to the Qualty Monitor WebSocket feed and writes to the Zustand store.
+ * Connects to the Qualty Monitor WebSocket for live updates.
  *
- * Returns `void` — components read state from `useMonitorStore` selectors.
- * Auto-reconnects with exponential backoff (1s → 30s cap) on disconnect.
+ * The initial token list is loaded via REST (TanStack Query in the page).
+ * This hook handles real-time updates: new tokens, mcap changes, verified,
+ * and removal events. Writes to the Zustand store so components re-render.
  */
-export const useMonitorFeed = (): void => {
+export const useMonitorWebSocket = (): void => {
   const sync = useMonitorStore((s) => s.sync);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -35,19 +36,23 @@ export const useMonitorFeed = (): void => {
         const message = JSON.parse(event.data as string) as MonitorWsMessage;
 
         if (message.type === "init") {
-          sync({ tokens: message.tokens });
-        } else if (message.type === "token") {
-          // getState() reads outside React to avoid stale closure over tokens array
-          const store = useMonitorStore.getState();
+          // Lightweight — just confirms connection. REST handles the data.
+          return;
+        }
+
+        // getState() reads outside React to avoid stale closure over tokens array
+        const store = useMonitorStore.getState();
+
+        if (message.type === "token") {
           if (store.tokens.some((t) => t.address === message.data.address)) return;
           sync({ tokens: [message.data, ...store.tokens] });
         } else if (message.type === "token_verified") {
-          const store = useMonitorStore.getState();
           sync({
-            tokens: store.tokens.map((t) => (t.address === message.address ? { ...t, verified: true } : t)),
+            tokens: store.tokens.map((t) =>
+              t.address === message.address ? { ...t, status: "in_queue" as const } : t,
+            ),
           });
         } else if (message.type === "token_update") {
-          const store = useMonitorStore.getState();
           sync({
             tokens: store.tokens.map((t) =>
               t.address === message.address
@@ -56,7 +61,6 @@ export const useMonitorFeed = (): void => {
             ),
           });
         } else if (message.type === "token_removed") {
-          const store = useMonitorStore.getState();
           sync({ tokens: store.tokens.filter((t) => t.address !== message.address) });
         }
       } catch {
