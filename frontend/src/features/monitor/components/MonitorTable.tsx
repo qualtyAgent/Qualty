@@ -17,11 +17,11 @@ import { StatusBadge } from "../../../components/StatusBadge";
 import { TokenImage } from "../../../components/TokenImage";
 import { Input } from "../../../components/ui/input";
 import { cleanUrl, formatUsd } from "../../../utils/string";
-import type { MonitorFeedToken, MonitorTokenStatusValue } from "../types";
+import type { MonitoredTokenStatus, MonitorFeedToken } from "../types";
 
 // ── Types ───────────────────────────────────────────────────────────
 
-export type StatusFilter = "all" | "monitoring" | "in_queue" | "verifying" | "verification_complete";
+export type StatusFilter = MonitoredTokenStatus | "all";
 type SortField = "detected" | "mcap";
 type SortDirection = "asc" | "desc";
 
@@ -30,7 +30,7 @@ const PAGE_SIZE = 20;
 // ── Status badge ────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<
-  MonitorTokenStatusValue,
+  MonitoredTokenStatus,
   { label: string; variant: string; icon?: React.FC<{ className?: string }> }
 > = {
   monitoring: { label: "Monitoring", variant: "purple" },
@@ -39,7 +39,7 @@ const STATUS_CONFIG: Record<
   verification_complete: { label: "Verification Complete", variant: "success", icon: CheckCircle2 },
 };
 
-const TokenStatusBadge: React.FC<{ status: MonitorTokenStatusValue; compact?: boolean }> = ({ status, compact }) => {
+const TokenStatusBadge: React.FC<{ status: MonitoredTokenStatus; compact?: boolean }> = ({ status, compact }) => {
   const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.monitoring;
   const padding = compact ? "px-2 py-0.5 text-xs" : "w-fit px-2.5 py-0.5 text-xs";
   const iconSize = compact ? "mr-1 h-3 w-3" : "mr-1.5 h-3.5 w-3.5";

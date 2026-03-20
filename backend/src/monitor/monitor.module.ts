@@ -8,8 +8,8 @@ import { MonitorGateway } from './monitor.gateway';
 import { MonitorService } from './monitor.service';
 import { MonitorFilterService } from './monitor-filter.service';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitorTokenStatusEntity } from './monitor-token-status.entity';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
+import { MonitoredTokenEntity } from './monitored-token.entity';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { TradeWatcherService } from './trade-watcher.service';
@@ -26,7 +26,7 @@ import { TradeWatcherService } from './trade-watcher.service';
  * All replicas serve WebSocket clients via Pub/Sub forwarding.
  */
 @Module({
-  imports: [ValkeyModule, TokenModule, TypeOrmModule.forFeature([MonitorTokenStatusEntity])],
+  imports: [ValkeyModule, TokenModule, TypeOrmModule.forFeature([MonitoredTokenEntity])],
   providers: [
     MonitorStateService,
     MonitorTokenStatusRepository,

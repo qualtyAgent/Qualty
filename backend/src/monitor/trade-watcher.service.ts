@@ -2,10 +2,10 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 
 import { CONFIG } from '../config';
 import { MonitorFeedToken } from '../types/monitor';
-import { MonitorTokenStatus } from '../types/monitor-status';
+import { MonitoredTokenStatus } from '../types/monitor-status';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitorTokenStatusEntity } from './monitor-token-status.entity';
 import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
+import { MonitoredTokenEntity } from './monitored-token.entity';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { parseTradeEvent } from './trade-event-parser';
@@ -175,7 +175,7 @@ export class TradeWatcherService implements OnModuleDestroy {
     await this.monitorState.removeMcap(watched.mint);
 
     // Update DB status
-    await this.statusRepo.updateStatus(watched.mint, MonitorTokenStatus.InQueue);
+    await this.statusRepo.updateStatus(watched.mint, MonitoredTokenStatus.InQueue);
 
     // Broadcast to all replicas
     await this.monitorState.publish({ type: 'token_verified', address: watched.mint });
@@ -231,7 +231,7 @@ export class TradeWatcherService implements OnModuleDestroy {
   }
 
   /** Converts a status entity to a MonitorFeedToken for the watchlist. */
-  private entityToFeedToken(entity: MonitorTokenStatusEntity): MonitorFeedToken {
+  private entityToFeedToken(entity: MonitoredTokenEntity): MonitorFeedToken {
     return {
       address: entity.address,
       symbol: entity.token.symbol,

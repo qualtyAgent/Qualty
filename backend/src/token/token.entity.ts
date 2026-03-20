@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, OneToMany, PrimaryColumn, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, OneToMany, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 
 import { ClaimEntity } from '../claim/claim.entity';
 import { SprintEntity } from '../sprinter/sprint.entity';
@@ -7,6 +7,7 @@ import { TwitterProfile } from '../types/twitter';
 import { VerificationEntity } from '../verification/verification.entity';
 
 @Entity({ name: 'tokens' })
+@Index('IDX_tokens_is_from_monitor', ['isFromMonitor'], { where: '"is_from_monitor" = true' })
 export class TokenEntity {
   // ============================
   // Core identity

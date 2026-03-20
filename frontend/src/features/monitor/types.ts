@@ -1,3 +1,6 @@
+/** Monitor token status values matching the backend enum. */
+export type MonitoredTokenStatus = "monitoring" | "in_queue" | "verifying" | "verification_complete";
+
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {
   /** Solana token contract address. */
@@ -17,15 +20,12 @@ export interface MonitorFeedToken {
   /** ISO timestamp of when this token was detected by the monitor. */
   detectedAt: string;
   /** Current monitoring status. */
-  status: MonitorTokenStatusValue;
+  status: MonitoredTokenStatus;
   /** Live market cap in SOL — updated by `token_update` WS messages. */
   marketCapSol?: number;
   /** Live market cap in USD — updated by `token_update` WS messages. */
   marketCapUsd?: number;
 }
-
-/** Monitor token status values matching the backend enum. */
-export type MonitorTokenStatusValue = "monitoring" | "in_queue" | "verifying" | "verification_complete";
 
 // ── WebSocket messages (live updates only — initial load is REST) ────
 
@@ -34,7 +34,7 @@ export interface MonitorInitMessage {
   type: "init";
 }
 
-/** A new token passed the filter. */
+/** WebSocket message sent when a new token passes the filter. */
 export interface MonitorTokenMessage {
   type: "token";
   data: MonitorFeedToken;

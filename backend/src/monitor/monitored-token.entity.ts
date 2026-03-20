@@ -1,7 +1,16 @@
-import { Column, CreateDateColumn, Entity, JoinColumn, OneToOne, PrimaryColumn, UpdateDateColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  OneToOne,
+  PrimaryColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 import { TokenEntity } from '../token/token.entity';
-import { MonitorTokenStatus } from '../types/monitor-status';
+import { MonitoredTokenStatus } from '../types/monitor-status';
 
 /**
  * Tracks the monitoring lifecycle status for a token detected by the monitor.
@@ -10,15 +19,16 @@ import { MonitorTokenStatus } from '../types/monitor-status';
  * Tokens with status `monitoring` are deleted when they go stale (no trades).
  * Tokens that reach `verification_complete` stay permanently.
  */
-@Entity({ name: 'monitor_token_status' })
-export class MonitorTokenStatusEntity {
+@Entity({ name: 'monitored_tokens' })
+export class MonitoredTokenEntity {
   /** Solana token mint address — FK to tokens.address. */
   @PrimaryColumn({ type: 'varchar' })
   address!: string;
 
   /** Current lifecycle status. */
-  @Column({ type: 'enum', enum: MonitorTokenStatus, default: MonitorTokenStatus.Monitoring })
-  status!: MonitorTokenStatus;
+  @Index()
+  @Column({ type: 'enum', enum: MonitoredTokenStatus, default: MonitoredTokenStatus.Monitoring })
+  status!: MonitoredTokenStatus;
 
   @OneToOne(() => TokenEntity, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'address' })
