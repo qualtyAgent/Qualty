@@ -100,6 +100,7 @@ export class MonitorService implements OnModuleInit {
     }
   }
 
+  /** Pulls the next event from the queue and processes it. */
   private drainQueue(): void {
     if (this.queue.length === 0) return;
     /* v8 ignore next -- defensive: unreachable since inFlightCount is decremented before drainQueue */
@@ -110,6 +111,7 @@ export class MonitorService implements OnModuleInit {
     void this.processEvent(next);
   }
 
+  /** The async pipeline for a single token event. */
   private async processEvent(event: PumpPortalEvent): Promise<void> {
     this.inFlightCount++;
 
