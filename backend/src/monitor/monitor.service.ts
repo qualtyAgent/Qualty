@@ -157,6 +157,10 @@ export class MonitorService implements OnModuleInit {
     }
   }
 
+  /**
+   * Builds a Valkey key for deduplication based on the website domain.
+   * Strips protocol and www. to normalize URLs.
+   */
   private buildDedupKey(url: string): string {
     try {
       const parsed = new URL(ensureProtocol(url));
