@@ -1,8 +1,8 @@
-import { API_BASE_URL } from "../../constants/api";
+import apiClient from "../../api/client";
 import type { MonitorFeedToken } from "./types";
 
 /** Response from `GET /api/v1/monitor/tokens`. */
-export interface MonitorTokensResponse {
+export interface MonitoredTokensPaginatedResponse {
   items: MonitorFeedToken[];
   total: number;
   page: number;
@@ -10,16 +10,14 @@ export interface MonitorTokensResponse {
 }
 
 /** Fetches paginated monitor tokens from the REST endpoint. */
-export const fetchMonitorTokens = async (
+export const fetchMonitoredTokensPaginated = async (
   page: number,
   limit: number,
   status?: string,
-): Promise<MonitorTokensResponse> => {
-  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-  if (status && status !== "all") params.set("status", status);
+): Promise<MonitoredTokensPaginatedResponse> => {
+  const params: Record<string, string> = { page: String(page), limit: String(limit) };
+  if (status && status !== "all") params.status = status;
 
-  const response = await fetch(`${API_BASE_URL}/monitor/tokens?${params}`);
-  if (!response.ok) throw new Error(`Monitor API error: ${response.status}`);
-
-  return response.json() as Promise<MonitorTokensResponse>;
+  const { data } = await apiClient.get<MonitoredTokensPaginatedResponse>("/monitor/tokens", { params });
+  return data;
 };
