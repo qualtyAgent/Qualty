@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 
+import { MonitorStatsPayload } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { MonitorStateService } from './monitor-state.service';
 import { MonitoredTokenEntity } from './monitored-token.entity';
@@ -80,5 +81,12 @@ export class MonitorController {
     }
 
     return { items, total: result.total, page, limit };
+  }
+
+  /** `GET /api/v1/monitor/stats` — returns all-time + today stats. */
+  @Get('stats')
+  async getStats(): Promise<MonitorStatsPayload> {
+    const [allTime, today] = await Promise.all([this.monitorState.getStats(), this.monitorState.getTodayStats()]);
+    return { allTime, today };
   }
 }

@@ -60,6 +60,26 @@ export interface PumpPortalEvent {
   marketCapSol: number | null;
 }
 
+// ── Stats ─────────────────────────────────────────────────────────────
+
+/** Cumulative counters for the monitor. Stored in Valkey as two hashes (all-time + today). */
+export interface MonitorStats {
+  /** Total PumpPortal events received — includes tokens that fail IPFS fetch or filter. */
+  totalLaunched: number;
+  /** Tokens that passed the filter (twitter + custom website). */
+  utilityDetected: number;
+  /** Tokens that crossed the mcap threshold and entered verification. */
+  verifiedCount: number;
+  /** Stale tokens removed from the watchlist (no trades within TTL). */
+  droppedCount: number;
+}
+
+/** Combined stats payload sent to the frontend. */
+export interface MonitorStatsPayload {
+  allTime: MonitorStats;
+  today: MonitorStats;
+}
+
 // ── WebSocket messages ────────────────────────────────────────────────
 
 /** WebSocket message sent on initial connection — ring buffer snapshot. */
@@ -95,10 +115,17 @@ export interface MonitorTokenRemovedMessage {
   address: string;
 }
 
+/** WebSocket message with updated stats (all-time + today). */
+export interface MonitorStatsMessage {
+  type: 'stats';
+  data: MonitorStatsPayload;
+}
+
 /** Union of all WebSocket messages the monitor gateway can send. */
 export type MonitorWsMessage =
   | MonitorInitMessage
   | MonitorTokenMessage
   | MonitorStatusChangeMessage
   | MonitorTokenUpdateMessage
-  | MonitorTokenRemovedMessage;
+  | MonitorTokenRemovedMessage
+  | MonitorStatsMessage;

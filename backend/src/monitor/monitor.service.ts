@@ -8,6 +8,7 @@ import { TokenMetadataService } from '../token/token-metadata.service';
 import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
 import { ensureProtocol } from '../utils/url';
 import { MonitorFilterService } from './monitor-filter.service';
+import { MonitorSnapshotService } from './monitor-snapshot.service';
 import { MonitorStateService } from './monitor-state.service';
 import { MonitoredTokenRepository } from './monitored-token.repository';
 import { PumpPortalService } from './pump-portal.service';
@@ -38,6 +39,9 @@ export class MonitorService implements OnModuleInit {
   /** Pending events waiting for a free slot. */
   private readonly queue: PumpPortalEvent[] = [];
 
+  /** Throttle stats broadcasts to 1/sec max. */
+  private statsBroadcastPending = false;
+
   constructor(
     private readonly pumpPortal: PumpPortalService,
     private readonly tokenMetadata: TokenMetadataService,
@@ -48,6 +52,7 @@ export class MonitorService implements OnModuleInit {
     private readonly monitorState: MonitorStateService,
     private readonly tokenService: TokenService,
     private readonly statusRepo: MonitoredTokenRepository,
+    private readonly snapshot: MonitorSnapshotService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -78,11 +83,15 @@ export class MonitorService implements OnModuleInit {
 
     await this.solPrice.start();
     this.tradeWatcher.start();
+    this.snapshot.start();
     this.pumpPortal.connect();
   }
 
   /** Handles a raw PumpPortal event — queues if at capacity, drops if queue is full. */
   private handleEvent(event: PumpPortalEvent): void {
+    void this.monitorState.incrementStat('totalLaunched');
+    this.scheduleStatsBroadcast();
+
     if (this.inFlightCount < CONFIG.monitor.maxInFlight) {
       void this.processEvent(event);
     } else if (this.queue.length < CONFIG.monitor.maxQueueSize) {
@@ -129,6 +138,10 @@ export class MonitorService implements OnModuleInit {
       const isNew = await this.valkey.setNx(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
       if (!isNew) return;
 
+      // Count as utility detection
+      await this.monitorState.incrementStat('utilityDetected');
+      this.scheduleStatsBroadcast();
+
       // Persist to DB — save token metadata + monitor status
       await this.persistToken(token);
 
@@ -164,6 +177,18 @@ export class MonitorService implements OnModuleInit {
     });
 
     await this.statusRepo.create(token.address);
+  }
+
+  /** Broadcasts stats at most once per second. */
+  private scheduleStatsBroadcast(): void {
+    if (this.statsBroadcastPending) return;
+    this.statsBroadcastPending = true;
+
+    setTimeout(async () => {
+      this.statsBroadcastPending = false;
+      const [allTime, today] = await Promise.all([this.monitorState.getStats(), this.monitorState.getTodayStats()]);
+      await this.monitorState.publish({ type: 'stats', data: { allTime, today } });
+    }, 1000).unref();
   }
 
   private buildDedupKey(url: string): string {

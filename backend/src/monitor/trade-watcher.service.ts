@@ -175,10 +175,9 @@ export class TradeWatcherService implements OnModuleDestroy {
     // Clear cached mcap — no longer tracking trades
     await this.monitorState.removeMcap(watched.mint);
 
-    // Update DB status
+    // Update DB status + increment verified counter + broadcast
     await this.statusRepo.updateStatus(watched.mint, MonitoredTokenStatus.InQueue);
-
-    // Broadcast to all replicas
+    await this.monitorState.incrementStat('verifiedCount');
     await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'in_queue' });
 
     this.logger.log(
@@ -231,6 +230,7 @@ export class TradeWatcherService implements OnModuleDestroy {
       this.watchlist.delete(mint);
       await this.statusRepo.remove(mint);
       await this.monitorState.removeMcap(mint);
+      await this.monitorState.incrementStat('droppedCount');
       await this.monitorState.publish({ type: 'token_removed', address: mint });
     }
 

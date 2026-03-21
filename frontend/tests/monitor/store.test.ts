@@ -1,5 +1,5 @@
 import { useMonitorStore } from "../../src/features/monitor/store";
-import type { MonitorFeedToken } from "../../src/features/monitor/types";
+import type { MonitorFeedToken, MonitorStats } from "../../src/features/monitor/types";
 
 const mockToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken => ({
   address: "TestMint123",
@@ -14,6 +14,8 @@ const mockToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken 
   ...overrides,
 });
 
+const EMPTY_STATS: MonitorStats = { totalLaunched: 0, utilityDetected: 0, verifiedCount: 0, droppedCount: 0 };
+
 describe("useMonitorStore", () => {
   beforeEach(() => {
     useMonitorStore.getState().reset();
@@ -23,6 +25,8 @@ describe("useMonitorStore", () => {
     const state = useMonitorStore.getState();
     expect(state.tokens).toEqual([]);
     expect(state.isConnected).toBe(false);
+    expect(state.allTimeStats).toEqual(EMPTY_STATS);
+    expect(state.todayStats).toEqual(EMPTY_STATS);
   });
 
   it("setTokens replaces the full token list", () => {
@@ -31,9 +35,14 @@ describe("useMonitorStore", () => {
     expect(useMonitorStore.getState().tokens).toEqual(tokens);
   });
 
-  it("sync updates partial state", () => {
-    useMonitorStore.getState().sync({ isConnected: true });
-    expect(useMonitorStore.getState().isConnected).toBe(true);
+  it("syncStats updates both allTime and today", () => {
+    const allTime: MonitorStats = { totalLaunched: 100, utilityDetected: 5, verifiedCount: 2, droppedCount: 3 };
+    const today: MonitorStats = { totalLaunched: 20, utilityDetected: 1, verifiedCount: 0, droppedCount: 1 };
+    useMonitorStore.getState().syncStats({ allTime, today });
+
+    const state = useMonitorStore.getState();
+    expect(state.allTimeStats).toEqual(allTime);
+    expect(state.todayStats).toEqual(today);
   });
 
   it("partial sync preserves other fields", () => {
@@ -50,10 +59,17 @@ describe("useMonitorStore", () => {
   it("reset clears all fields", () => {
     useMonitorStore.getState().setTokens([mockToken()]);
     useMonitorStore.getState().sync({ isConnected: true });
+    useMonitorStore.getState().syncStats({
+      allTime: { totalLaunched: 50, utilityDetected: 3, verifiedCount: 1, droppedCount: 2 },
+      today: { totalLaunched: 10, utilityDetected: 1, verifiedCount: 0, droppedCount: 0 },
+    });
+
     useMonitorStore.getState().reset();
 
     const state = useMonitorStore.getState();
     expect(state.tokens).toEqual([]);
     expect(state.isConnected).toBe(false);
+    expect(state.allTimeStats).toEqual(EMPTY_STATS);
+    expect(state.todayStats).toEqual(EMPTY_STATS);
   });
 });
