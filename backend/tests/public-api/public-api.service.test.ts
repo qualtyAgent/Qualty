@@ -108,6 +108,7 @@ describe('PublicApiService', () => {
 
     expect(result).toEqual({
       address: ADDRESS,
+      name: 'TestToken',
       symbol: 'TEST',
       image: 'https://img.test/logo.png',
       fullScanResult: { status: 'not_verified', claims: [] },

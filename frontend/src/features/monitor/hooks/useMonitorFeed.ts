@@ -6,10 +6,10 @@ import type { MonitorWsMessage } from "../types";
 
 /**
  * Derives the WebSocket URL from the HTTP API base URL.
- * `http://localhost:3000/api/v1` → `ws://localhost:3000/ws/monitor`
+ * `http://localhost:3000/api/v1` → `ws://localhost:3000/api/v1/ws/monitor`
  */
 const buildWsUrl = (): string => {
-  const base = API_BASE_URL.replace(/\/api\/v1\/?$/, "").replace(/^http/, "ws");
+  const base = API_BASE_URL.replace(/^https:\/\//, "wss://").replace(/^http:\/\//, "ws://");
   return `${base}/ws/monitor`;
 };
 
@@ -41,6 +41,7 @@ export const useMonitorWebSocket = (): void => {
           return;
         }
 
+        // getState() reads outside React to avoid stale closure over tokens array
         const store = useMonitorStore.getState();
 
         if (message.type === "token") {

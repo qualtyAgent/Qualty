@@ -129,6 +129,7 @@ export class PublicApiService {
 
     return {
       address: token.address,
+      name: token.name,
       symbol: token.symbol,
       image: token.image ?? null,
       fullScanResult,

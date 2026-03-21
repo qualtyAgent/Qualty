@@ -1,4 +1,5 @@
 import { DomainCheckResult } from '../types/verification-pipeline';
+import { ensureProtocol } from './url';
 
 // ====================================================================
 // Domain blocklists — used to classify token-linked websites.
@@ -391,8 +392,7 @@ const DEVELOPER_SUFFIXES = [
 /** Strip protocol, `www.`, and path from a URL, returning just the lowercase hostname. */
 const extractHostname = (raw: string): string | null => {
   try {
-    const urlStr = raw.startsWith('http') ? raw : 'https://' + raw;
-    const url = new URL(urlStr);
+    const url = new URL(ensureProtocol(raw));
     return url.hostname.replace(/^www\./, '').toLowerCase();
   } catch {
     return null;
@@ -473,8 +473,7 @@ export const isCustomWebsite = (url: string | undefined | null): boolean => {
 
   // Parse the URL to check for extra path segments
   try {
-    const urlStr = url.startsWith('http') ? url : 'https://' + url;
-    const parsed = new URL(urlStr);
+    const parsed = new URL(ensureProtocol(url));
 
     // Reject URLs with a path beyond the root — a real project site is
     // listed as just "domain.com", not "domain.com/some/page"

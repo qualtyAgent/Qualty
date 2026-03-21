@@ -121,6 +121,14 @@ export class MetricsRecorder {
   /** Total output tokens received from Anthropic, by model. */
   private llmOutputTokens: client.Counter;
 
+  // ---- Monitor metrics ----
+
+  /** Total monitor events dropped because the queue was full. */
+  private monitorEventsDropped: client.Counter;
+
+  /** Current number of events waiting in the monitor queue. */
+  private monitorQueueDepth: client.Gauge;
+
   // ---- HTTP metrics ----
 
   /** Total HTTP requests by method, route, and status code. */
@@ -235,6 +243,20 @@ export class MetricsRecorder {
       registers: [registry],
     });
 
+    // ---- Monitor metrics ----
+
+    this.monitorEventsDropped = new client.Counter({
+      name: 'monitor_events_dropped_total',
+      help: 'Total monitor events dropped because the processing queue was full',
+      registers: [registry],
+    });
+
+    this.monitorQueueDepth = new client.Gauge({
+      name: 'monitor_queue_depth',
+      help: 'Current number of events waiting in the monitor processing queue',
+      registers: [registry],
+    });
+
     // ---- HTTP metrics ----
 
     this.httpRequests = new client.Counter({
@@ -342,6 +364,20 @@ export class MetricsRecorder {
    */
   incJobFailure(isFinal: boolean): void {
     this.jobFailures.inc({ final: String(isFinal) });
+  }
+
+  // ============================================
+  // Monitor recording methods
+  // ============================================
+
+  /** Record that a monitor event was dropped because the queue was full. */
+  incMonitorEventDropped(): void {
+    this.monitorEventsDropped.inc();
+  }
+
+  /** Set the current monitor queue depth. */
+  setMonitorQueueDepth(depth: number): void {
+    this.monitorQueueDepth.set(depth);
   }
 
   // ============================================

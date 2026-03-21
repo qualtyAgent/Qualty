@@ -45,6 +45,9 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
   /** Handle for the leader heartbeat interval. */
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
+  /** Handle for the follower poll — periodically tries to acquire the leader lock. */
+  private followerPollTimer: ReturnType<typeof setInterval> | null = null;
+
   /** Whether this replica currently holds the leader lock. */
   private _isLeader = false;
 
@@ -87,6 +90,11 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
       this.heartbeatTimer = null;
     }
 
+    if (this.followerPollTimer) {
+      clearInterval(this.followerPollTimer);
+      this.followerPollTimer = null;
+    }
+
     if (this.subscriber) {
       await this.subscriber.unsubscribe(CHANNEL_BROADCAST).catch(() => {});
       this.subscriber.disconnect();
@@ -109,19 +117,24 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
     this.onBecomeLeaderCallback = callback;
   }
 
-  /** Attempts to acquire the leader lock. */
+  /**
+   * Attempts to acquire the leader lock. On success, stops follower polling
+   * and starts the heartbeat. On failure, starts polling to retry periodically.
+   */
   async tryAcquireLeader(): Promise<boolean> {
     const client = this.valkey.getClient();
     const result = await client.set(KEY_LEADER, this.replicaId, 'EX', LEADER_LOCK_TTL_SECONDS, 'NX');
 
     if (result === 'OK') {
       this._isLeader = true;
+      this.stopFollowerPoll();
       this.startHeartbeat();
       this.logger.log(`Replica ${this.replicaId.slice(0, 8)} acquired leader lock`);
       this.onBecomeLeaderCallback?.();
       return true;
     }
 
+    this.startFollowerPoll();
     return false;
   }
 
@@ -132,6 +145,22 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
       void this.renewLeader();
     }, LEADER_HEARTBEAT_MS);
     this.heartbeatTimer.unref();
+  }
+
+  /** Periodically tries to acquire the leader lock so a follower can take over if the leader dies. */
+  private startFollowerPoll(): void {
+    if (this.followerPollTimer) return;
+
+    this.followerPollTimer = setInterval(() => {
+      void this.tryAcquireLeader();
+    }, LEADER_LOCK_TTL_SECONDS * 1000);
+    this.followerPollTimer.unref();
+  }
+
+  private stopFollowerPoll(): void {
+    if (!this.followerPollTimer) return;
+    clearInterval(this.followerPollTimer);
+    this.followerPollTimer = null;
   }
 
   /** Renews the leader lock atomically — only extends TTL if we still own it. */
@@ -261,6 +290,12 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
   async removeMcap(address: string): Promise<void> {
     const client = this.valkey.getClient();
     await client.hdel(KEY_MCAP, address);
+  }
+
+  /** Clears the entire mcap cache. Called on leader startup to remove orphaned entries from previous leader. */
+  async clearMcapCache(): Promise<void> {
+    const client = this.valkey.getClient();
+    await client.del(KEY_MCAP);
   }
 
   // ── Pub/Sub ─────────────────────────────────────────────────────────

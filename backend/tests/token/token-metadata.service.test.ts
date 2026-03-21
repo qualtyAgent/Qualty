@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 import { TokenMetadataService } from '../../src/token/token-metadata.service';
 
 // Helper to build a valid DexScreener API response with a single pair
@@ -31,6 +33,8 @@ const makePumpFunResponse = (overrides: Record<string, any> = {}) => ({
   twitter: 'https://x.com/pumptoken',
   ...overrides,
 });
+
+jest.mock('axios');
 
 describe('TokenMetadataService', () => {
   let service: TokenMetadataService;
@@ -530,6 +534,97 @@ describe('TokenMetadataService', () => {
       const result = await service.fetchToken('addr123');
 
       expect(result).toBeNull();
+    });
+  });
+
+  // ============================
+  // fetchFromIpfs() — IPFS metadata for newly created tokens
+  // ============================
+
+  describe('fetchFromIpfs()', () => {
+    const mockedAxios = jest.mocked(axios);
+    const validMetadata = {
+      name: 'NewToken',
+      symbol: 'NEW',
+      twitter: '@newtoken',
+      website: 'https://new.com',
+      image: 'ipfs://QmImg',
+    };
+
+    beforeEach(() => {
+      mockedAxios.get.mockReset();
+    });
+
+    test('returns parsed metadata from IPFS gateway', async () => {
+      mockedAxios.get.mockResolvedValueOnce({ data: validMetadata });
+
+      const result = await service.fetchFromIpfs('ipfs://QmTest123');
+
+      expect(result).toEqual(validMetadata);
+      expect(mockedAxios.get).toHaveBeenCalledWith(
+        expect.stringContaining('QmTest123'),
+        expect.objectContaining({ timeout: 6000 }),
+      );
+    });
+
+    test('races multiple gateways for IPFS URIs', async () => {
+      mockedAxios.get.mockResolvedValue({ data: validMetadata });
+
+      await service.fetchFromIpfs('ipfs://QmTest123');
+
+      // Should hit all 3 gateways (Pinata, ipfs.io, Cloudflare)
+      expect(mockedAxios.get).toHaveBeenCalledTimes(3);
+    });
+
+    test('fetches directly for HTTP URIs (no gateway expansion)', async () => {
+      mockedAxios.get.mockResolvedValueOnce({ data: validMetadata });
+
+      await service.fetchFromIpfs('https://example.com/metadata.json');
+
+      expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+      expect(mockedAxios.get).toHaveBeenCalledWith('https://example.com/metadata.json', expect.any(Object));
+    });
+
+    test('returns null for empty URI', async () => {
+      const result = await service.fetchFromIpfs('');
+
+      expect(result).toBeNull();
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    test('returns null when all gateways fail', async () => {
+      mockedAxios.get.mockRejectedValue(new Error('timeout'));
+
+      const result = await service.fetchFromIpfs('ipfs://QmTest123');
+
+      expect(result).toBeNull();
+    });
+
+    test('returns null when response fails Zod validation', async () => {
+      mockedAxios.get.mockResolvedValue({ data: 'not an object' });
+
+      const result = await service.fetchFromIpfs('ipfs://QmTest123');
+
+      expect(result).toBeNull();
+    });
+
+    test('defaults missing fields to empty strings / null', async () => {
+      mockedAxios.get.mockResolvedValueOnce({ data: {} });
+
+      const result = await service.fetchFromIpfs('ipfs://QmTest123');
+
+      expect(result).toEqual({ name: '', symbol: '', twitter: '', website: '', image: null });
+    });
+
+    test('succeeds if at least one gateway responds', async () => {
+      mockedAxios.get
+        .mockRejectedValueOnce(new Error('gateway 1 down'))
+        .mockRejectedValueOnce(new Error('gateway 2 down'))
+        .mockResolvedValueOnce({ data: validMetadata });
+
+      const result = await service.fetchFromIpfs('ipfs://QmTest123');
+
+      expect(result).toEqual(validMetadata);
     });
   });
 });

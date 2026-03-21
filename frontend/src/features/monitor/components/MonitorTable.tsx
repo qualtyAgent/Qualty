@@ -1,13 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { type KeyboardEvent, memo, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { CopyableAddress } from "../../../components/CopyableAddress";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { TokenImage } from "../../../components/TokenImage";
 import { Input } from "../../../components/ui/input";
 import { cleanUrl, formatUsd } from "../../../utils/string";
-import type { MonitorFeedToken, MonitorTokenStatusValue } from "../types";
+import type { MonitoredTokenStatus, MonitorFeedToken } from "../types";
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -19,7 +19,7 @@ const PAGE_SIZE = 20;
 
 // ── Status badge ────────────────────────────────────────────────────
 
-const STATUS_CONFIG: Record<MonitorTokenStatusValue, { label: string; variant: string }> = {
+const STATUS_CONFIG: Record<MonitoredTokenStatus, { label: string; variant: string }> = {
   monitoring: { label: "Monitoring", variant: "purple" },
   in_queue: { label: "In Queue", variant: "warning" },
   verifying: { label: "Verifying", variant: "purple-active" },
@@ -27,7 +27,7 @@ const STATUS_CONFIG: Record<MonitorTokenStatusValue, { label: string; variant: s
   no_claims: { label: "No Claims", variant: "default" },
 };
 
-const TokenStatusBadge: React.FC<{ status: MonitorTokenStatusValue; compact?: boolean }> = ({ status, compact }) => {
+const TokenStatusBadge: React.FC<{ status: MonitoredTokenStatus; compact?: boolean }> = ({ status, compact }) => {
   const config = STATUS_CONFIG[status] ?? STATUS_CONFIG.monitoring;
   const padding = compact ? "w-24 justify-center px-2 py-0.5 text-xs" : "w-28 justify-center px-2.5 py-0.5 text-xs";
 
@@ -75,8 +75,8 @@ const filterTokens = (tokens: MonitorFeedToken[], search: string, status: Status
         t.symbol.toLowerCase().includes(q) ||
         t.name.toLowerCase().includes(q) ||
         t.address.toLowerCase().includes(q) ||
-        (t.websiteUrl && t.websiteUrl.toLowerCase().includes(q)) ||
-        (t.twitterHandle && t.twitterHandle.toLowerCase().includes(q)),
+        t.websiteUrl?.toLowerCase().includes(q) ||
+        t.twitterHandle?.toLowerCase().includes(q),
     );
   }
 
@@ -178,62 +178,66 @@ const SortHeader: React.FC<SortHeaderProps> = ({ label, field, activeField, dire
 // ── Desktop row ─────────────────────────────────────────────────────
 
 const MonitorRow: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (address: string) => void }> = memo(
-  ({ token, now, onOpen }) => (
-    <tr
-      role="link"
-      tabIndex={0}
-      onClick={() => onOpen(token.address)}
-      onKeyDown={(e: KeyboardEvent<HTMLTableRowElement>) => {
-        if (e.key !== "Enter" && e.key !== " ") return;
-        e.preventDefault();
-        onOpen(token.address);
-      }}
-      aria-label={`Open report for ${token.symbol}`}
-      className="group cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-white/35
-        focus-visible:outline-none"
-    >
-      <td className="px-2.5 py-5 md:px-3">
-        <div className="flex items-center gap-2.5 rounded-md p-1 transition-colors">
-          <TokenImage src={token.image ?? undefined} symbol={token.symbol} size="sm" />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white group-hover:text-purple-200">{token.symbol}</p>
-            <CopyableAddress address={token.address} className="text-[11px] text-white/48 hover:text-white/70" />
+  ({ token, now, onOpen }) => {
+    const handleKeyDown = (event: KeyboardEvent<HTMLTableRowElement>): void => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      onOpen(token.address);
+    };
+
+    return (
+      <tr
+        role="link"
+        tabIndex={0}
+        onClick={() => onOpen(token.address)}
+        onKeyDown={handleKeyDown}
+        aria-label={`Open report for ${token.symbol}`}
+        className="group cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-white/35
+          focus-visible:outline-none"
+      >
+        <td className="px-2.5 py-5 md:px-3">
+          <div className="flex items-center gap-2.5 rounded-md p-1 transition-colors">
+            <TokenImage src={token.image ?? undefined} symbol={token.symbol} size="sm" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-white group-hover:text-purple-200">{token.symbol}</p>
+              <CopyableAddress address={token.address} className="text-xs text-white/48 hover:text-white/70" />
+            </div>
           </div>
-        </div>
-      </td>
+        </td>
 
-      <td className="px-2.5 py-5 md:px-3">
-        <XAccountCell twitterUrl={token.twitterUrl} twitterHandle={token.twitterHandle} />
-      </td>
+        <td className="px-2.5 py-5 md:px-3">
+          <XAccountCell twitterUrl={token.twitterUrl} twitterHandle={token.twitterHandle} />
+        </td>
 
-      <td className="px-2.5 py-5 md:px-3">
-        {token.websiteUrl ? (
-          <a
-            href={token.websiteUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            className={externalLinkClass}
-          >
-            {cleanUrl(token.websiteUrl)}
-          </a>
-        ) : (
-          <span className="text-xs text-white/25">&mdash;</span>
-        )}
-      </td>
+        <td className="px-2.5 py-5 md:px-3">
+          {token.websiteUrl ? (
+            <a
+              href={token.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              className={externalLinkClass}
+            >
+              {cleanUrl(token.websiteUrl)}
+            </a>
+          ) : (
+            <span className="text-xs text-white/25">&mdash;</span>
+          )}
+        </td>
 
-      <td className="px-2.5 py-5 text-center text-xs text-white/50 md:px-3">
-        {token.marketCapUsd != null ? formatUsd(token.marketCapUsd) : <span className="text-white/25">&mdash;</span>}
-      </td>
+        <td className="px-2.5 py-5 text-center text-xs text-white/50 md:px-3">
+          {token.marketCapUsd != null ? formatUsd(token.marketCapUsd) : <span className="text-white/25">&mdash;</span>}
+        </td>
 
-      <td className="px-2.5 py-5 md:px-3">
-        <TokenStatusBadge status={token.status} />
-      </td>
+        <td className="px-2.5 py-5 md:px-3">
+          <TokenStatusBadge status={token.status} />
+        </td>
 
-      <td className="px-2.5 py-5 text-right text-xs text-white/45 md:px-3">{formatTime(token.detectedAt, now)}</td>
-    </tr>
-  ),
+        <td className="px-2.5 py-5 text-right text-xs text-white/45 md:px-3">{formatTime(token.detectedAt, now)}</td>
+      </tr>
+    );
+  },
 );
 MonitorRow.displayName = "MonitorRow";
 
@@ -254,6 +258,7 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
       className="cursor-pointer rounded-lg border border-white/10 bg-[#111111] p-3.5 font-mono transition-colors
         focus-visible:ring-2 focus-visible:ring-white/35 focus-visible:outline-none active:bg-white/3"
     >
+      {/* Top — token identity + status badge */}
       <div className="mb-2.5 flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <TokenImage src={token.image ?? undefined} symbol={token.symbol} size="sm" />
@@ -265,8 +270,10 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
         <TokenStatusBadge status={token.status} compact />
       </div>
 
+      {/* Address */}
       <CopyableAddress address={token.address} className="text-xs text-white/62 hover:text-white/80" />
 
+      {/* Mcap + time row */}
       <div className="mt-2.5 flex items-center justify-between">
         <span className="text-xs font-medium text-white/60">
           {token.marketCapUsd != null ? formatUsd(token.marketCapUsd) : "\u2014"}
@@ -274,29 +281,9 @@ const MonitorCard: React.FC<{ token: MonitorFeedToken; now: number; onOpen: (add
         <span className="text-xs text-white/35">{formatTime(token.detectedAt, now)}</span>
       </div>
 
+      {/* Links row */}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        {token.twitterHandle && token.twitterUrl && (
-          <a
-            href={token.twitterUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className={externalLinkClass}
-          >
-            @{token.twitterHandle}
-          </a>
-        )}
-        {!token.twitterHandle && token.twitterUrl && (
-          <a
-            href={token.twitterUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className={externalLinkClass}
-          >
-            Community
-          </a>
-        )}
+        <XAccountCell twitterUrl={token.twitterUrl} twitterHandle={token.twitterHandle} />
         {token.websiteUrl && (
           <a
             href={token.websiteUrl}
@@ -408,9 +395,12 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
   const safePage = Math.min(page, totalPages - 1);
   const pageTokens = processed.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
 
-  const openReport = (address: string): void => {
-    void navigate({ to: "/dashboard/$address", params: { address }, search: { force: false } });
-  };
+  const openReport = useCallback(
+    (address: string): void => {
+      void navigate({ to: "/dashboard/$address", params: { address }, search: { force: false } });
+    },
+    [navigate],
+  );
 
   if (isLoading) {
     return (
@@ -526,7 +516,7 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({ tokens, isConnected,
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-[4rem] text-center text-xs text-white/50 tabular-nums">
+            <span className="min-w-16 text-center text-xs text-white/50 tabular-nums">
               {safePage + 1} / {totalPages}
             </span>
             <button

@@ -9,16 +9,19 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ClaimModule } from '../claim';
-import { MonitorTokenStatusEntity } from '../monitor/monitor-token-status.entity';
-import { MonitorTokenStatusRepository } from '../monitor/monitor-token-status.repository';
+import { MonitoredTokenEntity } from '../monitor/monitored-token.entity';
+import { MonitoredTokenRepository } from '../monitor/monitored-token.repository';
 import { VerificationEntity } from './verification.entity';
 import { VerificationProcessor } from './verification.processor';
 import { VerificationRepository } from './verification.repository';
 import { VerificationService } from './verification.service';
 
+// TODO: MonitoredTokenEntity is re-registered here to avoid a circular dep
+// (MonitorModule → VerificationPipelineModule → VerificationModule → MonitorModule).
+// Extract into a shared MonitorPersistenceModule when the daily stats entity lands.
 @Module({
-  imports: [TypeOrmModule.forFeature([VerificationEntity, MonitorTokenStatusEntity]), ClaimModule],
-  providers: [VerificationRepository, VerificationService, MonitorTokenStatusRepository, VerificationProcessor],
+  imports: [TypeOrmModule.forFeature([VerificationEntity, MonitoredTokenEntity]), ClaimModule],
+  providers: [VerificationRepository, VerificationService, MonitoredTokenRepository, VerificationProcessor],
   exports: [VerificationService],
 })
 export class VerificationModule {}
