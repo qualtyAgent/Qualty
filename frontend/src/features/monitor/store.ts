@@ -8,14 +8,22 @@ import type { MonitorFeedToken, MonitorStats, MonitorStatsPayload } from "./type
 
 /** All state fields + actions for the monitor store. */
 export interface MonitorState {
+  /** Tokens currently displayed (from REST, updated by WS). */
   tokens: MonitorFeedToken[];
+  /** Whether the WebSocket is currently connected. */
   isConnected: boolean;
+  /** Cumulative all-time stats counters. */
   allTimeStats: MonitorStats;
+  /** Today's stats counters (reset at midnight UTC). */
   todayStats: MonitorStats;
 
+  /** Replace the full token list (from REST fetch). */
   setTokens: (tokens: MonitorFeedToken[]) => void;
+  /** Update both allTime and today stats from a REST or WS payload. */
   syncStats: (payload: MonitorStatsPayload) => void;
+  /** Batch-update fields. */
   sync: (state: Partial<Omit<MonitorState, "sync" | "reset" | "setTokens" | "syncStats">>) => void;
+  /** Reset all fields to defaults. */
   reset: () => void;
 }
 
