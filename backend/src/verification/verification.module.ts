@@ -16,6 +16,9 @@ import { VerificationProcessor } from './verification.processor';
 import { VerificationRepository } from './verification.repository';
 import { VerificationService } from './verification.service';
 
+// TODO: MonitoredTokenEntity is re-registered here to avoid a circular dep
+// (MonitorModule → VerificationPipelineModule → VerificationModule → MonitorModule).
+// Extract into a shared MonitorPersistenceModule when the daily stats entity lands.
 @Module({
   imports: [TypeOrmModule.forFeature([VerificationEntity, MonitoredTokenEntity]), ClaimModule],
   providers: [VerificationRepository, VerificationService, MonitoredTokenRepository, VerificationProcessor],

@@ -115,15 +115,17 @@ export class VerificationProcessor extends WorkerHost {
   }
 
   /**
-   * Updates monitor_token_status if a row exists for this address.
-   * No-op for tokens that weren't detected by the monitor (manual scans).
+   * Updates monitored_tokens status if a row exists for this address.
+   * No-op for tokens that weren't detected by the monitor (manual scans) —
+   * UPDATE with no matching row affects 0 rows silently.
+   *
+   * Must live in the processor (not TradeWatcherService) because stage 3
+   * runs asynchronously via BullMQ — only the processor knows when the
+   * job actually starts and completes.
    */
   private async updateMonitorStatus(address: string, status: MonitoredTokenStatus): Promise<void> {
     try {
-      const row = await this.monitorStatusRepo.findByAddress(address);
-      if (row) {
-        await this.monitorStatusRepo.updateStatus(address, status);
-      }
+      await this.monitorStatusRepo.updateStatus(address, status);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Failed to update monitor status for ${address}: ${message}`);
