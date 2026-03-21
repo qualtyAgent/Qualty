@@ -550,42 +550,116 @@ const QualtyTokenContent: React.FC = () => {
 };
 
 const QualtyMonitorContent: React.FC = () => {
-  const scanAheadTag = <span className="font-semibold text-white">scan-ahead</span>;
-
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
-      <p>The next major step is Qualty Monitor, a continuous verification feed for newly launched utility tokens.</p>
+      <p>
+        Qualty Monitor is a <span className="font-semibold text-white">real-time token feed</span> that watches every
+        new pump.fun launch and automatically flags tokens that show signs of being real utility projects.
+      </p>
 
-      <div className="space-y-3">
-        <p>
-          Monitor shifts Qualty from on-demand scans to a {scanAheadTag}
-          model:
-        </p>
-        <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
-          <li>New projects are processed instantly after mint</li>
-          <li>Reports are stored in our database</li>
-          <li>Reports are pulled instantly when a user tries to verify a token</li>
-        </ul>
-      </div>
-
-      <p>This is what gives users the real edge.</p>
+      <p>
+        Instead of waiting for users to paste a contract address, Monitor runs continuously in the background, filtering
+        thousands of launches per hour down to the few that are worth investigating.
+      </p>
 
       <div className="h-px w-full bg-white/14" />
 
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">How It Works</h2>
+
       <div className="space-y-3">
-        <p>Monitor also helps improve capability over time:</p>
-        <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
-          <li>Every new project improves our Agent&apos;s verification capabilities</li>
-          <li>Future scans run more efficiently with fewer steps wasted</li>
-          <li>Inconclusive outcomes decrease as the system sees more production patterns</li>
-        </ul>
+        <p>Monitor connects to the pump.fun launch feed and runs every token through a filter pipeline:</p>
+        <ol className="list-decimal space-y-2 pl-6 marker:text-white/65">
+          <li>
+            <span className="font-semibold text-white">Metadata fetch</span> — Token metadata is pulled from IPFS
+            immediately after launch.
+          </li>
+          <li>
+            <span className="font-semibold text-white">Utility filter</span> — Only tokens with both a Twitter/X account
+            and a custom project website pass through. Social links, aggregators, free builders, and known blocked
+            domains are rejected.
+          </li>
+          <li>
+            <span className="font-semibold text-white">Trade monitoring</span> — Tokens that pass the filter are
+            subscribed to live trade data. Market cap is tracked in real time.
+          </li>
+          <li>
+            <span className="font-semibold text-white">Auto-verification</span> — When a token&apos;s market cap crosses
+            45% of the pump.fun migration threshold, the full verification pipeline runs automatically (claim extraction
+            + browser agent).
+          </li>
+        </ol>
       </div>
 
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Token Lifecycle</h2>
+
+      <p>Every token in the Monitor feed has a status that reflects where it is in the pipeline:</p>
+
+      <div className="space-y-4">
+        <p>
+          <span className="font-semibold text-white">Monitoring</span> — The token passed the utility filter and is
+          being watched for trade activity. Market cap updates in real time.
+        </p>
+        <p>
+          <span className="font-semibold text-white">In Queue</span> — The token crossed the market cap threshold and is
+          queued for full verification.
+        </p>
+        <p>
+          <span className="font-semibold text-white">Verifying</span> — The browser agent is actively testing the
+          token&apos;s claims against its website.
+        </p>
+        <p>
+          <span className="font-semibold text-white">Complete</span> — Verification finished. Results are available on
+          the token&apos;s dashboard page.
+        </p>
+        <p>
+          <span className="font-semibold text-white">No Claims</span> — The token reached the threshold but no testable
+          claims could be extracted from its Twitter account (e.g. community-only accounts or empty profiles).
+        </p>
+      </div>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Stale Tokens</h2>
+
       <p>
-        Monitor also focuses on keeping verifications up to date over time. Project claims are re-checked regularly, and
-        records are updated as product behavior changes. This ensures reports stay current and prevents a
-        &ldquo;verified&rdquo; status from becoming outdated.
+        Tokens with <span className="font-semibold text-white">no trades for 10 minutes</span> are automatically removed
+        from the feed. This keeps the table focused on active tokens and prevents clutter from dead launches. Tokens
+        that have already reached the verification threshold are never removed.
       </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Stats Dashboard</h2>
+
+      <div className="space-y-3">
+        <p>The Monitor page includes live stats that update in real time:</p>
+        <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
+          <li>
+            <span className="font-semibold text-white">Tokens Launched</span> — Total pump.fun launches observed
+          </li>
+          <li>
+            <span className="font-semibold text-white">Utility Detected</span> — Tokens that passed the utility filter
+          </li>
+          <li>
+            <span className="font-semibold text-white">Dropped</span> — Tokens removed due to inactivity
+          </li>
+          <li>
+            <span className="font-semibold text-white">Utility Rate</span> — Percentage of launches that qualify as
+            utility
+          </li>
+          <li>
+            <span className="font-semibold text-white">Verified</span> — Tokens that crossed the threshold and entered
+            verification
+          </li>
+        </ul>
+        <p>
+          Stats can be toggled between <span className="font-semibold text-white">Today</span> and{" "}
+          <span className="font-semibold text-white">All Time</span> views. Daily snapshots are stored for historical
+          analysis.
+        </p>
+      </div>
     </div>
   );
 };

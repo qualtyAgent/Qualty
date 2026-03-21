@@ -70,15 +70,15 @@ export const MonitorPage: React.FC = () => {
             <div className="flex items-center gap-1.5">
               <span
                 className={`inline-block h-2 w-2 rounded-full
-                  ${isConnected ? "animate-pulse bg-emerald-400" : "bg-white/25"}`}
+                  ${isConnected ? "bg-emerald-400 motion-safe:animate-pulse" : "bg-white/25"}`}
               />
-              <span className="text-[10px] tracking-wide text-white/40 uppercase">
+              <span className="text-[11px] tracking-wide text-white/40 uppercase">
                 {isConnected ? "Live" : "Reconnecting"}
               </span>
             </div>
           </div>
-          <p className="mt-1.5 text-xs text-white/50 sm:mt-2">
-            Live feed of newly launched pump.fun tokens with Twitter + custom website.
+          <p className="mt-1.5 max-w-sm text-xs text-white/50 sm:mt-2">
+            Potential utility tokens are monitored, auto-verified at threshold, and dropped when stale.
           </p>
         </header>
 
@@ -93,7 +93,7 @@ export const MonitorPage: React.FC = () => {
           <StatCard label="Utility Detected" value={stats.utilityDetected.toLocaleString()} />
           <StatCard label="Dropped" value={stats.droppedCount.toLocaleString()} />
           <StatCard label="Utility Rate" value={utilityRate(stats)} />
-          <StatCard label="Verified" value={stats.verifiedCount.toLocaleString()} variant="success" />
+          <StatCard label="Verified" value={stats.verifiedCount.toLocaleString()} />
         </div>
 
         {/* Search + filter toolbar */}
@@ -139,15 +139,17 @@ interface StatCardProps {
 
 const StatCard: React.FC<StatCardProps> = ({ label, value, variant = "default" }) => (
   <div className="bg-surface-1 flex flex-col rounded-lg border border-white/12 px-4 py-3">
-    <span className="text-[10px] tracking-[0.14em] text-white/40 uppercase">{label}</span>
+    <span className="text-[11px] tracking-[0.14em] text-white/55 uppercase">{label}</span>
     <span className={`mt-1 text-xl font-semibold tabular-nums ${STAT_COLORS[variant]}`}>{value}</span>
   </div>
 );
 
 // ── Toggle ───────────────────────────────────────────────────────────
 
-const toggleBtnClass =
-  "cursor-pointer rounded-md px-3 py-1 text-xs font-medium tracking-wide transition-colors duration-150";
+const toggleBtnClass = [
+  "cursor-pointer rounded-md px-4 py-2.5 text-xs font-medium tracking-wide",
+  "transition-colors duration-150 sm:px-3 sm:py-1",
+].join(" ");
 
 const StatsToggle: React.FC<{ view: StatsView; onChange: (v: StatsView) => void }> = ({ view, onChange }) => (
   <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/2 p-0.5">
