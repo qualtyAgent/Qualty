@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WaitlistRouteImport } from './routes/waitlist'
+import { Route as MonitorRouteImport } from './routes/monitor'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
@@ -19,6 +20,11 @@ import { Route as DashboardQuickScanAddressRouteImport } from './routes/dashboar
 const WaitlistRoute = WaitlistRouteImport.update({
   id: '/waitlist',
   path: '/waitlist',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MonitorRoute = MonitorRouteImport.update({
+  id: '/monitor',
+  path: '/monitor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsRoute = DocsRouteImport.update({
@@ -51,6 +57,7 @@ const DashboardQuickScanAddressRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
+  '/monitor': typeof MonitorRoute
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard/': typeof DashboardIndexRoute
@@ -59,6 +66,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
+  '/monitor': typeof MonitorRoute
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard': typeof DashboardIndexRoute
@@ -68,6 +76,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
+  '/monitor': typeof MonitorRoute
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
   '/dashboard/': typeof DashboardIndexRoute
@@ -78,6 +87,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/docs'
+    | '/monitor'
     | '/waitlist'
     | '/dashboard/$address'
     | '/dashboard/'
@@ -86,6 +96,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/docs'
+    | '/monitor'
     | '/waitlist'
     | '/dashboard/$address'
     | '/dashboard'
@@ -94,6 +105,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/docs'
+    | '/monitor'
     | '/waitlist'
     | '/dashboard/$address'
     | '/dashboard/'
@@ -103,6 +115,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DocsRoute: typeof DocsRoute
+  MonitorRoute: typeof MonitorRoute
   WaitlistRoute: typeof WaitlistRoute
   DashboardAddressRoute: typeof DashboardAddressRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
@@ -116,6 +129,13 @@ declare module '@tanstack/react-router' {
       path: '/waitlist'
       fullPath: '/waitlist'
       preLoaderRoute: typeof WaitlistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/monitor': {
+      id: '/monitor'
+      path: '/monitor'
+      fullPath: '/monitor'
+      preLoaderRoute: typeof MonitorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs': {
@@ -159,6 +179,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DocsRoute: DocsRoute,
+  MonitorRoute: MonitorRoute,
   WaitlistRoute: WaitlistRoute,
   DashboardAddressRoute: DashboardAddressRoute,
   DashboardIndexRoute: DashboardIndexRoute,

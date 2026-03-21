@@ -7,6 +7,8 @@ import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
 import { ClaimEntity } from '../../claim/claim.entity';
 import { ClaimVerdictEntity } from '../../claim/claim-verdict.entity';
 import { CONFIG } from '../../config';
+import { MonitorDailyStatsEntity } from '../../monitor/monitor-daily-stats.entity';
+import { MonitoredTokenEntity } from '../../monitor/monitored-token.entity';
 import { SprintEntity } from '../../sprinter/sprint.entity';
 import { TokenEntity } from '../../token/token.entity';
 import { VerificationEntity } from '../../verification/verification.entity';
@@ -28,11 +30,18 @@ export const buildTypeOrmOptions = (overrides: TypeOrmOptionOverrides = {}): Dat
     database: db.database,
     namingStrategy: new SnakeNamingStrategy(),
     logging: db.logging,
-    entities: [TokenEntity, VerificationEntity, ClaimEntity, ClaimVerdictEntity, SprintEntity],
+    entities: [
+      TokenEntity,
+      VerificationEntity,
+      ClaimEntity,
+      ClaimVerdictEntity,
+      SprintEntity,
+      MonitoredTokenEntity,
+      MonitorDailyStatsEntity,
+    ],
     migrations: [getMigrationsPath()],
     migrationsTableName: db.migrationsTable,
     migrationsRun: overrides.migrationsRun ?? db.runMigrations,
-    migrationsTransactionMode: 'each',
     synchronize: false,
     extra: {
       max: db.poolMax,

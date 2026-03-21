@@ -28,6 +28,7 @@ import {
   BASE_STEPS,
   CLAIM_STAGGER_MS,
   CLAIM_TIMEOUT,
+  EMAIL_ENABLED,
   JUDGE_RETRY_STEPS,
   MAX_CLAIM_CONCURRENCY,
   OPUS_CACHE_READ_COST,
@@ -2828,7 +2829,6 @@ export async function verifyClaims(
     // ---- Email session setup ----
     // Create a temporary email inbox for email-gated sites (one per run, shared across claims).
     // Only created when EMAIL_ENABLED is true — otherwise emailContext.session stays null.
-    const { EMAIL_ENABLED } = await import('./email/config');
     if (EMAIL_ENABLED) {
       try {
         const { createEmailSession } = await import('./email/service');

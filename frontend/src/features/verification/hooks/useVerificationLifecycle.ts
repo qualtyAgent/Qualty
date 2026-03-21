@@ -89,7 +89,6 @@ export const useVerificationLifecycle = ({
   // change must not reset the pipeline or clear `forceConsumed`.
   useEffect(() => {
     if (triggeredSseAddress.current === null) return;
-    if (triggeredSseAddress.current === address) return;
 
     forceConsumed.current = forceFromUrl === true;
     resetExtractionState();
@@ -102,7 +101,7 @@ export const useVerificationLifecycle = ({
   useEffect(() => {
     if (statusData?.status === undefined) return;
 
-    const force = forceConsumed.current ?? false;
+    const force = Boolean(forceConsumed.current);
     const shouldTrigger = statusData.status === "not_found" || force;
     if (!shouldTrigger) return;
 

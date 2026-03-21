@@ -1,4 +1,4 @@
-import { runDomainCheck } from '../../src/utils/domain';
+import { isCustomWebsite, runDomainCheck } from '../../src/utils/domain';
 
 describe('runDomainCheck', () => {
   test('custom domain passes', () => {
@@ -69,5 +69,11 @@ describe('runDomainCheck', () => {
       reason: 'Social link (x.com)',
       domainType: 'social',
     });
+  });
+});
+
+describe('isCustomWebsite', () => {
+  test('returns false for unparseable URL', () => {
+    expect(isCustomWebsite('://totally[broken')).toBe(false);
   });
 });

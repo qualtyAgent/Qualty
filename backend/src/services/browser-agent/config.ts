@@ -7,6 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import path from 'path';
 
+import { CONFIG } from '../../config';
 import { MODEL_PRICING } from '../../llm';
 import { readBoundedFloatEnv, readPositiveIntEnv } from '../../utils/parsing';
 
@@ -167,10 +168,8 @@ export const VERIFY_SESSION_LOG_DIR = path.resolve(__dirname, '..', '..', '..', 
 export const WALLET_ENABLED = !!(process.env.HELIUS_RPC_URL && process.env.FUNDER_PRIVATE_KEY);
 
 // --- Email auth infrastructure ---
-// Whether email auth is configured (AgentMail API key + account workflows enabled).
-// Imported from the email sub-module config (same pattern as WALLET_ENABLED above).
-import { EMAIL_ENABLED } from './email/config';
-export { EMAIL_ENABLED };
+// Whether email auth is configured (AgentMail API key present).
+export const EMAIL_ENABLED = CONFIG.browser.email.enabled;
 
 // --- Auth gate configuration ---
 // When AUTH_ENABLED is true and the detected auth type is in AUTH_TYPES_ALLOWED,

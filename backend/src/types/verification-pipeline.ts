@@ -8,7 +8,7 @@ import { VerificationResult } from './verification';
 // ====================================================================
 
 /** Classification of a token's website domain. */
-export type DomainType = 'custom' | 'developer' | 'social' | 'aggregator' | 'free-builder' | 'unknown';
+export type DomainType = 'custom' | 'developer' | 'social' | 'aggregator' | 'free-builder' | 'blocked' | 'unknown';
 
 /** Result of classifying a token's website domain against known blocklists. */
 export interface DomainCheckResult {
