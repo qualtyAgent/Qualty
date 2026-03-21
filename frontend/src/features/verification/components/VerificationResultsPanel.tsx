@@ -210,6 +210,22 @@ const ExternalPlatformHint: React.FC = () => (
   </div>
 );
 
+/** Shows when any claim is blocked by an unpassable CAPTCHA on the login/register flow. */
+const CaptchaBlockedHint: React.FC = () => (
+  <div
+    className={cn(
+      "flex items-start gap-2.5 rounded-md border border-orange-500/20 bg-orange-500/5 px-3 py-2.5",
+      "text-[11px] leading-relaxed text-orange-200/80",
+    )}
+  >
+    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-400/70" />
+    <p>
+      This site requires login to access features, but the login flow is protected by a CAPTCHA that Qualty cannot
+      bypass. Features behind this auth wall are marked untestable — this does not mean they are fake.
+    </p>
+  </div>
+);
+
 /** Shows when any claim was marked untestable due to wallet budget limits. */
 const BudgetLimitHint: React.FC = () => (
   <div
@@ -237,6 +253,7 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
   // the required on-chain operation (e.g., 0.4 SOL mint fee with only 0.1 SOL available).
   const hasBudgetLimitedClaim = verification.verdicts.some((v) => v.reasonCode === "WALLET_BUDGET_EXCEEDED");
   const hasExternalPlatformClaim = verification.verdicts.some((v) => v.reasonCode === "EXTERNAL_PLATFORM");
+  const hasCaptchaBlockedClaim = verification.verdicts.some((v) => v.reasonCode === "CAPTCHA_BLOCKED");
 
   return (
     <section
@@ -309,6 +326,7 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
 
       <div className="space-y-4">
         {hasExternalPlatformClaim ? <ExternalPlatformHint /> : null}
+        {hasCaptchaBlockedClaim ? <CaptchaBlockedHint /> : null}
         {hasBudgetLimitedClaim ? <BudgetLimitHint /> : null}
 
         {verification.verdicts.map((claim, index) => (

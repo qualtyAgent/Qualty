@@ -95,6 +95,14 @@ const config: Config = {
     '!src/public-api/index.ts',
     '!src/public-api/v1/v1.controller.ts',
     '!src/public-api/v2/v2.controller.ts',
+    // Monitor module wiring (decorators only)
+    '!src/monitor/monitor.module.ts',
+    // TODO: add tests for gateway and pump-portal once the business logic
+    // is cleaned up (PR #39 moves broadcast responsibility out of gateway)
+    '!src/monitor/monitor.gateway.ts',
+    '!src/monitor/pump-portal.service.ts',
+    // Barrel re-export
+    '!src/monitor/index.ts',
   ],
   coverageDirectory: 'coverage',
 };

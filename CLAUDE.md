@@ -149,6 +149,9 @@ Put environment variables in `backend/.env`.
 - `HELIUS_RPC_URL` (optional) — Solana RPC endpoint for wallet operations
 - `FUNDER_PRIVATE_KEY` (optional) — Funder wallet private key for on-chain operations
 
+**Email auth (browser agent):**
+- `AGENTMAIL_API_KEY` (optional) — AgentMail API key for email auth during browser agent verification
+
 **Langfuse (observability):**
 - `LANGFUSE_SECRET_KEY` (optional)
 - `LANGFUSE_PUBLIC_KEY` (optional)

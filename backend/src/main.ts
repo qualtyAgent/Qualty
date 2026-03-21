@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { VersioningType } from '@nestjs/common';
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { NestFactory } from '@nestjs/core';
+import { WsAdapter } from '@nestjs/platform-ws';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { AppModule } from './app.module';
@@ -34,6 +35,7 @@ async function bootstrap(): Promise<void> {
     credentials: true, // Allow cookies and auth headers
   };
   app.enableCors(corsOptions);
+  app.useWebSocketAdapter(new WsAdapter(app));
 
   app.setGlobalPrefix(API_PREFIX);
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });

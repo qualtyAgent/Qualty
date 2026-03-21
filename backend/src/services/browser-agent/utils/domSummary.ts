@@ -286,13 +286,24 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   const title = await page.title();
   const url = page.url();
 
-  // --- 2. Capture the aria snapshot from the <body> element ---
-  // page.locator('body') targets the entire page body.
-  // .ariaSnapshot() returns a YAML string of the accessibility tree.
-  // We set a 5-second timeout in case the page is still loading elements.
+  // --- 2. Capture the aria snapshot ---
+  // Modal-aware: if a dialog/modal is open, snapshot only that subtree.
+  // This avoids the "300 Play buttons behind the modal" problem — the LLM
+  // only sees the 5-10 interactive elements inside the modal.
+  // Falls back to full body snapshot if no modal is detected.
   let rawSnapshot: string;
+  let scopedToModal = false;
   try {
-    rawSnapshot = await page.locator('body').ariaSnapshot({ timeout: 5000 });
+    // Check for open modal/dialog — try multiple common patterns
+    const modalLocator = page.locator('[role="dialog"], [aria-modal="true"], dialog[open]').first();
+    const modalVisible = await modalLocator.isVisible({ timeout: 300 }).catch(() => false);
+
+    if (modalVisible) {
+      rawSnapshot = await modalLocator.ariaSnapshot({ timeout: 5000 });
+      scopedToModal = true;
+    } else {
+      rawSnapshot = await page.locator('body').ariaSnapshot({ timeout: 5000 });
+    }
   } catch {
     // Fallback: if ariaSnapshot fails, return empty result.
     // This can happen on pages that crash, have no body, or block access.
@@ -402,7 +413,8 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   }
 
   // Prepend page title and URL header
-  const full = `Page: ${title}\nURL: ${url}\n\n${fullSnapshot}`;
+  const modalNote = scopedToModal ? '\n[Scoped to open dialog — page content behind modal is hidden]' : '';
+  const full = `Page: ${title}\nURL: ${url}${modalNote}\n\n${fullSnapshot}`;
 
   // --- 4b. Build interactive-only snapshot ---
   // A filtered version of the annotated YAML that keeps only:
@@ -476,7 +488,7 @@ export async function extractDOM(page: Page): Promise<SnapshotResult> {
   }
 
   // Prepend page title and URL header (same format as full snapshot)
-  const interactiveOnly = `Page: ${title}\nURL: ${url}\n\n${interactiveOnlySnapshot}`;
+  const interactiveOnly = `Page: ${title}\nURL: ${url}${modalNote}\n\n${interactiveOnlySnapshot}`;
 
   // --- 5. Compute content hash for SPA change detection ---
   // Hash the compact JSON string — if interactive elements change (even on

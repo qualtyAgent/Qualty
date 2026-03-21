@@ -1,5 +1,5 @@
 // ============================================
-// tools/declareUntestable.ts — Declare a claim untestable (external platform)
+// tools/declareExternalPlatform.ts — Declare a claim untestable (external platform)
 // ============================================
 // When the investigator discovers that a claimed feature lives on an external
 // platform (Minecraft server, Discord bot, Telegram bot, mobile app) that the
@@ -13,11 +13,11 @@ import { VLog } from '../logger';
 import { EvidenceArtifact } from '../types';
 import { ToolResult } from './executeTool';
 
-/** Minimum number of evidence artifacts before declare_untestable is allowed. */
+/** Minimum number of evidence artifacts before declare_external_platform is allowed. */
 const MIN_EVIDENCE_BEFORE_DECLARE = 1;
 
 /**
- * Execute the declare_untestable tool — marks a claim as untestable because it
+ * Execute the declare_external_platform tool — marks a claim as untestable because it
  * requires interaction with an external platform that the browser agent cannot access.
  *
  * @param toolInput — LLM-provided tool input with `platform` and `reason` fields
@@ -26,7 +26,7 @@ const MIN_EVIDENCE_BEFORE_DECLARE = 1;
  * @param totalSteps — total investigation steps taken so far (httpRequestAttempts + uiExecutionAttempts)
  * @returns ToolResult with stopRequested=true to immediately end investigation
  */
-export const executeDeclareUntestable = (
+export const executeDeclareExternalPlatform = (
   toolInput: Record<string, unknown>,
   evidence: EvidenceArtifact[],
   vlog: VLog,
@@ -43,12 +43,12 @@ export const executeDeclareUntestable = (
   // taken 2+ investigation steps (HTTP requests / UI executions).
   if (evidence.length < MIN_EVIDENCE_BEFORE_DECLARE && totalSteps < 2) {
     vlog.log(
-      `  [declare_untestable] BLOCKED — need at least ${MIN_EVIDENCE_BEFORE_DECLARE} evidence artifact(s) ` +
-        `before declaring untestable (current: ${evidence.length}). Investigate further first.`,
+      `  [declare_external_platform] BLOCKED — need at least ${MIN_EVIDENCE_BEFORE_DECLARE} evidence artifact(s) ` +
+        `before declaring external platform (current: ${evidence.length}). Investigate further first.`,
     );
     return {
       text:
-        `Cannot declare untestable yet — investigate further before giving up. ` +
+        `Cannot declare external platform yet — investigate further before giving up. ` +
         `Check for indirect web evidence first (third-party APIs, public dashboards, status pages). ` +
         `You need at least ${MIN_EVIDENCE_BEFORE_DECLARE} evidence artifact(s) before calling this tool.`,
     };
@@ -66,8 +66,8 @@ export const executeDeclareUntestable = (
     strength: 'weak',
   });
 
-  vlog.log(`  [declare_untestable] Claim declared untestable: platform="${platform}"`);
-  vlog.log(`  [declare_untestable] Reason: ${reason}`);
+  vlog.log(`  [declare_external_platform] Claim declared untestable: platform="${platform}"`);
+  vlog.log(`  [declare_external_platform] Reason: ${reason}`);
 
   return {
     text:

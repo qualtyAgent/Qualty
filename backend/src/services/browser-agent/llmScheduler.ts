@@ -46,6 +46,14 @@ export interface LLMCallOptions {
   // not while waiting in the scheduler queue. This avoids false "model timeout"
   // errors caused by queue backlog under multi-claim parallel runs.
   timeoutMs?: number;
+  // Extended thinking budget — when set, enables the model's reasoning scratchpad.
+  // Requires temperature=1 and tool_choice={type:'any'} (Anthropic API constraints).
+  thinking?: { type: 'enabled'; budget_tokens: number };
+  // Enable Anthropic prompt caching on the system prompt, tools, and conversation
+  // prefix. Cached tokens are read at 0.1x the input price on subsequent calls.
+  // The cache matches left-to-right: system → tools → messages. Only the prefix
+  // that hasn't changed since the last call is cached.
+  cache?: boolean;
   // Label for debug logging (e.g., "investigator-step-3", "judge", "opus-input-unlock").
   // Not used in API calls — only for scheduler-level logging.
   label?: string;
@@ -71,6 +79,8 @@ export class LLMScheduler {
   private queueMsTotal = 0;
   private apiMsTotal = 0;
   private timingSamples = 0;
+  private cacheReadTokens = 0;
+  private cacheWriteTokens = 0;
 
   // --- Tuning knobs (set from config constants) ---
   private maxInflight: number;
@@ -151,6 +161,14 @@ export class LLMScheduler {
         // Record token usage for throughput monitoring (tokens/second in Grafana).
         // result.usage is always present on Anthropic Message responses.
         metrics.observeTokenUsage(result.usage.input_tokens, result.usage.output_tokens, item.options.model);
+        // Track prompt cache performance when caching is enabled.
+        const usage = result.usage as unknown as Record<string, number>;
+        const cacheRead = usage.cache_read_input_tokens || 0;
+        const cacheWrite = usage.cache_creation_input_tokens || 0;
+        if (item.options.cache && (cacheRead > 0 || cacheWrite > 0)) {
+          this.cacheReadTokens += cacheRead;
+          this.cacheWriteTokens += cacheWrite;
+        }
         // Log only non-trivial queue delay to keep logs readable.
         if (item.options.label && queueMs >= 1000) {
           console.log(`[LLM] ${item.options.label}: queued ${queueMs}ms, api ${apiMs}ms`);
@@ -182,14 +200,64 @@ export class LLMScheduler {
   // On success, gradually recovers maxInflight back to the original value.
   private async executeWithRetry(options: LLMCallOptions, attempt: number): Promise<Anthropic.Messages.Message> {
     try {
+      // Apply prompt caching annotations when cache=true.
+      // Adds cache_control breakpoints to: system (last block), tools (last tool),
+      // and messages (second-to-last message = end of conversation prefix).
+      // The API caches everything up to each breakpoint. On subsequent calls with
+      // the same prefix, cached tokens are read at 0.1x the input price.
+      let system = options.system;
+      let tools = options.tools;
+      let messages = options.messages;
+
+      if (options.cache) {
+        // 1. System prompt: wrap string as TextBlockParam[] with cache_control on last block
+        if (typeof system === 'string') {
+          system = [{ type: 'text' as const, text: system, cache_control: { type: 'ephemeral' as const } }];
+        } else if (Array.isArray(system) && system.length > 0) {
+          system = [...system];
+          system[system.length - 1] = { ...system[system.length - 1], cache_control: { type: 'ephemeral' as const } };
+        }
+
+        // 2. Tools: add cache_control to the last tool definition
+        if (tools && tools.length > 0) {
+          tools = [...tools];
+          tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: { type: 'ephemeral' as const } };
+        }
+
+        // 3. Messages: add cache_control to the last block of the second-to-last message.
+        // This caches the entire conversation prefix (everything except the current step).
+        // Each subsequent call extends the cached prefix by one exchange.
+        if (messages.length >= 3) {
+          messages = [...messages];
+          const prefixIdx = messages.length - 2; // second-to-last = end of previous exchange
+          const prefixMsg = messages[prefixIdx];
+          if (Array.isArray(prefixMsg.content) && prefixMsg.content.length > 0) {
+            const content = [...(prefixMsg.content as any[])];
+            content[content.length - 1] = {
+              ...content[content.length - 1],
+              cache_control: { type: 'ephemeral' as const },
+            };
+            messages[prefixIdx] = { ...prefixMsg, content };
+          } else if (typeof prefixMsg.content === 'string') {
+            messages[prefixIdx] = {
+              ...prefixMsg,
+              content: [
+                { type: 'text' as const, text: prefixMsg.content, cache_control: { type: 'ephemeral' as const } },
+              ],
+            };
+          }
+        }
+      }
+
       const requestPromise = anthropic.messages.create({
         model: options.model,
         max_tokens: options.max_tokens,
         ...(typeof options.temperature === 'number' ? { temperature: options.temperature } : {}),
-        system: options.system,
-        messages: options.messages,
-        ...(options.tools ? { tools: options.tools } : {}),
+        system,
+        messages,
+        ...(tools ? { tools } : {}),
         ...(options.tool_choice ? { tool_choice: options.tool_choice } : {}),
+        ...(options.thinking ? { thinking: options.thinking } : {}),
       });
 
       // Queue-aware timeout: timer starts at DISPATCH time (here), not enqueue time.
@@ -234,14 +302,22 @@ export class LLMScheduler {
     }
   }
 
-  getTimingSummary(): { calls: number; avgQueueMs: number; avgApiMs: number } {
+  getTimingSummary(): {
+    calls: number;
+    avgQueueMs: number;
+    avgApiMs: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  } {
     if (this.timingSamples === 0) {
-      return { calls: 0, avgQueueMs: 0, avgApiMs: 0 };
+      return { calls: 0, avgQueueMs: 0, avgApiMs: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     }
     return {
       calls: this.timingSamples,
       avgQueueMs: Math.round(this.queueMsTotal / this.timingSamples),
       avgApiMs: Math.round(this.apiMsTotal / this.timingSamples),
+      cacheReadTokens: this.cacheReadTokens,
+      cacheWriteTokens: this.cacheWriteTokens,
     };
   }
 }

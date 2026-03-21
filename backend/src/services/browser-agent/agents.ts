@@ -8,14 +8,21 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 // Config constants
-import { SONNET_JUDGE_TEMPERATURE, SONNET_MODEL } from './config';
+import { JUDGE_THINKING_BUDGET, langfuseUsage, SONNET_MODEL } from './config';
 // LLM scheduler — all API calls go through this for rate limiting
 import { LLMScheduler } from './llmScheduler';
 // Logger for debug output — VLog interface accepted so both VerifyLogger and ClaimLogger work
 import { VLog } from './logger';
 import { BrowserAgentTracer, type TraceNode } from './tracer';
 // Internal types — includes computeActivationState for deterministic Judge overrides
-import { computeActivationState, EvidenceArtifact, ExtractedClaim, InteractivityAnalysis, JudgeVerdict } from './types';
+import {
+  computeActivationState,
+  EvidenceArtifact,
+  ExtractedClaim,
+  InteractivityAnalysis,
+  JudgeVerdict,
+  TimelineEntry,
+} from './types';
 
 // ============================================
 // System prompts for each agent
@@ -46,8 +53,9 @@ the page changed (SPA tab switch, modal, filter). Fall back to role+text or plai
 
 <spa_behavior>
 Most crypto sites are SPAs (React, Next.js, Vue). After clicking navigation links:
-- Content may take 1-2s to render — if a snapshot looks empty or stale after navigation, call wait(ms: 2000) then \
-snapshot_interactive before concluding the page is broken
+- Content renders within the click tool's built-in 300ms wait — do NOT add a separate wait() call after navigation. \
+If the snapshot looks empty, call snapshot_interactive directly (it's free). Only use wait() if you just triggered \
+an async action (form submit, API call, video play) and need to let the response arrive.
 - URL may change via client-side routing without a full page load
 - Tab or panel switches often update content without changing the URL — always call snapshot_interactive after \
 switching tabs to see the new content
@@ -72,36 +80,65 @@ steps you have not attempted execution, try different approaches to activate the
 When typing into chat, message, or search inputs, use type_text with submit=true to press Enter and submit. \
 If the form has a visible Send/Submit button instead, click it after typing.
 
-Try multiple approaches: different nav paths, direct URL guessing, \
-run_javascript to check window globals or __NEXT_DATA__. API probing via http_request is useful but only after \
-connecting your wallet when wallet-connect UI is visible — unauthenticated API calls often return misleading \
-404s/403s. Prefer targeted actions (click, type, connect, probe) over broad read_page_text on noisy pages.
+NEVER guess URLs. Do NOT fabricate paths like /api/dashboard, /api/referral, /scanner, etc. from imagination. \
+Every URL you visit or probe must come from one of these sources:
+- Links visible in the page DOM (nav, footer, buttons, anchors)
+- Preflight-discovered routes (provided in your initial context)
+- URLs found in page source (__NEXT_DATA__, inline scripts, network calls)
+- Documentation pages (docs, swagger, openapi)
+Guessed URLs almost always 404 and waste steps. Navigate via the site's UI instead.
 
-If the pass condition depends on API output, do this order:
-1) open docs/developer/openapi/swagger pages and extract exact endpoint path, HTTP method, and auth requirement;
-2) probe those documented endpoints first;
-3) use direct URL guessing only as fallback when docs do not provide endpoint details.
+API probing via http_request is useful but only after connecting your wallet when wallet-connect UI is visible — \
+unauthenticated API calls often return misleading 404s/403s. Prefer targeted actions (click, type, connect) over \
+broad read_page_text on noisy pages.
 </investigation_approach>
 
 <wallet_rules>
 When wallet-connect UI or auth gates are visible, connect_wallet must be your first action — before any \
 http_request or API probing. Unauthenticated API calls return misleading 404s that waste steps and produce \
-false negative evidence. Use the connect_wallet tool rather than clicking wallet buttons directly. \
+false negative evidence. Pass the ref of the sign-in or connect button you see in the snapshot \
+(e.g. connect_wallet(ref="@e8")). For multi-step sign-in flows, call connect_wallet once per step. \
 Use dismiss_overlay for popups.
 
 After any on-chain transaction with a signature, call verify_transaction to confirm it landed. The verification \
 result provides the strongest on-chain proof for the Judge.
 </wallet_rules>
 
-<tool_batching>
-Combine independent tools in one response to save steps. Common patterns:
-- report_evidence + connect_wallet (or first navigation action) on step 1
-- report_evidence + stop_investigation on the final step
-- report_evidence + declare_budget_limited when fee exceeds wallet balance (budget exit)
-- click/type_text + report_evidence after observing a result
+<email_auth_rules>
+When a sign-up or login form asks for an email address, use get_temp_email to get a real temporary email \
+and password. Fill the form fields with type_text or fill_form, then submit. After submitting, call \
+get_email_otp to wait for the verification code. Then use enter_otp to type the code — it automatically \
+finds OTP inputs (single field or multiple digit boxes) and types via keyboard events. Do NOT use \
+type_text for OTP codes — OTP digit boxes often don't appear as ARIA refs.
 
-Do not batch tools that depend on each other's results — for example, typing into a field and then clicking a button \
-that only enables after input should be separate steps because the button needs to re-render.
+If get_email_otp returns a magic link URL instead of a code, use goto_url to navigate to it.
+
+Default form values when needed: name = "Qualty Tester", username = "qualtytest".
+
+Only use these email tools when the site actually requires email authentication — do not \
+use them preemptively on sites that work without login.
+</email_auth_rules>
+
+<tool_batching>
+IMPORTANT: Each step costs ~$0.06 in API tokens. Batch aggressively to minimize steps. You can return multiple tool \
+calls in one response — they execute sequentially and you see all results on the next step.
+
+Batch these into ONE step (they don't need intermediate observation):
+- type_text(field) + click(submit button) — the button is already visible, no need to check after typing
+- fill_form(fields) + click(submit) — fill multiple fields and submit together
+- report_evidence + stop_investigation — always pair these on the final step
+- report_evidence + declare_budget_limited / declare_captcha_blocked / declare_external_platform
+- connect_wallet + click(first navigation target) — connect and navigate in one step
+- goto_url + report_evidence — navigate and report what you see from the snapshot
+- http_request + http_request — probe multiple endpoints at once
+- snapshot_interactive + http_request — check the page and probe an API simultaneously
+
+Cannot batch (data dependency — you need the result before the next call):
+- get_temp_email → type_text (you need the email address from the result)
+- click that opens a modal → click inside that modal (you need to see the modal first)
+
+Only separate into multiple steps when the NEXT action depends on OBSERVING a page state change \
+from the previous action.
 </tool_batching>
 
 <finding_inputs>
@@ -133,8 +170,9 @@ negative evidence.
 
 <loading_states>
 If a page shows loading spinners, skeleton placeholders, or "Loading..." text:
-- Wait 3-5 seconds (use the wait tool), then take a fresh snapshot_interactive
-- If still loading after the wait, report as medium negative evidence — the backend is broken or too slow
+- Call snapshot_interactive once to check if it resolved. If still loading, wait(ms: 3000) ONCE and snapshot again.
+- If still loading after ONE wait, report as medium negative evidence — the backend is broken or too slow. \
+Do NOT wait a second time.
 - Do NOT report a loading page as capability_detected — a loading shell is not a working feature
 - If the page loads partially (some sections work, others spin), report what works and note what is broken
 </loading_states>
@@ -202,9 +240,9 @@ still did not unlock — that indicates a broken or fake feature.
 
 <external_platform_claims>
 If the claimed feature lives on an external platform that a browser cannot access — a Minecraft game server, \
-Discord bot, Telegram bot, mobile app, desktop client — use declare_untestable instead of stop_investigation. \
+Discord bot, Telegram bot, mobile app, desktop client — use declare_external_platform instead of stop_investigation. \
 Check for indirect web evidence first (marketing site descriptions, API endpoints, server status pages), then \
-call declare_untestable with the platform and your evidence. Do not report negative evidence for web-absence \
+call declare_external_platform with the platform and your evidence. Do not report negative evidence for web-absence \
 of an off-web feature — a 404 on /api/deposit does not prove a Minecraft /deposit command is fake.
 </external_platform_claims>
 
@@ -237,8 +275,12 @@ snapshot_interactive or read_page_text redundantly
 keywords — code presence is not verification evidence
 - When you have conclusive evidence (positive or negative), call stop_investigation. Pair it with report_evidence \
 so the Judge has evidence to evaluate. Do not continue investigating after the outcome is clear
-- If you encounter an unpassable CAPTCHA, report it as medium negative evidence and move on — do not spend more than \
-one step on it
+- If a feature is behind authentication and the auth flow has an unpassable CAPTCHA (e.g. Cloudflare Turnstile), \
+call declare_captcha_blocked IMMEDIATELY in that same step — do not continue investigating, do not probe more \
+URLs, do not "gather one more piece of evidence." The feature is behind a credential gate, not provably fake. \
+This applies even if you were not actively trying to register — if you see a CAPTCHA on the login/register page \
+while investigating any claim, and the feature requires auth, that is sufficient to call declare_captcha_blocked \
+right now. Unauthenticated 404s after a CAPTCHA blocks you are misleading, not evidence of larp
 - If a consent gate blocks a CTA (terms checkbox, age verification), click the checkbox/switch by ref first, then \
 the CTA. Do not repeatedly click a disabled CTA
 </efficiency>
@@ -246,7 +288,8 @@ the CTA. Do not repeatedly click a disabled CTA
 <error_recovery>
 When a tool call fails, do not retry the exact same action:
 - Stale ref error → call snapshot_interactive to get fresh refs, then retry with the new ref
-- 404 on a URL → do NOT try variations of the same URL pattern. Navigate back and try a different approach entirely
+- 404 on a URL → the path does not exist. Do NOT try variations (/api/foo, /api/v1/foo, /dashboard/foo). \
+Go back to the site's UI and navigate via links and buttons
 - "Element not found" → the page likely changed (SPA re-render). Take a snapshot to see current state
 - Click had no effect → the element may be decorative or disabled. Check the snapshot for the actual interactive \
 elements and try a different target
@@ -379,6 +422,10 @@ EVIDENCE STAGE INTERPRETATION:
 - stage=negative → counter-evidence, weighs against verification
 - IMPORTANT: If investigator set strength=strong but stage is only capability_detected or interaction_possible, treat \
 as medium. Stage overrides strength when they conflict.
+
+You will also receive an INVESTIGATION TIMELINE showing every tool call the investigator made. Use this to understand \
+what was tried — especially when evidence artifacts are sparse. A timeline full of 404s from guessed URLs is very \
+different from a timeline showing the agent navigated the site's UI and found nothing.
 
 Return your verdict by calling the tool "return_verdict" exactly once.
 Do not output free-form text outside the tool call.`;
@@ -561,6 +608,31 @@ export function isOutputExpected(passCondition: string): boolean {
   return OUTPUT_EXPECTED_PATTERN.test(passCondition);
 }
 
+/** Format the investigation timeline into a compact text block for the Judge (~2000 chars max). */
+export const formatTimeline = (timeline: TimelineEntry[]): string => {
+  if (timeline.length === 0) return '';
+
+  // Build all lines, then truncate from the start — the most recent actions
+  // (evidence discovery, final navigation) matter more than early setup steps.
+  const allLines = timeline.map(
+    (entry) => `Step ${entry.step}: ${entry.tool}(${entry.input}) → ${entry.result} [${entry.url}]`,
+  );
+
+  let totalChars = 0;
+  let startIndex = allLines.length;
+  for (let i = allLines.length - 1; i >= 0; i--) {
+    if (totalChars + allLines[i].length > 2000) break;
+    totalChars += allLines[i].length;
+    startIndex = i;
+  }
+
+  const kept = allLines.slice(startIndex);
+  if (startIndex > 0) {
+    kept.unshift(`... ${startIndex} earlier tool calls omitted`);
+  }
+  return kept.join('\n');
+};
+
 // Call the Judge agent to evaluate evidence and render a verdict.
 // Returns a JudgeVerdict with status, evidence summary, detail, and optional feedback.
 // outputExpected: true if the claim mentions output artifacts (Copy URL, generate, export).
@@ -581,7 +653,14 @@ export async function callJudge(
   tracer?: BrowserAgentTracer | null,
   claimSpan?: TraceNode,
   requiredProofArtifacts?: string[] | null, // Adapter-specified proof gate — blocks "verified" if missing
-): Promise<{ verdict: JudgeVerdict; inputTokens: number; outputTokens: number }> {
+  timeline?: TimelineEntry[], // Programmatic tool call log from investigator
+): Promise<{
+  verdict: JudgeVerdict;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}> {
   vlog.section(isRetry ? 'JUDGE (retry — MUST decide)' : 'JUDGE');
   vlog.humanSection(isRetry ? 'JUDGE (RETRY)' : 'JUDGE');
 
@@ -717,12 +796,18 @@ detail "stale ui only".`;
       "'verified', 'broken', 'larp', or 'untestable'. 'retry' is NOT allowed."
     : '';
 
+  // Format the investigation timeline (if provided) so the Judge knows what was tried
+  const timelineText = timeline ? formatTimeline(timeline) : '';
+  const timelineBlock = timelineText
+    ? `\n\nINVESTIGATION TIMELINE (every tool call the investigator made):\n${timelineText}`
+    : '';
+
   // Prepend activation summary before evidence so the Judge sees it first
   const userText = `\
 CLAIM: ${claim.claim}
 PASS CONDITION: ${claim.passCondition}
 
-${activationSummary}
+${activationSummary}${timelineBlock}
 
 STRUCTURED EVIDENCE:
 ${evidenceText}
@@ -759,16 +844,22 @@ ${dom}${retryNote}`;
         })
       : undefined;
 
-  // Route through the LLM scheduler for rate-limited dispatch
+  // Route through the LLM scheduler for rate-limited dispatch.
+  // Extended thinking gives the Judge reasoning space. Requires temperature=1
+  // and tool_choice={type:'auto'} — both 'tool' and 'any' force tool use,
+  // which the API rejects when thinking is enabled. 'auto' lets the model
+  // choose freely. Since the Judge has only one tool and the prompt says
+  // "call return_verdict exactly once", it always calls it.
   let response: Anthropic.Messages.Message;
   try {
     response = await scheduler.call({
       model: SONNET_MODEL,
-      max_tokens: 600,
-      temperature: SONNET_JUDGE_TEMPERATURE,
+      max_tokens: JUDGE_THINKING_BUDGET + 1024, // With thinking, max_tokens covers thinking + output combined
+      temperature: 1, // Required for extended thinking
       system: JUDGE_PROMPT,
       tools: JUDGE_TOOLS,
-      tool_choice: { type: 'tool', name: JUDGE_VERDICT_TOOL_NAME },
+      tool_choice: { type: 'auto' }, // 'any' and 'tool' are rejected when thinking is enabled
+      thinking: { type: 'enabled', budget_tokens: JUDGE_THINKING_BUDGET },
       messages: [
         {
           role: 'user',
@@ -778,7 +869,9 @@ ${dom}${retryNote}`;
           ],
         },
       ],
+      cache: true, // Cache system + tools (Judge prompt is identical across fan-out calls)
       label: judgeGenerationName,
+      timeoutMs: 45_000, // Extended thinking takes longer than a plain call
     });
   } catch (err: any) {
     judgeGeneration?.end({
@@ -806,10 +899,7 @@ ${dom}${retryNote}`;
         rawText,
         error: contractError,
       },
-      usage: {
-        input: response.usage?.input_tokens || 0,
-        output: response.usage?.output_tokens || 0,
-      },
+      ...langfuseUsage(SONNET_MODEL, response.usage),
       model: SONNET_MODEL,
     });
     throw new Error(`Judge contract violation: ${contractError}`);
@@ -908,6 +998,8 @@ ${dom}${retryNote}`;
   vlog.human(`Evidence summary: ${verdict.evidence}`);
   vlog.human(`Detail: ${verdict.detail}`);
   if (verdict.feedback) vlog.human(`Feedback: ${verdict.feedback}`);
+  const cacheRead = response.usage?.cache_read_input_tokens ?? 0;
+  const cacheWrite = response.usage?.cache_creation_input_tokens ?? 0;
   judgeGeneration?.end({
     output: {
       rawResponse: raw,
@@ -916,10 +1008,7 @@ ${dom}${retryNote}`;
       finalVerdict: verdict,
       overridesApplied,
     },
-    usage: {
-      input: response.usage?.input_tokens || 0,
-      output: response.usage?.output_tokens || 0,
-    },
+    ...langfuseUsage(SONNET_MODEL, response.usage),
     model: SONNET_MODEL,
   });
 
@@ -927,5 +1016,73 @@ ${dom}${retryNote}`;
     verdict,
     inputTokens: response.usage?.input_tokens || 0,
     outputTokens: response.usage?.output_tokens || 0,
+    cacheReadTokens: cacheRead,
+    cacheWriteTokens: cacheWrite,
   };
 }
+
+/**
+ * Pick the majority verdict from 3 parallel Judge calls.
+ * On a 3-way tie, pick the most conservative status (larp > broken > untestable > verified).
+ * Returns the first matching verdict object with summed token counts.
+ */
+export const majorityVote = (
+  results: {
+    verdict: JudgeVerdict;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  }[],
+): {
+  verdict: JudgeVerdict;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+} => {
+  const totalInput = results.reduce((sum, r) => sum + r.inputTokens, 0);
+  const totalOutput = results.reduce((sum, r) => sum + r.outputTokens, 0);
+  const totalCacheRead = results.reduce((sum, r) => sum + r.cacheReadTokens, 0);
+  const totalCacheWrite = results.reduce((sum, r) => sum + r.cacheWriteTokens, 0);
+
+  // Count votes per status
+  const counts = new Map<string, number>();
+  for (const r of results) {
+    counts.set(r.verdict.status, (counts.get(r.verdict.status) || 0) + 1);
+  }
+
+  // Find the status with the most votes
+  let maxCount = 0;
+  let winners: string[] = [];
+  for (const [status, count] of counts) {
+    if (count > maxCount) {
+      maxCount = count;
+      winners = [status];
+    } else if (count === maxCount) {
+      winners.push(status);
+    }
+  }
+
+  // On tie, pick the most conservative status
+  const conservativeOrder = ['larp', 'broken', 'untestable', 'site_not_functioning', 'inconclusive', 'verified'];
+  let winnerStatus = winners[0];
+  if (winners.length > 1) {
+    for (const status of conservativeOrder) {
+      if (winners.includes(status)) {
+        winnerStatus = status;
+        break;
+      }
+    }
+  }
+
+  // Return the first result matching the winner status
+  const winnerResult = results.find((r) => r.verdict.status === winnerStatus) ?? results[0];
+  return {
+    verdict: winnerResult.verdict,
+    inputTokens: totalInput,
+    outputTokens: totalOutput,
+    cacheReadTokens: totalCacheRead,
+    cacheWriteTokens: totalCacheWrite,
+  };
+};

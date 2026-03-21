@@ -18,6 +18,7 @@ import { CrawlService } from '../../src/sprinter/crawl.service';
 import { SprintRepository } from '../../src/sprinter/sprint.repository';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
+import type { EmailSession, EmailToolContext } from '../../src/services/browser-agent/email';
 import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
@@ -351,3 +352,20 @@ export const createMockValkeyService = () =>
     del: jest.fn().mockResolvedValue(undefined),
     exists: jest.fn().mockResolvedValue(false),
   }) as unknown as jest.Mocked<ValkeyService>;
+
+// ====================================================================
+// Email session factories
+// ====================================================================
+
+/** Build a mock EmailSession with sensible defaults. */
+export const mockEmailSession = (overrides: Partial<EmailSession> = {}): EmailSession => ({
+  inboxId: 'inbox-test-123',
+  emailAddress: 'qualty-abc12345@agentmail.to',
+  password: 'QualtyTest_2024!',
+  ...overrides,
+});
+
+/** Build a mock EmailToolContext. Pass `null` to simulate email not configured. */
+export const mockEmailToolContext = (session: EmailSession | null = mockEmailSession()): EmailToolContext => ({
+  session,
+});

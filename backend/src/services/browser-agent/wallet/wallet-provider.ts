@@ -105,6 +105,13 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
     return;
   }
 
+  // Capture nacl as a local variable so it survives the "delete self.nacl"
+  // cleanup in wallet-inject.ts. Without this, signMessage() and
+  // signAndSendTransaction() crash with "nacl is not defined" because the
+  // global is deleted after the IIFE runs but those methods are called later
+  // by site JavaScript.
+  var _nacl = nacl;
+
   // Reconstruct the full Ed25519 keypair from the 32-byte seed.
   // nacl.sign.keyPair.fromSeed() takes a 32-byte seed (Uint8Array) and returns:
   //   { publicKey: Uint8Array(32), secretKey: Uint8Array(64) }
@@ -112,7 +119,7 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
   // 64-byte secretKey for nacl.sign.detached() calls later.
   // See: Research Pitfall 1 — Seed vs SecretKey Mismatch
   var seedBytes = new Uint8Array(config.seed);
-  var keyPair = nacl.sign.keyPair.fromSeed(seedBytes);
+  var keyPair = _nacl.sign.keyPair.fromSeed(seedBytes);
 
   // ============================================
   // Section A2: Session budget initialization
@@ -509,10 +516,10 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
       // ---- Section G: Evidence logging ----
 
       // Sign the message with the Ed25519 keypair using tweetnacl.
-      // nacl.sign.detached(message, secretKey) returns a 64-byte Uint8Array signature.
+      // _nacl.sign.detached(message, secretKey) returns a 64-byte Uint8Array signature.
       // We use keyPair.secretKey (64 bytes = seed + publicKey) NOT the raw 32-byte seed.
       // See: Research Pitfall 1 — Seed vs SecretKey Mismatch
-      var sig = nacl.sign.detached(message, keyPair.secretKey);
+      var sig = _nacl.sign.detached(message, keyPair.secretKey);
 
       // Decode the message bytes to a UTF-8 string for evidence logging.
       // Most messages are human-readable text (SIWS prompts, terms, etc.).
@@ -1308,13 +1315,13 @@ export const WALLET_PROVIDER_SOURCE = `(function() {
     }
 
     // ---- Step 4: Sign with Ed25519 ----
-    // nacl.sign.detached(message, secretKey) produces a 64-byte signature.
+    // _nacl.sign.detached(message, secretKey) produces a 64-byte signature.
     // This is the same crypto operation as signMessage() in Phase 2 —
     // the only difference is what bytes we're signing (transaction message
     // instead of a text message).
     // We wrap messageBytes in new Uint8Array() for safety — some Buffer
     // implementations may have an offset that confuses tweetnacl.
-    var sig = nacl.sign.detached(new Uint8Array(messageBytes), keyPair.secretKey);
+    var sig = _nacl.sign.detached(new Uint8Array(messageBytes), keyPair.secretKey);
 
     // ---- Step 5: Attach signature to the transaction ----
     // The transaction object needs to carry the signature so that when

@@ -31,5 +31,6 @@ import { VerificationPipelineService } from './verification-pipeline.service';
   ],
   controllers: [VerificationController],
   providers: [VerificationPipelineService, ReportImageService],
+  exports: [VerificationPipelineService],
 })
 export class VerificationPipelineModule {}

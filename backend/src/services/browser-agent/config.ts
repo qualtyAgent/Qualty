@@ -7,6 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import path from 'path';
 
+import { CONFIG } from '../../config';
 import { MODEL_PRICING } from '../../llm';
 import { readBoundedFloatEnv, readPositiveIntEnv } from '../../utils/parsing';
 
@@ -80,13 +81,60 @@ export const SONNET_INVESTIGATOR_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNE
 export const SONNET_JUDGE_TEMPERATURE = readBoundedFloatEnv('VERIFY_SONNET_JUDGE_TEMPERATURE', 0);
 export const OPUS_INPUT_UNLOCK_TEMPERATURE = readBoundedFloatEnv('VERIFY_OPUS_INPUT_UNLOCK_TEMPERATURE', 0);
 
+// --- Judge extended thinking ---
+// Budget tokens for the Judge's extended thinking block. Gives the Judge reasoning
+// space to enumerate evidence, check override conditions, and handle edge cases.
+// Extended thinking requires temperature=1 and tool_choice={type:'any'} (Anthropic API requirement).
+export const JUDGE_THINKING_BUDGET = readPositiveIntEnv('VERIFY_JUDGE_THINKING_BUDGET', 4000);
+
 // --- Pricing ($ per million tokens, from shared registry) ---
 // Imported from the centralized model pricing registry to avoid duplication.
 // Note: Opus 4.6 pricing is $5/$25, NOT the $15/$75 from older Opus 4.1.
 export const SONNET_INPUT_COST = MODEL_PRICING[SONNET_MODEL].inputCostPerMillion;
 export const SONNET_OUTPUT_COST = MODEL_PRICING[SONNET_MODEL].outputCostPerMillion;
+export const SONNET_CACHE_WRITE_COST = MODEL_PRICING[SONNET_MODEL].cacheWrite5mCostPerMillion;
+export const SONNET_CACHE_READ_COST = MODEL_PRICING[SONNET_MODEL].cacheReadCostPerMillion;
 export const OPUS_INPUT_COST = MODEL_PRICING[OPUS_MODEL].inputCostPerMillion;
 export const OPUS_OUTPUT_COST = MODEL_PRICING[OPUS_MODEL].outputCostPerMillion;
+export const OPUS_CACHE_WRITE_COST = MODEL_PRICING[OPUS_MODEL].cacheWrite5mCostPerMillion;
+export const OPUS_CACHE_READ_COST = MODEL_PRICING[OPUS_MODEL].cacheReadCostPerMillion;
+
+// --- Langfuse usage/cost helper ────────────────────────────────────
+// Builds usageDetails + costDetails from an Anthropic response usage object.
+// Uses the newer Langfuse fields that support arbitrary token types (the old
+// `usage: { input, output }` field is deprecated and ignores cache tokens).
+export const langfuseUsage = (
+  model: string,
+  usage:
+    | {
+        input_tokens?: number;
+        output_tokens?: number;
+        cache_read_input_tokens?: number | null;
+        cache_creation_input_tokens?: number | null;
+      }
+    | undefined,
+): { usageDetails: Record<string, number>; costDetails: Record<string, number> } => {
+  const input = usage?.input_tokens ?? 0;
+  const output = usage?.output_tokens ?? 0;
+  const cacheRead = usage?.cache_read_input_tokens ?? 0;
+  const cacheWrite = usage?.cache_creation_input_tokens ?? 0;
+  const pricing = MODEL_PRICING[model];
+  const toUsd = (tokens: number, ratePerMillion: number) => (tokens / 1_000_000) * ratePerMillion;
+  return {
+    usageDetails: {
+      input,
+      output,
+      ...(cacheRead > 0 ? { cache_read_input_tokens: cacheRead } : {}),
+      ...(cacheWrite > 0 ? { cache_creation_input_tokens: cacheWrite } : {}),
+    },
+    costDetails: {
+      input: toUsd(input, pricing.inputCostPerMillion),
+      output: toUsd(output, pricing.outputCostPerMillion),
+      ...(cacheRead > 0 ? { cache_read_input_tokens: toUsd(cacheRead, pricing.cacheReadCostPerMillion) } : {}),
+      ...(cacheWrite > 0 ? { cache_creation_input_tokens: toUsd(cacheWrite, pricing.cacheWrite5mCostPerMillion) } : {}),
+    },
+  };
+};
 
 // --- Cost governance ---
 // Soft cap: disable expensive options (Opus Input Unlock + optional retries).
@@ -119,12 +167,19 @@ export const VERIFY_SESSION_LOG_DIR = path.resolve(__dirname, '..', '..', '..', 
 // Placed here (above auth gate config) because AUTH_ENABLED depends on it.
 export const WALLET_ENABLED = !!(process.env.HELIUS_RPC_URL && process.env.FUNDER_PRIVATE_KEY);
 
+// --- Email auth infrastructure ---
+// Whether email auth is configured (AgentMail API key present).
+export const EMAIL_ENABLED = CONFIG.browser.email.enabled;
+
 // --- Auth gate configuration ---
 // When AUTH_ENABLED is true and the detected auth type is in AUTH_TYPES_ALLOWED,
 // the Investigator will attempt to bypass the auth wall automatically (e.g. by
-// calling connect_wallet). When false, the auth gate triggers early-stop.
-export const AUTH_ENABLED = WALLET_ENABLED;
-export const AUTH_TYPES_ALLOWED: string[] = WALLET_ENABLED ? ['wallet-connect'] : [];
+// calling connect_wallet or get_temp_email). When false, the auth gate triggers early-stop.
+export const AUTH_ENABLED = WALLET_ENABLED || EMAIL_ENABLED;
+export const AUTH_TYPES_ALLOWED: string[] = [
+  ...(WALLET_ENABLED ? ['wallet-connect'] : []),
+  ...(EMAIL_ENABLED ? ['email-oauth'] : []),
+];
 
 // --- Ref-based snapshot system ---
 // Interactive ARIA roles that receive ref IDs in the snapshot.

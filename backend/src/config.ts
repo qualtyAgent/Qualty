@@ -109,6 +109,19 @@ export interface LangfuseConfig {
   release: string;
 }
 
+export interface AgentMailConfig {
+  /** AgentMail API key — if not set, email auth is disabled. */
+  agentmailApiKey: string | undefined;
+  /** Whether email auth is configured (API key is present). */
+  enabled: boolean;
+  /** Interval (ms) between polls when waiting for an OTP email. */
+  otpPollIntervalMs: number;
+  /** Default timeout (ms) for waiting for an OTP email. */
+  otpPollTimeoutMs: number;
+  /** Default password used for filling sign-up forms. */
+  defaultSignupPassword: string;
+}
+
 export interface BrowserConfig {
   /** Set `true` for headed Chromium with slowMo (debug mode). */
   visible: boolean;
@@ -125,6 +138,25 @@ export interface BrowserConfig {
   heliusRpcUrl: string | undefined;
   /** Funder wallet private key — required together with heliusRpcUrl for wallet infrastructure. */
   funderPrivateKey: string | undefined;
+  /** Email auth configuration for browser agent verification. */
+  email: AgentMailConfig;
+}
+
+export interface MonitorConfig {
+  /** Whether the monitor feature is enabled (default: true). */
+  enabled: boolean;
+  /** Number of recent tokens to keep in the ring buffer. */
+  ringBufferSize: number;
+  /** TTL in seconds for dedup keys (same website within this window is skipped). */
+  dedupTtlSeconds: number;
+  /** Max concurrent IPFS metadata fetches. */
+  maxInFlight: number;
+  /** Max queued events waiting for a free IPFS fetch slot. */
+  maxQueueSize: number;
+  /** Max tokens in the trade watchlist. */
+  watchlistMaxSize: number;
+  /** Minutes with no trades before a token is considered stale. */
+  watchlistStaleTtlMinutes: number;
 }
 
 export interface Config {
@@ -136,6 +168,7 @@ export interface Config {
   twitter: TwitterConfig;
   langfuse: LangfuseConfig;
   browser: BrowserConfig;
+  monitor: MonitorConfig;
 }
 
 // ── The config object (evaluated once at module load) ────────────────
@@ -202,5 +235,22 @@ export const CONFIG: Config = {
     wsEndpoint: process.env.BROWSER_WS_ENDPOINT ?? 'ws://localhost:3001',
     heliusRpcUrl: process.env.HELIUS_RPC_URL,
     funderPrivateKey: process.env.FUNDER_PRIVATE_KEY,
+    email: {
+      agentmailApiKey: process.env.AGENTMAIL_API_KEY,
+      enabled: !!process.env.AGENTMAIL_API_KEY,
+      otpPollIntervalMs: 2_000,
+      otpPollTimeoutMs: 30_000,
+      defaultSignupPassword: 'QualtyTest_2024!',
+    },
+  },
+
+  monitor: {
+    enabled: process.env.MONITOR_ENABLED !== 'false',
+    ringBufferSize: parseInt(process.env.MONITOR_RING_BUFFER_SIZE, 100),
+    dedupTtlSeconds: parseInt(process.env.MONITOR_DEDUP_TTL, 3600),
+    maxInFlight: parseInt(process.env.MONITOR_MAX_IN_FLIGHT, 20),
+    maxQueueSize: parseInt(process.env.MONITOR_MAX_QUEUE_SIZE, 200),
+    watchlistMaxSize: parseInt(process.env.MONITOR_WATCHLIST_MAX_SIZE, 50),
+    watchlistStaleTtlMinutes: parseInt(process.env.MONITOR_WATCHLIST_STALE_TTL, 10),
   },
 };

@@ -1,8 +1,9 @@
 // ============================================
 // tools/registry.ts — Tool definitions for the Investigator agent
 // ============================================
-// 23 tools — 18 general-purpose + 4 wallet tools + 1 fill_form
+// 27 tools — 18 general-purpose + 4 wallet tools + 3 email tools + 1 captcha declaration + 1 fill_form
 // (connect_wallet, get_wallet_balance, swap_tokens, verify_transaction) + 1 budget declaration.
+// (get_temp_email, get_email_otp, enter_otp) for email auth flows.
 // The Investigator figures out what to do on its own.
 // Tools support ref-based element targeting via @eN IDs from the snapshot.
 
@@ -264,14 +265,25 @@ Which token source to fetch from. live_pump = currently live-streaming token on 
       required: ['source'],
     },
   },
-  // 14. connect_wallet — trigger wallet connect flow on the current page
+  // 14. connect_wallet — click through the site's wallet sign-in flow
   {
     name: 'connect_wallet',
     description: `\
-Connect the session wallet to the current page. Triggers the Phantom wallet's connect() flow. Use when a page \
-requires wallet connection to access content or features. Idempotent — safe to call multiple times. Returns the \
-updated page state after connection. Do NOT click "Connect Wallet" buttons directly — always use this tool instead.`,
-    input_schema: { type: 'object' as const, properties: {} },
+Connect the session wallet by clicking through the site's own sign-in UI. Pass the ref of the sign-in or \
+connect button you see in the snapshot (e.g. ref="@e8"). The tool clicks that button, then auto-detects and \
+clicks any Phantom wallet option that appears in a modal. For multi-step flows (e.g. "Sign in" → "Wallet" tab \
+→ "Connect with Phantom"), call this tool once per step — it returns the updated snapshot so you can see the \
+next button to click. If no ref is provided, the tool tries to auto-detect common "Connect Wallet" buttons. \
+Idempotent — safe to call multiple times.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        ref: {
+          type: 'string',
+          description: 'Ref ID of the sign-in or connect button to click (e.g. "@e8"). Omit to auto-detect.',
+        },
+      },
+    },
   },
   // 15. get_wallet_balance — check SOL and scanned token balance
   {
@@ -371,11 +383,11 @@ styled upload buttons that trigger a hidden file input via the filechooser event
       required: [],
     },
   },
-  // 19. declare_untestable — explicitly mark a claim as untestable because it requires
-  // interaction with an external platform (Minecraft, Discord, Telegram, mobile app)
+  // 19. declare_external_platform — explicitly mark a claim as untestable because it
+  // requires interaction with an external platform (Minecraft, Discord, Telegram, mobile app)
   // that the browser agent cannot access. Includes a premature-exit guard.
   {
-    name: 'declare_untestable',
+    name: 'declare_external_platform',
     description: `\
 Declare this claim untestable because the claimed feature lives on an external platform \
 (e.g., Minecraft game server, Discord bot, Telegram bot, mobile app) that cannot be \
@@ -433,10 +445,11 @@ Requires at least 1 evidence artifact before use.`,
   {
     name: 'wait',
     description: `\
-Pause for a specified duration to let async content finish rendering (streaming AI \
-responses, delayed API results, animations, lazy-loaded components). Use after triggering \
-an action that produces delayed output. Max 10 seconds per call, 25 seconds cumulative \
-per claim. Take a snapshot after waiting to see the updated page state.`,
+Pause for a specified duration to let an async result arrive. ONLY use after you just \
+triggered a specific action (form submit, API call, video play, transaction sign) and \
+are waiting for its response. Do NOT use after navigation — pages render within the \
+click/goto_url built-in wait. Do NOT call wait twice in a row if the first wait showed \
+no change. Max 10 seconds per call, 25 seconds cumulative per claim.`,
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -483,7 +496,87 @@ earlier in the same step counts. Batch both in one response when possible.`,
     },
   },
 
-  // 23. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
+  // 23. declare_captcha_blocked — explicitly mark a claim as untestable because
+  // an unpassable CAPTCHA (e.g. Cloudflare Turnstile) blocks the only auth path.
+  {
+    name: 'declare_captcha_blocked',
+    description: `\
+Declare this claim untestable because the feature is behind authentication and the \
+login or registration flow is blocked by an unpassable CAPTCHA (e.g. Cloudflare Turnstile). \
+Call this IMMEDIATELY when you see a CAPTCHA blocking auth — do not continue probing APIs \
+or guessing URLs. This applies to ANY claim behind that auth wall, not just the one you \
+were actively trying to register for. At least 1 evidence artifact must exist when this \
+tool runs — a report_evidence call earlier in the same step counts.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        captcha_type: {
+          type: 'string',
+          description:
+            'The type of CAPTCHA blocking access ' + '(e.g., "Cloudflare Turnstile", "reCAPTCHA v2", "hCaptcha").',
+        },
+        reason: {
+          type: 'string',
+          description:
+            'Your reasoning — what auth flow is blocked, what feature is behind it, ' +
+            'and why the CAPTCHA cannot be bypassed.',
+        },
+      },
+      required: ['captcha_type', 'reason'],
+    },
+  },
+
+  // 25. get_temp_email — get a temporary email address for sign-up forms
+  {
+    name: 'get_temp_email',
+    description: `\
+Get a temporary email address and password for filling sign-up or login forms. The email is real and can \
+receive messages — use get_email_otp after submitting a form to retrieve any verification code. Each \
+verification run has one shared inbox. No page interaction — just returns credentials.`,
+    input_schema: { type: 'object' as const, properties: {} },
+  },
+
+  // 26. get_email_otp — retrieve a verification code from the temporary email inbox
+  {
+    name: 'get_email_otp',
+    description: `\
+Wait for and retrieve a verification code (OTP) or magic link from the temporary email inbox. Call this \
+after submitting a sign-up or login form that sends a verification email. Polls the inbox for new messages \
+and extracts numeric codes (4-8 digits) or verification URLs. Returns the code to enter in the form, or \
+a magic link URL to navigate to.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        timeout_seconds: {
+          type: 'number',
+          description: 'How long to wait for the email (default: 30, min: 5, max: 60 seconds).',
+        },
+      },
+      required: [],
+    },
+  },
+
+  // 27. enter_otp — type an OTP code into verification inputs using keyboard events
+  {
+    name: 'enter_otp',
+    description: `\
+Type an OTP verification code into the page's input field(s). Automatically finds OTP inputs \
+(single field or multiple digit boxes) and types each digit using keyboard events. Works with \
+auto-advancing multi-box OTP forms and single-input forms. Call this after get_email_otp returns \
+a numeric code. For magic link URLs, use goto_url instead.`,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        code: {
+          type: 'string',
+          description: 'The OTP code to enter (4-8 digits).',
+        },
+      },
+      required: ['code'],
+    },
+  },
+
+  // 28. fill_form — fill multiple input fields in one step (saves LLM round-trips on forms)
   {
     name: 'fill_form',
     description: `\
