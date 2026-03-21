@@ -24,7 +24,7 @@ globs: "**/*.{ts,tsx}"
 ## Naming and Structure
 
 - **Name by behavior, not by generic action** — prefer precise names like `useExtractAndEnqueue` over broad names like `useVerify`. Encode lifecycle in names and types (`extracting`, `queued`, `completed`). Use domain terms in type names (`QueueJobSummary`, `VerificationStatusResponse`).
-- **Prefer guard clauses over deep nesting** — fail fast on missing data (`if (!token) return ...`). Handle edge cases explicitly. Avoid deeply nested logic when guards can flatten the flow.
+- **Prefer guard clauses over deep nesting** — fail fast on missing data (`if (!token) return ...`). Handle edge cases explicitly. Avoid deeply nested logic when guards can flatten the flow. Use judgement — don't convert every `if/else` into a guard. Guards are best for preconditions and early exits, not for control flow where both branches have equal weight.
 
 ## Dependencies and Packages
 

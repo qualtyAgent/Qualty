@@ -202,11 +202,11 @@ export class TradeWatcherService implements OnModuleDestroy {
 
       // Check if claims were extracted — if not, mark as no_claims
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
-      if (!hasClaims) {
-        await this.statusRepo.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
-        await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'no_claims' });
-        this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
-      }
+      if (hasClaims) return;
+
+      await this.statusRepo.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
+      await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'no_claims' });
+      this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Pipeline failed for ${watched.mint}: ${message}`);
