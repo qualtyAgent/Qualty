@@ -173,6 +173,7 @@ describe('V2 DTOs', () => {
       const dto = TokenScanResponseDto.fromDomain(data);
 
       expect(dto.address).toBe('abc123');
+      expect(dto.name).toBe('TestToken');
       expect(dto.symbol).toBe('TEST');
       expect(dto.image).toBe('https://img.test/logo.png');
       expect(dto.fullScanResult.status).toBe('not_verified');

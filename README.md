@@ -117,6 +117,7 @@ Returns cached verification and quick scan results for a Solana token.
 ```jsonc
 {
   "address": "7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump",
+  "name": "Qualty",
   "symbol": "QUALTY",
   "image": "https://dd.dexscreener.com/ds-data/tokens/solana/...",
 

@@ -63,6 +63,7 @@ Returns cached full scan and quick scan results for a Solana token.
 {
   // Token identity
   "address": "7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump",
+  "name": "Qualty",
   "symbol": "QUALTY",
   "image": "https://dd.dexscreener.com/ds-data/tokens/solana/7akW.png", // or null
 
@@ -97,6 +98,7 @@ Returns cached full scan and quick scan results for a Solana token.
 | Field             | Type              | Description                                                          |
 | ----------------- | ----------------- | -------------------------------------------------------------------- |
 | `address`         | `string`          | Solana token mint address.                                           |
+| `name`            | `string`          | Token display name (e.g. `"Qualty"`).                                |
 | `symbol`          | `string`          | Token ticker symbol (e.g. `"QUALTY"`).                               |
 | `image`           | `string \| null`  | Token image URL from DexScreener or pump.fun. `null` if unavailable. |
 | `fullScanResult`  | `FullScanResult`  | AI claim extraction + browser verification results.                  |

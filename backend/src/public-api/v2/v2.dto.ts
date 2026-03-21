@@ -133,6 +133,9 @@ export class TokenScanResponseDto {
   @ApiProperty({ description: 'Solana token mint address' })
   address!: string;
 
+  @ApiProperty({ description: 'Token display name' })
+  name!: string;
+
   @ApiProperty({ description: 'Token ticker symbol' })
   symbol!: string;
 
@@ -147,12 +150,14 @@ export class TokenScanResponseDto {
 
   constructor(
     address: string,
+    name: string,
     symbol: string,
     image: string | null,
     fullScanResult: FullScanResultDto,
     quickScanResult: QuickScanResultDto,
   ) {
     this.address = address;
+    this.name = name;
     this.symbol = symbol;
     this.image = image;
     this.fullScanResult = fullScanResult;
@@ -162,6 +167,7 @@ export class TokenScanResponseDto {
   static fromDomain(data: TokenScanData): TokenScanResponseDto {
     return new TokenScanResponseDto(
       data.token.address,
+      data.token.name,
       data.token.symbol,
       data.token.image ?? null,
       FullScanResultDto.fromDomain(data.fullScan),

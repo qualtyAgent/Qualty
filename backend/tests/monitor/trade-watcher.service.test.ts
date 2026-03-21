@@ -31,6 +31,7 @@ const createMocks = () => {
   const monitorState = {
     setMcap: jest.fn().mockResolvedValue(undefined),
     removeMcap: jest.fn().mockResolvedValue(undefined),
+    incrementStat: jest.fn().mockResolvedValue(undefined),
     publish: jest.fn().mockResolvedValue(undefined),
   };
 
@@ -195,6 +196,43 @@ describe('TradeWatcherService', () => {
         ([arg]: [Record<string, unknown>]) => arg.type === 'status_change' && arg.status === 'in_queue',
       );
       expect(inQueueCalls).toHaveLength(1);
+    });
+  });
+
+  describe('pipeline error handling', () => {
+    it('handles pipeline failure gracefully', async () => {
+      const { service, pipeline, tradeSubject } = createMocks();
+      pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      // Should not crash — error is logged and swallowed
+    });
+
+    it('handles non-Error pipeline failure', async () => {
+      const { service, pipeline, tradeSubject } = createMocks();
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      pipeline.run.mockRejectedValue('raw string error');
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+    it('skips no_claims when pipeline returns claims', async () => {
+      const { service, pipeline, statusRepo, tradeSubject } = createMocks();
+      pipeline.run.mockResolvedValue({ twitterResult: { claims: [{ claim: 'test' }] } });
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(statusRepo.updateStatus).not.toHaveBeenCalledWith('TokenMint1', expect.objectContaining({ status: 'no_claims' }));
     });
   });
 

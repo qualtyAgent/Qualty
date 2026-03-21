@@ -259,6 +259,7 @@ export const createMockTokenRepository = () =>
   ({
     findByAddress: jest.fn(),
     saveToken: jest.fn(),
+    saveMonitoredToken: jest.fn(),
     updateTwitterProfile: jest.fn(),
   }) as unknown as jest.Mocked<TokenRepository>;
 
