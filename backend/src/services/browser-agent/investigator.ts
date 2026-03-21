@@ -23,6 +23,7 @@ import {
   AUTH_TYPES_ALLOWED,
   BONUS_BATCH,
   CLAIM_TIMEOUT,
+  langfuseUsage,
   LARGE_SNAPSHOT_THRESHOLD,
   MAX_BONUS,
   MAX_OPUS_INPUT_STEPS,
@@ -47,7 +48,14 @@ import { formatSiblingDiscoveries, SharedDiscovery } from './sharedDiscovery';
 import { executeTool, WalletToolContext } from './tools/executeTool';
 import { TOOLS } from './tools/registry';
 import { BrowserAgentTracer, type TraceNode } from './tracer';
-import { ActivationState, computeActivationState, EvidenceArtifact, ExtractedClaim, SnapshotResult } from './types';
+import {
+  ActivationState,
+  computeActivationState,
+  EvidenceArtifact,
+  ExtractedClaim,
+  SnapshotResult,
+  TimelineEntry,
+} from './types';
 import { AuthType, detectAuthGate } from './utils/authGate';
 import { buildConsentGateFallbackCode, detectConsentGate, verifyConsentGateUnlock } from './utils/consentGate';
 import { extractDOM } from './utils/domSummary';
@@ -257,6 +265,8 @@ async function callOpusInputUnlock(
   signal: string; // What success signal was detected
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   llmCalls: number;
   updatedSnapshot: SnapshotResult; // Latest snapshot after Opus actions
   drainDetected: boolean; // Whether a drain was detected during Opus tool calls (Phase 8)
@@ -311,6 +321,8 @@ async function callOpusInputUnlock(
   let opusDrainReport: DrainReport | undefined; // Phase 8: the drain report from the tool result
   let iTokens = 0;
   let oTokens = 0;
+  let crTokens = 0;
+  let cwTokens = 0;
   let calls = 0;
 
   // Capture initial disabled button count for unlock detection.
@@ -377,6 +389,7 @@ async function callOpusInputUnlock(
         tools: TOOLS,
         messages: opusMessages,
         timeoutMs: OPUS_TIMEOUT,
+        cache: true,
         label: 'opus-input-unlock',
       });
     } catch (err: any) {
@@ -393,6 +406,8 @@ async function callOpusInputUnlock(
     calls++;
     iTokens += opusResponse.usage?.input_tokens || 0;
     oTokens += opusResponse.usage?.output_tokens || 0;
+    crTokens += opusResponse.usage?.cache_read_input_tokens ?? 0;
+    cwTokens += opusResponse.usage?.cache_creation_input_tokens ?? 0;
     vlog.log(
       `[OPUS_INPUT] Responded (${Date.now() - tStart}ms, ` +
         `${opusResponse.usage?.input_tokens || 0} in + ${opusResponse.usage?.output_tokens || 0} out)`,
@@ -432,10 +447,7 @@ async function callOpusInputUnlock(
         toolUseCount: opusToolUses.length,
         totalToolCallsUsed: totalToolCalls,
       },
-      usage: {
-        input: opusResponse.usage?.input_tokens || 0,
-        output: opusResponse.usage?.output_tokens || 0,
-      },
+      ...langfuseUsage(OPUS_MODEL, opusResponse.usage),
       model: OPUS_MODEL,
     });
 
@@ -596,6 +608,8 @@ async function callOpusInputUnlock(
     signal,
     inputTokens: iTokens,
     outputTokens: oTokens,
+    cacheReadTokens: crTokens,
+    cacheWriteTokens: cwTokens,
     llmCalls: calls,
     updatedSnapshot: latestSnapshot,
     drainDetected: opusDrainDetected, // Phase 8: propagate drain detection to caller
@@ -627,7 +641,10 @@ function isEvidenceConclusive(evidence: EvidenceArtifact[], vlog: VLog): boolean
   // Previously 2, but auto-evidence 404s from URL guesses (docs, GitHub) were
   // prematurely killing runs before the investigator visited the actual product.
   const strongNegativeCount = evidence.filter(
-    (e) => (e.type === 'negative' || e.stage === 'negative') && (e.strength === 'medium' || e.strength === 'strong'),
+    (e) =>
+      !e.auto &&
+      (e.type === 'negative' || e.stage === 'negative') &&
+      (e.strength === 'medium' || e.strength === 'strong'),
   ).length;
   if (!computeActivationState(evidence).hasSuccessOrRealOutput && strongNegativeCount >= 3) {
     vlog.log(`[EARLY_EXIT] Negative: ${strongNegativeCount} medium+ negative items, no success evidence`);
@@ -795,15 +812,20 @@ export async function runInvestigatorLoop(
   stepsUsed: number;
   sonnetInputTokens: number;
   sonnetOutputTokens: number;
+  sonnetCacheReadTokens: number;
+  sonnetCacheWriteTokens: number;
   sonnetLlmCalls: number;
   opusUnlockInputTokens: number;
   opusUnlockOutputTokens: number;
+  opusUnlockCacheReadTokens: number;
+  opusUnlockCacheWriteTokens: number;
   opusUnlockCalls: number;
   authBlocked: boolean; // Whether an auth wall was detected
   authType: AuthType | null; // Type of auth wall if detected
   timedOut: boolean; // Whether the loop ended due to wall-clock timeout
   claimClockStartTime: number; // Effective claim timeout clock start after this loop
   drainReport?: DrainReport; // Set when drain was detected during this loop run
+  timeline: TimelineEntry[]; // Programmatic log of every tool call for Judge context
   stats: {
     httpRequestAttempts: number;
     uiExecutionAttempts: number;
@@ -824,10 +846,14 @@ export async function runInvestigatorLoop(
   // Sonnet: regular investigator steps.
   let sonnetInputTokens = 0;
   let sonnetOutputTokens = 0;
+  let sonnetCacheReadTokens = 0;
+  let sonnetCacheWriteTokens = 0;
   let sonnetLlmCalls = 0;
   // Opus Input Unlock: callOpusInputUnlock mini-loop (input gate resolution).
   let opusUnlockInputTokens = 0;
   let opusUnlockOutputTokens = 0;
+  let opusUnlockCacheReadTokens = 0;
+  let opusUnlockCacheWriteTokens = 0;
   let opusUnlockCalls = 0;
   // Progress tracking for dynamic step budget
   let bonusGranted = 0;
@@ -924,6 +950,33 @@ export async function runInvestigatorLoop(
   // Includes outcomes (URL changed, evidence found, no change) so the agent
   // knows what worked and what didn't even after old messages are pruned.
   const stepLog: string[] = [];
+
+  // --- Investigation timeline ---
+  // Programmatic (non-LLM) record of every tool call with compact input/result summaries.
+  // Passed to the Judge so it knows what was tried, even when evidence artifacts are sparse.
+  const timeline: TimelineEntry[] = [];
+
+  // --- Repeated tool detection ---
+  // Tracks recent tool calls to detect the agent calling the same tool with similar input
+  // 3+ times (e.g., run_javascript DOM queries, http_request to same domain).
+  // When detected, the tool is blocked and a canned message is returned instead.
+  const recentToolCalls: Array<{ tool: string; inputKey: string }> = [];
+  // Tools exempt from repeat detection — these are legitimately called multiple times
+  const REPEAT_EXEMPT_TOOLS = new Set([
+    'report_evidence',
+    'stop_investigation',
+    'click',
+    'type_text',
+    'fill_form',
+    'declare_budget_limited',
+    'declare_captcha_blocked',
+    'declare_external_platform',
+    'declare_credential_blocked',
+    'connect_wallet',
+    'get_wallet_balance',
+    'swap_tokens',
+    'enter_otp',
+  ]);
 
   // --- Lean context state ---
   // Tracks the current snapshot so we can detect content changes (SPA detection)
@@ -1063,6 +1116,31 @@ ${executionPriorityDirective ? `\n\n${executionPriorityDirective}` : ''}${adapte
         `use declare_external_platform instead.`
       : '';
 
+    // --- Stale investigation soft gate ---
+    // If the agent has strong evidence but hasn't made progress recently,
+    // nudge it to report findings and stop. This is a prompt injection, not a
+    // hard stop — the agent can continue if it has a reason.
+    const activationForStale = computeActivationState(evidence);
+    const hasStrongEvidenceForStale =
+      activationForStale.hasSuccessOrRealOutput ||
+      evidence.filter(
+        (e) =>
+          !e.auto &&
+          (e.type === 'negative' || e.stage === 'negative') &&
+          (e.strength === 'medium' || e.strength === 'strong'),
+      ).length >= 2;
+    const staleWarning =
+      stepsUsed >= 4 && noProgressCount >= 2 && hasStrongEvidenceForStale
+        ? `\n[STALE INVESTIGATION WARNING]\n` +
+          `You have strong evidence and have not made progress for ${noProgressCount} steps. ` +
+          `Call report_evidence + stop_investigation NOW unless you have a specific untested aspect remaining.`
+        : '';
+    if (staleWarning) {
+      vlog.log(
+        `[STALE_INVESTIGATION] Injecting warning — ${noProgressCount} steps without progress, strong evidence exists`,
+      );
+    }
+
     // --- Check shared discovery bus for sibling budget blocks ---
     // If a sibling claim declared budget-limited, inject a hint so this claim
     // can immediately declare budget-limited too (if the same action is a prerequisite).
@@ -1133,10 +1211,13 @@ Step ${stepsUsed}/${totalBudget}${timeNote}\nURL: ${currentUrl}\n\nDOM:\n${snaps
         }
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
         if (executionReminder) userText += executionReminder;
+        if (staleWarning) userText += staleWarning;
         if (siblingDiscoveryText) userText += siblingDiscoveryText;
       } else {
         // Tier 3: Same page, same content → compact JSON refs (much cheaper)
         // The LLM already saw the DOM — just remind it of the interactive elements.
+        // Skip the screenshot too — the page looks identical to the previous step.
+        // Saves 1,600 tokens per Tier 3 step.
         userText = `\
 Step ${stepsUsed}/${totalBudget}${timeNote}
 URL: ${currentUrl}
@@ -1146,21 +1227,28 @@ Interactive elements:\n${JSON.stringify(snapshot.compactJSON)}
 ${evidenceState}`;
         if (newEvidenceText) userText += `\n${newEvidenceText}`;
         if (executionReminder) userText += executionReminder;
+        if (staleWarning) userText += staleWarning;
         if (siblingDiscoveryText) userText += siblingDiscoveryText;
+
+        messages.push({ role: 'user', content: userText });
+        needsScreenshot = false; // Prevent stale flag from carrying over
       }
 
-      messages.push({
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
-          { type: 'text', text: userText },
-        ],
-      });
+      if (urlChanged || contentChanged) {
+        messages.push({
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+            { type: 'text', text: userText },
+          ],
+        });
+      }
     } else {
       // Non-visual tool was used — no DOM, no screenshot needed
       let userText = `Step ${stepsUsed}/${totalBudget}${timeNote} (page unchanged)\n\n${evidenceState}`;
       if (newEvidenceText) userText += `\n${newEvidenceText}`;
       if (executionReminder) userText += executionReminder;
+      if (staleWarning) userText += staleWarning;
       if (siblingDiscoveryText) userText += siblingDiscoveryText;
       messages.push({ role: 'user', content: userText });
     }
@@ -1218,6 +1306,7 @@ ${evidenceState}`;
         tools: TOOLS,
         messages,
         timeoutMs: adaptiveStepTimeout,
+        cache: true, // Cache system + tools + conversation prefix across steps
         label: `investigator-step-${stepsUsed}`,
       });
     } catch (err: any) {
@@ -1249,6 +1338,8 @@ ${evidenceState}`;
     sonnetLlmCalls++;
     sonnetInputTokens += response.usage?.input_tokens || 0;
     sonnetOutputTokens += response.usage?.output_tokens || 0;
+    sonnetCacheReadTokens += response.usage?.cache_read_input_tokens ?? 0;
+    sonnetCacheWriteTokens += response.usage?.cache_creation_input_tokens ?? 0;
     vlog.log(`\
 LLM responded (${Date.now() - tApiStart}ms, \
 ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} out)`);
@@ -1293,10 +1384,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
           toolCallsPlanned: 0,
           termination: 'no_tool_calls',
         },
-        usage: {
-          input: response.usage?.input_tokens || 0,
-          output: response.usage?.output_tokens || 0,
-        },
+        ...langfuseUsage(modelUsed, response.usage),
         model: modelUsed,
       });
       vlog.log('No tool calls — nudging agent');
@@ -1328,10 +1416,7 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
         toolCallsPlanned: toolUses.length,
         termination: 'tool_calls_returned',
       },
-      usage: {
-        input: response.usage?.input_tokens || 0,
-        output: response.usage?.output_tokens || 0,
-      },
+      ...langfuseUsage(modelUsed, response.usage),
       model: modelUsed,
     });
 
@@ -1370,6 +1455,18 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       // work to legitimately conclude a claim is untestable.
       const totalSteps = stats.httpRequestAttempts + stats.uiExecutionAttempts;
 
+      // --- Repeated tool soft gate ---
+      // Track recent tool calls. If the same tool is called 3+ times with similar
+      // input, append a warning to the tool result so the LLM knows to pivot.
+      // The tool still executes — this is a nudge, not a block.
+      if (!REPEAT_EXEMPT_TOOLS.has(toolUse.name)) {
+        const input = toolUse.input as Record<string, unknown>;
+        const primaryArg = (input.url as string) || (input.code as string) || (input.ms as string) || '';
+        const inputKey = `${toolUse.name}:${String(primaryArg).slice(0, 50)}`;
+        recentToolCalls.push({ tool: toolUse.name, inputKey });
+        if (recentToolCalls.length > 10) recentToolCalls.shift();
+      }
+
       const result = await executeTool(
         page,
         context,
@@ -1387,6 +1484,15 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       );
       vlog.human(`Tool result: ${clipText(result.text, 2000)}`);
 
+      // Record timeline entry for Judge context
+      timeline.push({
+        step: stepsUsed,
+        tool: toolUse.name,
+        input: clipText(formatToolInputHuman(toolUse.input as Record<string, unknown>), 100),
+        result: clipText(result.text, 120),
+        url: page.url(),
+      });
+
       // Update cumulative wait tracker if the wait tool was used.
       // The wait tool attaches _waitedMs to the result so we can track it here.
       const waitedMs = (result as { _waitedMs?: number })._waitedMs;
@@ -1396,7 +1502,22 @@ ${response.usage?.input_tokens || 0} in + ${response.usage?.output_tokens || 0} 
       }
       toolSpan?.end({ output: { text: result.text } });
 
-      toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: result.text });
+      // Append repeated tool warning if this tool+input combo has been tried 3+ times
+      let toolResultText = result.text;
+      if (!REPEAT_EXEMPT_TOOLS.has(toolUse.name)) {
+        const input = toolUse.input as Record<string, unknown>;
+        const primaryArg = (input.url as string) || (input.code as string) || (input.ms as string) || '';
+        const inputKey = `${toolUse.name}:${String(primaryArg).slice(0, 50)}`;
+        const matchCount = recentToolCalls.filter((c) => c.tool === toolUse.name && c.inputKey === inputKey).length;
+        if (matchCount >= 3) {
+          toolResultText +=
+            `\n⚠ WARNING: You have called ${toolUse.name} ${matchCount} times with similar input. ` +
+            `This approach is not producing new results. Try a completely different strategy.`;
+          vlog.log(`[REPEAT_WARNING] ${toolUse.name} called ${matchCount}x with similar input`);
+        }
+      }
+
+      toolResults.push({ type: 'tool_result', tool_use_id: toolUse.id, content: toolResultText });
 
       if (!NON_VISUAL_TOOLS.has(toolUse.name)) anyVisualTool = true;
 
@@ -2252,6 +2373,8 @@ Feature UI exists but requires authentication.`,
             // Track Opus tokens
             opusUnlockInputTokens += unlockResult.inputTokens;
             opusUnlockOutputTokens += unlockResult.outputTokens;
+            opusUnlockCacheReadTokens += unlockResult.cacheReadTokens;
+            opusUnlockCacheWriteTokens += unlockResult.cacheWriteTokens;
             opusUnlockCalls += unlockResult.llmCalls;
 
             // Update snapshot from Opus actions
@@ -2392,15 +2515,20 @@ Feature UI exists but requires authentication.`,
     stepsUsed,
     sonnetInputTokens,
     sonnetOutputTokens,
+    sonnetCacheReadTokens,
+    sonnetCacheWriteTokens,
     sonnetLlmCalls,
     opusUnlockInputTokens,
     opusUnlockOutputTokens,
+    opusUnlockCacheReadTokens,
+    opusUnlockCacheWriteTokens,
     opusUnlockCalls,
     authBlocked,
     authType,
     timedOut,
     claimClockStartTime,
     drainReport, // Propagate drain report to orchestrator (set when drain was detected)
+    timeline,
     stats,
   };
 }

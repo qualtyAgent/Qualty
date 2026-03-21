@@ -18,8 +18,15 @@ export async function executeGotoUrl(page: Page, toolInput: Record<string, unkno
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: PAGE_LOAD_TIMEOUT });
     await page.waitForTimeout(300);
     const status = response?.status();
-    const statusText = typeof status === 'number' ? `HTTP ${status}` : 'HTTP unknown';
-    return { text: `Navigated to ${url}. ${statusText}. Title: "${await page.title()}"` };
+    const title = await page.title();
+    let text = `Navigated to ${url}. HTTP ${status ?? 'unknown'}. Title: "${title}"`;
+    if (status === 404) {
+      text +=
+        "\nThis does NOT prove the feature is missing — try navigating via the site's UI instead of guessing URLs.";
+    } else if (status && status >= 500) {
+      text += '\nThe server is having problems — this is a server error, not proof the feature is missing.';
+    }
+    return { text };
   } catch (err: any) {
     return { text: `Failed to navigate to ${url}: ${err.message}` };
   }

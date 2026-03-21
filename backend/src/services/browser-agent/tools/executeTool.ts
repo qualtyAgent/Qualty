@@ -182,6 +182,7 @@ function pushAutoHttpEvidence(
       // Keep docs 404 at medium so unrelated docs misses do not single-handedly
       // force a claim-level conclusive negative verdict.
       strength: 'medium',
+      auto: true,
     });
     if (emitted) {
       vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP 404 (${doc404 ? 'docs negative' : 'negative'})`);
@@ -197,6 +198,7 @@ function pushAutoHttpEvidence(
       location,
       payload: `${source} reached endpoint requiring auth (${status}) at ${url}`,
       strength: 'medium',
+      auto: true,
     });
     if (emitted) {
       vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP ${status} (auth required)`);
@@ -212,6 +214,7 @@ function pushAutoHttpEvidence(
       location,
       payload: `${source} returned server error ${status} at ${url}`,
       strength: 'medium',
+      auto: true,
     });
     if (emitted) {
       vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP ${status} (server error)`);
@@ -228,6 +231,7 @@ function pushAutoHttpEvidence(
       location,
       payload: `${source} reached active endpoint at ${url} with HTTP ${status} (request semantically processed)`,
       strength: 'medium',
+      auto: true,
     });
     if (emitted) {
       vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP ${status} (functional backend signal)`);
@@ -243,6 +247,7 @@ function pushAutoHttpEvidence(
       location,
       payload: `${source} hit rate limit (HTTP 429) at ${url} — backend reachable but throttled`,
       strength: 'medium',
+      auto: true,
     });
     if (emitted) {
       vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP 429 (rate limited)`);
@@ -258,6 +263,7 @@ function pushAutoHttpEvidence(
       location,
       payload: `${source} reached ${url} with HTTP ${status} (client-side rejection)`,
       strength: 'medium',
+      auto: true,
     });
     if (emitted) {
       vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP ${status} (client error attempt)`);
@@ -278,6 +284,7 @@ function pushAutoHttpEvidence(
       location,
       payload: `${source} reached ${url} with HTTP ${status}`,
       strength: 'weak',
+      auto: true,
     });
     if (emitted) {
       vlog.log(`  [AUTO_EVIDENCE] ${source} -> HTTP ${status} (reachable endpoint)`);
@@ -374,6 +381,7 @@ export async function executeTool(
               location: page.url(),
               payload: `UI action "${actionLabel}" was triggered to test the claimed workflow.`,
               strength: 'medium',
+              auto: true,
             });
             if (emittedUiAttempt) {
               vlog.log(`  [AUTO_EVIDENCE] click -> UI execution attempt captured for "${actionLabel}"`);
@@ -410,6 +418,7 @@ export async function executeTool(
                   .join('; ')
                   .slice(0, 300)}`,
                 strength: 'medium',
+                auto: true,
               });
               vlog.log(`  [MONITOR] ${crashErrors.length} crash error(s) after "${actionLabel}"`);
             }
@@ -433,6 +442,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(`  [MONITOR] Server error(s): ${serverErrors.map((c) => `${c.status}`).join(', ')}`);
               }
@@ -448,6 +458,7 @@ export async function executeTool(
                   location: page.url(),
                   payload: `Backend semantically processed request after "${actionLabel}": ${validationSummary}`,
                   strength: 'strong',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -467,6 +478,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -484,6 +496,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -503,6 +516,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -520,6 +534,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'medium',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -540,6 +555,7 @@ export async function executeTool(
                     .join('; ')
                     .slice(0, 300)}`,
                   strength: 'strong',
+                  auto: true,
                 });
                 vlog.log(
                   `\
@@ -580,6 +596,7 @@ export async function executeTool(
                       payload: `\
 Handled backend rejection observed after "${actionLabel}": "${handledToast.slice(0, 120)}"`,
                       strength: 'medium',
+                      auto: true,
                     });
                     vlog.log(`  [MONITOR] Handled error toast captured: "${handledToast.slice(0, 60)}"`);
                   }
@@ -597,6 +614,7 @@ Handled backend rejection observed after "${actionLabel}": "${handledToast.slice
                 location: page.url(),
                 payload: `No API calls detected after clicking "${actionLabel}"`,
                 strength: 'weak',
+                auto: true,
               });
               vlog.log(`  [MONITOR] No API calls after "${actionLabel}" — weak negative signal`);
             }
@@ -780,8 +798,9 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
         // verify_transaction confirms on-chain transaction outcomes with balance + account checks.
 
         case 'connect_wallet': {
-          vlog.log(`  [connect_wallet] Triggering wallet connect flow`);
-          return await executeConnectWallet(page, evidence, vlog);
+          const connectRef = typeof toolInput.ref === 'string' ? toolInput.ref : undefined;
+          vlog.log(`  [connect_wallet] Triggering wallet connect flow${connectRef ? ` (ref=${connectRef})` : ''}`);
+          return await executeConnectWallet(page, evidence, vlog, refMap, connectRef);
         }
 
         case 'get_wallet_balance': {
@@ -898,6 +917,7 @@ hash=${snapshotResult.updatedSnapshot.hash}`,
               location: page.url(),
               payload: 'Image uploaded via ' + uploadTarget + ': ' + uploadResult.text,
               strength: 'medium',
+              auto: true,
             });
             vlog.log('  [AUTO_EVIDENCE] upload_file -> execution_attempted');
           }

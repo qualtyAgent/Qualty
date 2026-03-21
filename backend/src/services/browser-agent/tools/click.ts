@@ -1,15 +1,17 @@
 // ============================================
 // tools/click.ts — Click element by ref, role+name, or visible text
 // ============================================
-// Supports three modes (tried in order):
-// 1. Ref-based (preferred): click({ ref: "@e3" })
-//    Resolves the ref from the snapshot's refMap, uses getByRole().nth() for precision.
-// 2. Role-based: click({ role: "button", text: "Connect Wallet" })
-//    Uses page.getByRole() — maps directly from aria snapshot output.
-// 3. Text-based (fallback): click({ text: "Swap Now" })
-//    Uses page.getByText() — partial matching, broadest approach.
+// Supports four strategies tried in order (first success returns immediately):
+// 1. Playwright native click — respects actionability (visible, stable, not obscured)
+// 2. Overlay dismiss + retry — Escape + center-click to close modals, then retry native click
+// 3. JS dispatchEvent — bypasses Playwright's stability/hit-test checks for elements
+//    behind carousel overlays, transparent layers, or animating containers
+// 4. Role-based / text-based fallback — broader matching when ref resolution fails
 //
-// STALE REF RECOVERY (FIX 2):
+// The JS fallback (strategy 3) is skipped for disabled elements — those are genuine
+// failures that should be reported to the agent, not worked around.
+//
+// STALE REF RECOVERY:
 // If the provided ref is not in the current refMap, we automatically call
 // extractDOM() to get a fresh snapshot and retry the ref lookup once.
 // This handles SPA transitions where the page content changed but the
@@ -68,41 +70,33 @@ export async function executeClick(
     }
   }
 
-  // --- Strategy 1: Ref-based click (when the LLM provides a ref from the snapshot) ---
-  // Refs like "@e3" map to a RefEntry with {role, name, nth}.
-  // We resolve it using getByRole(role, { name }).nth(nth) for exact element targeting.
-  // The nth index handles duplicate role+name combos (e.g., 14 "Copy URL" buttons).
+  // --- Strategy 1+2+3: Ref-based click with full fallback waterfall ---
+  // All three Playwright strategies (native → overlay dismiss → JS dispatch) are
+  // bundled into a single ref resolution path. The agent gets success or a definitive
+  // failure on the first click() call — no wasted steps retrying obscured elements.
   if (ref && activeRefMap.has(ref)) {
     const entry = activeRefMap.get(ref)!;
     const locator = page.getByRole(entry.role as any, { name: entry.name, exact: false }).nth(entry.nth);
+    const clickDesc = `${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth})`;
 
-    // First attempt — try clicking the element directly.
+    // --- 1. Playwright native click ---
     try {
       await locator.click({ timeout: 3000 });
       await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(300);
       return {
-        text: `\
-Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page updated. Current URL: ${page.url()}`,
+        text: `Clicked ${clickDesc}. Page updated. Current URL: ${page.url()}`,
         updatedSnapshot,
       };
     } catch {
-      // Click failed — the element may be obscured by a dropdown, modal, or overlay.
-      // Before giving up, try dismissing any overlay and retry once.
+      // Native click failed — try overlay dismiss next.
     }
 
-    // --- Overlay dismiss + retry ---
-    // Some sites open dropdowns/popovers asynchronously (e.g. wallet auth callbacks)
-    // that obscure page elements. Playwright's click() refuses to click through
-    // overlays (it does a hit test), so no click event fires and the overlay's
-    // "click outside to close" handler never triggers. We dismiss manually with
-    // Escape + a raw mouse click at (1,1), then retry the original click once.
+    // --- 2. Overlay dismiss + retry ---
+    // Dismiss modals/dropdowns with Escape + viewport center click, then retry.
     try {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(200);
-      // Click the center of the viewport to trigger "click outside" handlers.
-      // (1,1) hits the navbar on most sites — dropdowns only close when the
-      // main body receives a click, so we target the viewport center instead.
       const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
       await page.mouse.click(viewport.width / 2, viewport.height / 2);
       await page.waitForTimeout(200);
@@ -111,19 +105,48 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
       await page.waitForTimeout(300);
       vlog.log(`  [click] ref ${ref} succeeded after overlay dismiss`);
       return {
-        text: `\
-Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page updated. Current URL: ${page.url()}`,
+        text: `Clicked ${clickDesc}. Page updated. Current URL: ${page.url()}`,
         updatedSnapshot,
       };
     } catch {
-      // Retry also failed — the element is genuinely unclickable (disabled, detached, etc.).
-      // Fall through to role-based and text-based approaches below.
+      // Overlay dismiss didn't help — try JS dispatch next.
+    }
+
+    // --- 3. JS dispatchEvent fallback ---
+    // Playwright's native click fails on elements inside animating carousels,
+    // behind transparent gradient overlays, or under analytics tracking divs.
+    // dispatchEvent('click') fires the event directly on the DOM node, bypassing
+    // Playwright's stability and hit-test checks.
+    // Skip this for genuinely disabled elements — those should fail definitively.
+    try {
+      const isDisabled = await locator.evaluate(
+        (el) => (el as any).disabled || el.getAttribute('aria-disabled') === 'true',
+      );
+
+      if (isDisabled) {
+        vlog.log(`  [click] ref ${ref} is disabled — skipping JS fallback`);
+        return {
+          text:
+            `Element ${clickDesc} is disabled. ` + `The site has intentionally deactivated this control. Do NOT retry.`,
+          updatedSnapshot,
+        };
+      }
+
+      await locator.dispatchEvent('click');
+      await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      vlog.log(`  [click] ref ${ref} succeeded via JS dispatchEvent`);
+      return {
+        text: `Clicked ${clickDesc}. Page updated. Current URL: ${page.url()}`,
+        updatedSnapshot,
+      };
+    } catch {
+      // All ref-based strategies exhausted — fall through to role/text fallbacks.
     }
   }
 
-  // --- Strategy 2: Role-based click (when the LLM provides a role) ---
+  // --- Strategy 4a: Role-based click (when the LLM provides a role) ---
   // page.getByRole() targets elements by their ARIA role and accessible name.
-  // This is the second-best method because it matches the aria snapshot format.
   if (role && text) {
     try {
       const locator = page.getByRole(role as any, { name: text, exact: false }).first();
@@ -139,9 +162,8 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
     }
   }
 
-  // --- Strategy 3: Text-based click (fallback, broadest matching) ---
+  // --- Strategy 4b: Text-based click (fallback, broadest matching) ---
   // page.getByText() uses partial matching — "Swap" matches "Swap Now".
-  // This is the fallback when no ref or role is provided, or both failed.
   if (text) {
     try {
       const locator = page.getByText(text, { exact: false }).first();
@@ -157,12 +179,10 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
     }
   }
 
-  // --- Enhanced failure for present-but-unclickable elements ---
-  // If the ref resolved in the refMap but all click strategies failed, the element
-  // is in the DOM but can't be interacted with — likely obscured by an overlay,
-  // disabled via CSS, or gated behind a prerequisite interaction (e.g., selecting
-  // a scan mode before "Start Attack" becomes clickable). Tell the LLM not to retry
-  // and suggest nearby interactive elements as potential prerequisites.
+  // --- Definitive failure for present-but-unclickable elements ---
+  // If the ref resolved in the refMap but all 4 strategies (including JS dispatch)
+  // failed, the element is genuinely non-interactive — detached from the DOM tree
+  // or gated behind a prerequisite interaction.
   if (ref && activeRefMap.has(ref)) {
     const entry = activeRefMap.get(ref)!;
     const refIndex = parseInt(ref.slice(2), 10);
@@ -179,9 +199,8 @@ Clicked ${ref} → ${entry.role} "${entry.name}" (nth=${entry.nth}). Page update
     }
 
     let msg = `\
-Element ${ref} (${entry.role} "${entry.name}") is in the DOM but could not be clicked — \
-it may be obscured or require a prerequisite interaction. \
-Do NOT retry clicking this element.`;
+Element ${ref} (${entry.role} "${entry.name}") could not be clicked by any method — \
+it may require a prerequisite interaction. Do NOT retry clicking this element.`;
     if (nearby.length > 0) {
       msg += `\nNearby interactive elements that may need activation first:\n${nearby.map((n) => `  ${n}`).join('\n')}`;
     }
@@ -192,7 +211,9 @@ Do NOT retry clicking this element.`;
   // Generic failure — element not found in the DOM at all
   const tried = [ref && `ref ${ref}`, role && `role: ${role}`, text && `text: "${text}"`].filter(Boolean).join(', ');
   return {
-    text: `Could not find or click element (tried: ${tried || 'no valid input'}).`,
+    text:
+      `Could not find or click element (tried: ${tried || 'no valid input'}). ` +
+      `Call snapshot_interactive to get fresh refs — the page may have changed.`,
     updatedSnapshot,
   };
 }
