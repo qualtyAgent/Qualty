@@ -40,9 +40,19 @@ const createMocks = () => {
     remove: jest.fn().mockResolvedValue(undefined),
   };
 
-  const service = new TradeWatcherService(pumpPortal as any, solPrice as any, monitorState as any, statusRepo as any);
+  const pipeline = {
+    run: jest.fn().mockResolvedValue({ twitterResult: { claims: [] } }),
+  };
 
-  return { service, pumpPortal, solPrice, monitorState, statusRepo, tradeSubject };
+  const service = new TradeWatcherService(
+    pumpPortal as any,
+    solPrice as any,
+    monitorState as any,
+    statusRepo as any,
+    pipeline as any,
+  );
+
+  return { service, pumpPortal, solPrice, monitorState, statusRepo, pipeline, tradeSubject };
 };
 
 describe('TradeWatcherService', () => {
@@ -153,7 +163,7 @@ describe('TradeWatcherService', () => {
       await jest.advanceTimersByTimeAsync(0);
 
       expect(monitorState.publish).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'token_verified', address: 'TokenMint1' }),
+        expect.objectContaining({ type: 'status_change', address: 'TokenMint1' }),
       );
       expect(pumpPortal.unsubscribeTrades).toHaveBeenCalledWith(['TokenMint1']);
     });
@@ -166,7 +176,7 @@ describe('TradeWatcherService', () => {
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 50 }); // 50 * 140 = $7,000 < $22,680
       await jest.advanceTimersByTimeAsync(0);
 
-      expect(monitorState.publish).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'token_verified' }));
+      expect(monitorState.publish).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'status_change' }));
     });
 
     it('does not re-verify an already verified token', async () => {
@@ -181,10 +191,10 @@ describe('TradeWatcherService', () => {
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 300 });
       await jest.advanceTimersByTimeAsync(0);
 
-      const verifiedCalls = monitorState.publish.mock.calls.filter(
-        ([arg]: [Record<string, unknown>]) => arg.type === 'token_verified',
+      const inQueueCalls = monitorState.publish.mock.calls.filter(
+        ([arg]: [Record<string, unknown>]) => arg.type === 'status_change' && arg.status === 'in_queue',
       );
-      expect(verifiedCalls).toHaveLength(1);
+      expect(inQueueCalls).toHaveLength(1);
     });
   });
 
@@ -215,7 +225,7 @@ describe('TradeWatcherService', () => {
       // Advance past stale TTL
       await jest.advanceTimersByTimeAsync(11 * 60 * 1000);
 
-      // token_removed should NOT have been published (only token_update + token_verified)
+      // token_removed should NOT have been published (only token_update + status_change)
       expect(monitorState.publish).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'token_removed' }));
     });
 
@@ -268,31 +278,28 @@ describe('TradeWatcherService', () => {
   describe('rebuildFromDb()', () => {
     it('rebuilds watchlist from active DB entities', async () => {
       const { service, statusRepo, pumpPortal } = createMocks();
+      const mockEntity = (addr: string, token: Record<string, unknown>) => {
+        const detectedAt = new Date();
+        return {
+          address: addr,
+          detectedAt,
+          token,
+          toFeedToken: () => ({
+            address: addr,
+            symbol: token.symbol,
+            name: token.name,
+            image: token.image ?? null,
+            twitterUrl: token.twitterUrl ?? null,
+            twitterHandle: token.twitterHandle ?? null,
+            websiteUrl: token.website ?? '',
+            detectedAt: detectedAt.toISOString(),
+          }),
+        };
+      };
+
       statusRepo.findActiveForWatchlist.mockResolvedValue([
-        {
-          address: 'Mint1',
-          detectedAt: new Date(),
-          token: {
-            symbol: 'TST',
-            name: 'Test',
-            image: null,
-            twitterUrl: null,
-            twitterHandle: null,
-            website: 'https://test.com',
-          },
-        },
-        {
-          address: 'Mint2',
-          detectedAt: new Date(),
-          token: {
-            symbol: 'FOO',
-            name: 'Foo',
-            image: 'img.png',
-            twitterUrl: 'https://x.com/foo',
-            twitterHandle: 'foo',
-            website: null,
-          },
-        },
+        mockEntity('Mint1', { symbol: 'TST', name: 'Test', image: null, twitterUrl: null, twitterHandle: null, website: 'https://test.com' }),
+        mockEntity('Mint2', { symbol: 'FOO', name: 'Foo', image: 'img.png', twitterUrl: 'https://x.com/foo', twitterHandle: 'foo', website: null }),
       ]);
 
       await service.rebuildFromDb();

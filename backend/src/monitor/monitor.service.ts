@@ -9,7 +9,7 @@ import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
 import { ensureProtocol } from '../utils/url';
 import { MonitorFilterService } from './monitor-filter.service';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitorTokenStatusRepository } from './monitor-token-status.repository';
+import { MonitoredTokenRepository } from './monitored-token.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { TradeWatcherService } from './trade-watcher.service';
@@ -47,7 +47,7 @@ export class MonitorService implements OnModuleInit {
     private readonly tradeWatcher: TradeWatcherService,
     private readonly monitorState: MonitorStateService,
     private readonly tokenService: TokenService,
-    private readonly statusRepo: MonitorTokenStatusRepository,
+    private readonly statusRepo: MonitoredTokenRepository,
   ) {}
 
   async onModuleInit(): Promise<void> {

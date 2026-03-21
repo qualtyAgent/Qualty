@@ -43,6 +43,7 @@ const createMocks = () => {
 
   const solPrice = {
     getPrice: jest.fn().mockReturnValue(140),
+    start: jest.fn().mockResolvedValue(undefined),
   };
 
   const tradeWatcher = {
@@ -52,13 +53,18 @@ const createMocks = () => {
   };
 
   const monitorState = {
-    onBecomeLeader: jest.fn().mockImplementation((cb: () => void) => cb()),
-    tryAcquireLeader: jest.fn().mockResolvedValue(true),
+    onBecomeLeader: jest.fn(),
+    tryAcquireLeader: jest.fn().mockImplementation(async () => {
+      const cb = monitorState.onBecomeLeader.mock.calls[0]?.[0];
+      if (cb) await cb();
+      return true;
+    }),
     publish: jest.fn().mockResolvedValue(undefined),
+    clearMcapCache: jest.fn().mockResolvedValue(undefined),
   };
 
   const tokenService = {
-    saveMonitorToken: jest.fn().mockResolvedValue(undefined),
+    saveMonitoredToken: jest.fn().mockResolvedValue(undefined),
   };
 
   const statusRepo = {
@@ -128,11 +134,13 @@ describe('MonitorService', () => {
 
   describe('onBecomeLeader', () => {
     it('subscribes to tokens, rebuilds watchlist, starts watcher, connects', async () => {
-      const { service, pumpPortal, tradeWatcher } = createMocks();
+      const { service, pumpPortal, tradeWatcher, solPrice } = createMocks();
 
       await service.onModuleInit();
+      await new Promise((resolve) => setTimeout(resolve, 10));
 
       expect(tradeWatcher.rebuildFromDb).toHaveBeenCalled();
+      expect(solPrice.start).toHaveBeenCalled();
       expect(tradeWatcher.start).toHaveBeenCalled();
       expect(pumpPortal.connect).toHaveBeenCalled();
     });
@@ -146,7 +154,7 @@ describe('MonitorService', () => {
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(tokenService.saveMonitorToken).toHaveBeenCalled();
+      expect(tokenService.saveMonitoredToken).toHaveBeenCalled();
       expect(statusRepo.create).toHaveBeenCalledWith('Mint1');
       expect(monitorState.publish).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'token', data: expect.objectContaining({ address: 'Mint1' }) }),

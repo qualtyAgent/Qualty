@@ -74,10 +74,11 @@ export interface MonitorTokenMessage {
   data: MonitorFeedToken;
 }
 
-/** WebSocket message sent when a token crosses the mcap threshold. */
-export interface MonitorTokenVerifiedMessage {
-  type: 'token_verified';
+/** WebSocket message sent when a token's monitor status changes. */
+export interface MonitorStatusChangeMessage {
+  type: 'status_change';
   address: string;
+  status: string;
 }
 
 /** WebSocket message sent with live market cap updates for watched tokens. */
@@ -98,6 +99,6 @@ export interface MonitorTokenRemovedMessage {
 export type MonitorWsMessage =
   | MonitorInitMessage
   | MonitorTokenMessage
-  | MonitorTokenVerifiedMessage
+  | MonitorStatusChangeMessage
   | MonitorTokenUpdateMessage
   | MonitorTokenRemovedMessage;

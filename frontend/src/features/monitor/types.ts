@@ -1,5 +1,5 @@
 /** Monitor token status values matching the backend enum. */
-export type MonitoredTokenStatus = "monitoring" | "in_queue" | "verifying" | "verification_complete";
+export type MonitoredTokenStatus = "monitoring" | "in_queue" | "verifying" | "verification_complete" | "no_claims";
 
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {
@@ -40,10 +40,11 @@ export interface MonitorTokenMessage {
   data: MonitorFeedToken;
 }
 
-/** WebSocket message sent when a token crosses the mcap threshold. */
-export interface MonitorTokenVerifiedMessage {
-  type: "token_verified";
+/** WebSocket message sent when a token's monitoring status changes. */
+export interface MonitorStatusChangeMessage {
+  type: "status_change";
   address: string;
+  status: MonitoredTokenStatus;
 }
 
 /** WebSocket message sent when a token's live market cap updates. */
@@ -64,6 +65,6 @@ export interface MonitorTokenRemovedMessage {
 export type MonitorWsMessage =
   | MonitorInitMessage
   | MonitorTokenMessage
-  | MonitorTokenVerifiedMessage
+  | MonitorStatusChangeMessage
   | MonitorTokenUpdateMessage
   | MonitorTokenRemovedMessage;

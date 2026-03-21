@@ -6,13 +6,13 @@ import { MonitoredTokenStatus } from '../types/monitor-status';
 import { MonitoredTokenEntity } from './monitored-token.entity';
 
 /** Paginated query result. */
-export interface PaginatedMonitorTokens {
+export interface MonitoredTokensPaginated {
   items: MonitoredTokenEntity[];
   total: number;
 }
 
 @Injectable()
-export class MonitorTokenStatusRepository {
+export class MonitoredTokenRepository {
   constructor(
     @InjectRepository(MonitoredTokenEntity)
     private readonly repository: Repository<MonitoredTokenEntity>,
@@ -47,7 +47,7 @@ export class MonitorTokenStatusRepository {
    * Paginated query — returns tokens with their metadata, filterable by status.
    * Eagerly loads the `token` relation so the controller can return full token data.
    */
-  async findPaginated(page: number, limit: number, status?: MonitoredTokenStatus): Promise<PaginatedMonitorTokens> {
+  async findPaginated(page: number, limit: number, status?: MonitoredTokenStatus): Promise<MonitoredTokensPaginated> {
     const qb = this.repository
       .createQueryBuilder('mts')
       .leftJoinAndSelect('mts.token', 'token')
