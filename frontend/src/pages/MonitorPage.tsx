@@ -32,7 +32,7 @@ export const MonitorPage: React.FC = () => {
     refetchInterval: 30_000,
   });
 
-  // Load stats from REST — refetch every 30s (WS also pushes live updates)
+  // Load stats from REST — refetch every 30s as fallback for quiet periods when no WS events fire
   const { data: statsData } = useQuery({
     queryKey: ["monitor-stats"],
     queryFn: fetchMonitorStats,

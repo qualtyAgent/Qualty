@@ -64,9 +64,13 @@ export interface PumpPortalEvent {
 
 /** Cumulative counters for the monitor. Stored in Valkey as two hashes (all-time + today). */
 export interface MonitorStats {
+  /** Total PumpPortal events received — includes tokens that fail IPFS fetch or filter. */
   totalLaunched: number;
+  /** Tokens that passed the filter (twitter + custom website). */
   utilityDetected: number;
+  /** Tokens that crossed the mcap threshold and entered verification. */
   verifiedCount: number;
+  /** Stale tokens removed from the watchlist (no trades within TTL). */
   droppedCount: number;
 }
 
