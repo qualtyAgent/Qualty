@@ -2,20 +2,20 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
-import { MonitorTokenStatus } from '../types/monitor-status';
-import { MonitorTokenStatusEntity } from './monitor-token-status.entity';
+import { MonitoredTokenStatus } from '../types/monitor-status';
+import { MonitoredTokenEntity } from './monitored-token.entity';
 
 /** Paginated query result. */
-export interface PaginatedMonitorTokens {
-  items: MonitorTokenStatusEntity[];
+export interface MonitoredTokensPaginated {
+  items: MonitoredTokenEntity[];
   total: number;
 }
 
 @Injectable()
-export class MonitorTokenStatusRepository {
+export class MonitoredTokenRepository {
   constructor(
-    @InjectRepository(MonitorTokenStatusEntity)
-    private readonly repository: Repository<MonitorTokenStatusEntity>,
+    @InjectRepository(MonitoredTokenEntity)
+    private readonly repository: Repository<MonitoredTokenEntity>,
   ) {}
 
   /** Creates a new status row for a monitored token. */
@@ -23,13 +23,13 @@ export class MonitorTokenStatusRepository {
     await this.repository.save(
       this.repository.create({
         address,
-        status: MonitorTokenStatus.Monitoring,
+        status: MonitoredTokenStatus.Monitoring,
       }),
     );
   }
 
   /** Updates the status of a monitored token. */
-  async updateStatus(address: string, status: MonitorTokenStatus): Promise<void> {
+  async updateStatus(address: string, status: MonitoredTokenStatus): Promise<void> {
     await this.repository.update(address, { status });
   }
 
@@ -39,7 +39,7 @@ export class MonitorTokenStatusRepository {
   }
 
   /** Finds a single status row by address. */
-  async findByAddress(address: string): Promise<MonitorTokenStatusEntity | null> {
+  async findByAddress(address: string): Promise<MonitoredTokenEntity | null> {
     return this.repository.findOne({ where: { address }, relations: { token: true } });
   }
 
@@ -47,7 +47,7 @@ export class MonitorTokenStatusRepository {
    * Paginated query — returns tokens with their metadata, filterable by status.
    * Eagerly loads the `token` relation so the controller can return full token data.
    */
-  async findPaginated(page: number, limit: number, status?: MonitorTokenStatus): Promise<PaginatedMonitorTokens> {
+  async findPaginated(page: number, limit: number, status?: MonitoredTokenStatus): Promise<MonitoredTokensPaginated> {
     const qb = this.repository
       .createQueryBuilder('mts')
       .leftJoinAndSelect('mts.token', 'token')
@@ -64,9 +64,9 @@ export class MonitorTokenStatusRepository {
   }
 
   /** Finds all active (monitoring) tokens — for leader failover trade watchlist rebuild. */
-  async findActiveForWatchlist(): Promise<MonitorTokenStatusEntity[]> {
+  async findActiveForWatchlist(): Promise<MonitoredTokenEntity[]> {
     return this.repository.find({
-      where: { status: MonitorTokenStatus.Monitoring },
+      where: { status: MonitoredTokenStatus.Monitoring },
       relations: { token: true },
       order: { detectedAt: 'DESC' },
     });

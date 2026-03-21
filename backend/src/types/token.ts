@@ -45,3 +45,14 @@ export interface Token {
   /** Telegram group URL. */
   telegram?: string;
 }
+
+/** Sparse token data from the monitor's IPFS metadata fetch. */
+export interface MonitoredTokenData {
+  address: string;
+  symbol: string;
+  name: string;
+  image?: string | null;
+  website?: string;
+  twitterUrl?: string | null;
+  twitterHandle?: string | null;
+}

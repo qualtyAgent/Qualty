@@ -4,6 +4,19 @@
  * Shared between monitor services and the WebSocket gateway.
  */
 
+import { z } from 'zod';
+
+/** Zod schema for pump.fun IPFS token metadata (set at token creation time). */
+export const IpfsTokenMetadataSchema = z.object({
+  name: z.string().default(''),
+  symbol: z.string().default(''),
+  twitter: z.string().default(''),
+  website: z.string().default(''),
+  image: z.string().nullable().default(null),
+});
+
+export type IpfsTokenMetadata = z.output<typeof IpfsTokenMetadataSchema>;
+
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {
   /** Solana token contract address (mint). */
@@ -47,47 +60,17 @@ export interface PumpPortalEvent {
   marketCapSol: number | null;
 }
 
-/**
- * Parsed IPFS metadata for a pump.fun token.
- * Only the fields relevant to the monitor filter.
- */
-export interface IpfsTokenMetadata {
-  /** Token name from metadata. */
-  name: string;
-  /** Token symbol from metadata. */
-  symbol: string;
-  /** Twitter handle or URL from metadata. Empty string when not set. */
-  twitter: string;
-  /** Website URL from metadata. Empty string when not set. */
-  website: string;
-  /** Token image URL from metadata. Null when not set. */
-  image: string | null;
-}
-
-/**
- * A single trade event parsed from PumpPortal's WebSocket stream.
- * Only `mint` is guaranteed — everything else is best-effort.
- */
-export interface ParsedTradeEvent {
-  /** Solana mint address of the traded token. */
-  mint: string;
-  /** SOL amount involved in the trade. Null when the field is missing or unparseable. */
-  solAmount: number | null;
-  /** Number of tokens traded. Null when unavailable. */
-  tokenAmount: number | null;
-  /** Market cap in SOL at the time of the trade. Null when unavailable. */
-  marketCapSol: number | null;
-  /** Whether this was a buy (true) or sell (false). Null when unavailable. */
-  isBuy: boolean | null;
-}
-
 // ── Stats ─────────────────────────────────────────────────────────────
 
 /** Cumulative counters for the monitor. Stored in Valkey as two hashes (all-time + today). */
 export interface MonitorStats {
+  /** Total PumpPortal events received — includes tokens that fail IPFS fetch or filter. */
   totalLaunched: number;
+  /** Tokens that passed the filter (twitter + custom website). */
   utilityDetected: number;
+  /** Tokens that crossed the mcap threshold and entered verification. */
   verifiedCount: number;
+  /** Stale tokens removed from the watchlist (no trades within TTL). */
   droppedCount: number;
 }
 
