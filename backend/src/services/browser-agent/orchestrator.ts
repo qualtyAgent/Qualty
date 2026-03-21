@@ -1617,12 +1617,23 @@ hash=${initialSnapshot.hash}${isTruncated ? ' (TRUNCATED)' : ''}${isUnavailable 
     if (voluntaryStop) {
       judgeResult = await callJudgeOnce();
     } else {
-      // Fan-out: 3 parallel Judge calls, majority vote picks the winner
+      // Fan-out: 3 parallel Judge calls, majority vote picks the winner.
+      // Uses allSettled so one failed call doesn't kill the entire fan-out.
       vlog.log(`[JUDGE_FANOUT] non-voluntary stop (${investigatorResult?.stopReason}) — running 3 judges`);
-      const [r1, r2, r3] = await Promise.all([callJudgeOnce(), callJudgeOnce(), callJudgeOnce()]);
-      judgeResult = majorityVote([r1, r2, r3]);
-      const votes = `${r1.verdict.status}, ${r2.verdict.status}, ${r3.verdict.status}`;
-      vlog.log(`[JUDGE_FANOUT] votes: ${votes} → winner: ${judgeResult.verdict.status}`);
+      const settled = await Promise.allSettled([callJudgeOnce(), callJudgeOnce(), callJudgeOnce()]);
+      const fulfilled = settled
+        .filter((s): s is PromiseFulfilledResult<Awaited<ReturnType<typeof callJudge>>> => s.status === 'fulfilled')
+        .map((s) => s.value);
+
+      if (fulfilled.length === 0) {
+        // All 3 failed — fall back to a single retry
+        vlog.log('[JUDGE_FANOUT] all 3 calls failed — retrying single call');
+        judgeResult = await callJudgeOnce();
+      } else {
+        judgeResult = fulfilled.length === 1 ? fulfilled[0] : majorityVote(fulfilled);
+        const votes = fulfilled.map((r) => r.verdict.status).join(', ');
+        vlog.log(`[JUDGE_FANOUT] votes: ${votes} → winner: ${judgeResult.verdict.status}`);
+      }
     }
     sonnetInputTokens += judgeResult.inputTokens;
     sonnetOutputTokens += judgeResult.outputTokens;
@@ -1818,14 +1829,25 @@ Gather additional evidence addressing this feedback.`,
                 retryJudgeResult = await callRetryJudgeOnce();
               } else {
                 vlog.log(`[JUDGE_FANOUT] retry non-voluntary stop (${retryResult.stopReason}) — running 3 judges`);
-                const [rr1, rr2, rr3] = await Promise.all([
+                const retrySettled = await Promise.allSettled([
                   callRetryJudgeOnce(),
                   callRetryJudgeOnce(),
                   callRetryJudgeOnce(),
                 ]);
-                retryJudgeResult = majorityVote([rr1, rr2, rr3]);
-                const retryVotes = `${rr1.verdict.status}, ${rr2.verdict.status}, ${rr3.verdict.status}`;
-                vlog.log(`[JUDGE_FANOUT] retry votes: ${retryVotes} → winner: ${retryJudgeResult.verdict.status}`);
+                const retryFulfilled = retrySettled
+                  .filter(
+                    (s): s is PromiseFulfilledResult<Awaited<ReturnType<typeof callJudge>>> => s.status === 'fulfilled',
+                  )
+                  .map((s) => s.value);
+
+                if (retryFulfilled.length === 0) {
+                  vlog.log('[JUDGE_FANOUT] all 3 retry calls failed — retrying single call');
+                  retryJudgeResult = await callRetryJudgeOnce();
+                } else {
+                  retryJudgeResult = retryFulfilled.length === 1 ? retryFulfilled[0] : majorityVote(retryFulfilled);
+                  const retryVotes = retryFulfilled.map((r) => r.verdict.status).join(', ');
+                  vlog.log(`[JUDGE_FANOUT] retry votes: ${retryVotes} → winner: ${retryJudgeResult.verdict.status}`);
+                }
               }
               sonnetInputTokens += retryJudgeResult.inputTokens;
               sonnetOutputTokens += retryJudgeResult.outputTokens;

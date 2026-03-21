@@ -142,11 +142,15 @@ describe('formatTimeline', () => {
     expect(lines[2]).toContain('Step 3');
   });
 
-  test('truncates when exceeding 2000 chars', () => {
+  test('truncates from the start, keeping most recent entries', () => {
     // Create many entries that exceed the 2000 char limit
     const entries = Array.from({ length: 50 }, (_, i) => makeEntry(i + 1, 'goto_url'));
     const result = formatTimeline(entries);
     expect(result.length).toBeLessThanOrEqual(2200); // Some margin for the truncation message
-    expect(result).toContain('more tool calls omitted');
+    expect(result).toContain('earlier tool calls omitted');
+    // Last entry (most recent) should always be present
+    expect(result).toContain('Step 50');
+    // First entry (oldest) should be omitted
+    expect(result).not.toContain('Step 1:');
   });
 });

@@ -611,18 +611,26 @@ export function isOutputExpected(passCondition: string): boolean {
 /** Format the investigation timeline into a compact text block for the Judge (~2000 chars max). */
 export const formatTimeline = (timeline: TimelineEntry[]): string => {
   if (timeline.length === 0) return '';
-  const lines: string[] = [];
+
+  // Build all lines, then truncate from the start — the most recent actions
+  // (evidence discovery, final navigation) matter more than early setup steps.
+  const allLines = timeline.map(
+    (entry) => `Step ${entry.step}: ${entry.tool}(${entry.input}) → ${entry.result} [${entry.url}]`,
+  );
+
   let totalChars = 0;
-  for (const entry of timeline) {
-    const line = `Step ${entry.step}: ${entry.tool}(${entry.input}) → ${entry.result} [${entry.url}]`;
-    if (totalChars + line.length > 2000) {
-      lines.push(`... ${timeline.length - lines.length} more tool calls omitted`);
-      break;
-    }
-    lines.push(line);
-    totalChars += line.length;
+  let startIndex = allLines.length;
+  for (let i = allLines.length - 1; i >= 0; i--) {
+    if (totalChars + allLines[i].length > 2000) break;
+    totalChars += allLines[i].length;
+    startIndex = i;
   }
-  return lines.join('\n');
+
+  const kept = allLines.slice(startIndex);
+  if (startIndex > 0) {
+    kept.unshift(`... ${startIndex} earlier tool calls omitted`);
+  }
+  return kept.join('\n');
 };
 
 // Call the Judge agent to evaluate evidence and render a verdict.
