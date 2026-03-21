@@ -46,6 +46,7 @@ qualty/
         │── llm/               # Provider-agnostic LLM service (abstract + Anthropic impl)
         │── twitter-agent/     # NestJS module: SocialData + LLM claim extraction
         │── sprinter/          # Fast website scanner (CA + socials checks)
+        │── monitor/           # Live pump.fun token feed, trade watching, verification trigger
         │
         │── common/            # Shared DTOs (AddressParamDto)
         │

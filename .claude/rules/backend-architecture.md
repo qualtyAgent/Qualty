@@ -6,7 +6,7 @@ globs: "backend/**"
 
 NestJS with dependency injection. The backend uses a **feature module** architecture — each domain concept (token, claim, verification, queue, etc.) has its own top-level folder containing its module, services, entities, repositories, and controller. `AppModule` is a slim root that imports feature modules. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
 
-- `main.ts` — Nest bootstrap, CORS config, global prefix (`api`), URI versioning (`defaultVersion: '1'`), Swagger docs (scoped to `PublicApiModule` at `/docs/api`), global pipes and filters.
+- `main.ts` — Nest bootstrap, CORS config, global prefix (`api`), URI versioning (`defaultVersion: '1'`), Swagger docs (scoped to `PublicApiModule` at `/docs/api`), global pipes and filters, WebSocket adapter (`WsAdapter` for native `ws` library).
 - `app.module.ts` — Slim root module that imports all feature modules. No loose providers or controllers beyond `HealthController`, `MetricsController`, `BrowserLifecycleService`, and `LangfuseLifecycleService`.
 - `config.ts` — Centralized typed config object (`CONFIG`). Imports `load-env.ts`, then reads all env vars once at module load time. Typed interfaces per section (`AppConfig`, `DbConfig`, `ValkeyConfig`, `QueueConfig`, etc.). Services import `CONFIG` instead of reading `process.env` directly. Also exports `requireEnv()` for vars that must be set.
 
@@ -23,6 +23,8 @@ Each top-level folder has a barrel `index.ts`:
 - `twitter-agent/` — NestJS module for the claim extraction pipeline. Imports `LlmModule` for the LLM dependency. `twitter-agent.service.ts` orchestrates: extract handle → `SocialDataService.fetchProfile()` → `SocialDataService.fetchAllTweets()` → `LlmService.callStructured()` with `ClaimExtractionResponseSchema`. `social-data.service.ts` wraps the SocialData.tools API using axios + axios-retry. `claim-extraction.prompt.ts` exports the system prompt and `buildUserMessage()`. `utils.ts` has pure helpers: `extractHandle()` and `deduplicateTweets()`. `types.ts` defines SocialData response types and the `ClaimExtractionResponseSchema` Zod schema.
 - `sprinter/` — Fast website scanner (Qualty Sprinter). Crawls a token's website with Playwright to check for CA presence and Twitter/X link consistency. Results are cached in PostgreSQL (`SprintEntity` with UUID PK). `sprinter.module.ts` registers `SprintEntity` with `TypeORM.forFeature()`, imports `TokenModule` + `ValkeyModule`, provides `CrawlService`, `SprinterService`, `SprintRepository`. `sprinter.service.ts` orchestrates: resolve token → check cache → check Valkey in-flight lock → crawl → persist. `crawl.service.ts` manages the Playwright browser lifecycle and parallel tab crawling. `sprint.entity.ts` defines the `sprints` table (UUID PK doubles as log correlation ID). `sprint.repository.ts` wraps `findLatestByAddress()` and `save()`. Pure crawl helpers live in `sprinter/utils/` (`crawl-helpers.ts`, `normalize.ts`). `sprinter.controller.ts` handles `POST /api/v1/sprint/:address?force=true` (SSE).
 - `public-api/` — Versioned read-only public API for token data. `public-api.module.ts` imports `TokenModule`, `ClaimModule`, `VerificationModule`, `SprinterModule`, registers both versioned controllers. `public-api.service.ts` returns version-agnostic `TokenScanData` (domain objects) via `getTokenData()`. `public-api.types.ts` defines internal domain types (`TokenScanData`, `FullScanData`, `QuickScanData`). Versioned controllers and Swagger-decorated DTOs live in `v1/` and `v2/` subfolders — DTOs use `@ApiSchema` for Swagger naming, constructors, and `static fromDomain()` factory methods. V1 (`GET /api/v1/public/tokens/:address`) preserves backward compat with string-based `caStatus`/`socialsStatus`. V2 (`GET /api/v2/public/tokens/:address`) uses boolean `caMatch`/`socialsMatch`.
+
+- `monitor/` — Live pump.fun token feed. `monitor.module.ts` imports `ValkeyModule`, `TokenModule`, `VerificationPipelineModule`. `pump-portal.service.ts` connects to PumpPortal WebSocket, emits events via RxJS `token$`/`trade$` observables. `monitor-filter.service.ts` filters tokens (twitter + custom website). `monitor.service.ts` orchestrates the pipeline: IPFS fetch → filter → dedup (Valkey `setNx`) → persist → Pub/Sub broadcast. `trade-watcher.service.ts` watches trade activity, triggers verification when mcap crosses 45% of pump.fun migration threshold. `monitor-state.service.ts` manages leader election (Valkey `SET NX EX` + Lua heartbeat), Pub/Sub, mcap cache, and stats counters. `monitor.gateway.ts` serves WebSocket clients at `/api/v1/ws/monitor` — all replicas forward Pub/Sub events to local clients. `monitor.controller.ts` serves `GET /api/v1/monitor/tokens` (paginated) and `GET /api/v1/monitor/stats`. `monitor-snapshot.service.ts` snapshots daily stats to PostgreSQL at midnight UTC. `monitored-token.entity.ts` tracks lifecycle status (`monitoring` → `in_queue` → `verifying` → `verification_complete` / `no_claims`). `sol-price.service.ts` polls Binance for SOL/USD price (leader-only). `trade-event-parser.ts` parses PumpPortal trade events via Zod schema.
 
 ## Non-Module Services
 
@@ -43,13 +45,14 @@ Each top-level folder has a barrel `index.ts`:
 ## Shared Code
 
 - `common/` — Shared DTOs used across multiple controllers. `address-param.dto.ts` validates the `:address` route param (trim + non-empty).
-- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`, `dexscreener.ts`, `pumpfun.ts`. `claim.ts` defines `ClaimPlatform` enum, `ClaimLane` type, `CLAIM_LANES` const, `ExtractedClaimSchema` (Zod), `ExtractedClaim` (inferred type), and `normalizeLanes()`.
+- `types/` — Shared backend types: `token.ts`, `twitter.ts`, `verification.ts`, `verification-pipeline.ts`, `claim.ts`, `cost.ts`, `common.ts`, `dexscreener.ts`, `pumpfun.ts`, `monitor.ts`, `monitor-status.ts`. `claim.ts` defines `ClaimPlatform` enum, `ClaimLane` type, `CLAIM_LANES` const, `ExtractedClaimSchema` (Zod), `ExtractedClaim` (inferred type), and `normalizeLanes()`. `monitor.ts` defines `IpfsTokenMetadataSchema` (Zod), `MonitorFeedToken`, `PumpPortalEvent`, `MonitorStats`, and WebSocket message types. `monitor-status.ts` defines `MonitoredTokenStatus` enum.
 - `utils/domain.ts` — Domain classification helper (`runDomainCheck`).
 - `utils/ipfs.ts` — IPFS URL parsing and gateway rewriting.
 - `utils/parsing.ts` — Typed parsing helpers.
 - `utils/sse.ts` — SSE stream helper + `withSse()` wrapper.
 - `utils/twitter.ts` — Shared twitter handle display helper.
 - `utils/load-env.ts` — Dotenv loading (imported as side-effect by `config.ts`).
+- `utils/url.ts` — URL protocol helpers (`hasProtocol`, `ensureProtocol`).
 - `utils/langfuse.ts` — Langfuse client singleton.
 
 ## NestJS Module Pattern
@@ -84,6 +87,7 @@ AppModule
 ├── SprinterModule → TokenModule, ValkeyModule, TypeORM.forFeature([SprintEntity])
 ├── VerificationPipelineModule → TokenModule, ClaimModule, VerificationModule, QueueModule, ValkeyModule
 ├── PublicApiModule → TokenModule, ClaimModule, VerificationModule, SprinterModule
+├── MonitorModule → ValkeyModule, TokenModule, VerificationPipelineModule
 └── ThrottlerModule
 ```
 
