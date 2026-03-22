@@ -3,9 +3,7 @@ import { Langfuse } from 'langfuse';
 // ── CONFIG mock ──
 // The config object lives inside the jest.mock factory so it's available
 // when the module is first loaded (jest.mock is hoisted above imports).
-// Tests mutate this object via the re-exported reference below.
-const mockConfig = jest.fn();
-
+// Tests access the shared object via jest.requireMock() in beforeEach.
 jest.mock('../../src/config', () => {
   const langfuse = {
     secretKey: undefined as string | undefined,
@@ -15,8 +13,6 @@ jest.mock('../../src/config', () => {
     environment: 'test',
     release: '1.0.0',
   };
-  // Expose the inner object so tests can mutate it
-  mockConfig.mockReturnValue(langfuse);
   return { CONFIG: { langfuse } };
 });
 
@@ -37,11 +33,11 @@ jest.mock('net', () => ({
 
 describe('LangfuseClientService', () => {
   /** The shared config object from the jest.mock factory. Mutated per-test. */
-  let cfg: ReturnType<typeof mockConfig>;
+  let cfg: { secretKey?: string; publicKey?: string; baseUrl: string; sampleRate?: number; environment: string; release: string };
   let service: LangfuseClientService;
 
   beforeEach(() => {
-    cfg = mockConfig();
+    cfg = jest.requireMock<{ CONFIG: { langfuse: typeof cfg } }>('../../src/config').CONFIG.langfuse;
     // Reset mock config to defaults
     cfg.secretKey = undefined;
     cfg.publicKey = undefined;
