@@ -1,51 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { fetchMonitoredTokensPaginated, fetchMonitorStats } from "../features/monitor/api";
 import { MonitorTable, MonitorToolbar, type StatusFilter } from "../features/monitor/components/MonitorTable";
-import { useMonitorWebSocket } from "../features/monitor/hooks/useMonitorFeed";
-import { useMonitorStore } from "../features/monitor/store";
+import { useMonitorFeed } from "../features/monitor/hooks/useMonitorFeed";
 import type { MonitorStats } from "../features/monitor/types";
 
 type StatsView = "today" | "allTime";
 
 export const MonitorPage: React.FC = () => {
-  useMonitorWebSocket();
-
-  const tokens = useMonitorStore((s) => s.tokens);
-  const setTokens = useMonitorStore((s) => s.setTokens);
-  const syncStats = useMonitorStore((s) => s.syncStats);
-  const isConnected = useMonitorStore((s) => s.isConnected);
-  const allTime = useMonitorStore((s) => s.allTimeStats);
-  const today = useMonitorStore((s) => s.todayStats);
+  const { tokens, isConnected, allTimeStats: allTime, todayStats: today, isLoading } = useMonitorFeed();
 
   const [view, setView] = useState<StatsView>("today");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   const stats = view === "today" ? today : allTime;
-
-  // Load tokens from REST — refetch every 30s
-  const { data: tokenData, isLoading } = useQuery({
-    queryKey: ["monitor-tokens"],
-    queryFn: () => fetchMonitoredTokensPaginated(0, 100),
-    refetchInterval: 30_000,
-  });
-
-  // Load stats from REST — refetch every 30s as fallback for quiet periods when no WS events fire
-  const { data: statsData } = useQuery({
-    queryKey: ["monitor-stats"],
-    queryFn: fetchMonitorStats,
-    refetchInterval: 30_000,
-  });
-
-  useEffect(() => {
-    if (tokenData?.items) setTokens(tokenData.items);
-  }, [tokenData, setTokens]);
-
-  useEffect(() => {
-    if (statsData) syncStats(statsData);
-  }, [statsData, syncStats]);
 
   return (
     <section className="bg-surface-0 relative min-h-screen overflow-x-clip text-white">

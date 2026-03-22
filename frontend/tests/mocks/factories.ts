@@ -18,6 +18,8 @@ import type {
   VerificationPipelineResult,
   VerificationStatusResponse,
 } from "@/api/types/verification-pipeline";
+import type { MonitoredTokensPaginatedResponse } from "@/features/monitor/api";
+import type { MonitorFeedToken, MonitorStatsPayload } from "@/features/monitor/types";
 
 // ====================================================================
 // Primitive / leaf types
@@ -139,5 +141,38 @@ export const mockQueueJobSummary = (overrides: Partial<QueueJobSummary> = {}): Q
   progress: null,
   claimCount: 3,
   createdAt: Date.now(),
+  ...overrides,
+});
+
+// ====================================================================
+// Monitor types
+// ====================================================================
+
+export const mockMonitorFeedToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken => ({
+  address: "MonitorMint111111111111111111111111111111111",
+  symbol: "MON",
+  name: "MonitorToken",
+  image: null,
+  twitterUrl: "https://x.com/monitortoken",
+  twitterHandle: "monitortoken",
+  websiteUrl: "https://monitortoken.com",
+  detectedAt: new Date().toISOString(),
+  status: "monitoring",
+  ...overrides,
+});
+
+export const mockMonitorStatsPayload = (overrides: Partial<MonitorStatsPayload> = {}): MonitorStatsPayload => ({
+  allTime: { totalLaunched: 500, utilityDetected: 25, verifiedCount: 10, droppedCount: 15 },
+  today: { totalLaunched: 30, utilityDetected: 3, verifiedCount: 1, droppedCount: 2 },
+  ...overrides,
+});
+
+export const mockMonitorTokensResponse = (
+  overrides: Partial<MonitoredTokensPaginatedResponse> = {},
+): MonitoredTokensPaginatedResponse => ({
+  items: [mockMonitorFeedToken()],
+  total: 1,
+  page: 0,
+  limit: 100,
   ...overrides,
 });
