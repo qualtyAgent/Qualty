@@ -1,45 +1,53 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { eq } from 'drizzle-orm';
 
+import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
+import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
 import { MonitoredTokenData, Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
-import { TokenEntity } from './token.entity';
+import { TokenRow } from './token.converters';
+import { tokens } from './token.schema';
 
 @Injectable()
 export class TokenRepository {
-  constructor(
-    @InjectRepository(TokenEntity)
-    private readonly repository: Repository<TokenEntity>,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   /**
    * Upserts a token row with all metadata fields.
-   * Uses `save()` which does INSERT ... ON CONFLICT UPDATE for existing PKs.
+   * Uses INSERT ... ON CONFLICT UPDATE for existing PKs.
    * The twitter URL from DexScreener is saved as `twitterUrl` — the profile
    * fields (handle, bio, followers) are updated separately via `updateTwitterProfile`.
    */
-  async saveToken(token: Token): Promise<TokenEntity> {
-    return this.repository.save(
-      this.repository.create({
-        // Core identity
-        address: token.address,
-        symbol: token.symbol,
-        name: token.name,
+  async saveToken(token: Token): Promise<TokenRow> {
+    const values = {
+      // Core identity
+      address: token.address,
+      symbol: token.symbol,
+      name: token.name,
 
-        // Token metadata (cached from DexScreener / pump.fun)
-        image: token.image || null,
-        marketCap: token.marketCap,
-        liquidity: token.liquidity,
-        dexUrl: token.dexUrl || null,
-        telegram: token.telegram || null,
-        websites: token.websites.length > 0 ? token.websites : null,
-        website: token.website || null,
+      // Token metadata (cached from DexScreener / pump.fun)
+      image: token.image || null,
+      marketCap: token.marketCap,
+      liquidity: token.liquidity,
+      dexUrl: token.dexUrl || null,
+      telegram: token.telegram || null,
+      websites: token.websites.length > 0 ? token.websites : null,
+      website: token.website || null,
 
-        // Twitter URL (from DexScreener socials)
-        twitterUrl: token.twitter ?? null,
-      }),
-    );
+      // Twitter URL (from DexScreener socials)
+      twitterUrl: token.twitter ?? null,
+    };
+
+    const [row] = await this.db
+      .insert(tokens)
+      .values(values)
+      .onConflictDoUpdate({
+        target: tokens.address,
+        set: { ...values, updatedAt: new Date() },
+      })
+      .returning();
+
+    return row;
   }
 
   /**
@@ -48,22 +56,33 @@ export class TokenRepository {
    * fields that are currently null — never overwrites existing data.
    * Sets `isFromMonitor = true` to distinguish from manually scanned tokens.
    */
-  async saveMonitoredToken(data: MonitoredTokenData): Promise<TokenEntity> {
-    const existing = await this.repository.findOne({ where: { address: data.address } });
+  async saveMonitoredToken(data: MonitoredTokenData): Promise<TokenRow> {
+    const existing = await this.db.query.tokens.findFirst({
+      where: eq(tokens.address, data.address),
+    });
 
     if (existing) {
-      existing.symbol = existing.symbol || data.symbol;
-      existing.name = existing.name || data.name;
-      existing.image = existing.image ?? data.image ?? null;
-      existing.website = existing.website ?? data.website ?? null;
-      existing.twitterUrl = existing.twitterUrl ?? data.twitterUrl ?? null;
-      existing.twitterHandle = existing.twitterHandle ?? data.twitterHandle ?? null;
-      existing.isFromMonitor = true;
-      return this.repository.save(existing);
+      const [row] = await this.db
+        .update(tokens)
+        .set({
+          symbol: existing.symbol || data.symbol,
+          name: existing.name || data.name,
+          image: existing.image ?? data.image ?? null,
+          website: existing.website ?? data.website ?? null,
+          twitterUrl: existing.twitterUrl ?? data.twitterUrl ?? null,
+          twitterHandle: existing.twitterHandle ?? data.twitterHandle ?? null,
+          isFromMonitor: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(tokens.address, data.address))
+        .returning();
+
+      return row;
     }
 
-    return this.repository.save(
-      this.repository.create({
+    const [row] = await this.db
+      .insert(tokens)
+      .values({
         // Core identity
         address: data.address,
         symbol: data.symbol,
@@ -77,29 +96,38 @@ export class TokenRepository {
 
         // Monitor
         isFromMonitor: true,
-      }),
-    );
+      })
+      .returning();
+
+    return row;
   }
 
   /**
-   * Finds a token by contract address and returns the raw entity.
+   * Finds a token by contract address and returns the raw row.
    * Returns null if no token with this address exists in the DB.
    */
-  async findByAddress(address: string): Promise<TokenEntity | null> {
-    return this.repository.findOne({ where: { address } });
+  async findByAddress(address: string): Promise<TokenRow | null> {
+    const row = await this.db.query.tokens.findFirst({
+      where: eq(tokens.address, address),
+    });
+
+    return row ?? null;
   }
 
   /**
    * Updates the twitter profile fields on an existing token row.
    * Called after claim extraction to cache the SocialData profile data
-   * (handle, bio, followers). The twitter URL is already stored by
-   * `saveToken()` from the DexScreener metadata.
+   * (handle, bio, followers).
    */
   async updateTwitterProfile(address: string, profile: TwitterProfile): Promise<void> {
-    await this.repository.update(address, {
-      twitterHandle: profile.handle,
-      twitterBio: profile.bio ?? null,
-      twitterFollowers: profile.followers ?? null,
-    });
+    await this.db
+      .update(tokens)
+      .set({
+        twitterHandle: profile.handle,
+        twitterBio: profile.bio ?? null,
+        twitterFollowers: profile.followers ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(tokens.address, address));
   }
 }

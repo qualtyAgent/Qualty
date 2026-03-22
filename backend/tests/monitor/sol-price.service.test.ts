@@ -92,7 +92,6 @@ describe('SolPriceService', () => {
     await service.onModuleDestroy();
   });
 
-
   it('handles non-Error exception gracefully', async () => {
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
     mockedAxios.get.mockRejectedValueOnce('raw string error');

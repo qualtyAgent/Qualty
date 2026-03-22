@@ -50,7 +50,6 @@ export interface DbConfig {
   database: string;
   /** Set `true` for SQL query logging. */
   logging: boolean;
-  migrationsTable: string;
   runMigrations: boolean;
   poolMax: number;
 }
@@ -186,7 +185,6 @@ export const CONFIG: Config = {
     password: requireEnv('DB_USER_PASSWORD'),
     database: process.env.DB_NAME ?? `${process.env.DB_NAME_PREFIX ?? 'qualty'}-dev`,
     logging: process.env.DB_LOGGING === 'true',
-    migrationsTable: process.env.DB_MIGRATIONS_TABLE ?? 'migrations',
     runMigrations: process.env.RUN_DB_MIGRATIONS === 'true',
     poolMax: parseInt(process.env.DB_POOL_MAX, 20),
   },

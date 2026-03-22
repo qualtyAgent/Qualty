@@ -91,6 +91,17 @@ describe('MonitorSnapshotService', () => {
       // Should not crash — continues to schedule midnight
       await service.onModuleDestroy();
     });
+
+    it('handles non-Error catch-up exceptions', async () => {
+      const { service, monitorState } = createMocks();
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      monitorState.getStatsDate.mockRejectedValue('raw string');
+
+      service.start();
+      await jest.advanceTimersByTimeAsync(0);
+
+      await service.onModuleDestroy();
+    });
   });
 
   describe('midnight scheduling', () => {
@@ -135,6 +146,45 @@ describe('MonitorSnapshotService', () => {
       await jest.advanceTimersByTimeAsync(msToMidnight + 100);
 
       // Should not crash — reschedules for next midnight
+      await service.onModuleDestroy();
+    });
+
+    it('handles non-Error midnight snapshot exception', async () => {
+      const { service, monitorState, dailyStatsRepo } = createMocks();
+      monitorState.getStatsDate.mockResolvedValue(utcToday());
+
+      service.start();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      dailyStatsRepo.upsert.mockRejectedValueOnce('raw string');
+
+      const now = new Date();
+      const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+      const msToMidnight = midnight.getTime() - now.getTime();
+
+      await jest.advanceTimersByTimeAsync(msToMidnight + 100);
+
+      await service.onModuleDestroy();
+    });
+
+    it('falls back to utcToday when statsDate is null at midnight', async () => {
+      const { service, monitorState, dailyStatsRepo } = createMocks();
+      monitorState.getStatsDate.mockResolvedValue(utcToday());
+
+      service.start();
+      await jest.advanceTimersByTimeAsync(0);
+
+      // At midnight, getStatsDate returns null
+      monitorState.getStatsDate.mockResolvedValue(null);
+
+      const now = new Date();
+      const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+      const msToMidnight = midnight.getTime() - now.getTime();
+
+      await jest.advanceTimersByTimeAsync(msToMidnight + 100);
+
+      expect(dailyStatsRepo.upsert).toHaveBeenCalled();
       await service.onModuleDestroy();
     });
   });

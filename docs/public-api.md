@@ -2,11 +2,24 @@
 
 Qualty exposes a read-only public API for retrieving cached scan results. This API **never triggers new scans** — it only returns data that already exists in the database. If a token hasn't been scanned yet, the API returns a 404.
 
+Interactive API docs (Swagger UI) are available at [`/docs/api`](https://qualty.io/docs/api).
+
 ## Base URL
 
 ```
-https://qualty.io/api/v1
+https://qualty.io/api
 ```
+
+## Versions
+
+The API is versioned via URL prefix. Both versions share the same endpoint path and return the same data — only the `quickScanResult` shape differs.
+
+| Version | URL                              | Quick scan fields                           |
+| ------- | -------------------------------- | ------------------------------------------- |
+| **v2**  | `/api/v2/public/tokens/:address` | `caMatch: boolean`, `socialsMatch: boolean` |
+| v1      | `/api/v1/public/tokens/:address` | `caStatus: string`, `socialsStatus: string` |
+
+**Use v2 for new integrations.** V1 is maintained for backward compatibility.
 
 ## Authentication
 
@@ -23,7 +36,7 @@ None required. The API is fully public.
 ### Get Token Scan Results
 
 ```
-GET /public/tokens/:address
+GET /api/v2/public/tokens/:address
 ```
 
 Returns cached full scan and quick scan results for a Solana token.
@@ -44,12 +57,13 @@ Returns cached full scan and quick scan results for a Solana token.
 
 ---
 
-## Response Shape
+## Response Shape (v2)
 
 ```jsonc
 {
   // Token identity
   "address": "7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump",
+  "name": "Qualty",
   "symbol": "QUALTY",
   "image": "https://dd.dexscreener.com/ds-data/tokens/solana/7akW.png", // or null
 
@@ -58,19 +72,19 @@ Returns cached full scan and quick scan results for a Solana token.
     "status": "completed",   // "completed" | "pending" | "not_verified"
     "claims": [
       {
-        "claim": "Live trading via Jupiter integration",
+        "claim": "Live token analytics dashboard",
         "status": "verified", // ClaimStatus | "pending"
-        "evidence": "Swap widget loaded and returned a quote for SOL→QUALTY"  // or null
+        "evidence": "Dashboard loaded with real-time price chart and volume data"  // or null
       }
     ]
   },
 
   // Quick scan: website crawl for CA presence + social link consistency
   "quickScanResult": {
-    "status": "completed",   // "completed" | "not_scanned"
-    "caStatus": "match",     // SprintCheckStatus | null
-    "socialsStatus": "match", // SprintCheckStatus | null
-    "siteUnreachable": false // boolean | null
+    "status": "completed",    // "completed" | "not_scanned"
+    "caMatch": true,          // boolean | null
+    "socialsMatch": true,     // boolean | null
+    "siteUnreachable": false  // boolean | null
   }
 }
 ```
@@ -81,20 +95,21 @@ Returns cached full scan and quick scan results for a Solana token.
 
 ### Top Level
 
-| Field             | Type                       | Description                                                          |
-| ----------------- | -------------------------- | -------------------------------------------------------------------- |
-| `address`         | `string`                   | Solana token mint address.                                           |
-| `symbol`          | `string`                   | Token ticker symbol (e.g. `"QUALTY"`).                               |
-| `image`           | `string \| null`           | Token image URL from DexScreener or pump.fun. `null` if unavailable. |
-| `fullScanResult`  | `PublicApiFullScanResult`  | AI claim extraction + browser verification results.                  |
-| `quickScanResult` | `PublicApiQuickScanResult` | Website crawl results for CA and social link checks.                 |
+| Field             | Type              | Description                                                          |
+| ----------------- | ----------------- | -------------------------------------------------------------------- |
+| `address`         | `string`          | Solana token mint address.                                           |
+| `name`            | `string`          | Token display name (e.g. `"Qualty"`).                                |
+| `symbol`          | `string`          | Token ticker symbol (e.g. `"QUALTY"`).                               |
+| `image`           | `string \| null`  | Token image URL from DexScreener or pump.fun. `null` if unavailable. |
+| `fullScanResult`  | `FullScanResult`  | AI claim extraction + browser verification results.                  |
+| `quickScanResult` | `QuickScanResult` | Website crawl results for CA and social link checks.                 |
 
 ### `fullScanResult`
 
-| Field    | Type                      | Description                                           |
-| -------- | ------------------------- | ----------------------------------------------------- |
-| `status` | `string`                  | One of `"completed"`, `"pending"`, `"not_verified"`.  |
-| `claims` | `PublicApiClaimVerdict[]` | Array of claim verdicts. Empty when `"not_verified"`. |
+| Field    | Type             | Description                                           |
+| -------- | ---------------- | ----------------------------------------------------- |
+| `status` | `string`         | One of `"completed"`, `"pending"`, `"not_verified"`.  |
+| `claims` | `ClaimVerdict[]` | Array of claim verdicts. Empty when `"not_verified"`. |
 
 **Status values:**
 
@@ -108,7 +123,7 @@ Returns cached full scan and quick scan results for a Solana token.
 
 | Field      | Type                       | Description                                                   |
 | ---------- | -------------------------- | ------------------------------------------------------------- |
-| `claim`    | `string`                   | Short label describing the claim (e.g. `"Jupiter swap"`).     |
+| `claim`    | `string`                   | Short label describing the claimed feature.                   |
 | `status`   | `ClaimStatus \| "pending"` | Verdict status. `"pending"` if verification hasn't run yet.   |
 | `evidence` | `string \| null`           | Text explanation supporting the verdict. `null` when pending. |
 
@@ -123,22 +138,23 @@ Returns cached full scan and quick scan results for a Solana token.
 | `"site_not_functioning"` | The website was down or unresponsive during verification.          |
 | `"inconclusive"`         | Insufficient evidence to determine the claim's validity.           |
 
-### `quickScanResult`
+### `quickScanResult` (v2)
+
+| Field             | Type              | Description                                                                                            |
+| ----------------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `status`          | `string`          | One of `"completed"`, `"not_scanned"`.                                                                 |
+| `caMatch`         | `boolean \| null` | Whether the token's contract address was found on the website. `null` when not scanned.                |
+| `socialsMatch`    | `boolean \| null` | Whether the Twitter/X link on the website matches the token's profile. `null` when not scanned.        |
+| `siteUnreachable` | `boolean \| null` | Whether the website was unreachable (DNS failure, timeout, Cloudflare block). `null` when not scanned. |
+
+### `quickScanResult` (v1)
 
 | Field             | Type                        | Description                                                                                            |
 | ----------------- | --------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `status`          | `string`                    | One of `"completed"`, `"not_scanned"`.                                                                 |
-| `caStatus`        | `SprintCheckStatus \| null` | Contract address presence check result. `null` when not scanned.                                       |
-| `socialsStatus`   | `SprintCheckStatus \| null` | Twitter/X link consistency check result. `null` when not scanned.                                      |
+| `caStatus`        | `SprintCheckStatus \| null` | CA check result: `"match"`, `"mismatch"`, or `"not_found"`. `null` when not scanned.                   |
+| `socialsStatus`   | `SprintCheckStatus \| null` | Twitter/X link check: `"match"`, `"mismatch"`, or `"not_found"`. `null` when not scanned.              |
 | `siteUnreachable` | `boolean \| null`           | Whether the website was unreachable (DNS failure, timeout, Cloudflare block). `null` when not scanned. |
-
-**`SprintCheckStatus` values:**
-
-| Status        | Meaning                                                                 |
-| ------------- | ----------------------------------------------------------------------- |
-| `"match"`     | The expected value was found on the website and matches token metadata. |
-| `"mismatch"`  | A value was found but it differs from the token metadata.               |
-| `"not_found"` | The expected value was not found on any crawled page.                   |
 
 ---
 
@@ -148,14 +164,14 @@ Returns cached full scan and quick scan results for a Solana token.
 
 ```js
 const address = "7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump";
-const res = await fetch(`https://qualty.io/api/v1/public/tokens/${address}`);
+const res = await fetch(`https://qualty.io/api/v2/public/tokens/${address}`);
 
 if (res.status === 404) {
   console.log("Token hasn't been scanned yet");
 } else {
   const data = await res.json();
-  console.log(data.fullScanResult.status);  // "completed" | "pending" | "not_verified"
-  console.log(data.quickScanResult.caStatus); // "match" | "mismatch" | "not_found" | null
+  console.log(data.fullScanResult.status);    // "completed" | "pending" | "not_verified"
+  console.log(data.quickScanResult.caMatch);  // true | false | null
 }
 ```
 
@@ -176,7 +192,7 @@ const isQuickScanSafe = (data) => {
   const qs = data.quickScanResult;
   if (qs.status !== "completed") return null; // no data
 
-  return qs.caStatus === "match" && qs.socialsStatus === "match" && !qs.siteUnreachable;
+  return qs.caMatch && qs.socialsMatch && !qs.siteUnreachable;
 };
 ```
 

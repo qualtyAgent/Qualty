@@ -1,41 +1,43 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { asc, eq } from 'drizzle-orm';
 
-import { TokenEntity } from '../token/token.entity';
-import { ExtractedClaim } from '../types/claim';
-import { ClaimEntity } from './claim.entity';
+import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
+import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
+import { ExtractedClaim, normalizeLanes } from '../types/claim';
+import { ClaimRow } from './claim.converters';
+import { claims } from './claim.schema';
 
 @Injectable()
 export class ClaimRepository {
-  constructor(
-    @InjectRepository(ClaimEntity)
-    private readonly repository: Repository<ClaimEntity>,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   /**
    * Finds all claims belonging to a token, ordered by position.
    * Returns an empty array if no claims have been extracted yet.
    */
-  async findByTokenAddress(address: string): Promise<ClaimEntity[]> {
-    return this.repository.find({
-      where: { token: { address } },
-      order: { position: 'ASC' },
+  async findByTokenAddress(address: string): Promise<ClaimRow[]> {
+    return this.db.query.claims.findMany({
+      where: eq(claims.tokenAddress, address),
+      orderBy: asc(claims.position),
     });
   }
 
   /**
-   * Persists extracted claims for a token. Builds ClaimEntity rows from
-   * the raw extraction output and cascade-inserts them in a single round-trip.
+   * Persists extracted claims for a token. Calls normalizeLanes() before
+   * inserting to enforce lane invariants (replaces the TypeORM @BeforeInsert hook).
    */
-  async saveClaimsForToken(address: string, claims: ExtractedClaim[]): Promise<ClaimEntity[]> {
-    const entities = claims.map((c, position) => {
-      const entity = new ClaimEntity(position, c.claim, c.passCondition, c.platform, c.lanes);
-      // Set the token relation so TypeORM links the FK correctly
-      entity.token = { address } as TokenEntity;
-      return entity;
-    });
+  async saveClaimsForToken(address: string, extractedClaims: ExtractedClaim[]): Promise<ClaimRow[]> {
+    if (extractedClaims.length === 0) return [];
 
-    return this.repository.save(entities);
+    const values = extractedClaims.map((c, position) => ({
+      position,
+      claim: c.claim,
+      passCondition: c.passCondition,
+      platform: c.platform,
+      lanes: normalizeLanes(c.lanes, c.platform),
+      tokenAddress: address,
+    }));
+
+    return this.db.insert(claims).values(values).returning();
   }
 }

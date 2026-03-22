@@ -61,6 +61,9 @@ const createMocks = () => {
     }),
     publish: jest.fn().mockResolvedValue(undefined),
     clearMcapCache: jest.fn().mockResolvedValue(undefined),
+    incrementStat: jest.fn().mockResolvedValue(undefined),
+    getStats: jest.fn().mockResolvedValue({}),
+    getTodayStats: jest.fn().mockResolvedValue({}),
   };
 
   const tokenService = {
@@ -69,6 +72,10 @@ const createMocks = () => {
 
   const statusRepo = {
     create: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const snapshot = {
+    start: jest.fn(),
   };
 
   const service = new MonitorService(
@@ -81,6 +88,7 @@ const createMocks = () => {
     monitorState as any,
     tokenService as any,
     statusRepo as any,
+    snapshot as any,
   );
 
   return {
@@ -283,6 +291,20 @@ describe('MonitorService', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       expect(valkey.setNx).toHaveBeenCalledWith('monitor:seen:://broken[url', true, expect.any(Number));
+    });
+  });
+
+  describe('stats broadcast', () => {
+    it('broadcasts stats after throttle delay', async () => {
+      jest.useFakeTimers();
+      const { service, tokenSubject, monitorState } = createMocks();
+      await service.onModuleInit();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
+      await jest.advanceTimersByTimeAsync(1100);
+
+      expect(monitorState.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'stats' }));
+      jest.useRealTimers();
     });
   });
 

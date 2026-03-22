@@ -2,10 +2,10 @@ import { Controller, Get, NotFoundException, Param, Post, Query, Res, UseGuards 
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Response } from 'express';
 
+import { AddressParamDto } from '../common/address-param.dto';
 import { VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { withSse } from '../utils/sse';
 import { ReportImageService } from './report-image.service';
-import { VerificationPipelineParamsDto } from './verification-pipeline.dto';
 import { VerificationPipelineService } from './verification-pipeline.service';
 
 // SSE result type — either the pipeline result or an error
@@ -40,7 +40,7 @@ export class VerificationController {
    */
   @Post(':address')
   async runPipeline(
-    @Param() params: VerificationPipelineParamsDto,
+    @Param() params: AddressParamDto,
     @Query('force') force: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
@@ -60,7 +60,7 @@ export class VerificationController {
    * The frontend polls this to decide what to render on `/verify/:address`.
    */
   @Get(':address/status')
-  async getStatus(@Param() params: VerificationPipelineParamsDto): Promise<VerificationStatusResponse> {
+  async getStatus(@Param() params: AddressParamDto): Promise<VerificationStatusResponse> {
     return this.pipelineService.getStatus(params.address);
   }
 
@@ -74,7 +74,7 @@ export class VerificationController {
   @Get(':address/report-image')
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  async getReportImage(@Param() params: VerificationPipelineParamsDto, @Res() res: Response): Promise<void> {
+  async getReportImage(@Param() params: AddressParamDto, @Res() res: Response): Promise<void> {
     const result = await this.reportImageService.generateReport(params.address);
 
     if (!result) throw new NotFoundException('No completed verification found for this token');
