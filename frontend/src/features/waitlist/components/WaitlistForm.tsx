@@ -1,14 +1,15 @@
+import { useForm, useStore } from "@tanstack/react-form";
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
-import { Input } from "@/components/ui/input";
 import { GOOGLE_SHEETS_WEBHOOK_URL } from "@/constants/api";
 import { cn } from "@/lib/utils";
-import { validateField } from "@/utils/validation";
 
 import { waitlistSchema } from "../validation";
+import { FormTextField } from "./form-field";
+import { getFieldError } from "./form-utils";
 import { EMAIL_SUBMITTED_EVENT } from "./HeroEmailForm";
 
 /** Scope-of-project options shown as checkboxes in the form. */
@@ -22,21 +23,6 @@ const SCOPE_OPTIONS = [
   "UI state confirmation",
   "Other",
 ] as const;
-
-/** Shape of the waitlist form state. */
-interface WaitlistFormData {
-  email: string;
-  xHandle: string;
-  project: string;
-  features: string[];
-}
-
-/** Text field names that have a corresponding schema in waitlistSchema. */
-const TEXT_FIELDS = ["email", "xHandle", "project"] as const;
-
-/** Shared Tailwind classes for valid vs invalid input borders. */
-const inputBorder = (hasError: boolean): string =>
-  hasError ? "border-red-400/50 focus-visible:border-red-400/70" : "border-white/12 focus-visible:border-brand";
 
 /**
  * Waitlist application form with Zod validation.
@@ -52,23 +38,59 @@ const inputBorder = (hasError: boolean): string =>
  * to pre-fill the email field and auto-focus the X handle input.
  */
 export const WaitlistForm: React.FC = () => {
-  const [formData, setFormData] = useState<WaitlistFormData>({
-    email: "",
-    xHandle: "",
-    project: "",
-    features: [],
-  });
   const [submitted, setSubmitted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-
-  /* Per-field error messages — only populated after the field is touched */
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
-  /* Tracks which fields have been blurred or attempted via submit */
-  const [touched, setTouched] = useState<Set<string>>(new Set());
 
   /* Ref for auto-focusing the X handle field after the Hero email scroll */
   const xHandleInputRef = useRef<HTMLInputElement>(null);
+
+  const form = useForm({
+    defaultValues: { email: "", xHandle: "", project: "", features: [] as string[] },
+    validators: { onBlur: waitlistSchema, onChange: waitlistSchema, onSubmit: waitlistSchema },
+    onSubmit: async ({ value }) => {
+      setSubmitError(null);
+
+      /* Build the payload — features sent as comma-separated string for the sheet */
+      const payload = {
+        email: value.email,
+        xHandle: value.xHandle.replace(/^@/, ""),
+        project: value.project,
+        features: value.features.join(", "),
+      };
+
+      if (GOOGLE_SHEETS_WEBHOOK_URL) {
+        try {
+          /* POST to the Google Apps Script web-app endpoint.
+             `no-cors` mode is used because Apps Script doesn't send proper
+             CORS headers on the redirect — the browser sees an opaque response
+             but the row still gets appended to the sheet. */
+          const res = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "text/plain" },
+            body: JSON.stringify(payload),
+          });
+
+          /* In no-cors mode, res.type is "opaque" and status is always 0.
+             We treat any non-error completion as success since the Apps Script
+             will have received and processed the request. */
+          if (res.type === "opaque" || res.ok) {
+            setSubmitted(true);
+          } else {
+            setSubmitError("Something went wrong. Please try again.");
+          }
+        } catch {
+          setSubmitError("Network error — please check your connection and try again.");
+        }
+      } else {
+        /* No webhook configured — local-only success (development fallback) */
+        setSubmitted(true);
+      }
+    },
+  });
+
+  const isSubmitting = useStore(form.store, (s) => s.isSubmitting);
+  const submissionAttempts = useStore(form.store, (s) => s.submissionAttempts);
 
   /* Listen for the Hero section's email submission event so we can
      pre-fill the email field and auto-focus the X handle input. */
@@ -77,7 +99,7 @@ export const WaitlistForm: React.FC = () => {
       const { email } = (e as CustomEvent<{ email: string }>).detail;
       if (!email) return;
 
-      setFormData((prev) => ({ ...prev, email }));
+      form.setFieldValue("email", email);
 
       /* Focus the X handle field after the scroll animation completes */
       setTimeout(() => xHandleInputRef.current?.focus(), 800);
@@ -85,130 +107,7 @@ export const WaitlistForm: React.FC = () => {
 
     window.addEventListener(EMAIL_SUBMITTED_EVENT, handleEmailSubmitted);
     return () => window.removeEventListener(EMAIL_SUBMITTED_EVENT, handleEmailSubmitted);
-  }, []);
-
-  /** Validate a single text field against waitlistSchema and update its error state. */
-  const validateSingleField = (name: string, value: string): string | null => {
-    const fieldSchema = waitlistSchema.shape[name as keyof typeof waitlistSchema.shape];
-    if (!fieldSchema) return null;
-    const error = validateField(fieldSchema, value);
-    setFieldErrors((prev) => ({ ...prev, [name]: error }));
-    return error;
-  };
-
-  /** Mark a field as touched on blur and run its validation. */
-  const handleBlur = (name: string, value: string): void => {
-    setTouched((prev) => new Set(prev).add(name));
-    validateSingleField(name, value);
-  };
-
-  /** Update a text field value — clears its error while typing if already touched. */
-  const handleFieldChange = (name: keyof WaitlistFormData, value: string): void => {
-    setFormData((prev) => ({ ...prev, [name]: value }));
-    /* Only clear errors reactively — don't show new errors until blur/submit */
-    if (touched.has(name) && fieldErrors[name]) validateSingleField(name, value);
-  };
-
-  /** Toggle a feature in the selected features array. */
-  const toggleFeature = (feature: string): void => {
-    setFormData((prev) => {
-      const already = prev.features.includes(feature);
-      const updated = already ? prev.features.filter((f) => f !== feature) : [...prev.features, feature];
-
-      /* Re-validate features if the field was already touched */
-      if (touched.has("features")) {
-        const error = validateField(waitlistSchema.shape.features, updated);
-        setFieldErrors((p) => ({ ...p, features: error }));
-      }
-
-      return { ...prev, features: updated };
-    });
-  };
-
-  /**
-   * Validate every field at once — used on submit.
-   * Marks all fields as touched and returns true when the form is valid.
-   */
-  const validateAll = (): boolean => {
-    /* Touch every field so errors become visible */
-    setTouched(new Set([...TEXT_FIELDS, "features"]));
-
-    /* Run the full schema validation and collect per-field errors */
-    const result = waitlistSchema.safeParse(formData);
-
-    if (result.success) {
-      setFieldErrors({});
-      return true;
-    }
-
-    /* Map Zod issues to per-field error messages (first error per field wins) */
-    const errors: Record<string, string | null> = {};
-    for (const issue of result.error.issues) {
-      const field = String(issue.path[0]);
-      if (!errors[field]) errors[field] = issue.message;
-    }
-
-    setFieldErrors(errors);
-    return false;
-  };
-
-  /**
-   * Submit handler — validates all fields, then POSTs to the Google Sheets
-   * webhook when configured or falls back to a local-only success state.
-   */
-  const handleSubmit = async (e: SubmitEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    if (submitting) return;
-
-    /* Run full validation — bail if anything is invalid */
-    if (!validateAll()) return;
-
-    /* Clear any previous network error */
-    setSubmitError(null);
-    setSubmitting(true);
-
-    /* Build the payload — features sent as comma-separated string for the sheet */
-    const payload = {
-      email: formData.email,
-      xHandle: formData.xHandle.replace(/^@/, ""),
-      project: formData.project,
-      features: formData.features.join(", "),
-    };
-
-    if (GOOGLE_SHEETS_WEBHOOK_URL) {
-      try {
-        /* POST to the Google Apps Script web-app endpoint.
-           `no-cors` mode is used because Apps Script doesn't send proper
-           CORS headers on the redirect — the browser sees an opaque response
-           but the row still gets appended to the sheet. */
-        const res = await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "text/plain" },
-          body: JSON.stringify(payload),
-        });
-
-        /* In no-cors mode, res.type is "opaque" and status is always 0.
-           We treat any non-error completion as success since the Apps Script
-           will have received and processed the request. */
-        if (res.type === "opaque" || res.ok) {
-          setSubmitted(true);
-        } else {
-          setSubmitError("Something went wrong. Please try again.");
-        }
-      } catch {
-        setSubmitError("Network error — please check your connection and try again.");
-      }
-    } else {
-      /* No webhook configured — local-only success (development fallback) */
-      setSubmitted(true);
-    }
-
-    setSubmitting(false);
-  };
-
-  /** Helper — returns the visible error for a field (only after it's been touched). */
-  const errorFor = (name: string): string | null => (touched.has(name) ? (fieldErrors[name] ?? null) : null);
+  }, [form]);
 
   /* ── Success state — shown after form submission ────────────────── */
   if (submitted) {
@@ -228,125 +127,121 @@ export const WaitlistForm: React.FC = () => {
 
   /* ── Form — noValidate disables all browser validation tooltips ── */
   return (
-    <form noValidate onSubmit={handleSubmit} className="space-y-6">
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        form.handleSubmit();
+      }}
+      className="space-y-6"
+    >
       {/* Email */}
-      <div>
-        <label className="site-body-font mb-2 block text-sm font-medium text-white/80">
-          Email address <span className="text-red-400">*</span>
-        </label>
-        <Input
-          type="email"
-          disabled={submitting}
-          value={formData.email}
-          onChange={(e) => handleFieldChange("email", e.target.value)}
-          onBlur={() => handleBlur("email", formData.email)}
-          aria-invalid={!!errorFor("email")}
-          placeholder="you@company.com"
-          className={cn(
-            "h-12 w-full rounded-lg bg-[#111111]/55 px-4 text-white placeholder:text-white/40",
-            inputBorder(!!errorFor("email")),
-          )}
-        />
-        <FieldError message={errorFor("email")} />
-      </div>
+      <form.Field name="email">
+        {(field) => (
+          <FormTextField
+            field={field}
+            label="Email address"
+            placeholder="you@company.com"
+            type="email"
+            disabled={isSubmitting}
+            submissionAttempts={submissionAttempts}
+          />
+        )}
+      </form.Field>
 
       {/* Personal X account */}
-      <div>
-        <label className="site-body-font mb-2 block text-sm font-medium text-white/80">
-          Personal X account <span className="text-red-400">*</span>
-        </label>
-        <Input
-          ref={xHandleInputRef}
-          type="text"
-          disabled={submitting}
-          value={formData.xHandle}
-          onChange={(e) => handleFieldChange("xHandle", e.target.value)}
-          onBlur={() => handleBlur("xHandle", formData.xHandle)}
-          aria-invalid={!!errorFor("xHandle")}
-          placeholder="e.g. qualty_agent"
-          className={cn(
-            "h-12 w-full rounded-lg bg-[#111111]/55 px-4 text-white placeholder:text-white/40",
-            inputBorder(!!errorFor("xHandle")),
-          )}
-        />
-        <FieldError message={errorFor("xHandle")} />
-      </div>
+      <form.Field name="xHandle">
+        {(field) => (
+          <FormTextField
+            field={field}
+            label="Personal X account"
+            placeholder="e.g. qualty_agent"
+            disabled={isSubmitting}
+            submissionAttempts={submissionAttempts}
+            inputRef={xHandleInputRef}
+          />
+        )}
+      </form.Field>
 
       {/* Project name */}
-      <div>
-        <label className="site-body-font mb-2 block text-sm font-medium text-white/80">
-          Project name <span className="text-red-400">*</span>
-        </label>
-        <Input
-          type="text"
-          disabled={submitting}
-          value={formData.project}
-          onChange={(e) => handleFieldChange("project", e.target.value)}
-          onBlur={() => handleBlur("project", formData.project)}
-          aria-invalid={!!errorFor("project")}
-          placeholder="e.g. Qualty"
-          className={cn(
-            "h-12 w-full rounded-lg bg-[#111111]/55 px-4 text-white placeholder:text-white/40",
-            inputBorder(!!errorFor("project")),
-          )}
-        />
-        <FieldError message={errorFor("project")} />
-      </div>
+      <form.Field name="project">
+        {(field) => (
+          <FormTextField
+            field={field}
+            label="Project name"
+            placeholder="e.g. Qualty"
+            disabled={isSubmitting}
+            submissionAttempts={submissionAttempts}
+          />
+        )}
+      </form.Field>
 
       {/* Scope — multi-select checklist */}
-      <div>
-        <label className="site-body-font mb-3 block text-sm font-medium text-white/80">
-          Scope of your project <span className="text-red-400">*</span>
-        </label>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {SCOPE_OPTIONS.map((feature) => {
-            const checked = formData.features.includes(feature);
-            return (
-              <label
-                key={feature}
-                className={cn(
-                  "flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 transition-all",
-                  checked
-                    ? "border-brand/40 bg-brand/8 text-white"
-                    : "border-white/10 bg-[#111111]/40 text-white/70 hover:border-white/20",
-                  submitting && "pointer-events-none opacity-60",
-                )}
-              >
-                {/* Custom checkbox — rounded square with brand fill when checked */}
-                <div
-                  className={cn(
-                    "flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-all",
-                    checked ? "border-brand bg-brand" : "border-white/25 bg-transparent",
-                  )}
-                >
-                  {checked && (
-                    /* Simple checkmark SVG */
-                    <svg
-                      viewBox="0 0 12 12"
-                      className="h-3 w-3 text-white"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    >
-                      <path d="M2 6l3 3 5-5" />
-                    </svg>
-                  )}
-                </div>
-                <span className="site-body-font text-sm">{feature}</span>
-                {/* Hidden native checkbox for form semantics / accessibility */}
-                <input
-                  type="checkbox"
-                  className="sr-only"
-                  checked={checked}
-                  disabled={submitting}
-                  onChange={() => toggleFeature(feature)}
-                />
+      <form.Field name="features">
+        {(field) => {
+          const error = getFieldError(field, submissionAttempts);
+          return (
+            <div>
+              <label className="site-body-font mb-3 block text-sm font-medium text-white/80">
+                Scope of your project <span className="text-red-400">*</span>
               </label>
-            );
-          })}
-        </div>
-        <FieldError message={errorFor("features")} />
-      </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {SCOPE_OPTIONS.map((feature) => {
+                  const checked = (field.state.value as string[]).includes(feature);
+                  return (
+                    <label
+                      key={feature}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 transition-all",
+                        checked
+                          ? "border-brand/40 bg-brand/8 text-white"
+                          : "border-white/10 bg-[#111111]/40 text-white/70 hover:border-white/20",
+                        isSubmitting && "pointer-events-none opacity-60",
+                      )}
+                    >
+                      {/* Custom checkbox — rounded square with brand fill when checked */}
+                      <div
+                        className={cn(
+                          "flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-all",
+                          checked ? "border-brand bg-brand" : "border-white/25 bg-transparent",
+                        )}
+                      >
+                        {checked && (
+                          /* Simple checkmark SVG */
+                          <svg
+                            viewBox="0 0 12 12"
+                            className="h-3 w-3 text-white"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                          >
+                            <path d="M2 6l3 3 5-5" />
+                          </svg>
+                        )}
+                      </div>
+                      <span className="site-body-font text-sm">{feature}</span>
+                      {/* Hidden native checkbox for form semantics / accessibility */}
+                      <input
+                        type="checkbox"
+                        className="sr-only"
+                        checked={checked}
+                        disabled={isSubmitting}
+                        onChange={() => {
+                          const current = field.state.value as string[];
+                          const updated = checked ? current.filter((f) => f !== feature) : [...current, feature];
+                          field.handleChange(updated);
+                          field.handleBlur();
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+              <FieldError message={error} />
+            </div>
+          );
+        }}
+      </form.Field>
 
       {/* Network / submit error (shown on fetch failure) */}
       {submitError && <p className="site-body-font text-center text-sm text-red-400/80">{submitError}</p>}
@@ -354,11 +249,11 @@ export const WaitlistForm: React.FC = () => {
       {/* Submit button */}
       <Button
         type="submit"
-        disabled={submitting}
+        disabled={isSubmitting}
         className="mt-4 h-12 w-full cursor-pointer rounded-lg bg-white px-6 font-medium text-black hover:bg-white/90
           disabled:opacity-50"
       >
-        {submitting ? (
+        {isSubmitting ? (
           <span className="flex items-center justify-center gap-2">
             <Loader2 className="h-4 w-4 animate-spin" />
             Submitting…
