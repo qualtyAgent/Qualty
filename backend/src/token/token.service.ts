@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { MonitoredTokenData, Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
+import { toToken, toTwitterProfile } from './token.converters';
 import { TokenRepository } from './token.repository';
 
 /**
@@ -20,8 +21,8 @@ export class TokenService {
    * Returns null if the token has never been fetched/persisted.
    */
   async findCached(address: string): Promise<Token | null> {
-    const entity = await this.tokenRepository.findByAddress(address);
-    return entity?.toToken() ?? null;
+    const row = await this.tokenRepository.findByAddress(address);
+    return row ? toToken(row) : null;
   }
 
   /**
@@ -45,8 +46,8 @@ export class TokenService {
    * Returns null if the token doesn't exist or has no twitter data.
    */
   async getTwitterProfile(address: string): Promise<TwitterProfile | null> {
-    const entity = await this.tokenRepository.findByAddress(address);
-    return entity?.toTwitterProfile() ?? null;
+    const row = await this.tokenRepository.findByAddress(address);
+    return row ? toTwitterProfile(row) : null;
   }
 
   /**

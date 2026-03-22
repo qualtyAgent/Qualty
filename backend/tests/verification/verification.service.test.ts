@@ -3,14 +3,22 @@ import { VerificationService } from '../../src/verification/verification.service
 import {
   createMockClaimService,
   createMockVerificationRepository,
-  mockVerificationEntity,
   mockVerificationResult,
+  mockVerificationWithVerdicts,
 } from '../mocks/factories';
 
 // Mock the browser agent orchestrator — we don't want to import Playwright in tests
 jest.mock('../../src/services/browser-agent/orchestrator', () => ({
   verifyClaims: jest.fn().mockResolvedValue({
-    verdicts: [{ claim: 'Test claim', status: 'verified', evidence: 'Worked' }],
+    verdicts: [
+      {
+        claim: 'Test claim',
+        status: 'verified',
+        evidence: 'Worked',
+        reasonCode: 'REAL_OUTPUT_OBSERVED',
+        confidence: 0.85,
+      },
+    ],
     metadata: { stepsUsed: 5, totalTimeMs: 3000, runId: 'run-mock', apiCost: 0.01, llmCalls: 3 },
   }),
 }));
@@ -43,12 +51,12 @@ describe('VerificationService', () => {
   describe('findLatest()', () => {
     test('delegates to verificationRepository.findLatestByAddress', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity();
-      verificationRepository.findLatestByAddress.mockResolvedValue(entity);
+      const row = mockVerificationWithVerdicts();
+      verificationRepository.findLatestByAddress.mockResolvedValue(row);
 
       const result = await service.findLatest('addr123');
 
-      expect(result).toBe(entity);
+      expect(result).toBe(row);
       expect(verificationRepository.findLatestByAddress).toHaveBeenCalledWith('addr123');
     });
   });
@@ -60,28 +68,24 @@ describe('VerificationService', () => {
   describe('createRun()', () => {
     test('delegates to verificationRepository.createForToken', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity({ id: 42 });
-      verificationRepository.createForToken.mockResolvedValue(entity);
+      const row = {
+        id: 42,
+        tokenAddress: 'addr123',
+        jobId: 'job-test-1',
+        tweetsUsed: ['tweet1'],
+        cost: null,
+        verificationMetadata: null,
+        failedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      verificationRepository.createForToken.mockResolvedValue(row);
 
-      const input = { address: 'addr123', tweetsUsed: ['tweet1'], cost: null };
+      const input = { address: 'addr123', jobId: 'job-test-1', tweetsUsed: ['tweet1'], cost: null };
       const result = await service.createRun(input);
 
-      expect(result).toBe(entity);
+      expect(result).toBe(row);
       expect(verificationRepository.createForToken).toHaveBeenCalledWith(input);
-    });
-  });
-
-  // ============================
-  // setJobId()
-  // ============================
-
-  describe('setJobId()', () => {
-    test('delegates to verificationRepository.setJobId', async () => {
-      const { service, verificationRepository } = createService();
-
-      await service.setJobId(42, 'job-uuid');
-
-      expect(verificationRepository.setJobId).toHaveBeenCalledWith(42, 'job-uuid');
     });
   });
 
@@ -106,12 +110,12 @@ describe('VerificationService', () => {
   describe('findLatestNonFailed()', () => {
     test('delegates to verificationRepository.findLatestNonFailed', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity();
-      verificationRepository.findLatestNonFailed.mockResolvedValue(entity);
+      const row = mockVerificationWithVerdicts();
+      verificationRepository.findLatestNonFailed.mockResolvedValue(row);
 
       const result = await service.findLatestNonFailed('addr123');
 
-      expect(result).toBe(entity);
+      expect(result).toBe(row);
       expect(verificationRepository.findLatestNonFailed).toHaveBeenCalledWith('addr123');
     });
   });
@@ -132,8 +136,8 @@ describe('VerificationService', () => {
 
     test('returns null when latest verification is not fully verified', async () => {
       const { service, verificationRepository } = createService();
-      // allVerified defaults to false → allClaimsVerified getter returns false
-      verificationRepository.findLatestNonFailed.mockResolvedValue(mockVerificationEntity());
+      // allVerified defaults to false → empty claimVerdicts
+      verificationRepository.findLatestNonFailed.mockResolvedValue(mockVerificationWithVerdicts());
 
       const result = await service.getVerifiedVerdicts('addr123');
 
@@ -142,14 +146,26 @@ describe('VerificationService', () => {
 
     test('returns verdicts when latest verification has all claims verified', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity({ allVerified: true });
-      verificationRepository.findLatestNonFailed.mockResolvedValue(entity);
+      const row = mockVerificationWithVerdicts({ allVerified: true });
+      verificationRepository.findLatestNonFailed.mockResolvedValue(row);
 
       const result = await service.getVerifiedVerdicts('addr123');
 
       expect(result).toEqual([
-        { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
-        { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
+        {
+          claim: 'Token swap',
+          status: 'verified',
+          evidence: 'Swap worked',
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+        },
+        {
+          claim: 'Staking rewards',
+          status: 'larp',
+          evidence: 'No staking page found',
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+        },
       ]);
     });
   });
@@ -200,7 +216,8 @@ describe('VerificationService', () => {
         },
       ];
 
-      const result = await service.verify('https://example.com', claims, 'addr123');
+      const onProgress = jest.fn();
+      const result = await service.verify('https://example.com', claims, 'addr123', onProgress, 'job-test-1');
 
       expect(result.verdicts).toHaveLength(1);
       expect(result.verdicts[0].status).toBe('verified');
@@ -212,24 +229,9 @@ describe('VerificationService', () => {
         'https://example.com',
         null, // langfuse client (disabled in tests)
         'addr123',
-        undefined,
-        undefined,
+        onProgress,
+        'job-test-1',
       );
-    });
-
-    test('logs "unknown" when tokenAddress is undefined', async () => {
-      const { service } = createService();
-      const claims = [
-        { claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] as ClaimLane[] },
-      ];
-
-      // Spy on the real Logger instance to verify the log message
-      const logSpy = jest.spyOn((service as any).logger, 'log').mockImplementation(() => {});
-
-      await service.verify('https://example.com', claims);
-
-      // tokenAddress is undefined → logs 'unknown' instead of the address
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('unknown'));
     });
   });
 });

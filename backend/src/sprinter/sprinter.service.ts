@@ -21,6 +21,7 @@ import { Token } from '../types/token';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
 import { CrawlService } from './crawl.service';
+import { toSprintResult } from './sprint.converters';
 import { SprintRepository } from './sprint.repository';
 
 /** Valkey key prefix for tracking in-flight sprinter crawls. */
@@ -47,8 +48,8 @@ export class SprinterService {
    * Read-only — never triggers a crawl. Used by the public API.
    */
   async findCached(address: string): Promise<SprintResult | null> {
-    const entity = await this.sprintRepository.findLatestByAddress(address);
-    return entity?.toSprintResult() ?? null;
+    const row = await this.sprintRepository.findLatestByAddress(address);
+    return row ? toSprintResult(row) : null;
   }
 
   /**
@@ -103,7 +104,7 @@ export class SprinterService {
       if (cached) {
         sse.sendLog('Previous scan results found');
         this.logger.log(`Cache hit for ${address}`);
-        return cached.toSprintResult();
+        return toSprintResult(cached);
       }
     }
 
@@ -159,7 +160,7 @@ export class SprinterService {
     sse.sendLog(`Sprint complete in ${(durationMs / 1000).toFixed(1)}s — ${pages.length} page(s) scanned`);
 
     // --- Persist result ---
-    const entity = await this.sprintRepository.save({
+    const entity = await this.sprintRepository.create({
       address: token.address,
       checks,
       pagesVisited: visitedUrls,

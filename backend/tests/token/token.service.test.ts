@@ -1,5 +1,5 @@
 import { TokenService } from '../../src/token/token.service';
-import { createMockTokenRepository, mockToken, mockTokenEntity, mockTwitterProfile } from '../mocks/factories';
+import { createMockTokenRepository, mockToken, mockTokenRow, mockTwitterProfile } from '../mocks/factories';
 
 describe('TokenService', () => {
   const createService = () => {
@@ -13,9 +13,9 @@ describe('TokenService', () => {
   // ============================
 
   describe('findCached()', () => {
-    test('returns Token when entity exists', async () => {
+    test('returns Token when row exists', async () => {
       const { service, tokenRepository } = createService();
-      tokenRepository.findByAddress.mockResolvedValue(mockTokenEntity());
+      tokenRepository.findByAddress.mockResolvedValue(mockTokenRow());
 
       const result = await service.findCached('addr123');
 
@@ -24,7 +24,7 @@ describe('TokenService', () => {
       expect(tokenRepository.findByAddress).toHaveBeenCalledWith('addr123');
     });
 
-    test('returns null when entity not found', async () => {
+    test('returns null when row not found', async () => {
       const { service, tokenRepository } = createService();
       tokenRepository.findByAddress.mockResolvedValue(null);
 
@@ -50,13 +50,28 @@ describe('TokenService', () => {
   });
 
   // ============================
+  // saveMonitoredToken()
+  // ============================
+
+  describe('saveMonitoredToken()', () => {
+    test('delegates to tokenRepository.saveMonitoredToken', async () => {
+      const { service, tokenRepository } = createService();
+      const data = { address: 'mint1', symbol: 'TKN', name: 'Token' };
+
+      await service.saveMonitoredToken(data);
+
+      expect(tokenRepository.saveMonitoredToken).toHaveBeenCalledWith(data);
+    });
+  });
+
+  // ============================
   // getTwitterProfile()
   // ============================
 
   describe('getTwitterProfile()', () => {
-    test('returns profile when entity has twitter data', async () => {
+    test('returns profile when row has twitter data', async () => {
       const { service, tokenRepository } = createService();
-      tokenRepository.findByAddress.mockResolvedValue(mockTokenEntity());
+      tokenRepository.findByAddress.mockResolvedValue(mockTokenRow());
 
       const result = await service.getTwitterProfile('addr123');
 
@@ -64,7 +79,7 @@ describe('TokenService', () => {
       expect(result!.handle).toBe('testtoken');
     });
 
-    test('returns null when entity not found', async () => {
+    test('returns null when row not found', async () => {
       const { service, tokenRepository } = createService();
       tokenRepository.findByAddress.mockResolvedValue(null);
 
@@ -73,9 +88,9 @@ describe('TokenService', () => {
       expect(result).toBeNull();
     });
 
-    test('returns null when entity has no twitterHandle', async () => {
+    test('returns null when row has no twitterHandle', async () => {
       const { service, tokenRepository } = createService();
-      tokenRepository.findByAddress.mockResolvedValue(mockTokenEntity({ twitterHandle: null }));
+      tokenRepository.findByAddress.mockResolvedValue(mockTokenRow({ twitterHandle: null }));
 
       const result = await service.getTwitterProfile('addr123');
 

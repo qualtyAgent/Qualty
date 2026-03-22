@@ -56,6 +56,7 @@ const renderIcon = (iconType: StatusAlert["iconType"], variant: StatusAlert["var
     case undefined:
       return null;
 
+    /* v8 ignore next -- @preserve */
     default:
       return iconType satisfies never;
   }

@@ -1,74 +1,90 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { count, desc, eq } from 'drizzle-orm';
 
+import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
+import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
+import { tokens } from '../token/token.schema';
 import { MonitoredTokenStatus } from '../types/monitor-status';
-import { MonitoredTokenEntity } from './monitored-token.entity';
+import { MonitoredTokenWithToken } from './monitored-token.converters';
+import { monitoredTokens } from './monitored-token.schema';
 
 /** Paginated query result. */
 export interface MonitoredTokensPaginated {
-  items: MonitoredTokenEntity[];
+  items: MonitoredTokenWithToken[];
   total: number;
 }
 
 @Injectable()
 export class MonitoredTokenRepository {
-  constructor(
-    @InjectRepository(MonitoredTokenEntity)
-    private readonly repository: Repository<MonitoredTokenEntity>,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
-  /** Creates a new status row for a monitored token. */
+  /** Creates a new status row for a monitored token (idempotent — no-ops on duplicate). */
   async create(address: string): Promise<void> {
-    await this.repository.save(
-      this.repository.create({
-        address,
-        status: MonitoredTokenStatus.Monitoring,
-      }),
-    );
+    await this.db
+      .insert(monitoredTokens)
+      .values({ address, status: MonitoredTokenStatus.Monitoring })
+      .onConflictDoNothing({ target: monitoredTokens.address });
   }
 
   /** Updates the status of a monitored token. */
   async updateStatus(address: string, status: MonitoredTokenStatus): Promise<void> {
-    await this.repository.update(address, { status });
+    await this.db
+      .update(monitoredTokens)
+      .set({ status, updatedAt: new Date() })
+      .where(eq(monitoredTokens.address, address));
   }
 
   /** Deletes a monitored token (stale eviction). */
   async remove(address: string): Promise<void> {
-    await this.repository.delete(address);
+    await this.db.delete(monitoredTokens).where(eq(monitoredTokens.address, address));
   }
 
-  /** Finds a single status row by address. */
-  async findByAddress(address: string): Promise<MonitoredTokenEntity | null> {
-    return this.repository.findOne({ where: { address }, relations: { token: true } });
+  /** Finds a single status row by address with the token relation loaded. */
+  async findByAddress(address: string): Promise<MonitoredTokenWithToken | null> {
+    const row = await this.db.query.monitoredTokens.findFirst({
+      where: eq(monitoredTokens.address, address),
+      with: { token: true },
+    });
+
+    return row ?? null;
   }
 
   /**
    * Paginated query — returns tokens with their metadata, filterable by status.
-   * Eagerly loads the `token` relation so the controller can return full token data.
+   * Eagerly loads the token relation so the controller can return full token data.
    */
   async findPaginated(page: number, limit: number, status?: MonitoredTokenStatus): Promise<MonitoredTokensPaginated> {
-    const qb = this.repository
-      .createQueryBuilder('mts')
-      .leftJoinAndSelect('mts.token', 'token')
-      .orderBy('mts.detectedAt', 'DESC')
-      .skip(page * limit)
-      .take(limit);
+    const conditions = status ? eq(monitoredTokens.status, status) : undefined;
 
-    if (status) {
-      qb.where('mts.status = :status', { status });
-    }
+    const [items, [{ total }]] = await Promise.all([
+      this.db
+        .select()
+        .from(monitoredTokens)
+        .leftJoin(tokens, eq(monitoredTokens.address, tokens.address))
+        .where(conditions)
+        .orderBy(desc(monitoredTokens.detectedAt))
+        .offset(page * limit)
+        .limit(limit)
+        .then((rows) =>
+          rows.map((r) => ({
+            ...r.monitored_tokens,
+            token: r.tokens!,
+          })),
+        ),
+      this.db.select({ total: count() }).from(monitoredTokens).where(conditions),
+    ]);
 
-    const [items, total] = await qb.getManyAndCount();
     return { items, total };
   }
 
   /** Finds all active (monitoring) tokens — for leader failover trade watchlist rebuild. */
-  async findActiveForWatchlist(): Promise<MonitoredTokenEntity[]> {
-    return this.repository.find({
-      where: { status: MonitoredTokenStatus.Monitoring },
-      relations: { token: true },
-      order: { detectedAt: 'DESC' },
+  async findActiveForWatchlist(): Promise<MonitoredTokenWithToken[]> {
+    const rows = await this.db.query.monitoredTokens.findMany({
+      where: eq(monitoredTokens.status, MonitoredTokenStatus.Monitoring),
+      with: { token: true },
+      orderBy: desc(monitoredTokens.detectedAt),
     });
+
+    return rows;
   }
 }

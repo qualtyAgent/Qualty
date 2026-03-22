@@ -10,13 +10,13 @@ Jest 30 + ts-jest. Tests live in `backend/tests/` with pattern `**/*.test.ts`, s
 
 ## Coverage
 
-V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level, so TypeORM decorator arrow callbacks don't show up as uncovered lines. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (module files, controllers, DTOs, barrel index files), config, types.
+V8 provider (`coverageProvider: 'v8'` in `jest.config.ts`). V8 measures coverage at the engine level. Target: 100% line coverage, ~99%+ branch coverage on all non-excluded files. Excluded: browser-agent, browser runtime, infrastructure lifecycle (DynamoDB, Valkey, Langfuse), NestJS wiring (module files, controllers, DTOs, barrel index files), config, types.
 
 ## Test Patterns
 
 - **No dead branches:** Don't write defensive fallbacks that can never trigger (e.g. `?? defaultValue` when the left side is always defined, `Promise.allSettled` when the promises never reject). Dead code creates false confidence and noise in coverage reports.
-- **Always use mock factories for test data** — never construct bare objects (`{ address: '...', symbol: '...' }`) inline in tests. Add or use a factory function in `backend/tests/mocks/factories.ts` instead. Factories give one place to update when a type's fields change, instead of hunting through every test file. Existing factories: `mockToken`, `mockVerificationEntity`, etc. for data objects, and `createMockTokenService`, `createMockVerificationService`, etc. for service stubs.
-- For services with DI, construct with mocks directly (`new Service(mockRepo as any)`) — no NestJS testing module needed. NestJS parameter decorators (`@InjectRepository`, `@InjectQueue`) are just metadata and don't affect constructor behavior. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
-- Entity conversion methods are pure functions — test directly with `Object.assign(new Entity(), { ... })`.
+- **Always use mock factories for test data** — never construct bare objects (`{ address: '...', symbol: '...' }`) inline in tests. Add or use a factory function in `backend/tests/mocks/factories.ts` instead. Factories give one place to update when a type's fields change, instead of hunting through every test file. Existing factories: `mockToken`, `mockTokenRow`, `mockVerificationWithVerdicts`, etc. for data objects, and `createMockTokenService`, `createMockVerificationService`, etc. for service stubs.
+- For services with DI, construct with mocks directly (`new Service(mockRepo as any)`) — no NestJS testing module needed. NestJS parameter decorators (`@InjectDrizzle()`, `@InjectQueue`) are just metadata and don't affect constructor behavior. Use the shared `createMock*Service` factories from `factories.ts` instead of duplicating stubs per test file.
+- Converter functions are pure functions in `*.converters.ts` — test directly with plain row objects.
 - **Timers in tests:** When a test calls `onModuleInit()` or anything that creates `setInterval`/`setTimeout`, clean up in `afterEach` (e.g. `service.onModuleDestroy()`). Use `jest.useFakeTimers()` for timer-dependent tests. Use `.unref()` on timers that would otherwise keep Node alive after the test.
 - Zod schemas validate at external API boundaries (e.g. SocialData responses) — return `null` on validation failure.

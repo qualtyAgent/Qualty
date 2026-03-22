@@ -73,11 +73,11 @@ export interface ClaimVerdict {
   /** Verdict: verified, larp, untestable, etc. */
   status: ClaimStatus;
   /** Concise evidence summary supporting the verdict. */
-  evidence?: string;
+  evidence: string;
   /** Machine-readable reason code for metrics/analysis. */
-  reasonCode?: ClaimReasonCode;
+  reasonCode: ClaimReasonCode;
   /** Confidence score from 0 to 1. */
-  confidence?: number;
+  confidence: number;
   /** Explicit missing prerequisites that prevented verification. */
   preconditionsMissing?: string[];
 }

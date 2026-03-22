@@ -1,5 +1,5 @@
 import { SprinterService } from '../../src/sprinter/sprinter.service';
-import { SprintEntity } from '../../src/sprinter/sprint.entity';
+import type { SprintWithToken } from '../../src/sprinter/sprint.converters';
 import {
   createMockCrawlService,
   createMockSprintRepository,
@@ -7,7 +7,7 @@ import {
   createMockTokenService,
   createMockValkeyService,
   mockToken,
-  mockTokenEntity,
+  mockTokenRow,
 } from '../mocks/factories';
 import { ScanResult } from '../../src/sprinter/crawl.service';
 import { Token } from '../../src/types/token';
@@ -87,8 +87,8 @@ describe('SprinterService', () => {
   const setupHappyPath = () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     crawlService.scan.mockResolvedValue(defaultScanResult);
-    // The save mock returns a SprintEntity with an id (used for log correlation)
-    sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
+    // The save mock returns a SprintRow with an id (used for log correlation)
+    sprintRepository.create.mockResolvedValue({ id: 'sprint-uuid-123' } as any);
   };
 
   // ============================
@@ -97,7 +97,7 @@ describe('SprinterService', () => {
 
   describe('findCached()', () => {
     test('returns SprintResult when a cached entity exists', async () => {
-      const cachedEntity = Object.assign(new SprintEntity(), {
+      const cachedRow: SprintWithToken = {
         id: 'cached-uuid',
         checks: defaultScanResult.checks,
         pagesVisited: ['https://testtoken.com'],
@@ -105,9 +105,12 @@ describe('SprinterService', () => {
         durationMs: 5000,
         error: null,
         domainCheckResult: { passed: true, domainType: 'custom' },
-        token: mockTokenEntity(),
-      });
-      sprintRepository.findLatestByAddress.mockResolvedValue(cachedEntity);
+        token: mockTokenRow(),
+        tokenAddress: 'So1anaAddr3ss',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as SprintWithToken;
+      sprintRepository.findLatestByAddress.mockResolvedValue(cachedRow);
 
       const result = await service.findCached('So1anaAddr3ss');
 
@@ -157,7 +160,7 @@ describe('SprinterService', () => {
       tokenService.findCached.mockResolvedValue(null);
       tokenMetadataService.fetchToken.mockResolvedValue(defaultToken);
       crawlService.scan.mockResolvedValue(defaultScanResult);
-      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
+      sprintRepository.create.mockResolvedValue({ id: 'sprint-uuid-123' } as any);
 
       await service.run('So1anaAddr3ss', false);
 
@@ -192,7 +195,7 @@ describe('SprinterService', () => {
   describe('cache behavior', () => {
     test('returns cached result when available and force is false', async () => {
       tokenService.findCached.mockResolvedValue(defaultToken);
-      const cachedEntity = Object.assign(new SprintEntity(), {
+      const cachedRow: SprintWithToken = {
         id: 'cached-uuid',
         checks: defaultScanResult.checks,
         pagesVisited: ['https://testtoken.com'],
@@ -200,9 +203,12 @@ describe('SprinterService', () => {
         durationMs: 5000,
         error: null,
         domainCheckResult: { passed: true, domainType: 'custom' },
-        token: mockTokenEntity(),
-      });
-      sprintRepository.findLatestByAddress.mockResolvedValue(cachedEntity);
+        token: mockTokenRow(),
+        tokenAddress: 'So1anaAddr3ss',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as SprintWithToken;
+      sprintRepository.findLatestByAddress.mockResolvedValue(cachedRow);
 
       const result = await service.run('So1anaAddr3ss', false);
 
@@ -230,7 +236,7 @@ describe('SprinterService', () => {
       tokenService.findCached.mockResolvedValue(defaultToken);
       sprintRepository.findLatestByAddress.mockResolvedValue(null);
       crawlService.scan.mockResolvedValue(defaultScanResult);
-      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
+      sprintRepository.create.mockResolvedValue({ id: 'sprint-uuid-123' } as any);
 
       await service.run('So1anaAddr3ss', false);
 
@@ -242,7 +248,7 @@ describe('SprinterService', () => {
 
       await service.run('So1anaAddr3ss', true);
 
-      expect(sprintRepository.save).toHaveBeenCalledWith(
+      expect(sprintRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
           address: 'So1anaAddr3ss',
           checks: defaultScanResult.checks,
@@ -355,7 +361,7 @@ describe('SprinterService', () => {
           { type: 'social_twitter', status: 'not_found', summary: 'Site unreachable' },
         ],
       });
-      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
+      sprintRepository.create.mockResolvedValue({ id: 'sprint-uuid-123' } as any);
 
       const result = await service.run('So1anaAddr3ss', true);
 
@@ -366,7 +372,7 @@ describe('SprinterService', () => {
     test('sends SSE log when site is unreachable', async () => {
       tokenService.findCached.mockResolvedValue(defaultToken);
       crawlService.scan.mockResolvedValue({ pages: [], visitedUrls: [], checks: [] });
-      sprintRepository.save.mockResolvedValue(Object.assign(new SprintEntity(), { id: 'sprint-uuid-123' }));
+      sprintRepository.create.mockResolvedValue({ id: 'sprint-uuid-123' } as any);
 
       await service.run('So1anaAddr3ss', true);
 

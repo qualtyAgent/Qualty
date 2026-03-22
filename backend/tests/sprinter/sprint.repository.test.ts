@@ -1,18 +1,22 @@
 import { SprintRepository, CreateSprintInput } from '../../src/sprinter/sprint.repository';
 
-// Creates a SprintRepository with a mocked TypeORM Repository.
-// The @InjectRepository decorator is just NestJS metadata — passing
-// a mock directly to the constructor works the same as DI at runtime.
-const createMockRepository = () => {
-  const mockRepo = {
-    save: jest.fn().mockImplementation((entity: any) => Promise.resolve(entity)),
-    create: jest.fn().mockImplementation((data: any) => data),
-    findOne: jest.fn(),
+/**
+ * Creates a SprintRepository with a mocked DrizzleDB.
+ */
+const createMockDb = () => {
+  const returning = jest.fn().mockResolvedValue([]);
+  const insertValues = jest.fn().mockReturnValue({ returning });
+  const insert = jest.fn().mockReturnValue({ values: insertValues });
+  const findFirst = jest.fn();
+
+  const db = {
+    insert: insert as any,
+    query: { sprints: { findFirst } } as any,
   };
 
-  const repo = new SprintRepository(mockRepo as any);
+  const repo = new SprintRepository(db as any);
 
-  return { repo, mockRepo };
+  return { repo, findFirst, insert, insertValues, returning };
 };
 
 // ====================================================================
@@ -20,40 +24,41 @@ const createMockRepository = () => {
 // ====================================================================
 
 describe('SprintRepository.findLatestByAddress()', () => {
-  test('returns entity when found', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    const fakeEntity = { id: 'uuid-123', checks: [] };
-    mockRepo.findOne.mockResolvedValue(fakeEntity);
+  test('returns row when found', async () => {
+    const m = createMockDb();
+    const fakeRow = { id: 'uuid-123', checks: [], token: {} };
+    m.findFirst.mockResolvedValue(fakeRow);
 
-    const result = await repo.findLatestByAddress('SoLAddr');
+    const result = await m.repo.findLatestByAddress('SoLAddr');
 
-    expect(result).toBe(fakeEntity);
-    // Verifies query shape: filter by token address, order newest first,
-    // eagerly load the token relation for toSprintResult()
-    expect(mockRepo.findOne).toHaveBeenCalledWith({
-      where: { token: { address: 'SoLAddr' } },
-      order: { createdAt: 'DESC' },
-      relations: { token: true },
-    });
+    expect(result).toBe(fakeRow);
+    expect(m.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        with: { token: true },
+      }),
+    );
   });
 
   test('returns null when not found', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    mockRepo.findOne.mockResolvedValue(null);
+    const m = createMockDb();
+    m.findFirst.mockResolvedValue(undefined);
 
-    const result = await repo.findLatestByAddress('missing');
+    const result = await m.repo.findLatestByAddress('missing');
 
     expect(result).toBeNull();
   });
 });
 
 // ====================================================================
-// save()
+// create()
 // ====================================================================
 
-describe('SprintRepository.save()', () => {
-  test('calls create + save with mapped fields', async () => {
-    const { repo, mockRepo } = createMockRepository();
+describe('SprintRepository.create()', () => {
+  test('inserts with mapped fields and returns the row', async () => {
+    const m = createMockDb();
+    const fakeRow = { id: 'uuid-new' };
+    m.returning.mockResolvedValue([fakeRow]);
+
     const input: CreateSprintInput = {
       address: 'SoLAddr',
       checks: [{ type: 'ca', status: 'match', summary: 'CA found' }],
@@ -64,24 +69,23 @@ describe('SprintRepository.save()', () => {
       error: 'Something went wrong',
     };
 
-    await repo.save(input);
+    const result = await m.repo.create(input);
 
-    // create() should map input fields to entity shape, linking token via
-    // a partial TokenEntity reference (TypeORM resolves the FK from address)
-    expect(mockRepo.create).toHaveBeenCalledWith({
-      token: { address: 'SoLAddr' },
-      checks: input.checks,
-      pagesVisited: input.pagesVisited,
-      siteUnreachable: false,
-      durationMs: 4321,
-      domainCheckResult: input.domainCheckResult,
-      error: 'Something went wrong',
-    });
-    expect(mockRepo.save).toHaveBeenCalled();
+    expect(result).toBe(fakeRow);
+    const values = m.insertValues.mock.calls[0][0];
+    expect(values.tokenAddress).toBe('SoLAddr');
+    expect(values.checks).toBe(input.checks);
+    expect(values.pagesVisited).toBe(input.pagesVisited);
+    expect(values.siteUnreachable).toBe(false);
+    expect(values.durationMs).toBe(4321);
+    expect(values.domainCheckResult).toBe(input.domainCheckResult);
+    expect(values.error).toBe('Something went wrong');
   });
 
   test('maps undefined error to null', async () => {
-    const { repo, mockRepo } = createMockRepository();
+    const m = createMockDb();
+    m.returning.mockResolvedValue([{}]);
+
     const input: CreateSprintInput = {
       address: 'SoLAddr',
       checks: [],
@@ -91,15 +95,16 @@ describe('SprintRepository.save()', () => {
       domainCheckResult: null,
     };
 
-    await repo.save(input);
+    await m.repo.create(input);
 
-    // When error is omitted, the ?? null coalescing maps it to null
-    const createArg = mockRepo.create.mock.calls[0][0];
-    expect(createArg.error).toBeNull();
+    const values = m.insertValues.mock.calls[0][0];
+    expect(values.error).toBeNull();
   });
 
   test('maps null domainCheckResult through unchanged', async () => {
-    const { repo, mockRepo } = createMockRepository();
+    const m = createMockDb();
+    m.returning.mockResolvedValue([{}]);
+
     const input: CreateSprintInput = {
       address: 'SoLAddr',
       checks: [],
@@ -109,9 +114,9 @@ describe('SprintRepository.save()', () => {
       domainCheckResult: null,
     };
 
-    await repo.save(input);
+    await m.repo.create(input);
 
-    const createArg = mockRepo.create.mock.calls[0][0];
-    expect(createArg.domainCheckResult).toBeNull();
+    const values = m.insertValues.mock.calls[0][0];
+    expect(values.domainCheckResult).toBeNull();
   });
 });

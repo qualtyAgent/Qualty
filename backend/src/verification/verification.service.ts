@@ -6,7 +6,12 @@ import { verifyClaims } from '../services/browser-agent/orchestrator';
 import { ExtractedClaim } from '../types/claim';
 import { ProgressFn } from '../types/common';
 import { ClaimVerdict, VerificationResult } from '../types/verification';
-import { VerificationEntity } from './verification.entity';
+import {
+  allClaimsVerified,
+  toVerificationResult,
+  VerificationRow,
+  VerificationWithVerdicts,
+} from './verification.converters';
 import { CreateVerificationInput, VerificationRepository } from './verification.repository';
 
 /**
@@ -37,7 +42,7 @@ export class VerificationService {
    * Used by `runPipeline()` where we need to see the true latest state
    * to decide whether to re-enqueue after a failure.
    */
-  async findLatest(address: string): Promise<VerificationEntity | null> {
+  async findLatest(address: string): Promise<VerificationWithVerdicts | null> {
     return this.verificationRepository.findLatestByAddress(address);
   }
 
@@ -46,7 +51,7 @@ export class VerificationService {
    * Used by `getStatus()` so cached page loads fall back to the last
    * successful (or in-progress) run instead of showing nothing.
    */
-  async findLatestNonFailed(address: string): Promise<VerificationEntity | null> {
+  async findLatestNonFailed(address: string): Promise<VerificationWithVerdicts | null> {
     return this.verificationRepository.findLatestNonFailed(address);
   }
 
@@ -58,10 +63,10 @@ export class VerificationService {
    */
   async getVerifiedVerdicts(address: string): Promise<ClaimVerdict[] | null> {
     const latest = await this.verificationRepository.findLatestNonFailed(address);
-    if (!latest?.allClaimsVerified) return null;
+    if (!latest || !allClaimsVerified(latest)) return null;
 
     // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
-    return latest.toVerificationResult()!.verdicts;
+    return toVerificationResult(latest)!.verdicts;
   }
 
   // ============================
@@ -72,16 +77,8 @@ export class VerificationService {
    * Creates a new verification run for a token.
    * Claims are no longer attached here — they belong to the token.
    */
-  async createRun(input: CreateVerificationInput): Promise<VerificationEntity> {
+  async createRun(input: CreateVerificationInput): Promise<VerificationRow> {
     return this.verificationRepository.createForToken(input);
-  }
-
-  /**
-   * Links a BullMQ job ID to a verification run so the frontend
-   * can poll job progress for a specific verification.
-   */
-  async setJobId(verificationId: number, jobId: string): Promise<void> {
-    await this.verificationRepository.setJobId(verificationId, jobId);
   }
 
   /**
@@ -122,20 +119,20 @@ export class VerificationService {
    * @param url - The token's website URL to verify claims against
    * @param claims - The extracted claims to verify
    * @param tokenAddress - Solana mint address (passed to wallet context)
-   * @param onProgress - Optional callback fired each time a claim finishes,
+   * @param onProgress - Callback fired each time a claim finishes,
    *                      so the BullMQ processor can report progress to the frontend
-   * @param jobId - BullMQ job ID for log correlation. When provided, all log lines
-   *                 from this verification run include `[job:<id>]` so concurrent jobs
+   * @param jobId - BullMQ job ID for log correlation — all log lines from this
+   *                 verification run include `[job:<id>]` so concurrent jobs
    *                 are distinguishable in stdout and Loki.
    */
   async verify(
     url: string,
     claims: ExtractedClaim[],
-    tokenAddress?: string,
-    onProgress?: ProgressFn,
-    jobId?: string,
+    tokenAddress: string,
+    onProgress: ProgressFn,
+    jobId: string,
   ): Promise<VerificationResult> {
-    this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url} [job:${jobId ?? 'inline'}]`);
+    this.logger.log(`Starting verification for ${tokenAddress} against ${url} [job:${jobId}]`);
     return verifyClaims(claims, url, this.langfuseClientService.getClient(), tokenAddress, onProgress, jobId);
   }
 }

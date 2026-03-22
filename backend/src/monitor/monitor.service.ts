@@ -165,7 +165,6 @@ export class MonitorService implements OnModuleInit {
 
   /** Saves a filtered token to the `tokens` table + creates a `monitor_token_status` row. */
   private async persistToken(token: MonitorFeedToken): Promise<void> {
-    // TODO: should these happen in a single transaction?
     await this.tokenService.saveMonitoredToken({
       address: token.address,
       symbol: token.symbol,
