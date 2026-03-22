@@ -1,8 +1,22 @@
-import { ClaimEntity } from '../../src/claim/claim.entity';
 import { ClaimService } from '../../src/claim/claim.service';
+import type { ClaimRow } from '../../src/claim/claim.converters';
 import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import { createMockClaimRepository, createMockClaimVerdictRepository } from '../mocks/factories';
+
+/** Helper — builds a minimal ClaimRow for testing. */
+const makeClaimRow = (id: number, claim: string, passCondition: string, position = 0): ClaimRow =>
+  ({
+    id,
+    claim,
+    passCondition,
+    position,
+    platform: 'web',
+    lanes: ['ui'],
+    tokenAddress: 'addr',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  }) as ClaimRow;
 
 describe('ClaimService', () => {
   const createService = () => {
@@ -15,14 +29,14 @@ describe('ClaimService', () => {
   };
 
   describe('findByToken()', () => {
-    test('returns mapped ExtractedClaim[] from ClaimEntity[]', async () => {
+    test('returns mapped ExtractedClaim[] from ClaimRow[]', async () => {
       const { service, claimRepository } = createService();
 
-      const entities = [
-        Object.assign(new ClaimEntity(0, 'Token swap', 'Pass if swap works', ClaimPlatform.Web), { id: 1 }),
-        Object.assign(new ClaimEntity(1, 'Staking', 'Pass if staking APY', ClaimPlatform.Web), { id: 2 }),
+      const rows = [
+        makeClaimRow(1, 'Token swap', 'Pass if swap works', 0),
+        makeClaimRow(2, 'Staking', 'Pass if staking APY', 1),
       ];
-      claimRepository.findByTokenAddress.mockResolvedValue(entities);
+      claimRepository.findByTokenAddress.mockResolvedValue(rows);
 
       const result = await service.findByToken('addr123');
 
@@ -30,13 +44,13 @@ describe('ClaimService', () => {
         {
           claim: 'Token swap',
           passCondition: 'Pass if swap works',
-          platform: ClaimPlatform.Web,
+          platform: 'web',
           lanes: ['ui'] as ClaimLane[],
         },
         {
           claim: 'Staking',
           passCondition: 'Pass if staking APY',
-          platform: ClaimPlatform.Web,
+          platform: 'web',
           lanes: ['ui'] as ClaimLane[],
         },
       ]);
@@ -106,31 +120,35 @@ describe('ClaimService', () => {
           confidence: 0.3,
         },
       ];
-      const bestVerdicts = [
-        {
-          claim: 'Swap',
-          status: 'verified' as const,
-          evidence: 'Prior run',
-          reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
-          confidence: 0.85,
-        },
-      ];
 
-      // findAllForToken returns verdict entities that findBestVerdicts aggregates
-      const claimEntity = Object.assign(new ClaimEntity(0, 'Swap', 'Pass'), { id: 1 });
+      // findAllForToken returns verdict rows with claim relation loaded
+      const claimRow = makeClaimRow(1, 'Swap', 'Pass', 0);
       claimVerdictRepository.findAllForToken.mockResolvedValue([
-        Object.assign(Object.create(Object.getPrototypeOf(claimEntity)), {
+        {
           id: 10,
           status: 'verified',
           evidence: 'Prior run',
-          claim: claimEntity,
-          toClaimVerdict: () => bestVerdicts[0],
-        }),
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+          claimId: 1,
+          verificationId: 5,
+          claim: claimRow,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
       ]);
 
       const result = await service.enrichWithBestVerdicts(verdicts, STICKY_VERIFIED_TOKEN_ADDRESS);
 
-      expect(result).toEqual(bestVerdicts);
+      expect(result).toEqual([
+        {
+          claim: 'Swap',
+          status: 'verified',
+          evidence: 'Prior run',
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+        },
+      ]);
     });
 
     test('falls back to input verdicts for sticky token when best verdicts empty', async () => {
@@ -160,8 +178,8 @@ describe('ClaimService', () => {
     test('loads claims from claimRepository, then saves via claimVerdictRepository', async () => {
       const { service, claimRepository, claimVerdictRepository } = createService();
 
-      const claimEntities = [Object.assign(new ClaimEntity(0, 'Token swap', 'Condition'), { id: 1 })];
-      claimRepository.findByTokenAddress.mockResolvedValue(claimEntities);
+      const claimRows = [makeClaimRow(1, 'Token swap', 'Condition', 0)];
+      claimRepository.findByTokenAddress.mockResolvedValue(claimRows);
 
       const verdicts = [
         {
@@ -176,7 +194,7 @@ describe('ClaimService', () => {
       await service.saveVerdicts(42, 'addr123', verdicts);
 
       expect(claimRepository.findByTokenAddress).toHaveBeenCalledWith('addr123');
-      expect(claimVerdictRepository.saveVerdicts).toHaveBeenCalledWith(42, claimEntities, verdicts);
+      expect(claimVerdictRepository.saveVerdicts).toHaveBeenCalledWith(42, claimRows, verdicts);
     });
   });
 });

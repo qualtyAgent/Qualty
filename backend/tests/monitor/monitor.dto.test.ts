@@ -1,10 +1,10 @@
 import { MonitoredTokenDto, MonitorTokensPaginatedDto } from '../../src/monitor/monitor.dto';
-import { MonitoredTokenEntity } from '../../src/monitor/monitored-token.entity';
-import { TokenEntity } from '../../src/token/token.entity';
+import type { MonitoredTokenWithToken } from '../../src/monitor/monitored-token.converters';
+import type { TokenRow } from '../../src/token/token.converters';
 import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 
-const mockMonitoredTokenEntity = (overrides: Partial<TokenEntity> = {}): MonitoredTokenEntity => {
-  const token = Object.assign(new TokenEntity(), {
+const mockMonitoredTokenRow = (tokenOverrides: Partial<TokenRow> = {}): MonitoredTokenWithToken => {
+  const token = {
     address: 'mint1',
     symbol: 'TKN',
     name: 'TestToken',
@@ -12,22 +12,33 @@ const mockMonitoredTokenEntity = (overrides: Partial<TokenEntity> = {}): Monitor
     twitterUrl: 'https://x.com/testtoken',
     twitterHandle: 'testtoken',
     website: 'https://testtoken.com',
-    ...overrides,
-  });
+    marketCap: 0,
+    liquidity: 0,
+    dexUrl: null,
+    telegram: null,
+    websites: null,
+    twitterBio: null,
+    twitterFollowers: null,
+    isFromMonitor: false,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...tokenOverrides,
+  } as TokenRow;
 
-  return Object.assign(new MonitoredTokenEntity(), {
+  return {
     address: 'mint1',
     status: MonitoredTokenStatus.Monitoring,
     token,
     detectedAt: new Date('2026-03-20T12:00:00Z'),
-  });
+    updatedAt: new Date(),
+  } as MonitoredTokenWithToken;
 };
 
 describe('MonitorTokenDto', () => {
-  it('maps entity to DTO with all fields', () => {
-    const entity = mockMonitoredTokenEntity();
+  it('maps row to DTO with all fields', () => {
+    const row = mockMonitoredTokenRow();
 
-    const dto = MonitoredTokenDto.fromEntity(entity);
+    const dto = MonitoredTokenDto.fromEntity(row);
 
     expect(dto.address).toBe('mint1');
     expect(dto.symbol).toBe('TKN');
@@ -41,14 +52,14 @@ describe('MonitorTokenDto', () => {
   });
 
   it('maps null/undefined optional fields to null', () => {
-    const entity = mockMonitoredTokenEntity({
-      image: undefined,
-      twitterUrl: undefined,
-      twitterHandle: undefined,
-      website: undefined,
+    const row = mockMonitoredTokenRow({
+      image: undefined as any,
+      twitterUrl: undefined as any,
+      twitterHandle: undefined as any,
+      website: undefined as any,
     });
 
-    const dto = MonitoredTokenDto.fromEntity(entity);
+    const dto = MonitoredTokenDto.fromEntity(row);
 
     expect(dto.image).toBeNull();
     expect(dto.twitterUrl).toBeNull();
@@ -57,7 +68,7 @@ describe('MonitorTokenDto', () => {
   });
 
   it('does not include marketCap fields by default', () => {
-    const dto = MonitoredTokenDto.fromEntity(mockMonitoredTokenEntity());
+    const dto = MonitoredTokenDto.fromEntity(mockMonitoredTokenRow());
 
     expect(dto.marketCapSol).toBeUndefined();
     expect(dto.marketCapUsd).toBeUndefined();
@@ -66,7 +77,7 @@ describe('MonitorTokenDto', () => {
 
 describe('PaginatedMonitorTokensDto', () => {
   it('wraps items with pagination metadata', () => {
-    const items = [MonitoredTokenDto.fromEntity(mockMonitoredTokenEntity())];
+    const items = [MonitoredTokenDto.fromEntity(mockMonitoredTokenRow())];
 
     const dto = new MonitorTokensPaginatedDto(items, 42, 2, 20);
 

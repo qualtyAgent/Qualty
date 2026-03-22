@@ -4,38 +4,46 @@ globs: "backend/**"
 
 # Database Conventions
 
-TypeORM with PostgreSQL. SnakeNamingStrategy converts camelCase properties to snake_case columns.
+Drizzle ORM with PostgreSQL. `casing: 'snake_case'` in the Drizzle config converts camelCase properties to snake_case columns.
 
-## Entities and Repositories
+## Schema and Repositories
 
-Entities and repositories live in their feature modules (not in `infrastructure/persistence/`):
-- `token/token.entity.ts` — `tokens` table: address (PK), symbol, name, image, marketCap, liquidity, dexUrl, telegram, websites (jsonb), website, twitterUrl, twitterHandle, twitterBio, twitterFollowers. One-to-many with verifications. Has `toToken()` and `toTwitterProfile()` conversion methods.
-- `verification/verification.entity.ts` — `verifications` table: id (PK auto), tweetsUsed (jsonb), cost (jsonb), verificationMetadata (jsonb). Many-to-one FK to tokens, one-to-many with claims. Has `allClaimsVerified` getter and `toVerificationResult()` conversion method.
-- `claim/claim.entity.ts` — `claims` table: id (PK auto), position, claim, passCondition, platform (enum `ClaimPlatform`), lanes (jsonb, nullable `ClaimLane[]`). Many-to-one FK to tokens, one-to-many with claim verdicts. Has `@BeforeInsert`/`@BeforeUpdate` lifecycle hooks that call `normalizeLanes()`. Has `toExtractedClaim()` conversion method.
-- `claim/claim-verdict.entity.ts` — tracks per-run verdicts for each claim.
-- `sprinter/sprint.entity.ts` — `sprints` table: id (UUID PK, doubles as log correlation ID), checks (jsonb), pagesVisited (jsonb), siteUnreachable, durationMs, error, domainCheckResult (jsonb). Many-to-one FK to tokens (CASCADE delete). Has `toSprintResult()` conversion method.
+Schema files (`*.schema.ts`) and repositories live in their feature modules (not in `infrastructure/persistence/`):
+- `token/token.schema.ts` — `tokens` table. `token.converters.ts` has `toToken()` and `toTwitterProfile()` conversion functions.
+- `claim/claim.schema.ts` — `claims` table with `claimsPlatformEnum`. `claim.converters.ts` has `toExtractedClaim()`. Lane normalization (`normalizeLanes()`) is called in the repository before insert (no lifecycle hooks).
+- `claim/claim-verdict.schema.ts` — `claim_verdicts` table with `claimVerdictsStatusEnum` and `claimVerdictsReasonCodeEnum`. `claim.converters.ts` has `toClaimVerdict()`.
+- `verification/verification.schema.ts` — `verifications` table with partial index. `verification.converters.ts` has `allClaimsVerified()` and `toVerificationResult()`.
+- `sprinter/sprint.schema.ts` — `sprints` table (UUID PK). `sprint.converters.ts` has `toSprintResult()`.
+- `monitor/monitored-token.schema.ts` — `monitored_tokens` table with `monitoredTokensStatusEnum`. `monitored-token.converters.ts` has `toFeedToken()`.
+- `monitor/monitor-daily-stats.schema.ts` — `monitor_daily_stats` table.
 
-Connection config remains in `infrastructure/persistence/`:
-- `typeorm.config.ts` — DB connection config. Entity imports point to feature module paths.
-- `data-source.ts` — DataSource for CLI-based migrations.
-- `persistence.module.ts` — Registers `TypeORM.forRoot()` only.
-- `migrations/` — TypeORM auto-generated + hand-written migrations.
+Connection config in `infrastructure/persistence/`:
+- `drizzle.provider.ts` — `DRIZZLE_DB` injection token, `DrizzleDB` type alias, factory provider creating a `pg.Pool` + `drizzle()` call.
+- `drizzle.inject.ts` — `@InjectDrizzle()` shorthand decorator.
+- `schema.ts` — Barrel re-export of all tables, enums, and relations. Passed to `drizzle()`.
+- `persistence.module.ts` — `@Global()` module providing `DRIZZLE_DB` to the entire app.
+- `migrations/` — Historical TypeORM migrations (already applied, never run again). Future migrations use Drizzle.
 
 ## Migration Rules
 
-- **Always auto-generate migrations** with `npm run migration:generate`, then hand-edit on top only if the generated SQL needs adjustment. Never hand-write migrations from scratch. Run with `npm run migration:run`.
-- **Enum exception:** TypeORM's auto-generator produces destructive drop+recreate SQL for enum changes. After auto-generating, replace the enum SQL with `ALTER TYPE ... ADD VALUE IF NOT EXISTS` — it's non-destructive and idempotent. See `1772500000000-add-broken-status.ts` for the pattern.
-- Migration timestamps must reflect actual execution order. A migration that adds an enum value must have a timestamp *after* the migration that creates that enum.
+- **Auto-generate migrations** with `npm run drizzle:generate`, then hand-edit only if the generated SQL needs adjustment. Run with `npm run drizzle:migrate`. Produces `.sql` files in `backend/drizzle/`.
+- **Enum exception:** Drizzle's generator (like TypeORM's) can produce destructive drop+recreate SQL for enum changes. After generating, replace the enum SQL with `ALTER TYPE ... ADD VALUE IF NOT EXISTS` — it's non-destructive and idempotent.
 
 ## Enums
 
-- When a column has a fixed set of known values (statuses, categories, types), always use a PostgreSQL enum — not a bare `string`. Define a TypeScript `enum` in the shared `types/` folder, use `@Column({ type: 'enum', enum: MyEnum })` in the entity, and type the property as `MyEnum` (not `string`). This gives you type safety end-to-end: DB rejects invalid values, and TypeScript catches misuse at compile time.
-- Existing examples: `ClaimPlatform` enum on `claim.entity.ts`, verdict status enums on `claim-verdict.entity.ts`.
-- When adding values to an existing enum, remember the migration enum exception: replace destructive SQL with `ALTER TYPE ... ADD VALUE IF NOT EXISTS`.
+- When a column has a fixed set of known values, use `pgEnum()` from `drizzle-orm/pg-core`. Define the enum values in the schema file and reference the TypeScript enum from `types/`. This gives type safety end-to-end: DB rejects invalid values, and TypeScript catches misuse at compile time.
+- Existing examples: `claimsPlatformEnum` in `claim.schema.ts`, `claimVerdictsStatusEnum` and `claimVerdictsReasonCodeEnum` in `claim-verdict.schema.ts`, `monitoredTokensStatusEnum` in `monitored-token.schema.ts`.
+- When adding values to an existing enum, remember the migration enum exception.
 
 ## Column Conventions
 
-- Before making a new column nullable, consider whether a sensible default value exists (e.g. `false`, `0`, `[]`, a default enum value). Use `@Column({ default: value })` + a `DEFAULT` in the migration so existing rows get backfilled. Only use `nullable: true` when the field genuinely has no meaningful default and "absent" is a distinct state from any real value.
-- When a column is nullable, use `nullable: true` in the `@Column` decorator and `?: T | null` in TypeScript.
-- Entities have conversion methods (`toToken()`, `toTwitterProfile()`, `toClaimVerdict()`, `toVerificationResult()`) to map nullable DB columns to clean optional interfaces. Use `?? undefined` for nullable → optional, `?? []` for nullable arrays.
-- Each feature module registers its entities via `TypeORM.forFeature([Entity])`. `PersistenceModule` only handles `TypeORM.forRoot()`.
+- Before making a new column nullable, consider whether a sensible default value exists (e.g. `false`, `0`, `['ui']`). Use `.notNull().default(value)` in the schema and a `DEFAULT` in the migration so existing rows get backfilled. Only omit `.notNull()` when the field genuinely has no meaningful default.
+- For JSONB columns with specific TypeScript types, use `.$type<T>()` (e.g. `jsonb().$type<CostBreakdown | null>()`).
+- Converter functions in `*.converters.ts` map nullable DB columns to clean optional interfaces. Use `?? undefined` for nullable → optional, `?? []` for nullable arrays. Row types are derived via `typeof table.$inferSelect`.
+- `PersistenceModule` is `@Global()` — repositories inject `DRIZZLE_DB` directly, no per-module registration needed.
+
+## Repository Method Naming
+
+- **`create*()`** — pure insert, no conflict handling. Use when the PK is auto-generated (`serial`, `uuid().defaultRandom()`) so duplicates are impossible, or when `onConflictDoNothing` is the intended behavior.
+- **`save*()`** — upsert (`insert().onConflictDoUpdate()`). Use when re-inserting with the same PK should update the existing row (e.g. `saveToken()` upserts on token address).
+- **`upsert()`** — explicit name for upsert when the intent is obvious (e.g. `MonitorDailyStatsRepository.upsert()`).

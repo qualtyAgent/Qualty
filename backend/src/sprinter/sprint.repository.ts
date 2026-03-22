@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { desc, eq } from 'drizzle-orm';
 
-import { TokenEntity } from '../token/token.entity';
+import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
+import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
 import { SprintCheckResult } from '../types/sprinter';
 import { DomainCheckResult } from '../types/verification-pipeline';
-import { SprintEntity } from './sprint.entity';
+import { SprintRow, SprintWithToken } from './sprint.converters';
+import { sprints } from './sprint.schema';
 
 // ============================
 // Input types
@@ -35,41 +36,42 @@ export interface CreateSprintInput {
 
 @Injectable()
 export class SprintRepository {
-  constructor(
-    @InjectRepository(SprintEntity)
-    private readonly repository: Repository<SprintEntity>,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   /**
    * Finds the most recent sprint result for a token address.
    * Eagerly loads the `token` relation so `toSprintResult()` can
-   * call `token.toToken()` without an extra query.
+   * convert the token without an extra query.
    * Returns null if no sprint has been cached for this address.
    */
-  async findLatestByAddress(address: string): Promise<SprintEntity | null> {
-    return this.repository.findOne({
-      where: { token: { address } },
-      order: { createdAt: 'DESC' },
-      relations: { token: true },
+  async findLatestByAddress(address: string): Promise<SprintWithToken | null> {
+    const row = await this.db.query.sprints.findFirst({
+      where: eq(sprints.tokenAddress, address),
+      orderBy: desc(sprints.createdAt),
+      with: { token: true },
     });
+
+    return row ?? null;
   }
 
   /**
    * Persists a new sprint result.
-   * Links to the token via a partial `TokenEntity` reference — TypeORM
-   * resolves the FK from the address without loading the full entity.
+   * Links to the token via the `tokenAddress` FK column.
    */
-  async save(input: CreateSprintInput): Promise<SprintEntity> {
-    return this.repository.save(
-      this.repository.create({
-        token: { address: input.address } as TokenEntity,
+  async create(input: CreateSprintInput): Promise<SprintRow> {
+    const [row] = await this.db
+      .insert(sprints)
+      .values({
+        tokenAddress: input.address,
         checks: input.checks,
         pagesVisited: input.pagesVisited,
         siteUnreachable: input.siteUnreachable,
         durationMs: input.durationMs,
         domainCheckResult: input.domainCheckResult,
         error: input.error ?? null,
-      }),
-    );
+      })
+      .returning();
+
+    return row;
   }
 }

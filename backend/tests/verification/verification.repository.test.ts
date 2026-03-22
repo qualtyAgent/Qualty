@@ -1,20 +1,44 @@
 import { VerificationRepository } from '../../src/verification/verification.repository';
 
-// Creates a VerificationRepository with a mocked TypeORM Repository.
-// The @InjectRepository decorator is just NestJS metadata — passing
-// a mock directly to the constructor works the same as DI at runtime.
-const createMockRepository = () => {
-  const mockRepo = {
-    save: jest.fn().mockImplementation((entity: any) => Promise.resolve(entity)),
-    create: jest.fn().mockImplementation((data: any) => data),
-    findOne: jest.fn(),
-    update: jest.fn(),
-    delete: jest.fn(),
+/**
+ * Creates a VerificationRepository with a mocked DrizzleDB.
+ */
+const createMockDb = () => {
+  const returning = jest.fn().mockResolvedValue([]);
+  const insertValues = jest.fn().mockReturnValue({ returning });
+  const insert = jest.fn().mockReturnValue({ values: insertValues });
+
+  const deleteWhere = jest.fn();
+  const deleteFn = jest.fn().mockReturnValue({ where: deleteWhere });
+
+  const updateWhere = jest.fn();
+  const updateSet = jest.fn().mockReturnValue({ where: updateWhere });
+  const update = jest.fn().mockReturnValue({ set: updateSet });
+
+  const findFirst = jest.fn();
+
+  const db = {
+    insert: insert as any,
+    delete: deleteFn as any,
+    update: update as any,
+    query: { verifications: { findFirst } } as any,
   };
 
-  const repo = new VerificationRepository(mockRepo as any);
+  const repo = new VerificationRepository(db as any);
 
-  return { repo, mockRepo };
+  return {
+    repo,
+    db,
+    findFirst,
+    insert,
+    insertValues,
+    returning,
+    deleteFn,
+    deleteWhere,
+    update,
+    updateSet,
+    updateWhere,
+  };
 };
 
 // ====================================================================
@@ -22,26 +46,26 @@ const createMockRepository = () => {
 // ====================================================================
 
 describe('VerificationRepository.findLatestByAddress()', () => {
-  test('queries with token address, DESC order, and nested relations', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    const fakeEntity = { id: 1 };
-    mockRepo.findOne.mockResolvedValue(fakeEntity);
+  test('returns row with nested relations when found', async () => {
+    const m = createMockDb();
+    const fakeRow = { id: 1, claimVerdicts: [] };
+    m.findFirst.mockResolvedValue(fakeRow);
 
-    const result = await repo.findLatestByAddress('addr123');
+    const result = await m.repo.findLatestByAddress('addr123');
 
-    expect(result).toBe(fakeEntity);
-    expect(mockRepo.findOne).toHaveBeenCalledWith({
-      where: { token: { address: 'addr123' } },
-      order: { createdAt: 'DESC' },
-      relations: { claimVerdicts: { claim: true } },
-    });
+    expect(result).toBe(fakeRow);
+    expect(m.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        with: { claimVerdicts: { with: { claim: true } } },
+      }),
+    );
   });
 
   test('returns null when not found', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    mockRepo.findOne.mockResolvedValue(null);
+    const m = createMockDb();
+    m.findFirst.mockResolvedValue(undefined);
 
-    const result = await repo.findLatestByAddress('missing');
+    const result = await m.repo.findLatestByAddress('missing');
 
     expect(result).toBeNull();
   });
@@ -52,20 +76,28 @@ describe('VerificationRepository.findLatestByAddress()', () => {
 // ====================================================================
 
 describe('VerificationRepository.findLatestNonFailed()', () => {
-  test('queries with failedAt IS NULL filter', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    const fakeEntity = { id: 2 };
-    mockRepo.findOne.mockResolvedValue(fakeEntity);
+  test('returns row with nested relations when found', async () => {
+    const m = createMockDb();
+    const fakeRow = { id: 2, claimVerdicts: [] };
+    m.findFirst.mockResolvedValue(fakeRow);
 
-    const result = await repo.findLatestNonFailed('addr123');
+    const result = await m.repo.findLatestNonFailed('addr123');
 
-    expect(result).toBe(fakeEntity);
-    // Verify the where clause includes the IsNull() filter for failedAt
-    const callArgs = mockRepo.findOne.mock.calls[0][0];
-    expect(callArgs.where.token).toEqual({ address: 'addr123' });
-    expect(callArgs.where.failedAt).toBeDefined();
-    expect(callArgs.order).toEqual({ createdAt: 'DESC' });
-    expect(callArgs.relations).toEqual({ claimVerdicts: { claim: true } });
+    expect(result).toBe(fakeRow);
+    expect(m.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        with: { claimVerdicts: { with: { claim: true } } },
+      }),
+    );
+  });
+
+  test('returns null when not found', async () => {
+    const m = createMockDb();
+    m.findFirst.mockResolvedValue(undefined);
+
+    const result = await m.repo.findLatestNonFailed('missing');
+
+    expect(result).toBeNull();
   });
 });
 
@@ -74,33 +106,35 @@ describe('VerificationRepository.findLatestNonFailed()', () => {
 // ====================================================================
 
 describe('VerificationRepository.createForToken()', () => {
-  test('calls create + save with correct fields', async () => {
-    const { repo, mockRepo } = createMockRepository();
+  test('inserts with correct fields and returns the row', async () => {
+    const m = createMockDb();
+    const fakeRow = { id: 1, tokenAddress: 'addr123' };
+    m.returning.mockResolvedValue([fakeRow]);
 
-    await repo.createForToken({
+    const result = await m.repo.createForToken({
       address: 'addr123',
       jobId: 'job-test-1',
       tweetsUsed: ['tweet1', 'tweet2'],
       cost: { socialData: 0.01, llm: 0.02, total: 0.03 },
     });
 
-    expect(mockRepo.create).toHaveBeenCalledWith({
-      token: { address: 'addr123' },
-      jobId: 'job-test-1',
-      tweetsUsed: ['tweet1', 'tweet2'],
-      cost: { socialData: 0.01, llm: 0.02, total: 0.03 },
-    });
-    expect(mockRepo.save).toHaveBeenCalled();
+    expect(result).toBe(fakeRow);
+    const values = m.insertValues.mock.calls[0][0];
+    expect(values.tokenAddress).toBe('addr123');
+    expect(values.jobId).toBe('job-test-1');
+    expect(values.tweetsUsed).toEqual(['tweet1', 'tweet2']);
+    expect(values.cost).toEqual({ socialData: 0.01, llm: 0.02, total: 0.03 });
   });
 
   test('maps null tweetsUsed and cost', async () => {
-    const { repo, mockRepo } = createMockRepository();
+    const m = createMockDb();
+    m.returning.mockResolvedValue([{}]);
 
-    await repo.createForToken({ address: 'addr123', jobId: 'job-test-2' });
+    await m.repo.createForToken({ address: 'addr123', jobId: 'job-test-2' });
 
-    const createArg = mockRepo.create.mock.calls[0][0];
-    expect(createArg.tweetsUsed).toBeNull();
-    expect(createArg.cost).toBeNull();
+    const values = m.insertValues.mock.calls[0][0];
+    expect(values.tweetsUsed).toBeNull();
+    expect(values.cost).toBeNull();
   });
 });
 
@@ -110,11 +144,12 @@ describe('VerificationRepository.createForToken()', () => {
 
 describe('VerificationRepository.deleteById()', () => {
   test('calls delete with correct id', async () => {
-    const { repo, mockRepo } = createMockRepository();
+    const m = createMockDb();
 
-    await repo.deleteById(99);
+    await m.repo.deleteById(99);
 
-    expect(mockRepo.delete).toHaveBeenCalledWith(99);
+    expect(m.deleteFn).toHaveBeenCalled();
+    expect(m.deleteWhere).toHaveBeenCalled();
   });
 });
 
@@ -123,12 +158,14 @@ describe('VerificationRepository.deleteById()', () => {
 // ====================================================================
 
 describe('VerificationRepository.markFailed()', () => {
-  test('calls update with verificationId and a failedAt timestamp', async () => {
-    const { repo, mockRepo } = createMockRepository();
+  test('calls update with failedAt timestamp', async () => {
+    const m = createMockDb();
 
-    await repo.markFailed(42);
+    await m.repo.markFailed(42);
 
-    expect(mockRepo.update).toHaveBeenCalledWith(42, { failedAt: expect.any(Date) });
+    expect(m.update).toHaveBeenCalled();
+    const setArg = m.updateSet.mock.calls[0][0];
+    expect(setArg.failedAt).toBeInstanceOf(Date);
   });
 });
 
@@ -138,11 +175,13 @@ describe('VerificationRepository.markFailed()', () => {
 
 describe('VerificationRepository.saveVerificationMetadata()', () => {
   test('calls update with verificationId and metadata', async () => {
-    const { repo, mockRepo } = createMockRepository();
+    const m = createMockDb();
     const metadata = { stepsUsed: 10, totalTimeMs: 5000, runId: 'run-abc', apiCost: 0.05, llmCalls: 8 };
 
-    await repo.saveVerificationMetadata(42, metadata);
+    await m.repo.saveVerificationMetadata(42, metadata);
 
-    expect(mockRepo.update).toHaveBeenCalledWith(42, { verificationMetadata: metadata });
+    expect(m.update).toHaveBeenCalled();
+    const setArg = m.updateSet.mock.calls[0][0];
+    expect(setArg.verificationMetadata).toBe(metadata);
   });
 });

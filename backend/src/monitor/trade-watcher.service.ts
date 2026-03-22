@@ -5,6 +5,7 @@ import { MonitorFeedToken } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
 import { MonitorStateService } from './monitor-state.service';
+import { toFeedToken } from './monitored-token.converters';
 import { MonitoredTokenRepository } from './monitored-token.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
@@ -75,13 +76,13 @@ export class TradeWatcherService implements OnModuleDestroy {
   async rebuildFromDb(): Promise<void> {
     const active = await this.statusRepo.findActiveForWatchlist();
 
-    for (const entity of active) {
-      const feedToken = entity.toFeedToken();
+    for (const row of active) {
+      const feedToken = toFeedToken(row);
       const now = Date.now();
-      this.watchlist.set(entity.address, {
-        mint: entity.address,
+      this.watchlist.set(row.address, {
+        mint: row.address,
         feedToken,
-        addedAt: entity.detectedAt.getTime(),
+        addedAt: row.detectedAt.getTime(),
         lastTradeAt: now,
         verified: false,
         lastMarketCapSol: null,

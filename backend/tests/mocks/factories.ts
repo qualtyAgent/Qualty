@@ -1,7 +1,3 @@
-import { ClaimEntity } from '../../src/claim/claim.entity';
-import { ClaimVerdictEntity } from '../../src/claim/claim-verdict.entity';
-import { TokenEntity } from '../../src/token/token.entity';
-import { VerificationEntity } from '../../src/verification/verification.entity';
 import { ClaimRepository } from '../../src/claim/claim.repository';
 import { ClaimVerdictRepository } from '../../src/claim/claim-verdict.repository';
 import { TokenRepository } from '../../src/token/token.repository';
@@ -19,6 +15,9 @@ import { SprintRepository } from '../../src/sprinter/sprint.repository';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import type { EmailSession, EmailToolContext } from '../../src/services/browser-agent/email';
+import type { ClaimRow, ClaimVerdictWithClaim } from '../../src/claim/claim.converters';
+import type { TokenRow } from '../../src/token/token.converters';
+import type { VerificationWithVerdicts } from '../../src/verification/verification.converters';
 import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
 import { Token } from '../../src/types/token';
 import { TwitterProfile } from '../../src/types/twitter';
@@ -102,98 +101,124 @@ export const mockVerificationResult = (overrides: Partial<VerificationResult> = 
 });
 
 // ====================================================================
-// Entity factories — build real TypeORM entity instances.
-// Use these when testing entity methods (toClaimVerdict, etc.)
-// or when a service expects entity instances (e.g. VerificationEntity
-// with its allClaimsVerified getter).
+// Row factories — build plain Drizzle row objects for testing.
 // ====================================================================
 
 /**
- * Builds a TokenEntity with all columns populated.
- * Uses Object.assign because TokenEntity doesn't have a constructor
- * for all fields — TypeORM hydrates them via decorators.
+ * Builds a plain TokenRow (Drizzle select type) with all columns populated.
+ * Use this for testing services/converters that work with Drizzle row objects.
  */
-export const mockTokenEntity = (overrides: Partial<TokenEntity> = {}): TokenEntity =>
-  Object.assign(new TokenEntity(), {
-    address: 'So1anaAddr3ss',
-    symbol: 'TEST',
-    name: 'TestToken',
-    image: 'https://img.dexscreener.com/test.png',
-    marketCap: 100000,
-    liquidity: 50000,
-    dexUrl: 'https://dexscreener.com/solana/test',
-    telegram: 'https://t.me/testtoken',
-    websites: [{ url: 'https://testtoken.com', label: 'Website' }],
-    website: 'https://testtoken.com',
-    twitterUrl: 'https://x.com/testtoken',
-    twitterHandle: 'testtoken',
-    twitterBio: 'A test token bio',
-    twitterFollowers: 5000,
-    ...overrides,
-  });
+export const mockTokenRow = (overrides: Partial<TokenRow> = {}): TokenRow => ({
+  address: 'So1anaAddr3ss',
+  symbol: 'TEST',
+  name: 'TestToken',
+  image: 'https://img.dexscreener.com/test.png',
+  marketCap: 100000,
+  liquidity: 50000,
+  dexUrl: 'https://dexscreener.com/solana/test',
+  telegram: 'https://t.me/testtoken',
+  websites: [{ url: 'https://testtoken.com', label: 'Website' }],
+  website: 'https://testtoken.com',
+  twitterUrl: 'https://x.com/testtoken',
+  twitterHandle: 'testtoken',
+  twitterBio: 'A test token bio',
+  twitterFollowers: 5000,
+  isFromMonitor: false,
+  createdAt: new Date('2025-01-01'),
+  updatedAt: new Date('2025-01-01'),
+  ...overrides,
+});
 
 /**
- * Builds a ClaimVerdictEntity with a linked ClaimEntity.
- * The claim relation is set so `toClaimVerdict()` can access claim text.
- */
-export const mockClaimVerdictEntity = (
-  claimEntity: ClaimEntity,
-  verdict: Partial<ClaimVerdict> = {},
-): ClaimVerdictEntity =>
-  Object.assign(new ClaimVerdictEntity(), {
-    id: Math.floor(Math.random() * 10000),
-    status: verdict.status ?? 'verified',
-    evidence: verdict.evidence ?? 'Test evidence',
-    reasonCode: verdict.reasonCode ?? 'REAL_OUTPUT_OBSERVED',
-    confidence: verdict.confidence ?? 0.85,
-    claim: claimEntity,
-  });
-
-/**
- * Builds a VerificationEntity with claim verdicts.
- * Uses real ClaimVerdictEntity instances so the allClaimsVerified getter
- * and toVerificationResult() method work correctly.
+ * Builds a plain VerificationWithVerdicts (Drizzle row + claim verdicts relation).
  *
- * - `allVerified: true`  → creates verdicts for default claims + sets verificationMetadata
+ * - `allVerified: true`  → creates verdict rows for default claims + sets verificationMetadata
  * - `allVerified: false` → empty claimVerdicts array, verificationMetadata is null
  * - Pass `claimVerdicts` directly to override
  * - Pass `metadata` to set custom verificationMetadata
  */
-export const mockVerificationEntity = (
+export const mockVerificationWithVerdicts = (
   opts: {
     id?: number;
-    claimVerdicts?: ClaimVerdictEntity[];
+    claimVerdicts?: ClaimVerdictWithClaim[];
     allVerified?: boolean;
     metadata?: VerificationResult['metadata'] | null;
     jobId?: string;
     failedAt?: Date | null;
+    tokenAddress?: string;
   } = {},
-): VerificationEntity => {
-  // Build default claim verdicts when allVerified is true and no custom verdicts provided
-  let claimVerdicts: ClaimVerdictEntity[];
+): VerificationWithVerdicts => {
+  let claimVerdicts: ClaimVerdictWithClaim[];
 
   if (opts.claimVerdicts) {
     claimVerdicts = opts.claimVerdicts;
   } else if (opts.allVerified) {
-    // Create ClaimEntity rows first, then wrap them in ClaimVerdictEntity rows
-    const claim1 = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
-    const claim2 = new ClaimEntity(1, 'Staking rewards', 'Pass if staking APY is displayed');
+    const claim1: ClaimRow = {
+      id: 1,
+      position: 0,
+      claim: 'Token swap',
+      passCondition: 'Pass if swap returns a quote',
+      platform: 'web',
+      lanes: ['ui'],
+      tokenAddress: opts.tokenAddress ?? 'So1anaAddr3ss',
+      createdAt: new Date('2025-01-01'),
+      updatedAt: new Date('2025-01-01'),
+    } as ClaimRow;
+
+    const claim2: ClaimRow = {
+      id: 2,
+      position: 1,
+      claim: 'Staking rewards',
+      passCondition: 'Pass if staking APY is displayed',
+      platform: 'web',
+      lanes: ['ui'],
+      tokenAddress: opts.tokenAddress ?? 'So1anaAddr3ss',
+      createdAt: new Date('2025-01-01'),
+      updatedAt: new Date('2025-01-01'),
+    } as ClaimRow;
 
     claimVerdicts = [
-      mockClaimVerdictEntity(claim1, { status: 'verified', evidence: 'Swap worked' }),
-      mockClaimVerdictEntity(claim2, { status: 'larp', evidence: 'No staking page found' }),
+      {
+        id: 101,
+        status: 'verified',
+        evidence: 'Swap worked',
+        reasonCode: 'REAL_OUTPUT_OBSERVED',
+        confidence: 0.85,
+        claimId: 1,
+        verificationId: opts.id ?? 1,
+        claim: claim1,
+        createdAt: new Date('2025-01-01'),
+        updatedAt: new Date('2025-01-01'),
+      } as ClaimVerdictWithClaim,
+      {
+        id: 102,
+        status: 'larp',
+        evidence: 'No staking page found',
+        reasonCode: 'REAL_OUTPUT_OBSERVED',
+        confidence: 0.85,
+        claimId: 2,
+        verificationId: opts.id ?? 1,
+        claim: claim2,
+        createdAt: new Date('2025-01-01'),
+        updatedAt: new Date('2025-01-01'),
+      } as ClaimVerdictWithClaim,
     ];
   } else {
     claimVerdicts = [];
   }
 
-  return Object.assign(new VerificationEntity(), {
+  return {
     id: opts.id ?? 1,
     claimVerdicts,
     verificationMetadata: opts.metadata ?? (opts.allVerified ? mockVerificationResult().metadata : null),
     jobId: opts.jobId ?? 'job-mock-default',
     failedAt: opts.failedAt ?? null,
-  });
+    tokenAddress: opts.tokenAddress ?? 'So1anaAddr3ss',
+    tweetsUsed: null,
+    cost: null,
+    createdAt: new Date('2025-01-01'),
+    updatedAt: new Date('2025-01-01'),
+  };
 };
 
 // ====================================================================
@@ -214,8 +239,8 @@ export const createMockTokenService = () =>
 /** Stub for VerificationService — all methods are jest.fn() with no default implementation. */
 export const createMockVerificationService = () =>
   ({
-    findLatest: jest.fn<Promise<VerificationEntity | null>, [string]>(),
-    findLatestNonFailed: jest.fn<Promise<VerificationEntity | null>, [string]>(),
+    findLatest: jest.fn<Promise<VerificationWithVerdicts | null>, [string]>(),
+    findLatestNonFailed: jest.fn<Promise<VerificationWithVerdicts | null>, [string]>(),
     getVerifiedVerdicts: jest.fn().mockResolvedValue(null),
     createRun: jest.fn(),
     deleteRun: jest.fn<Promise<void>, [number]>(),
@@ -332,7 +357,7 @@ export const createMockCrawlService = () =>
 export const createMockSprintRepository = () =>
   ({
     findLatestByAddress: jest.fn(),
-    save: jest.fn(),
+    create: jest.fn(),
   }) as unknown as jest.Mocked<SprintRepository>;
 
 /** Stub for SprinterService — cached sprint lookups. */

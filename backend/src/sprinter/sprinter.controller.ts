@@ -15,12 +15,15 @@ import { AddressParamDto } from '../common/address-param.dto';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { SprintResult, SprintStatusResponse } from '../types/sprinter';
 import { withSse } from '../utils/sse';
+import { toSprintResult } from './sprint.converters';
 import { SprintRepository } from './sprint.repository';
 import { SprinterService } from './sprinter.service';
 
 /** Valkey key prefix for tracking in-flight sprinter crawls. */
 const SPRINT_RUNNING_PREFIX = 'sprint:running:';
 
+// TODO: move getStatus() logic (Valkey check + DB lookup + toSprintResult)
+// into SprinterService — controller should only delegate
 @Controller('sprint')
 export class SprinterController {
   constructor(
@@ -46,7 +49,7 @@ export class SprinterController {
 
     // No active crawl — check DB for a cached result
     const cached = await this.sprintRepository.findLatestByAddress(params.address);
-    if (cached) return { status: 'completed', result: cached.toSprintResult() };
+    if (cached) return { status: 'completed', result: toSprintResult(cached) };
 
     throw new NotFoundException('No sprint result found for this token');
   }

@@ -1,19 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { desc, eq } from 'drizzle-orm';
 
+import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
+import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
 import { ClaimVerdict } from '../types/verification';
-import { ClaimEntity } from './claim.entity';
-import { ClaimVerdictEntity } from './claim-verdict.entity';
+import { ClaimRow, ClaimVerdictInsert, ClaimVerdictRow, ClaimVerdictWithClaim } from './claim.converters';
+import { claims } from './claim.schema';
+import { claimVerdicts } from './claim-verdict.schema';
 
 @Injectable()
 export class ClaimVerdictRepository {
   private readonly logger = new Logger(ClaimVerdictRepository.name);
 
-  constructor(
-    @InjectRepository(ClaimVerdictEntity)
-    private readonly repository: Repository<ClaimVerdictEntity>,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   /**
    * Fetches every verdict ever recorded for a token's claims, across all
@@ -23,47 +22,56 @@ export class ClaimVerdictRepository {
    * Used by {@link ClaimService.findBestVerdicts} to pick the best historical
    * verdict per claim (e.g. prefer `verified` over later `inconclusive`).
    */
-  async findAllForToken(address: string): Promise<ClaimVerdictEntity[]> {
-    return this.repository.find({
-      where: { claim: { token: { address } } },
-      relations: { claim: true },
-      order: { id: 'DESC' },
-    });
+  async findAllForToken(address: string): Promise<ClaimVerdictWithClaim[]> {
+    // Single SQL query: JOIN claim_verdicts → claims, filter by token address.
+    const rows = await this.db
+      .select()
+      .from(claimVerdicts)
+      .innerJoin(claims, eq(claimVerdicts.claimId, claims.id))
+      .where(eq(claims.tokenAddress, address))
+      .orderBy(desc(claimVerdicts.id));
+
+    return rows.map((r) => ({ ...r.claim_verdicts, claim: r.claims }));
   }
 
   /**
    * Saves browser agent verdicts for a verification run.
-   * Matches each verdict to its claim by claim text, then creates
-   * ClaimVerdictEntity rows linking the verdict to both the verification
-   * and the original claim.
+   * Matches each verdict to its claim by claim text, then inserts
+   * verdict rows linking each to both the verification and the original claim.
    *
    * @param verificationId - The verification run these verdicts belong to
-   * @param claims - The ClaimEntity rows for this token (used for FK linking)
+   * @param claimRows - The claim rows for this token (used for FK linking)
    * @param verdicts - The browser agent's per-claim verdicts
    */
   async saveVerdicts(
     verificationId: number,
-    claims: ClaimEntity[],
+    claimRows: ClaimRow[],
     verdicts: ClaimVerdict[],
-  ): Promise<ClaimVerdictEntity[]> {
-    // Build a lookup map: claim text → ClaimEntity so we can link FKs
-    const claimMap = new Map(claims.map((c) => [c.claim, c]));
+  ): Promise<ClaimVerdictRow[]> {
+    const claimMap = new Map(claimRows.map((c) => [c.claim, c]));
 
-    const entities: ClaimVerdictEntity[] = [];
+    const values: ClaimVerdictInsert[] = [];
     for (const verdict of verdicts) {
-      const claimEntity = claimMap.get(verdict.claim);
-      if (!claimEntity) {
+      const claimRow = claimMap.get(verdict.claim);
+      if (!claimRow) {
         this.logger.warn(
           `Verdict for unknown claim text (verification ${verificationId}): "${verdict.claim.slice(0, 80)}"`,
         );
         continue;
       }
 
-      entities.push(new ClaimVerdictEntity(verdict, claimEntity, verificationId));
+      values.push({
+        status: verdict.status,
+        evidence: verdict.evidence,
+        reasonCode: verdict.reasonCode,
+        confidence: verdict.confidence,
+        claimId: claimRow.id,
+        verificationId,
+      });
     }
 
-    if (entities.length === 0) return [];
+    if (values.length === 0) return [];
 
-    return this.repository.save(entities);
+    return this.db.insert(claimVerdicts).values(values).returning();
   }
 }

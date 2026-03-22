@@ -3,8 +3,8 @@ import { VerificationService } from '../../src/verification/verification.service
 import {
   createMockClaimService,
   createMockVerificationRepository,
-  mockVerificationEntity,
   mockVerificationResult,
+  mockVerificationWithVerdicts,
 } from '../mocks/factories';
 
 // Mock the browser agent orchestrator — we don't want to import Playwright in tests
@@ -51,12 +51,12 @@ describe('VerificationService', () => {
   describe('findLatest()', () => {
     test('delegates to verificationRepository.findLatestByAddress', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity();
-      verificationRepository.findLatestByAddress.mockResolvedValue(entity);
+      const row = mockVerificationWithVerdicts();
+      verificationRepository.findLatestByAddress.mockResolvedValue(row);
 
       const result = await service.findLatest('addr123');
 
-      expect(result).toBe(entity);
+      expect(result).toBe(row);
       expect(verificationRepository.findLatestByAddress).toHaveBeenCalledWith('addr123');
     });
   });
@@ -68,13 +68,23 @@ describe('VerificationService', () => {
   describe('createRun()', () => {
     test('delegates to verificationRepository.createForToken', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity({ id: 42 });
-      verificationRepository.createForToken.mockResolvedValue(entity);
+      const row = {
+        id: 42,
+        tokenAddress: 'addr123',
+        jobId: 'job-test-1',
+        tweetsUsed: ['tweet1'],
+        cost: null,
+        verificationMetadata: null,
+        failedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      verificationRepository.createForToken.mockResolvedValue(row);
 
       const input = { address: 'addr123', jobId: 'job-test-1', tweetsUsed: ['tweet1'], cost: null };
       const result = await service.createRun(input);
 
-      expect(result).toBe(entity);
+      expect(result).toBe(row);
       expect(verificationRepository.createForToken).toHaveBeenCalledWith(input);
     });
   });
@@ -100,12 +110,12 @@ describe('VerificationService', () => {
   describe('findLatestNonFailed()', () => {
     test('delegates to verificationRepository.findLatestNonFailed', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity();
-      verificationRepository.findLatestNonFailed.mockResolvedValue(entity);
+      const row = mockVerificationWithVerdicts();
+      verificationRepository.findLatestNonFailed.mockResolvedValue(row);
 
       const result = await service.findLatestNonFailed('addr123');
 
-      expect(result).toBe(entity);
+      expect(result).toBe(row);
       expect(verificationRepository.findLatestNonFailed).toHaveBeenCalledWith('addr123');
     });
   });
@@ -126,8 +136,8 @@ describe('VerificationService', () => {
 
     test('returns null when latest verification is not fully verified', async () => {
       const { service, verificationRepository } = createService();
-      // allVerified defaults to false → allClaimsVerified getter returns false
-      verificationRepository.findLatestNonFailed.mockResolvedValue(mockVerificationEntity());
+      // allVerified defaults to false → empty claimVerdicts
+      verificationRepository.findLatestNonFailed.mockResolvedValue(mockVerificationWithVerdicts());
 
       const result = await service.getVerifiedVerdicts('addr123');
 
@@ -136,8 +146,8 @@ describe('VerificationService', () => {
 
     test('returns verdicts when latest verification has all claims verified', async () => {
       const { service, verificationRepository } = createService();
-      const entity = mockVerificationEntity({ allVerified: true });
-      verificationRepository.findLatestNonFailed.mockResolvedValue(entity);
+      const row = mockVerificationWithVerdicts({ allVerified: true });
+      verificationRepository.findLatestNonFailed.mockResolvedValue(row);
 
       const result = await service.getVerifiedVerdicts('addr123');
 

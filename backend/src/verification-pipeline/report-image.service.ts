@@ -8,6 +8,7 @@ import { TokenService } from '../token/token.service';
 import { Token } from '../types/token';
 import { ClaimStatus, VerificationResult } from '../types/verification';
 import { extractIpfsPath, IPFS_GATEWAYS } from '../utils/ipfs';
+import { toVerificationResult } from '../verification/verification.converters';
 import { VerificationService } from '../verification/verification.service';
 
 // ============================================================================
@@ -522,7 +523,7 @@ export class ReportImageService {
     const verificationEntity = await this.verificationService.findLatest(address);
     if (!verificationEntity) return null;
 
-    const verificationResult = verificationEntity.toVerificationResult();
+    const verificationResult = toVerificationResult(verificationEntity);
     if (!verificationResult) return null;
 
     // 3. Ensure static assets are loaded (font paths + background data URL)

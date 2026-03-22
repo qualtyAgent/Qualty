@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 
 import { MonitoredTokenStatus } from '../types/monitor-status';
-import { MonitoredTokenEntity } from './monitored-token.entity';
+import { MonitoredTokenWithToken } from './monitored-token.converters';
 
 /** A single token in the paginated monitor response. */
 export class MonitoredTokenDto {
@@ -60,17 +60,17 @@ export class MonitoredTokenDto {
     this.detectedAt = detectedAt;
   }
 
-  static fromEntity(entity: MonitoredTokenEntity): MonitoredTokenDto {
+  static fromEntity(row: MonitoredTokenWithToken): MonitoredTokenDto {
     return new MonitoredTokenDto(
-      entity.address,
-      entity.token.symbol,
-      entity.token.name,
-      entity.token.image ?? null,
-      entity.token.twitterUrl ?? null,
-      entity.token.twitterHandle ?? null,
-      entity.token.website ?? null,
-      entity.status,
-      entity.detectedAt.toISOString(),
+      row.address,
+      row.token.symbol,
+      row.token.name,
+      row.token.image ?? null,
+      row.token.twitterUrl ?? null,
+      row.token.twitterHandle ?? null,
+      row.token.website ?? null,
+      row.status,
+      row.detectedAt.toISOString(),
     );
   }
 }

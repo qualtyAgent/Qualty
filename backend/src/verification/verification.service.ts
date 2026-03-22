@@ -6,7 +6,12 @@ import { verifyClaims } from '../services/browser-agent/orchestrator';
 import { ExtractedClaim } from '../types/claim';
 import { ProgressFn } from '../types/common';
 import { ClaimVerdict, VerificationResult } from '../types/verification';
-import { VerificationEntity } from './verification.entity';
+import {
+  allClaimsVerified,
+  toVerificationResult,
+  VerificationRow,
+  VerificationWithVerdicts,
+} from './verification.converters';
 import { CreateVerificationInput, VerificationRepository } from './verification.repository';
 
 /**
@@ -37,7 +42,7 @@ export class VerificationService {
    * Used by `runPipeline()` where we need to see the true latest state
    * to decide whether to re-enqueue after a failure.
    */
-  async findLatest(address: string): Promise<VerificationEntity | null> {
+  async findLatest(address: string): Promise<VerificationWithVerdicts | null> {
     return this.verificationRepository.findLatestByAddress(address);
   }
 
@@ -46,7 +51,7 @@ export class VerificationService {
    * Used by `getStatus()` so cached page loads fall back to the last
    * successful (or in-progress) run instead of showing nothing.
    */
-  async findLatestNonFailed(address: string): Promise<VerificationEntity | null> {
+  async findLatestNonFailed(address: string): Promise<VerificationWithVerdicts | null> {
     return this.verificationRepository.findLatestNonFailed(address);
   }
 
@@ -58,10 +63,10 @@ export class VerificationService {
    */
   async getVerifiedVerdicts(address: string): Promise<ClaimVerdict[] | null> {
     const latest = await this.verificationRepository.findLatestNonFailed(address);
-    if (!latest?.allClaimsVerified) return null;
+    if (!latest || !allClaimsVerified(latest)) return null;
 
     // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
-    return latest.toVerificationResult()!.verdicts;
+    return toVerificationResult(latest)!.verdicts;
   }
 
   // ============================
@@ -72,7 +77,7 @@ export class VerificationService {
    * Creates a new verification run for a token.
    * Claims are no longer attached here — they belong to the token.
    */
-  async createRun(input: CreateVerificationInput): Promise<VerificationEntity> {
+  async createRun(input: CreateVerificationInput): Promise<VerificationRow> {
     return this.verificationRepository.createForToken(input);
   }
 

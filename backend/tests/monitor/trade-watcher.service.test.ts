@@ -232,7 +232,10 @@ describe('TradeWatcherService', () => {
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
       await jest.advanceTimersByTimeAsync(0);
 
-      expect(statusRepo.updateStatus).not.toHaveBeenCalledWith('TokenMint1', expect.objectContaining({ status: 'no_claims' }));
+      expect(statusRepo.updateStatus).not.toHaveBeenCalledWith(
+        'TokenMint1',
+        expect.objectContaining({ status: 'no_claims' }),
+      );
     });
   });
 
@@ -336,8 +339,22 @@ describe('TradeWatcherService', () => {
       };
 
       statusRepo.findActiveForWatchlist.mockResolvedValue([
-        mockEntity('Mint1', { symbol: 'TST', name: 'Test', image: null, twitterUrl: null, twitterHandle: null, website: 'https://test.com' }),
-        mockEntity('Mint2', { symbol: 'FOO', name: 'Foo', image: 'img.png', twitterUrl: 'https://x.com/foo', twitterHandle: 'foo', website: null }),
+        mockEntity('Mint1', {
+          symbol: 'TST',
+          name: 'Test',
+          image: null,
+          twitterUrl: null,
+          twitterHandle: null,
+          website: 'https://test.com',
+        }),
+        mockEntity('Mint2', {
+          symbol: 'FOO',
+          name: 'Foo',
+          image: 'img.png',
+          twitterUrl: 'https://x.com/foo',
+          twitterHandle: 'foo',
+          website: null,
+        }),
       ]);
 
       await service.rebuildFromDb();

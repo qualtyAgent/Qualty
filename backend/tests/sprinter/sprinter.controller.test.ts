@@ -1,13 +1,13 @@
 import { NotFoundException } from '@nestjs/common';
 
 import { SprinterController } from '../../src/sprinter/sprinter.controller';
-import { SprintEntity } from '../../src/sprinter/sprint.entity';
+import { toSprintResult, type SprintWithToken } from '../../src/sprinter/sprint.converters';
 import { SprintResult } from '../../src/types/sprinter';
 import {
   createMockSprintRepository,
   createMockSprinterService,
   createMockValkeyService,
-  mockTokenEntity,
+  mockTokenRow,
   mockToken,
 } from '../mocks/factories';
 
@@ -69,7 +69,7 @@ describe('SprinterController', () => {
 
     test('returns completed with result when cached entity exists', async () => {
       // No Valkey lock (default mock returns false)
-      const cachedEntity = Object.assign(new SprintEntity(), {
+      const cachedRow = {
         id: 'cached-uuid',
         checks: [{ type: 'ca', status: 'match', summary: 'CA found' }],
         pagesVisited: ['https://testtoken.com'],
@@ -77,16 +77,19 @@ describe('SprinterController', () => {
         durationMs: 3000,
         error: null,
         domainCheckResult: { passed: true, domainType: 'custom' },
-        token: mockTokenEntity(),
-      });
-      sprintRepository.findLatestByAddress.mockResolvedValue(cachedEntity);
+        token: mockTokenRow(),
+        tokenAddress: 'So1anaAddr3ss',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as SprintWithToken;
+      sprintRepository.findLatestByAddress.mockResolvedValue(cachedRow);
 
       const result = await controller.getStatus(params as any);
 
       expect(sprintRepository.findLatestByAddress).toHaveBeenCalledWith('So1anaAddr3ss');
       expect(result).toEqual({
         status: 'completed',
-        result: cachedEntity.toSprintResult(),
+        result: toSprintResult(cachedRow),
       });
     });
 

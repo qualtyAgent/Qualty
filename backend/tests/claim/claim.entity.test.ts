@@ -1,94 +1,71 @@
-import { ClaimEntity } from '../../src/claim/claim.entity';
-import { ClaimPlatform } from '../../src/types/claim';
+import { toExtractedClaim } from '../../src/claim/claim.converters';
+import type { ClaimRow } from '../../src/claim/claim.converters';
+import { ClaimPlatform, normalizeLanes } from '../../src/types/claim';
 
 // ====================================================================
-// ClaimEntity tests — lifecycle hooks and conversion methods.
-// The @BeforeInsert/@BeforeUpdate decorator hooks aren't triggered in
-// unit tests (no TypeORM), so we call normalizeLanes() directly.
+// Tests for normalizeLanes() and toExtractedClaim() converter.
+// normalizeLanes is a pure function in types/claim.ts.
+// toExtractedClaim converts a Drizzle row to ExtractedClaim.
 // ====================================================================
 
-describe('ClaimEntity', () => {
-  // ── normalizeLanes() lifecycle hook ──────────────────────────────
+/** Helper — builds a minimal ClaimRow for testing. */
+const makeClaimRow = (overrides: Partial<ClaimRow> = {}): ClaimRow =>
+  ({
+    id: 1,
+    position: 0,
+    claim: 'Token swap',
+    passCondition: 'Pass if swap works',
+    platform: 'web',
+    lanes: ['ui'],
+    tokenAddress: 'addr',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  }) as ClaimRow;
 
-  describe('normalizeLanes()', () => {
-    test('no-ops when lanes is empty', () => {
-      const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap works', ClaimPlatform.Web, []);
+describe('normalizeLanes()', () => {
+  test('no-ops when lanes is empty', () => {
+    const result = normalizeLanes([], ClaimPlatform.Web);
+    expect(result).toEqual([]);
+  });
 
-      entity.normalizeLanes();
+  test('passes lanes through unchanged when no invariants need fixing', () => {
+    const result = normalizeLanes(['ui'], ClaimPlatform.Web);
+    expect(result).toEqual(['ui']);
+  });
 
-      expect(entity.lanes).toEqual([]);
-    });
+  test('adds wallet-connect when wallet-transact is present', () => {
+    const result = normalizeLanes(['wallet-transact'], ClaimPlatform.Web);
+    expect(result).toContain('wallet-connect');
+    expect(result).toContain('wallet-transact');
+  });
 
-    test('passes lanes through normalizeLanes() and stores the result', () => {
-      const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap works', ClaimPlatform.Web, ['ui']);
+  test('adds external-platform lane for non-web platforms', () => {
+    const result = normalizeLanes(['api'], ClaimPlatform.DiscordBot);
+    expect(result).toContain('external-platform');
+    expect(result).toContain('api');
+  });
+});
 
-      entity.normalizeLanes();
+describe('toExtractedClaim()', () => {
+  test('maps row fields to ExtractedClaim', () => {
+    const row = makeClaimRow({ lanes: ['ui', 'api'] });
 
-      // normalizeLanes() should return the same lanes (no invariants to fix)
-      expect(entity.lanes).toEqual(['ui']);
-    });
+    const result = toExtractedClaim(row);
 
-    test('adds wallet-connect when wallet-transact is present', () => {
-      const entity = new ClaimEntity(0, 'Stake SOL', 'Pass if staking TX succeeds', ClaimPlatform.Web, [
-        'wallet-transact',
-      ]);
-
-      entity.normalizeLanes();
-
-      // normalizeLanes() adds wallet-connect when wallet-transact is present
-      expect(entity.lanes).toContain('wallet-connect');
-      expect(entity.lanes).toContain('wallet-transact');
-    });
-
-    test('adds external-platform lane for non-web platforms', () => {
-      const entity = new ClaimEntity(0, 'Discord bot', 'Pass if bot responds', ClaimPlatform.DiscordBot, ['api']);
-
-      entity.normalizeLanes();
-
-      // normalizeLanes() adds external-platform for non-web platforms
-      expect(entity.lanes).toContain('external-platform');
-      expect(entity.lanes).toContain('api');
+    expect(result).toEqual({
+      claim: 'Token swap',
+      passCondition: 'Pass if swap works',
+      platform: 'web',
+      lanes: ['ui', 'api'],
     });
   });
 
-  // ── Constructor defaults ──────────────────────────────────────────
+  test('includes default lanes in output', () => {
+    const row = makeClaimRow();
 
-  describe('constructor', () => {
-    test('defaults lanes to ["ui"] when not provided', () => {
-      const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap works', ClaimPlatform.Web);
+    const result = toExtractedClaim(row);
 
-      expect(entity.lanes).toEqual(['ui']);
-    });
-
-    test('uses provided lanes over default', () => {
-      const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap works', ClaimPlatform.Web, ['api', 'realtime']);
-
-      expect(entity.lanes).toEqual(['api', 'realtime']);
-    });
-  });
-
-  // ── toExtractedClaim() ───────────────────────────────────────────
-
-  describe('toExtractedClaim()', () => {
-    test('maps entity fields to ExtractedClaim', () => {
-      const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap works', ClaimPlatform.Web, ['ui', 'api']);
-
-      const result = entity.toExtractedClaim();
-
-      expect(result).toEqual({
-        claim: 'Token swap',
-        passCondition: 'Pass if swap works',
-        platform: ClaimPlatform.Web,
-        lanes: ['ui', 'api'],
-      });
-    });
-
-    test('includes default lanes in output', () => {
-      const entity = new ClaimEntity(0, 'Token swap', 'Pass if swap works', ClaimPlatform.Web);
-
-      const result = entity.toExtractedClaim();
-
-      expect(result.lanes).toEqual(['ui']);
-    });
+    expect(result.lanes).toEqual(['ui']);
   });
 });
