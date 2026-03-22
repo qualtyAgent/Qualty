@@ -7,9 +7,9 @@ import { FieldError } from "@/components/ui/field-error";
 import { GOOGLE_SHEETS_WEBHOOK_URL } from "@/constants/api";
 import { cn } from "@/lib/utils";
 
-import { waitlistSchema } from "../validation";
+import { emailSchema, waitlistSchema } from "../validation";
 import { FormTextField } from "./form-field";
-import { getFieldError } from "./form-utils";
+import { blurValidators, getFieldError } from "./form-utils";
 import { EMAIL_SUBMITTED_EVENT } from "./HeroEmailForm";
 
 /** Scope-of-project options shown as checkboxes in the form. */
@@ -46,7 +46,7 @@ export const WaitlistForm: React.FC = () => {
 
   const form = useForm({
     defaultValues: { email: "", xHandle: "", project: "", features: [] as string[] },
-    validators: { onBlur: waitlistSchema, onChange: waitlistSchema, onSubmit: waitlistSchema },
+    validators: { onSubmit: waitlistSchema },
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
@@ -136,7 +136,7 @@ export const WaitlistForm: React.FC = () => {
       className="space-y-6"
     >
       {/* Email */}
-      <form.Field name="email">
+      <form.Field name="email" validators={blurValidators(emailSchema)}>
         {(field) => (
           <FormTextField
             field={field}
@@ -150,7 +150,7 @@ export const WaitlistForm: React.FC = () => {
       </form.Field>
 
       {/* Personal X account */}
-      <form.Field name="xHandle">
+      <form.Field name="xHandle" validators={blurValidators(waitlistSchema.shape.xHandle)}>
         {(field) => (
           <FormTextField
             field={field}
@@ -164,7 +164,7 @@ export const WaitlistForm: React.FC = () => {
       </form.Field>
 
       {/* Project name */}
-      <form.Field name="project">
+      <form.Field name="project" validators={blurValidators(waitlistSchema.shape.project)}>
         {(field) => (
           <FormTextField
             field={field}
@@ -177,7 +177,7 @@ export const WaitlistForm: React.FC = () => {
       </form.Field>
 
       {/* Scope — multi-select checklist */}
-      <form.Field name="features">
+      <form.Field name="features" validators={blurValidators(waitlistSchema.shape.features)}>
         {(field) => {
           const error = getFieldError(field, submissionAttempts);
           return (

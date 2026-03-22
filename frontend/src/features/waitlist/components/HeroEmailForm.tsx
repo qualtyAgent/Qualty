@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 import { emailSchema } from "../validation";
-import { getFieldError } from "./form-utils";
+import { blurValidators, getFieldError } from "./form-utils";
 
 /** Custom event name shared between HeroEmailForm and WaitlistForm. */
 export const EMAIL_SUBMITTED_EVENT = "qualty:email-submitted";
@@ -40,7 +40,7 @@ export const HeroEmailForm: React.FC = () => {
         }}
         className="mb-3 flex w-full max-w-md flex-col gap-2 sm:flex-row"
       >
-        <form.Field name="email" validators={{ onBlur: emailSchema, onChange: emailSchema, onSubmit: emailSchema }}>
+        <form.Field name="email" validators={{ ...blurValidators(emailSchema), onSubmit: emailSchema }}>
           {(field) => {
             const error = getFieldError(field, submissionAttempts);
             return (
