@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 
 import { CONFIG } from '../config';
+import { DiscordWebhookService } from '../discord';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { MonitorPersistenceService } from '../monitor-persistence';
@@ -33,6 +34,7 @@ export class VerificationProcessor extends WorkerHost {
     private readonly verificationService: VerificationService,
     private readonly monitorPersistenceService: MonitorPersistenceService,
     private readonly valkey: ValkeyService,
+    private readonly discordWebhook: DiscordWebhookService,
   ) {
     super();
   }
@@ -62,6 +64,12 @@ export class VerificationProcessor extends WorkerHost {
 
     // Update monitor status to complete
     await this.updateMonitorStatus(tokenAddress, MonitoredTokenStatus.VerificationComplete);
+
+    // Discord notification for monitor-originated tokens (fire-and-forget)
+    const monitorRow = await this.monitorPersistenceService.findByAddress(tokenAddress);
+    if (monitorRow) {
+      void this.discordWebhook.sendVerificationNotification(tokenAddress, result);
+    }
 
     // Final progress update marking all claims as done
     await job.updateProgress({
