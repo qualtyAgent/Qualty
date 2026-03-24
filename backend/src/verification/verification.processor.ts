@@ -4,8 +4,10 @@ import { Job } from 'bullmq';
 
 import { CONFIG } from '../config';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
-import { MonitoredTokenRepository } from '../monitor/monitored-token.repository';
+import { ValkeyService } from '../infrastructure/valkey/valkey.service';
+import { MonitorPersistenceService } from '../monitor-persistence';
 import { VERIFICATION_QUEUE, VerificationJobData, VerificationJobProgress } from '../queue/queue.types';
+import { MONITOR_BROADCAST_CHANNEL } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { formatDurationMs } from '../utils/format';
 import { VerificationService } from './verification.service';
@@ -29,7 +31,8 @@ export class VerificationProcessor extends WorkerHost {
 
   constructor(
     private readonly verificationService: VerificationService,
-    private readonly monitorStatusRepo: MonitoredTokenRepository,
+    private readonly monitorPersistenceService: MonitorPersistenceService,
+    private readonly valkey: ValkeyService,
   ) {
     super();
   }
@@ -86,6 +89,8 @@ export class VerificationProcessor extends WorkerHost {
       this.verificationService.markFailed(job.data.verificationId).catch((markErr) => {
         this.logger.error(`Failed to mark verification ${job.data.verificationId} as failed: ${markErr.message}`);
       });
+
+      void this.updateMonitorStatus(job.data.tokenAddress, MonitoredTokenStatus.Failed);
     }
 
     // Log everything BullMQ knows about the failure in one structured block
@@ -125,7 +130,8 @@ export class VerificationProcessor extends WorkerHost {
    */
   private async updateMonitorStatus(address: string, status: MonitoredTokenStatus): Promise<void> {
     try {
-      await this.monitorStatusRepo.updateStatus(address, status);
+      await this.monitorPersistenceService.updateStatus(address, status);
+      await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, { type: 'status_change', address, status });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Failed to update monitor status for ${address}: ${message}`);

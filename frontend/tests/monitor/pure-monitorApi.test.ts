@@ -1,16 +1,21 @@
-import { fetchMonitoredTokensPaginated, fetchMonitorStats } from "@/features/monitor/api";
+import { fetchMonitoredTokensPaginated, fetchMonitorStats, retryFailedToken } from "@/features/monitor/api";
 
 import { mockMonitorStatsPayload, mockMonitorTokensResponse } from "../mocks/factories";
 
 const mockGet = vi.fn();
+const mockPost = vi.fn();
 
 vi.mock("@/api/client", () => ({
-  default: { get: (...args: unknown[]) => mockGet(...args) },
+  default: {
+    get: (...args: unknown[]) => mockGet(...args),
+    post: (...args: unknown[]) => mockPost(...args),
+  },
 }));
 
 describe("monitor api", () => {
   beforeEach(() => {
     mockGet.mockReset();
+    mockPost.mockReset();
   });
 
   describe("fetchMonitoredTokensPaginated", () => {
@@ -60,6 +65,16 @@ describe("monitor api", () => {
 
       expect(mockGet).toHaveBeenCalledWith("/monitor/stats");
       expect(result).toEqual(stats);
+    });
+  });
+
+  describe("retryFailedToken", () => {
+    test("calls POST /monitor/tokens/:address/retry", async () => {
+      mockPost.mockResolvedValue({});
+
+      await retryFailedToken("TokenMint1");
+
+      expect(mockPost).toHaveBeenCalledWith("/monitor/tokens/TokenMint1/retry");
     });
   });
 });

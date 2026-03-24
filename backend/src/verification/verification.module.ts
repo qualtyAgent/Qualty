@@ -8,17 +8,15 @@
 import { Module } from '@nestjs/common';
 
 import { ClaimModule } from '../claim';
-import { MonitoredTokenRepository } from '../monitor/monitored-token.repository';
+import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
+import { MonitorPersistenceModule } from '../monitor-persistence';
 import { VerificationProcessor } from './verification.processor';
 import { VerificationRepository } from './verification.repository';
 import { VerificationService } from './verification.service';
 
-// TODO: MonitoredTokenRepository is provided here to avoid a circular dep
-// (MonitorModule → VerificationPipelineModule → VerificationModule → MonitorModule).
-// Extract into a shared MonitorPersistenceModule when the dependency is cleaner.
 @Module({
-  imports: [ClaimModule],
-  providers: [VerificationRepository, VerificationService, MonitoredTokenRepository, VerificationProcessor],
+  imports: [ClaimModule, MonitorPersistenceModule, ValkeyModule],
+  providers: [VerificationRepository, VerificationService, VerificationProcessor],
   exports: [VerificationService],
 })
 export class VerificationModule {}

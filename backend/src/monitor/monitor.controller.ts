@@ -1,18 +1,18 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, Post, Query } from '@nestjs/common';
 
+import { AddressParamDto } from '../common/address-param.dto';
+import { MonitorPersistenceService } from '../monitor-persistence';
 import { MonitorStatsPayload } from '../types/monitor';
-import { MonitoredTokenStatus } from '../types/monitor-status';
-import { MonitoredTokenDto, MonitorTokensPaginatedDto } from './monitor.dto';
+import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from './monitor.dto';
+import { MonitorService } from './monitor.service';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitoredTokenRepository } from './monitored-token.repository';
-
-// TODO: move business logic (mcap merge) to a MonitorService method — controller should only delegate
 
 @Controller('monitor')
 export class MonitorController {
   constructor(
-    private readonly statusRepo: MonitoredTokenRepository,
-    private readonly monitorState: MonitorStateService,
+    private readonly monitorPersistenceService: MonitorPersistenceService,
+    private readonly monitorStateService: MonitorStateService,
+    private readonly monitorService: MonitorService,
   ) {}
 
   /**
@@ -21,36 +21,31 @@ export class MonitorController {
    * Returns paginated monitor tokens with metadata + latest mcap from Valkey.
    */
   @Get('tokens')
-  async getTokens(
-    @Query('page') pageStr?: string,
-    @Query('limit') limitStr?: string,
-    @Query('status') status?: MonitoredTokenStatus,
-  ): Promise<MonitorTokensPaginatedDto> {
-    const page = Math.max(0, Number(pageStr) || 0);
-    const limit = Math.min(100, Math.max(1, Number(limitStr) || 20));
+  async getTokens(@Query() query: MonitorTokensQueryDto): Promise<MonitorTokensPaginatedDto> {
+    const { page, limit, status } = query;
+    const filter = status ? { status } : undefined;
 
-    const result = await this.statusRepo.findPaginated(page, limit, status);
+    const result = await this.monitorPersistenceService.findPaginated({ page, limit }, filter);
     const items = result.items.map(MonitoredTokenDto.fromEntity);
-
-    // Merge cached mcap data from Valkey
-    const addresses = items.map((i) => i.address);
-    const mcapMap = await this.monitorState.getMcapBulk(addresses);
-
-    for (const item of items) {
-      const mcap = mcapMap.get(item.address);
-      if (mcap) {
-        item.marketCapSol = mcap.marketCapSol;
-        if (mcap.marketCapUsd != null) item.marketCapUsd = mcap.marketCapUsd;
-      }
-    }
+    await this.monitorStateService.enrichWithMcap(items);
 
     return new MonitorTokensPaginatedDto(items, result.total, page, limit);
+  }
+
+  /** `POST /api/v1/monitor/tokens/:address/retry` — retries a failed token. */
+  @Post('tokens/:address/retry')
+  async retryToken(@Param() { address }: AddressParamDto): Promise<void> {
+    const accepted = await this.monitorService.retryFailedToken(address);
+    if (!accepted) throw new BadRequestException('Token not found or not in failed status');
   }
 
   /** `GET /api/v1/monitor/stats` — returns all-time + today stats. */
   @Get('stats')
   async getStats(): Promise<MonitorStatsPayload> {
-    const [allTime, today] = await Promise.all([this.monitorState.getStats(), this.monitorState.getTodayStats()]);
+    const [allTime, today] = await Promise.all([
+      this.monitorStateService.getStats(),
+      this.monitorStateService.getTodayStats(),
+    ]);
     return { allTime, today };
   }
 }

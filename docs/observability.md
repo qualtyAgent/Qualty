@@ -51,6 +51,31 @@ docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d p
 - `qualty_process_*`, `qualty_event_loop_lag_*`: Node runtime health under load.
 - `pg_*`: database availability, connection pressure, storage growth.
 
+## Monitor metrics
+
+The monitor pipeline has its own metrics for feed processing and trade watching capacity.
+
+**Metrics reference:**
+
+- `monitor_events_dropped_total`: events dropped because the processing queue was full (IPFS fetch + filter pipeline can't keep up with pump.fun launch rate).
+- `monitor_queue_depth`: current number of events waiting in the processing queue.
+- `monitor_watchlist_size`: current number of tokens in the trade watcher watchlist (capped at `MONITOR_WATCHLIST_MAX_SIZE`, default 50).
+- `monitor_watchlist_overflow_evictions_total`: tokens evicted from a full watchlist to make room for newer tokens. Non-zero means live tokens are being dropped before they can be evaluated.
+
+**Grafana queries — when to act:**
+
+| What to check | PromQL | When to act |
+|---|---|---|
+| Watchlist near capacity | `monitor_watchlist_size` | Consistently > 40 (80% of 50) → increase `MONITOR_WATCHLIST_MAX_SIZE` |
+| Tokens evicted alive | `rate(monitor_watchlist_overflow_evictions_total[5m]) > 0` | Any sustained rate → increase watchlist size or reduce `MONITOR_WATCHLIST_STALE_TTL_MINUTES` |
+| Event processing backed up | `monitor_queue_depth > 0` | Sustained depth → increase `MONITOR_MAX_IN_FLIGHT` (default 20) |
+| Events being dropped | `rate(monitor_events_dropped_total[5m]) > 0` | Any sustained rate → increase `MONITOR_MAX_QUEUE_SIZE` (default 200) or `MONITOR_MAX_IN_FLIGHT` |
+
+**Alert suggestions (for future):**
+
+- Alert on `monitor_watchlist_overflow_evictions_total` increase — live tokens being dropped before evaluation.
+- Alert on `monitor_events_dropped_total` increase — pump.fun events being lost entirely.
+
 ## If backend runs in Docker instead of host
 
 `prometheus.yml` currently scrapes `host.docker.internal:3000` (host-run backend).

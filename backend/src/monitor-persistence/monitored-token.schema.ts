@@ -9,6 +9,7 @@ export const monitoredTokensStatusEnum = pgEnum('monitored_tokens_status_enum', 
   MonitoredTokenStatus.Verifying,
   MonitoredTokenStatus.VerificationComplete,
   MonitoredTokenStatus.NoClaims,
+  MonitoredTokenStatus.Failed,
 ]);
 
 export const monitoredTokens = pgTable(

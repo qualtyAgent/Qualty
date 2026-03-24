@@ -4,9 +4,15 @@ import { count, desc, eq } from 'drizzle-orm';
 import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
 import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
 import { tokens } from '../token/token.schema';
+import { PaginationParams } from '../types/common';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { MonitoredTokenWithToken } from './monitored-token.converters';
 import { monitoredTokens } from './monitored-token.schema';
+
+/** Filter fields for monitored token queries. */
+export interface MonitoredTokensFilter {
+  status?: MonitoredTokenStatus;
+}
 
 /** Paginated query result. */
 export interface MonitoredTokensPaginated {
@@ -53,8 +59,8 @@ export class MonitoredTokenRepository {
    * Paginated query — returns tokens with their metadata, filterable by status.
    * Eagerly loads the token relation so the controller can return full token data.
    */
-  async findPaginated(page: number, limit: number, status?: MonitoredTokenStatus): Promise<MonitoredTokensPaginated> {
-    const conditions = status ? eq(monitoredTokens.status, status) : undefined;
+  async findPaginated(pagination: PaginationParams, filter?: MonitoredTokensFilter): Promise<MonitoredTokensPaginated> {
+    const conditions = filter?.status ? eq(monitoredTokens.status, filter.status) : undefined;
 
     const [items, [{ total }]] = await Promise.all([
       this.db
@@ -63,8 +69,8 @@ export class MonitoredTokenRepository {
         .leftJoin(tokens, eq(monitoredTokens.address, tokens.address))
         .where(conditions)
         .orderBy(desc(monitoredTokens.detectedAt))
-        .offset(page * limit)
-        .limit(limit)
+        .offset(pagination.page * pagination.limit)
+        .limit(pagination.limit)
         .then((rows) =>
           rows.map((r) => ({
             ...r.monitored_tokens,

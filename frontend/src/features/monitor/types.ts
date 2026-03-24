@@ -1,5 +1,11 @@
 /** Monitor token status values matching the backend enum. */
-export type MonitoredTokenStatus = "monitoring" | "in_queue" | "verifying" | "verification_complete" | "no_claims";
+export type MonitoredTokenStatus =
+  | "monitoring"
+  | "in_queue"
+  | "verifying"
+  | "verification_complete"
+  | "no_claims"
+  | "failed";
 
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {

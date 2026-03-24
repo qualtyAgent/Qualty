@@ -1,16 +1,19 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Subscription } from 'rxjs';
 
 import { CONFIG } from '../config';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
+import { MonitorPersistenceService } from '../monitor-persistence';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
+import { MonitoredTokenStatus } from '../types/monitor-status';
 import { ensureProtocol } from '../utils/url';
+import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
 import { MonitorFilterService } from './monitor-filter.service';
 import { MonitorSnapshotService } from './monitor-snapshot.service';
 import { MonitorStateService } from './monitor-state.service';
-import { MonitoredTokenRepository } from './monitored-token.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { TradeWatcherService } from './trade-watcher.service';
@@ -34,6 +37,7 @@ export class MonitorService implements OnModuleInit {
   private readonly logger = new Logger(MonitorService.name);
   private readonly metrics = MetricsRecorder.getInstance();
 
+  private tokenSubscription: Subscription | null = null;
   private inFlightCount = 0;
 
   /** Pending events waiting for a free slot. */
@@ -51,8 +55,9 @@ export class MonitorService implements OnModuleInit {
     private readonly tradeWatcher: TradeWatcherService,
     private readonly monitorState: MonitorStateService,
     private readonly tokenService: TokenService,
-    private readonly statusRepo: MonitoredTokenRepository,
+    private readonly persistenceService: MonitorPersistenceService,
     private readonly snapshot: MonitorSnapshotService,
+    private readonly pipeline: VerificationPipelineService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -61,8 +66,9 @@ export class MonitorService implements OnModuleInit {
       return;
     }
 
-    // Register what happens when this replica becomes the leader
+    // Register what happens when this replica becomes or loses leadership
     this.monitorState.onBecomeLeader(() => void this.onBecomeLeader());
+    this.monitorState.onLoseLeadership(() => this.onLoseLeadership());
 
     // Try to acquire the leader lock
     const acquired = await this.monitorState.tryAcquireLeader();
@@ -75,7 +81,7 @@ export class MonitorService implements OnModuleInit {
   private async onBecomeLeader(): Promise<void> {
     this.logger.log('This replica is the monitor leader — starting pipeline');
 
-    this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
+    this.tokenSubscription = this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
 
     // Clear stale mcap cache from previous leader, then rebuild watchlist from DB
     await this.monitorState.clearMcapCache();
@@ -85,6 +91,25 @@ export class MonitorService implements OnModuleInit {
     this.tradeWatcher.start();
     this.snapshot.start();
     this.pumpPortal.connect();
+  }
+
+  /** Called when this replica loses the leader lock. Tears down all leader-owned work. */
+  private onLoseLeadership(): void {
+    this.logger.warn('Leadership lost — tearing down leader pipeline');
+
+    this.pumpPortal.disconnect();
+    this.solPrice.stop();
+    this.tradeWatcher.stop();
+    this.snapshot.stop();
+
+    if (this.tokenSubscription) {
+      this.tokenSubscription.unsubscribe();
+      this.tokenSubscription = null;
+    }
+
+    this.queue.length = 0;
+    this.inFlightCount = 0;
+    this.metrics.setMonitorQueueDepth(0);
   }
 
   /** Handles a raw PumpPortal event — queues if at capacity, drops if queue is full. */
@@ -175,7 +200,7 @@ export class MonitorService implements OnModuleInit {
       twitterHandle: token.twitterHandle,
     });
 
-    await this.statusRepo.create(token.address);
+    await this.persistenceService.createMonitoredToken(token.address);
   }
 
   /** Broadcasts stats at most once per second. */
@@ -189,6 +214,49 @@ export class MonitorService implements OnModuleInit {
       await this.monitorState.publish({ type: 'stats', data: { allTime, today } });
     }, 1000).unref();
   }
+
+  // ── Retry ──────────────────────────────────────────────────────────
+
+  /**
+   * Retries a failed token by re-running the full verification pipeline.
+   * @returns `true` if the retry was accepted, `false` if the token is not in `failed` status.
+   */
+  async retryFailedToken(address: string): Promise<boolean> {
+    const row = await this.persistenceService.findByAddress(address);
+    if (!row || row.status !== MonitoredTokenStatus.Failed) return false;
+
+    await this.persistenceService.updateStatus(address, MonitoredTokenStatus.InQueue);
+    await this.monitorState.publish({ type: 'status_change', address, status: 'in_queue' });
+
+    void this.runRetryPipeline(address);
+    return true;
+  }
+
+  private async runRetryPipeline(address: string): Promise<void> {
+    try {
+      const result = await this.pipeline.run(address, true);
+
+      const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
+      if (hasClaims) return;
+
+      await this.persistenceService.updateStatus(address, MonitoredTokenStatus.NoClaims);
+      await this.monitorState.publish({ type: 'status_change', address, status: 'no_claims' });
+      this.logger.log(`No claims extracted for ${address} on retry — marked as no_claims`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Retry pipeline failed for ${address}: ${message}`);
+
+      try {
+        await this.persistenceService.updateStatus(address, MonitoredTokenStatus.Failed);
+        await this.monitorState.publish({ type: 'status_change', address, status: 'failed' });
+      } catch (statusError) {
+        const statusMsg = statusError instanceof Error ? statusError.message : String(statusError);
+        this.logger.error(`Failed to update status for ${address}: ${statusMsg}`);
+      }
+    }
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────
 
   private buildDedupKey(url: string): string {
     try {

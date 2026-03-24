@@ -6,6 +6,9 @@
 
 import { z } from 'zod';
 
+/** Valkey Pub/Sub channel for broadcasting monitor events to all replicas. */
+export const MONITOR_BROADCAST_CHANNEL = 'monitor:broadcast';
+
 /** Zod schema for pump.fun IPFS token metadata (set at token creation time). */
 export const IpfsTokenMetadataSchema = z.object({
   name: z.string().default(''),

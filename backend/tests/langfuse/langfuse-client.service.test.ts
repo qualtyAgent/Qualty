@@ -33,7 +33,14 @@ jest.mock('net', () => ({
 
 describe('LangfuseClientService', () => {
   /** The shared config object from the jest.mock factory. Mutated per-test. */
-  let cfg: { secretKey?: string; publicKey?: string; baseUrl: string; sampleRate?: number; environment: string; release: string };
+  let cfg: {
+    secretKey?: string;
+    publicKey?: string;
+    baseUrl: string;
+    sampleRate?: number;
+    environment: string;
+    release: string;
+  };
   let service: LangfuseClientService;
 
   beforeEach(() => {

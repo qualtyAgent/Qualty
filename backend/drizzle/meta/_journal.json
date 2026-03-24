@@ -15,6 +15,13 @@
       "when": 1774207029071,
       "tag": "0001_make-sprint-token-address-not-null",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1774341458422,
+      "tag": "0002_add-failed-monitor-status",
+      "breakpoints": true
     }
   ]
 }

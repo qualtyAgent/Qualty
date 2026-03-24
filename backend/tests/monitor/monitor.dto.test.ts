@@ -1,5 +1,5 @@
-import { MonitoredTokenDto, MonitorTokensPaginatedDto } from '../../src/monitor/monitor.dto';
-import type { MonitoredTokenWithToken } from '../../src/monitor/monitored-token.converters';
+import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from '../../src/monitor/monitor.dto';
+import type { MonitoredTokenWithToken } from '../../src/monitor-persistence/monitored-token.converters';
 import type { TokenRow } from '../../src/token/token.converters';
 import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 
@@ -72,6 +72,27 @@ describe('MonitorTokenDto', () => {
 
     expect(dto.marketCapSol).toBeUndefined();
     expect(dto.marketCapUsd).toBeUndefined();
+  });
+});
+
+describe('MonitorTokensQueryDto', () => {
+  it('has correct defaults', () => {
+    const dto = new MonitorTokensQueryDto();
+
+    expect(dto.page).toBe(0);
+    expect(dto.limit).toBe(20);
+    expect(dto.status).toBeUndefined();
+  });
+
+  it('accepts explicit values', () => {
+    const dto = new MonitorTokensQueryDto();
+    dto.page = 3;
+    dto.limit = 50;
+    dto.status = MonitoredTokenStatus.Monitoring;
+
+    expect(dto.page).toBe(3);
+    expect(dto.limit).toBe(50);
+    expect(dto.status).toBe(MonitoredTokenStatus.Monitoring);
   });
 });
 

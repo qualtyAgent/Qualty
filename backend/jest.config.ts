@@ -113,11 +113,10 @@ const config: Config = {
     '!src/monitor/monitor.module.ts',
     '!src/monitor/monitor.gateway.ts',
     '!src/monitor/pump-portal.service.ts',
-    '!src/monitor/monitor-state.service.ts',
-    '!src/monitor/monitor-daily-stats.repository.ts',
-    '!src/monitor/monitored-token.repository.ts',
-    '!src/monitor/monitor.controller.ts',
-    // Barrel re-export
+    // Monitor-persistence module wiring + barrel
+    '!src/monitor-persistence/monitor-persistence.module.ts',
+    '!src/monitor-persistence/index.ts',
+    // Barrel re-exports
     '!src/monitor/index.ts',
   ],
   coverageDirectory: 'coverage',

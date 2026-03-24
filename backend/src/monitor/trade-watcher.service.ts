@@ -1,12 +1,13 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Subscription } from 'rxjs';
 
 import { CONFIG } from '../config';
+import { MetricsRecorder } from '../infrastructure/metrics/metrics';
+import { MonitorPersistenceService, toFeedToken } from '../monitor-persistence';
 import { MonitorFeedToken } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
 import { MonitorStateService } from './monitor-state.service';
-import { toFeedToken } from './monitored-token.converters';
-import { MonitoredTokenRepository } from './monitored-token.repository';
 import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { parseTradeEvent } from './trade-event-parser';
@@ -45,17 +46,19 @@ const MIGRATION_VERIFY_RATIO = 0.45;
 @Injectable()
 export class TradeWatcherService implements OnModuleDestroy {
   private readonly logger = new Logger(TradeWatcherService.name);
+  private readonly metrics = MetricsRecorder.getInstance();
 
   /** In-memory watchlist of tokens being tracked for trade activity. Only the leader maintains this. */
   private readonly watchlist = new Map<string, WatchedToken>();
 
+  private tradeSubscription: Subscription | null = null;
   private staleTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly pumpPortal: PumpPortalService,
     private readonly solPrice: SolPriceService,
     private readonly monitorState: MonitorStateService,
-    private readonly statusRepo: MonitoredTokenRepository,
+    private readonly monitorPersistenceService: MonitorPersistenceService,
     private readonly pipeline: VerificationPipelineService,
   ) {}
 
@@ -66,7 +69,7 @@ export class TradeWatcherService implements OnModuleDestroy {
         `verify at 45% migration mcap, stale after ${CONFIG.monitor.watchlistStaleTtlMinutes}m`,
     );
 
-    this.pumpPortal.trade$.subscribe((raw) => void this.handleTrade(raw));
+    this.tradeSubscription = this.pumpPortal.trade$.subscribe((raw) => void this.handleTrade(raw));
 
     this.staleTimer = setInterval(() => void this.evictStale(), STALE_CHECK_INTERVAL_MS);
     this.staleTimer.unref();
@@ -74,7 +77,7 @@ export class TradeWatcherService implements OnModuleDestroy {
 
   /** Rebuilds the watchlist from DB after leader failover. */
   async rebuildFromDb(): Promise<void> {
-    const active = await this.statusRepo.findActiveForWatchlist();
+    const active = await this.monitorPersistenceService.findActiveForWatchlist();
 
     for (const row of active) {
       const feedToken = toFeedToken(row);
@@ -88,6 +91,8 @@ export class TradeWatcherService implements OnModuleDestroy {
         lastMarketCapSol: null,
       });
     }
+
+    this.metrics.setMonitorWatchlistSize(this.watchlist.size);
 
     if (active.length > 0) {
       this.pumpPortal.subscribeTrades(active.map((e) => e.address));
@@ -115,10 +120,17 @@ export class TradeWatcherService implements OnModuleDestroy {
     });
 
     this.pumpPortal.subscribeTrades([token.address]);
+    this.metrics.setMonitorWatchlistSize(this.watchlist.size);
     this.logger.debug(`Watching ${token.symbol} (${token.address}) — ${this.watchlist.size} tracked`);
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /** Stops trade watching and clears the watchlist. Called on leadership loss. */
+  stop(): void {
+    if (this.tradeSubscription) {
+      this.tradeSubscription.unsubscribe();
+      this.tradeSubscription = null;
+    }
+
     if (this.staleTimer) {
       clearInterval(this.staleTimer);
       this.staleTimer = null;
@@ -129,6 +141,12 @@ export class TradeWatcherService implements OnModuleDestroy {
       this.pumpPortal.unsubscribeTrades(mints);
       this.watchlist.clear();
     }
+
+    this.metrics.setMonitorWatchlistSize(0);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.stop();
   }
 
   /** Handles a raw trade event from PumpPortal. */
@@ -177,7 +195,7 @@ export class TradeWatcherService implements OnModuleDestroy {
     await this.monitorState.removeMcap(watched.mint);
 
     // Update DB status + increment verified counter + broadcast
-    await this.statusRepo.updateStatus(watched.mint, MonitoredTokenStatus.InQueue);
+    await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.InQueue);
     await this.monitorState.incrementStat('verifiedCount');
     await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'in_queue' });
 
@@ -204,12 +222,20 @@ export class TradeWatcherService implements OnModuleDestroy {
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
       if (hasClaims) return;
 
-      await this.statusRepo.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
+      await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
       await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'no_claims' });
       this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Pipeline failed for ${watched.mint}: ${message}`);
+
+      try {
+        await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.Failed);
+        await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'failed' });
+      } catch (statusError) {
+        const statusMsg = statusError instanceof Error ? statusError.message : String(statusError);
+        this.logger.error(`Failed to update status for ${watched.mint}: ${statusMsg}`);
+      }
     }
   }
 
@@ -229,12 +255,13 @@ export class TradeWatcherService implements OnModuleDestroy {
     this.pumpPortal.unsubscribeTrades(toEvict);
     for (const mint of toEvict) {
       this.watchlist.delete(mint);
-      await this.statusRepo.remove(mint);
+      await this.monitorPersistenceService.removeMonitoredToken(mint);
       await this.monitorState.removeMcap(mint);
       await this.monitorState.incrementStat('droppedCount');
       await this.monitorState.publish({ type: 'token_removed', address: mint });
     }
 
+    this.metrics.setMonitorWatchlistSize(this.watchlist.size);
     this.logger.debug(`Removed ${toEvict.length} stale token(s) — ${this.watchlist.size} remaining`);
   }
 
@@ -252,10 +279,12 @@ export class TradeWatcherService implements OnModuleDestroy {
 
     this.pumpPortal.unsubscribeTrades([victim.mint]);
     this.watchlist.delete(victim.mint);
-    await this.statusRepo.remove(victim.mint);
+    await this.monitorPersistenceService.removeMonitoredToken(victim.mint);
     await this.monitorState.removeMcap(victim.mint);
     await this.monitorState.publish({ type: 'token_removed', address: victim.mint });
 
+    this.metrics.incMonitorWatchlistOverflowEviction();
+    this.metrics.setMonitorWatchlistSize(this.watchlist.size);
     this.logger.debug(`Evicted oldest token ${victim.mint} — ${this.watchlist.size} remaining`);
   }
 }

@@ -27,3 +27,8 @@ export const fetchMonitorStats = async (): Promise<MonitorStatsPayload> => {
   const { data } = await apiClient.get<MonitorStatsPayload>("/monitor/stats");
   return data;
 };
+
+/** Retries a failed token by re-running the full verification pipeline. */
+export const retryFailedToken = async (address: string): Promise<void> => {
+  await apiClient.post(`/monitor/tokens/${address}/retry`);
+};
