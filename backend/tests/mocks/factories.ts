@@ -363,6 +363,7 @@ export const createMockSprintRepository = () =>
 /** Stub for SprinterService — cached sprint lookups. */
 export const createMockSprinterService = () =>
   ({
+    getStatus: jest.fn(),
     findCached: jest.fn().mockResolvedValue(null),
     run: jest.fn(),
   }) as unknown as jest.Mocked<SprinterService>;

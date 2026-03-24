@@ -1,15 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
-
 import { SprinterController } from '../../src/sprinter/sprinter.controller';
-import { toSprintResult, type SprintWithToken } from '../../src/sprinter/sprint.converters';
-import { SprintResult } from '../../src/types/sprinter';
-import {
-  createMockSprintRepository,
-  createMockSprinterService,
-  createMockValkeyService,
-  mockTokenRow,
-  mockToken,
-} from '../mocks/factories';
+import { SprintResult, SprintStatusResponse } from '../../src/types/sprinter';
+import { createMockSprinterService, mockToken } from '../mocks/factories';
 
 // ====================================================================
 // Module mocks — mock withSse to capture the callback and invoke it,
@@ -35,18 +26,14 @@ jest.mock('../../src/utils/sse', () => ({
 describe('SprinterController', () => {
   let controller: SprinterController;
   let sprinterService: ReturnType<typeof createMockSprinterService>;
-  let sprintRepository: ReturnType<typeof createMockSprintRepository>;
-  let valkey: ReturnType<typeof createMockValkeyService>;
 
   beforeEach(() => {
     jest.clearAllMocks();
     capturedSseResult = undefined;
 
     sprinterService = createMockSprinterService();
-    sprintRepository = createMockSprintRepository();
-    valkey = createMockValkeyService();
 
-    controller = new SprinterController(sprinterService as any, sprintRepository as any, valkey as any);
+    controller = new SprinterController(sprinterService as any);
   });
 
   // ============================
@@ -56,59 +43,38 @@ describe('SprinterController', () => {
   describe('getStatus()', () => {
     const params = { address: 'So1anaAddr3ss' };
 
-    test('returns in_progress when Valkey lock exists', async () => {
-      valkey.exists.mockResolvedValue(true);
+    test('delegates to sprinterService.getStatus()', async () => {
+      const expected: SprintStatusResponse = { status: 'in_progress' };
+      sprinterService.getStatus.mockResolvedValue(expected);
 
       const result = await controller.getStatus(params as any);
 
-      expect(valkey.exists).toHaveBeenCalledWith('sprint:running:So1anaAddr3ss');
-      expect(result).toEqual({ status: 'in_progress' });
-      // Should short-circuit — no DB lookup needed
-      expect(sprintRepository.findLatestByAddress).not.toHaveBeenCalled();
+      expect(sprinterService.getStatus).toHaveBeenCalledWith('So1anaAddr3ss');
+      expect(result).toEqual(expected);
     });
 
-    test('returns completed with result when cached entity exists', async () => {
-      // No Valkey lock (default mock returns false)
-      const cachedRow = {
-        id: 'cached-uuid',
-        checks: [{ type: 'ca', status: 'match', summary: 'CA found' }],
-        pagesVisited: ['https://testtoken.com'],
-        siteUnreachable: false,
-        durationMs: 3000,
-        error: null,
-        domainCheckResult: { passed: true, domainType: 'custom' },
-        token: mockTokenRow(),
-        tokenAddress: 'So1anaAddr3ss',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      } as SprintWithToken;
-      sprintRepository.findLatestByAddress.mockResolvedValue(cachedRow);
-
-      const result = await controller.getStatus(params as any);
-
-      expect(sprintRepository.findLatestByAddress).toHaveBeenCalledWith('So1anaAddr3ss');
-      expect(result).toEqual({
+    test('returns completed status from service', async () => {
+      const expected: SprintStatusResponse = {
         status: 'completed',
-        result: toSprintResult(cachedRow),
-      });
-    });
-
-    test('throws NotFoundException when no lock and no cached result', async () => {
-      // No Valkey lock (default), no DB result
-      sprintRepository.findLatestByAddress.mockResolvedValue(null);
-
-      await expect(controller.getStatus(params as any)).rejects.toThrow(NotFoundException);
-    });
-
-    test('prioritizes Valkey lock over cached DB result', async () => {
-      // Both Valkey lock and DB result exist — a forced rescan is in progress,
-      // so we should report in_progress (not stale cached data)
-      valkey.exists.mockResolvedValue(true);
+        result: {
+          checks: [],
+          pagesVisited: [],
+          durationMs: 1000,
+          siteUnreachable: false,
+          domainCheckResult: null,
+        },
+      };
+      sprinterService.getStatus.mockResolvedValue(expected);
 
       const result = await controller.getStatus(params as any);
 
-      expect(result).toEqual({ status: 'in_progress' });
-      expect(sprintRepository.findLatestByAddress).not.toHaveBeenCalled();
+      expect(result).toEqual(expected);
+    });
+
+    test('propagates errors from service', async () => {
+      sprinterService.getStatus.mockRejectedValue(new Error('Not found'));
+
+      await expect(controller.getStatus(params as any)).rejects.toThrow('Not found');
     });
   });
 
