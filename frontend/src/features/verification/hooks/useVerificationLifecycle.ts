@@ -8,6 +8,7 @@ import { useVerificationStore } from "../store";
 import { useExtractAndEnqueue } from "./useExtractAndEnqueue";
 import { useJobStatus } from "./useJobStatus";
 import { useVerificationStatus } from "./useVerificationStatus";
+import { deriveLifecycleState } from "./verificationLifecycle.utils";
 
 interface UseVerificationLifecycleParams {
   /** Solana token address from URL params. */
@@ -140,35 +141,18 @@ export const useVerificationLifecycle = ({
 
   // --- Derived state ---
 
-  // Merge data from status endpoint and SSE result (SSE takes priority when present)
-  const tokenResult = sseResult?.tokenResult ?? statusData?.tokenResult;
-  const domainCheckResult = sseResult?.domainCheckResult ?? statusData?.domainCheckResult ?? null;
-  const twitterResult = sseResult?.twitterResult ?? statusData?.twitterResult ?? null;
-  const verificationResult =
-    statusData?.status === "completed"
-      ? (statusData.verificationResult ?? null)
-      : (sseResult?.verificationResult ?? null);
-
-  // Overall page state flags
-  const isProcessing = statusData?.status === "processing";
-  const isExtracting = phase === "extracting";
-  const isJobFailed = jobData?.status === "failed";
-
-  // A failed job is no longer "queued", and a completed status means the job
-  // finished — stop showing the processing UI in both cases. The SSE `phase`
-  // stays "queued" after returning a jobId (it never transitions to "completed"
-  // on its own), so we rely on statusData to detect when the job is done.
-  const statusDone = statusData?.status === "completed";
-  const isQueued = !statusDone && (phase === "queued" || statusData?.status === "queued") && !isJobFailed;
-
-  const isCompleted =
-    !isJobFailed && (statusData?.status === "completed" || (phase === "completed" && verificationResult !== null));
-
-  // Show the "extraction in progress" banner when the status endpoint reports
-  // "processing" but this page isn't actively running SSE extraction itself.
-  // Covers both cases: another tab started it, or this page's SSE was rejected
-  // by the backend's Valkey duplicate guard.
-  const showRemoteProcessingNotice = isProcessing && !isExtracting;
+  const {
+    tokenResult,
+    domainCheckResult,
+    twitterResult,
+    verificationResult,
+    isProcessing,
+    isExtracting,
+    isQueued,
+    isCompleted,
+    isJobFailed,
+    showRemoteProcessingNotice,
+  } = deriveLifecycleState({ statusData, phase, sseResult, jobData });
 
   // --- Actions ---
 

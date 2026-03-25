@@ -1,7 +1,6 @@
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
-import type { SprintResult } from "@/api/types/sprinter";
 import { QuickScanPage } from "@/pages/QuickScanPage";
 
 import { createQueryWrapper } from "../helpers/render";
@@ -18,34 +17,13 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
 }));
 
-// --- Sprinter lifecycle mock ---
-const mockRunSprint = vi.fn();
-const mockResetSprinter = vi.fn();
-let mockPhase: "idle" | "extracting" | "queued" | "completed" = "idle";
-let mockSseResult: SprintResult | null = null;
-let mockError: string | null = null;
-let mockLogs: string[] = [];
+// --- API-level mocks (hooks run naturally → V8 coverage) ---
+const sprintTokenMock = vi.fn();
+const fetchSprintStatusMock = vi.fn();
 
-vi.mock("@/features/verification/hooks/useSprinterLifecycle", () => ({
-  useSprinterLifecycle: () => ({
-    runSprint: mockRunSprint,
-    reset: mockResetSprinter,
-    phase: mockPhase,
-    result: mockSseResult,
-    error: mockError,
-    logs: mockLogs,
-  }),
-}));
-
-// --- Sprint result (GET polling) mock ---
-let mockCachedResult: SprintResult | null = null;
-let mockIsInProgress = false;
-
-vi.mock("@/features/verification/hooks/useSprintResult", () => ({
-  useSprintResult: () => ({
-    data: mockCachedResult,
-    isInProgress: mockIsInProgress,
-  }),
+vi.mock("@/api", () => ({
+  sprintToken: (...args: unknown[]) => sprintTokenMock(...args),
+  fetchSprintStatus: (...args: unknown[]) => fetchSprintStatusMock(...args),
 }));
 
 // Stub DashboardSurface — render children directly (avoids queue section)
@@ -70,17 +48,15 @@ vi.mock("@/features/verification/components/SprintResultsPanel", () => ({
 describe("QuickScanPage", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
-    mockRunSprint.mockReset();
-    mockResetSprinter.mockReset();
+    sprintTokenMock.mockReset();
+    fetchSprintStatusMock.mockReset();
 
     mockAddress = "addr1";
     mockForce = false;
-    mockPhase = "idle";
-    mockSseResult = null;
-    mockError = null;
-    mockLogs = [];
-    mockCachedResult = null;
-    mockIsInProgress = false;
+
+    // Default: no cached result, sprintToken stays pending
+    fetchSprintStatusMock.mockResolvedValue(null);
+    sprintTokenMock.mockReturnValue(new Promise(() => {}));
   });
 
   const renderPage = async () => {
@@ -100,7 +76,7 @@ describe("QuickScanPage", () => {
     await renderPage();
 
     await vi.waitFor(() => {
-      expect(mockRunSprint).toHaveBeenCalledWith("addr1", true);
+      expect(sprintTokenMock).toHaveBeenCalledWith("addr1", true, expect.any(Function));
     });
     expect(mockNavigate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -111,7 +87,8 @@ describe("QuickScanPage", () => {
   });
 
   test("button shows Scanning... and is disabled during extraction", async () => {
-    mockPhase = "extracting";
+    // Auto-trigger via force; sprintToken stays pending → "extracting" phase
+    mockForce = true;
     await renderPage();
 
     const btn = page.getByRole("button", { name: "Scanning..." });
@@ -120,15 +97,15 @@ describe("QuickScanPage", () => {
   });
 
   test("button shows Already Scanned when SSE result present", async () => {
-    mockPhase = "completed";
-    mockSseResult = mockSprintResult();
+    mockForce = true;
+    sprintTokenMock.mockResolvedValue(mockSprintResult());
     await renderPage();
 
     await expect.element(page.getByRole("button", { name: "Already Scanned" })).toBeVisible();
   });
 
   test("cached result displays Already Scanned without SSE", async () => {
-    mockCachedResult = mockSprintResult();
+    fetchSprintStatusMock.mockResolvedValue({ status: "completed", result: mockSprintResult() });
     await renderPage();
 
     await expect.element(page.getByRole("button", { name: "Already Scanned" })).toBeVisible();
@@ -155,31 +132,30 @@ describe("QuickScanPage", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Scan Token" }));
 
-    expect(mockResetSprinter).toHaveBeenCalled();
-    expect(mockRunSprint).toHaveBeenCalledWith("addr1", false);
+    await vi.waitFor(() => {
+      expect(sprintTokenMock).toHaveBeenCalledWith("addr1", false, expect.any(Function));
+    });
   });
 
   test("purple alert visible during extraction", async () => {
-    mockPhase = "extracting";
+    mockForce = true;
     await renderPage();
 
     await expect.element(page.getByText("Crawling web")).toBeVisible();
   });
 
   test("error alert visible on sprint error", async () => {
-    mockPhase = "completed";
-    mockError = "Token not found";
+    mockForce = true;
+    sprintTokenMock.mockRejectedValue(new Error("Token not found"));
     await renderPage();
 
     await expect.element(page.getByText("Token not found")).toBeVisible();
   });
 
   test("remote in-progress scan shows scanning state", async () => {
-    mockIsInProgress = true;
+    fetchSprintStatusMock.mockResolvedValue({ status: "in_progress" });
     await renderPage();
 
-    // isRemotelyScanning = isRemoteInProgress && !cachedResult → true
-    // formButtonLabel should be "Scanning..."
     const btn = page.getByRole("button", { name: "Scanning..." });
     await expect.element(btn).toBeVisible();
     await expect.element(btn).toBeDisabled();
@@ -192,18 +168,17 @@ describe("QuickScanPage", () => {
     // Trigger a scan to set triggeredAddress ref
     await userEvent.click(page.getByRole("button", { name: "Scan Token" }));
     await vi.waitFor(() => {
-      expect(mockRunSprint).toHaveBeenCalledWith("addr1", false);
+      expect(sprintTokenMock).toHaveBeenCalledWith("addr1", false, expect.any(Function));
     });
 
-    mockResetSprinter.mockReset();
+    sprintTokenMock.mockClear();
 
     // Change address and rerender — reset effect should fire
     mockAddress = "addr2";
     await rerender(<QuickScanPage />);
 
-    await vi.waitFor(() => {
-      expect(mockResetSprinter).toHaveBeenCalled();
-    });
+    // After address change, the form should show "Scan Token" (idle state)
+    await expect.element(page.getByRole("button", { name: "Scan Token" })).toBeVisible();
   });
 
   test("mode toggle navigates to full scan route", async () => {

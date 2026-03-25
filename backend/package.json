@@ -59,7 +59,7 @@
     "@eslint/compat": "^2.0.2",
     "@eslint/eslintrc": "^3.3.3",
     "@eslint/js": "^9.39.2",
-    "@nestjs/cli": "^7.6.0",
+    "@nestjs/cli": "^11.0.16",
     "@swc/core": "^1.15.21",
     "@swc/jest": "^0.2.39",
     "@types/express": "^5.0.0",

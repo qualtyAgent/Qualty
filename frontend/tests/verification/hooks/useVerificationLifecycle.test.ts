@@ -5,89 +5,56 @@ import { useVerificationLifecycle } from "@/features/verification/hooks/useVerif
 import { useVerificationStore } from "@/features/verification/store";
 
 import { createQueryWrapper, resetVerificationStore } from "../../helpers/render";
-import {
-  mockQueueJobSummary,
-  mockVerificationPipelineResult,
-  mockVerificationStatusResponse,
-} from "../../mocks/factories";
+import { mockVerificationPipelineResult, mockVerificationStatusResponse } from "../../mocks/factories";
 
-// --- Mocks for sub-hooks and router ---
+// --- Mocks ---
 
 const mockNavigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
 }));
 
-// Track the mock state for each sub-hook so tests can control them
-let mockStatusData: ReturnType<typeof mockVerificationStatusResponse> | undefined;
-let mockStatusLoading = false;
+// Mock at the API level so the real hooks (useVerificationStatus,
+// useExtractAndEnqueue, useJobStatus) execute and contribute to V8 coverage.
+const fetchVerificationStatusMock = vi.fn();
+const fetchJobStatusMock = vi.fn();
+const verifyTokenMock = vi.fn();
 
-vi.mock("@/features/verification/hooks/useVerificationStatus", () => ({
-  useVerificationStatus: () => ({
-    data: mockStatusData,
-    isLoading: mockStatusLoading,
-  }),
-}));
-
-const mockExtractAndEnqueue = vi.fn();
-const mockResetExtraction = vi.fn();
-let mockPhase: "idle" | "extracting" | "queued" | "completed" = "idle";
-let mockSseResult: ReturnType<typeof mockVerificationPipelineResult> | null = null;
-let mockSseError: string | null = null;
-let mockLogs: string[] = [];
-
-vi.mock("@/features/verification/hooks/useExtractAndEnqueue", () => ({
-  useExtractAndEnqueue: () => ({
-    extractAndEnqueue: mockExtractAndEnqueue,
-    reset: mockResetExtraction,
-    phase: mockPhase,
-    loading: mockPhase === "extracting",
-    result: mockSseResult,
-    error: mockSseError,
-    logs: mockLogs,
-  }),
-}));
-
-let mockJobData: ReturnType<typeof mockQueueJobSummary> | undefined;
-
-vi.mock("@/features/verification/hooks/useJobStatus", () => ({
-  useJobStatus: () => ({
-    data: mockJobData,
-  }),
+vi.mock("@/api", () => ({
+  fetchVerificationStatus: (...args: unknown[]) => fetchVerificationStatusMock(...args),
+  fetchJobStatus: (...args: unknown[]) => fetchJobStatusMock(...args),
+  verifyToken: (...args: unknown[]) => verifyTokenMock(...args),
 }));
 
 describe("useVerificationLifecycle", () => {
   beforeEach(() => {
-    // Reset all mock state
     mockNavigate.mockReset();
-    mockExtractAndEnqueue.mockReset();
-    mockResetExtraction.mockReset();
+    fetchVerificationStatusMock.mockReset();
+    fetchJobStatusMock.mockReset();
+    verifyTokenMock.mockReset();
 
-    mockStatusData = undefined;
-    mockStatusLoading = false;
-    mockPhase = "idle";
-    mockSseResult = null;
-    mockSseError = null;
-    mockLogs = [];
-    mockJobData = undefined;
+    // Default: status endpoint returns not_found, verifyToken never resolves
+    fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "not_found" }));
+    verifyTokenMock.mockReturnValue(new Promise(() => {}));
 
     resetVerificationStore();
   });
 
-  // Helper to render the hook with a fresh QueryClient
   const renderLifecycle = async (address = "addr1", forceFromUrl = false) => {
-    const { Wrapper } = createQueryWrapper();
-    return renderHook(() => useVerificationLifecycle({ address, forceFromUrl }), { wrapper: Wrapper });
+    const { Wrapper, queryClient } = createQueryWrapper();
+    const hook = await renderHook(() => useVerificationLifecycle({ address, forceFromUrl }), { wrapper: Wrapper });
+    return { ...hook, queryClient };
   };
 
   // ====================================================================
-  // Derived state → synced to Zustand store
+  // Derived state integration — verifies the pure utility is wired
+  // correctly by checking a representative flag via the store.
+  // Exhaustive derived state tests are in pure-verificationLifecycle.test.ts.
   // ====================================================================
 
   describe("derived state (synced to store)", () => {
-    test("isExtracting = true when phase is extracting", async () => {
-      mockPhase = "extracting";
-      mockStatusData = mockVerificationStatusResponse({ status: "not_found" });
+    test("isExtracting = true while SSE extraction is in flight", async () => {
+      // verifyToken stays pending (default mock) → phase stays "extracting"
       await renderLifecycle();
 
       await vi.waitFor(() => {
@@ -95,8 +62,8 @@ describe("useVerificationLifecycle", () => {
       });
     });
 
-    test("isProcessing = true when statusData.status is processing", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "processing" });
+    test("isProcessing = true when status is processing", async () => {
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "processing" }));
       await renderLifecycle();
 
       await vi.waitFor(() => {
@@ -104,72 +71,12 @@ describe("useVerificationLifecycle", () => {
       });
     });
 
-    test("isQueued = true when phase is queued and status is not completed", async () => {
-      mockPhase = "queued";
-      mockStatusData = mockVerificationStatusResponse({ status: "queued" });
-      await renderLifecycle();
-
-      await vi.waitFor(() => {
-        expect(useVerificationStore.getState().isQueued).toBe(true);
-      });
-    });
-
-    test("isQueued = false when status is completed (even if phase is queued)", async () => {
-      mockPhase = "queued";
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
-      await renderLifecycle();
-
-      await vi.waitFor(() => {
-        expect(useVerificationStore.getState().isQueued).toBe(false);
-      });
-    });
-
-    test("isQueued = false when job failed", async () => {
-      mockPhase = "queued";
-      mockJobData = mockQueueJobSummary({ status: "failed" });
-      await renderLifecycle();
-
-      await vi.waitFor(() => {
-        expect(useVerificationStore.getState().isQueued).toBe(false);
-      });
-    });
-
     test("isCompleted = true when status is completed", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "completed" }));
       await renderLifecycle();
 
       await vi.waitFor(() => {
         expect(useVerificationStore.getState().isCompleted).toBe(true);
-      });
-    });
-
-    test("isCompleted = false when job failed", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
-      mockJobData = mockQueueJobSummary({ status: "failed" });
-      await renderLifecycle();
-
-      await vi.waitFor(() => {
-        expect(useVerificationStore.getState().isCompleted).toBe(false);
-      });
-    });
-
-    test("showRemoteProcessingNotice = true when processing but not extracting", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "processing" });
-      mockPhase = "idle";
-      await renderLifecycle();
-
-      await vi.waitFor(() => {
-        expect(useVerificationStore.getState().showRemoteProcessingNotice).toBe(true);
-      });
-    });
-
-    test("showRemoteProcessingNotice = false when processing AND extracting", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "processing" });
-      mockPhase = "extracting";
-      await renderLifecycle();
-
-      await vi.waitFor(() => {
-        expect(useVerificationStore.getState().showRemoteProcessingNotice).toBe(false);
       });
     });
 
@@ -182,16 +89,9 @@ describe("useVerificationLifecycle", () => {
         liquidity: 1,
         websites: [],
       };
-      const statusToken = {
-        address: "status-addr",
-        name: "Status Token",
-        symbol: "STA",
-        marketCap: 2,
-        liquidity: 2,
-        websites: [],
-      };
-      mockSseResult = mockVerificationPipelineResult({ tokenResult: sseToken });
-      mockStatusData = mockVerificationStatusResponse({ status: "completed", tokenResult: statusToken });
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "not_found" }));
+      verifyTokenMock.mockResolvedValue(mockVerificationPipelineResult({ tokenResult: sseToken }));
+
       await renderLifecycle();
 
       await vi.waitFor(() => {
@@ -205,39 +105,37 @@ describe("useVerificationLifecycle", () => {
   // ====================================================================
 
   describe("auto-start extraction", () => {
-    test("status=not_found → calls extractAndEnqueue(address, false)", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "not_found" });
+    test("status=not_found → triggers verifyToken(address, false)", async () => {
       await renderLifecycle("addr1");
 
       await vi.waitFor(() => {
-        expect(mockExtractAndEnqueue).toHaveBeenCalledWith("addr1", false);
+        expect(verifyTokenMock).toHaveBeenCalledWith("addr1", false, expect.any(Function));
       });
     });
 
-    test("forceFromUrl=true → calls extractAndEnqueue(address, true)", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
+    test("forceFromUrl=true → triggers verifyToken(address, true)", async () => {
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "completed" }));
       await renderLifecycle("addr1", true);
 
       await vi.waitFor(() => {
-        expect(mockExtractAndEnqueue).toHaveBeenCalledWith("addr1", true);
+        expect(verifyTokenMock).toHaveBeenCalledWith("addr1", true, expect.any(Function));
       });
     });
 
-    test("status=completed (no force) → does NOT call extractAndEnqueue", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
+    test("status=completed (no force) → does NOT trigger verifyToken", async () => {
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "completed" }));
       await renderLifecycle("addr1", false);
 
-      // Wait a tick to ensure no extraction was triggered
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(mockExtractAndEnqueue).not.toHaveBeenCalled();
+      expect(verifyTokenMock).not.toHaveBeenCalled();
     });
 
-    test("status=processing → does NOT call extractAndEnqueue", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "processing" });
+    test("status=processing → does NOT trigger verifyToken", async () => {
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "processing" }));
       await renderLifecycle("addr1", false);
 
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(mockExtractAndEnqueue).not.toHaveBeenCalled();
+      expect(verifyTokenMock).not.toHaveBeenCalled();
     });
   });
 
@@ -247,55 +145,53 @@ describe("useVerificationLifecycle", () => {
 
   describe("handleVerify", () => {
     test("same address + force → starts extraction even when already triggered", async () => {
-      // Status is not_found → auto-start triggers extraction.
-      // Then calling handleVerify with force should re-trigger.
-      mockStatusData = mockVerificationStatusResponse({ status: "not_found" });
       const { result } = await renderLifecycle("addr1");
 
       // Wait for auto-start to fire
       await vi.waitFor(() => {
-        expect(mockExtractAndEnqueue).toHaveBeenCalled();
+        expect(verifyTokenMock).toHaveBeenCalled();
       });
 
-      mockExtractAndEnqueue.mockReset();
-      mockResetExtraction.mockReset();
+      verifyTokenMock.mockClear();
       result.current.handleVerify("addr1", true);
 
-      expect(mockResetExtraction).toHaveBeenCalled();
-      expect(mockExtractAndEnqueue).toHaveBeenCalledWith("addr1", true);
+      await vi.waitFor(() => {
+        expect(verifyTokenMock).toHaveBeenCalledWith("addr1", true, expect.any(Function));
+      });
     });
 
     test("same address + completed + no force → no-op", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "completed" }));
       const { result } = await renderLifecycle("addr1");
 
       await vi.waitFor(() => {
         expect(useVerificationStore.getState().isCompleted).toBe(true);
       });
 
-      mockExtractAndEnqueue.mockReset();
+      verifyTokenMock.mockClear();
       result.current.handleVerify("addr1", false);
 
-      expect(mockExtractAndEnqueue).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(verifyTokenMock).not.toHaveBeenCalled();
     });
 
-    test("same address + force → resets and re-extracts", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
+    test("same address + force → re-extracts", async () => {
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "completed" }));
       const { result } = await renderLifecycle("addr1");
 
       await vi.waitFor(() => {
         expect(useVerificationStore.getState().isCompleted).toBe(true);
       });
 
-      mockExtractAndEnqueue.mockReset();
       result.current.handleVerify("addr1", true);
 
-      expect(mockResetExtraction).toHaveBeenCalled();
-      expect(mockExtractAndEnqueue).toHaveBeenCalledWith("addr1", true);
+      await vi.waitFor(() => {
+        expect(verifyTokenMock).toHaveBeenCalledWith("addr1", true, expect.any(Function));
+      });
     });
 
     test("different address → navigates", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
+      fetchVerificationStatusMock.mockResolvedValue(mockVerificationStatusResponse({ status: "completed" }));
       const { result } = await renderLifecycle("addr1");
 
       result.current.handleVerify("addr2", false);
@@ -310,13 +206,18 @@ describe("useVerificationLifecycle", () => {
     });
 
     test("empty address → no-op", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "not_found" });
       const { result } = await renderLifecycle("addr1");
 
-      mockExtractAndEnqueue.mockReset();
+      // Wait for auto-start to fire first (status=not_found triggers extraction)
+      await vi.waitFor(() => {
+        expect(verifyTokenMock).toHaveBeenCalled();
+      });
+
+      verifyTokenMock.mockClear();
       result.current.handleVerify("   ", false);
 
-      expect(mockExtractAndEnqueue).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(verifyTokenMock).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
@@ -326,8 +227,7 @@ describe("useVerificationLifecycle", () => {
   // ====================================================================
 
   describe("effects", () => {
-    test("address change → resets extraction state and store", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "not_found" });
+    test("address change → resets store", async () => {
       let currentAddress = "addr1";
       const { Wrapper } = createQueryWrapper();
 
@@ -338,55 +238,46 @@ describe("useVerificationLifecycle", () => {
 
       // Wait for auto-start extraction on addr1
       await vi.waitFor(() => {
-        expect(mockExtractAndEnqueue).toHaveBeenCalledWith("addr1", false);
+        expect(verifyTokenMock).toHaveBeenCalledWith("addr1", false, expect.any(Function));
       });
-
-      mockExtractAndEnqueue.mockReset();
-      mockResetExtraction.mockReset();
 
       // Change to a different address
       currentAddress = "addr2";
       await rerender();
 
+      // Store should be reset — isExtracting might be true again for the new address
       await vi.waitFor(() => {
-        expect(mockResetExtraction).toHaveBeenCalled();
+        const state = useVerificationStore.getState();
+        // The reset should have cleared previous data; new extraction may start
+        expect(state.tokenResult).toBeUndefined();
       });
     });
 
     test("SSE result with jobId → patches status cache to queued", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "completed" });
-      mockSseResult = mockVerificationPipelineResult({ jobId: "job-1" });
-      mockPhase = "queued";
+      verifyTokenMock.mockResolvedValue(mockVerificationPipelineResult({ jobId: "job-1" }));
+      fetchJobStatusMock.mockResolvedValue({ jobId: "job-1", status: "waiting", progress: null });
 
-      const { Wrapper, queryClient } = createQueryWrapper();
+      const { queryClient } = await renderLifecycle("addr1");
       const setDataSpy = vi.spyOn(queryClient, "setQueryData");
-
-      await renderHook(() => useVerificationLifecycle({ address: "addr1", forceFromUrl: false }), {
-        wrapper: Wrapper,
-      });
 
       await vi.waitFor(() => {
         expect(setDataSpy).toHaveBeenCalled();
       });
 
-      // Verify the updater merges "queued" status with the jobId
-      const [key, updater] = setDataSpy.mock.calls[0];
-      expect(key).toEqual(queryKeys.verificationStatus("addr1"));
-      const patched = (updater as (old: unknown) => unknown)({ status: "completed" });
+      // Verify the updater patches status to "queued" with the jobId
+      const call = setDataSpy.mock.calls.find(
+        ([key]) => JSON.stringify(key) === JSON.stringify(queryKeys.verificationStatus("addr1")),
+      );
+      expect(call).toBeDefined();
+      const updater = call![1] as (old: unknown) => unknown;
+      const patched = updater({ status: "completed" });
       expect(patched).toMatchObject({ status: "queued", jobId: "job-1" });
     });
 
     test("SSE completion with no jobId/verificationResult → invalidates status query", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "processing" });
-      mockPhase = "completed";
-      mockSseResult = mockVerificationPipelineResult();
-
-      const { Wrapper, queryClient } = createQueryWrapper();
+      verifyTokenMock.mockResolvedValue(mockVerificationPipelineResult());
+      const { queryClient } = await renderLifecycle("addr1");
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
-
-      await renderHook(() => useVerificationLifecycle({ address: "addr1", forceFromUrl: false }), {
-        wrapper: Wrapper,
-      });
 
       await vi.waitFor(() => {
         expect(invalidateSpy).toHaveBeenCalledWith({
@@ -395,16 +286,31 @@ describe("useVerificationLifecycle", () => {
       });
     });
 
-    test("SSE completion with jobId → does NOT invalidate status query", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "queued" });
-      mockPhase = "completed";
-      mockSseResult = mockVerificationPipelineResult({ jobId: "job-1" });
+    test("SSE completion with verificationResult (no jobId) → does NOT invalidate status query", async () => {
+      const vr = { verdicts: [], metadata: { stepsUsed: 0, totalTimeMs: 0, apiCost: 0, llmCalls: 0, runId: "r" } };
+      verifyTokenMock.mockResolvedValue(mockVerificationPipelineResult({ verificationResult: vr }));
 
-      const { Wrapper, queryClient } = createQueryWrapper();
+      const { queryClient } = await renderLifecycle("addr1");
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
-      await renderHook(() => useVerificationLifecycle({ address: "addr1", forceFromUrl: false }), {
-        wrapper: Wrapper,
+      await vi.waitFor(() => {
+        expect(useVerificationStore.getState().isCompleted).toBe(true);
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(invalidateSpy).not.toHaveBeenCalled();
+    });
+
+    test("SSE completion with jobId → does NOT invalidate status query", async () => {
+      verifyTokenMock.mockResolvedValue(mockVerificationPipelineResult({ jobId: "job-1" }));
+      fetchJobStatusMock.mockResolvedValue({ jobId: "job-1", status: "waiting", progress: null });
+
+      const { queryClient } = await renderLifecycle("addr1");
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+      // Wait for the SSE to complete and effects to fire
+      await vi.waitFor(() => {
+        expect(useVerificationStore.getState().phase).toBe("queued");
       });
 
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -412,24 +318,21 @@ describe("useVerificationLifecycle", () => {
     });
 
     test("auto-start does not re-trigger for same address after status flicker", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "not_found" });
-      let currentStatus = "not_found";
-      const { Wrapper } = createQueryWrapper();
-
-      const { rerender } = await renderHook(
-        () => {
-          // Update mock before each render so the hook sees the new status
-          mockStatusData = mockVerificationStatusResponse({ status: currentStatus as "not_found" | "processing" });
-          return useVerificationLifecycle({ address: "addr1", forceFromUrl: false });
-        },
-        { wrapper: Wrapper },
+      let currentStatus: "not_found" | "processing" = "not_found";
+      fetchVerificationStatusMock.mockImplementation(() =>
+        Promise.resolve(mockVerificationStatusResponse({ status: currentStatus })),
       );
+
+      const { Wrapper } = createQueryWrapper();
+      const { rerender } = await renderHook(() => useVerificationLifecycle({ address: "addr1", forceFromUrl: false }), {
+        wrapper: Wrapper,
+      });
 
       // Wait for initial auto-start
       await vi.waitFor(() => {
-        expect(mockExtractAndEnqueue).toHaveBeenCalledWith("addr1", false);
+        expect(verifyTokenMock).toHaveBeenCalledWith("addr1", false, expect.any(Function));
       });
-      mockExtractAndEnqueue.mockReset();
+      verifyTokenMock.mockClear();
 
       // Status flickers: not_found → processing → not_found
       currentStatus = "processing";
@@ -439,7 +342,7 @@ describe("useVerificationLifecycle", () => {
 
       // Should NOT re-trigger extraction for the same address
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(mockExtractAndEnqueue).not.toHaveBeenCalled();
+      expect(verifyTokenMock).not.toHaveBeenCalled();
     });
   });
 
@@ -449,22 +352,20 @@ describe("useVerificationLifecycle", () => {
 
   describe("handleVerify edge cases", () => {
     test("same address + already triggered + no force → no-op", async () => {
-      mockStatusData = mockVerificationStatusResponse({ status: "not_found" });
       const { result } = await renderLifecycle("addr1");
 
-      // Wait for auto-start (sets triggeredSseAddress = "addr1")
+      // Wait for auto-start
       await vi.waitFor(() => {
-        expect(mockExtractAndEnqueue).toHaveBeenCalledWith("addr1", false);
+        expect(verifyTokenMock).toHaveBeenCalledWith("addr1", false, expect.any(Function));
       });
 
-      mockExtractAndEnqueue.mockReset();
-      mockResetExtraction.mockReset();
+      verifyTokenMock.mockClear();
 
       // handleVerify same address, no force — already triggered, not completed
       result.current.handleVerify("addr1", false);
 
-      expect(mockExtractAndEnqueue).not.toHaveBeenCalled();
-      expect(mockResetExtraction).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(verifyTokenMock).not.toHaveBeenCalled();
     });
   });
 });
