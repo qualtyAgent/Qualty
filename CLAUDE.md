@@ -164,6 +164,9 @@ Put environment variables in `backend/.env`.
 - `CLAIM_EXTRACTION_MODEL` (default: `claude-sonnet-4-5-20250929`) — Anthropic model ID for claim extraction
 - `CLAIM_EXTRACTION_TEMPERATURE` (default: `0`) — LLM temperature for claim extraction, clamped to [0, 1]
 
+**Discord:**
+- `DISCORD_WEBHOOK_URL` (optional) — Discord webhook URL for verification notifications. When set, the backend sends a rich embed to this webhook after each monitor-triggered verification completes.
+
 **Docker (VPS only):**
 - `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Set once: `echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env`
 

@@ -158,6 +158,11 @@ export interface MonitorConfig {
   watchlistStaleTtlMinutes: number;
 }
 
+export interface DiscordConfig {
+  /** Discord webhook URL — if not set, notifications are disabled. */
+  webhookUrl: string | undefined;
+}
+
 export interface Config {
   app: AppConfig;
   db: DbConfig;
@@ -168,6 +173,7 @@ export interface Config {
   langfuse: LangfuseConfig;
   browser: BrowserConfig;
   monitor: MonitorConfig;
+  discord: DiscordConfig;
 }
 
 // ── The config object (evaluated once at module load) ────────────────
@@ -250,5 +256,9 @@ export const CONFIG: Config = {
     maxQueueSize: parseInt(process.env.MONITOR_MAX_QUEUE_SIZE, 200),
     watchlistMaxSize: parseInt(process.env.MONITOR_WATCHLIST_MAX_SIZE, 50),
     watchlistStaleTtlMinutes: parseInt(process.env.MONITOR_WATCHLIST_STALE_TTL, 10),
+  },
+
+  discord: {
+    webhookUrl: process.env.DISCORD_WEBHOOK_URL,
   },
 };

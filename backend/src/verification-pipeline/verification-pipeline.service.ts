@@ -54,8 +54,9 @@ export class VerificationPipelineService {
    *
    * @param address - Solana token contract address
    * @param force - When true, skips the "already verified" cache check and re-enqueues stage 3
+   * @param notifyDiscord - When true, the processor sends a Discord webhook on completion
    */
-  async run(address: string, force: boolean): Promise<VerificationPipelineResult> {
+  async run(address: string, force: boolean, notifyDiscord = false): Promise<VerificationPipelineResult> {
     const pipelineKey = `${PIPELINE_RUNNING_PREFIX}${address}`;
 
     // Guard against concurrent pipelines for the same token. If another
@@ -83,7 +84,7 @@ export class VerificationPipelineService {
     await this.valkey.set(pipelineKey, true, PIPELINE_RUNNING_TTL_SECONDS);
 
     try {
-      return await this.runPipeline(address, force);
+      return await this.runPipeline(address, force, notifyDiscord);
     } finally {
       // Always clean up the tracking key when stages 1+2 finish (or error)
       await this.valkey.del(pipelineKey);
@@ -165,7 +166,11 @@ export class VerificationPipelineService {
     };
   }
 
-  private async runPipeline(address: string, force: boolean): Promise<VerificationPipelineResult> {
+  private async runPipeline(
+    address: string,
+    force: boolean,
+    notifyDiscord: boolean,
+  ): Promise<VerificationPipelineResult> {
     // Grab the SSE context once — all sendLog calls in this method use it
     const sse = SseContext.getInstance();
     let cacheStatus: CacheStatus = 'fresh';
@@ -331,6 +336,7 @@ export class VerificationPipelineService {
         tokenAddress: address,
         websiteUrl: token.website,
         claims,
+        notifyDiscord,
       },
       jobId,
     );

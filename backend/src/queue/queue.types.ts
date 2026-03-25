@@ -18,6 +18,8 @@ export interface VerificationJobData {
   websiteUrl: string;
   /** Claims to verify (copied at enqueue time so the job is self-contained). */
   claims: ExtractedClaim[];
+  /** When true, sends a Discord webhook notification on completion. Set by monitor-triggered jobs. */
+  notifyDiscord?: boolean;
 }
 
 /**

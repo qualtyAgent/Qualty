@@ -216,7 +216,7 @@ export class TradeWatcherService implements OnModuleDestroy {
    */
   private async runPipeline(watched: WatchedToken): Promise<void> {
     try {
-      const result = await this.pipeline.run(watched.mint, true);
+      const result = await this.pipeline.run(watched.mint, true, true);
 
       // Check if claims were extracted — if not, mark as no_claims
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;

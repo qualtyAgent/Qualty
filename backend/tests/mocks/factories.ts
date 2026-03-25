@@ -14,6 +14,7 @@ import { CrawlService } from '../../src/sprinter/crawl.service';
 import { SprintRepository } from '../../src/sprinter/sprint.repository';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
+import { DiscordWebhookService } from '../../src/discord';
 import type { EmailSession, EmailToolContext } from '../../src/services/browser-agent/email';
 import type { ClaimRow, ClaimVerdictWithClaim } from '../../src/claim/claim.converters';
 import type { TokenRow } from '../../src/token/token.converters';
@@ -69,6 +70,16 @@ export const mockTwitterResult = (overrides: Record<string, unknown> = {}) => ({
   ],
   tweetsUsed: ['tweet1', 'tweet2'],
   cost: { socialData: 0.01, llm: 0.02, total: 0.03 },
+  ...overrides,
+});
+
+/** Builds a single ClaimVerdict with sensible defaults. */
+export const mockClaimVerdict = (overrides: Partial<ClaimVerdict> = {}): ClaimVerdict => ({
+  claim: 'Token swap',
+  status: 'verified',
+  evidence: 'Swap worked',
+  reasonCode: 'REAL_OUTPUT_OBSERVED',
+  confidence: 0.85,
   ...overrides,
 });
 
@@ -383,6 +394,12 @@ export const createMockValkeyService = () =>
 // ====================================================================
 // Email session factories
 // ====================================================================
+
+/** Stub for DiscordWebhookService — fire-and-forget notification. */
+export const createMockDiscordWebhookService = () =>
+  ({
+    sendVerificationNotification: jest.fn().mockResolvedValue(undefined),
+  }) as unknown as jest.Mocked<DiscordWebhookService>;
 
 /** Build a mock EmailSession with sensible defaults. */
 export const mockEmailSession = (overrides: Partial<EmailSession> = {}): EmailSession => ({

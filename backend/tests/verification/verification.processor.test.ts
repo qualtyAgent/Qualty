@@ -57,9 +57,18 @@ const createMocks = () => {
     publish: mockPublish,
   };
 
-  const processor = new VerificationProcessor(verificationService as any, persistenceService as any, valkey as any);
+  const discordWebhook = {
+    sendVerificationNotification: jest.fn().mockResolvedValue(undefined),
+  };
 
-  return { processor, verificationService, persistenceService, valkey, mockPublish };
+  const processor = new VerificationProcessor(
+    verificationService as any,
+    persistenceService as any,
+    valkey as any,
+    discordWebhook as any,
+  );
+
+  return { processor, verificationService, persistenceService, valkey, mockPublish, discordWebhook };
 };
 
 describe('VerificationProcessor', () => {
@@ -139,6 +148,36 @@ describe('VerificationProcessor', () => {
         completedClaims: 2,
         totalClaims: 2,
       });
+    });
+
+    it('sends Discord notification for monitor-originated jobs', async () => {
+      const { processor, discordWebhook } = createMocks();
+      const job = createMockJob({ data: { ...createMockJob().data, notifyDiscord: true } });
+
+      await processor.process(job as any);
+
+      expect(discordWebhook.sendVerificationNotification).toHaveBeenCalledWith('TokenMint123', {
+        verdicts: [{ claimId: 1, status: 'verified' }],
+        metadata: { totalTimeMs: 5000 },
+      });
+    });
+
+    it('skips Discord notification for manual verification jobs', async () => {
+      const { processor, discordWebhook } = createMocks();
+      const job = createMockJob();
+
+      await processor.process(job as any);
+
+      expect(discordWebhook.sendVerificationNotification).not.toHaveBeenCalled();
+    });
+
+    it('skips Discord notification when notifyDiscord is explicitly false', async () => {
+      const { processor, discordWebhook } = createMocks();
+      const job = createMockJob({ data: { ...createMockJob().data, notifyDiscord: false } });
+
+      await processor.process(job as any);
+
+      expect(discordWebhook.sendVerificationNotification).not.toHaveBeenCalled();
     });
   });
 
