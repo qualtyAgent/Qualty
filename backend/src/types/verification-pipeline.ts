@@ -45,6 +45,8 @@ export type CacheStatus =
 
 /** Unified response from the verification pipeline (stages 1+2). */
 export interface VerificationPipelineResult {
+  /** True when the pipeline was skipped because another run is already in progress for this token. */
+  skipped?: boolean;
   /** Token metadata (null when token not found). */
   tokenResult?: Token;
   /** Domain classification result (null when no website linked). */

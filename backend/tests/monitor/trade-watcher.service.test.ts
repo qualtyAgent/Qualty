@@ -279,6 +279,31 @@ describe('TradeWatcherService', () => {
       // Should not crash
     });
 
+    it('skips status update when pipeline was skipped (concurrent run)', async () => {
+      const { service, pipeline, persistenceService, tradeSubject } = createMocks();
+      pipeline.run.mockResolvedValue({ skipped: true, twitterResult: null });
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.InQueue);
+    });
+
+    it('sets no_claims when twitterResult is null (no Twitter linked)', async () => {
+      const { service, pipeline, persistenceService, tradeSubject } = createMocks();
+      pipeline.run.mockResolvedValue({ twitterResult: null });
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
+    });
+
     it('skips no_claims when pipeline returns claims', async () => {
       const { service, pipeline, persistenceService, tradeSubject } = createMocks();
       pipeline.run.mockResolvedValue({ twitterResult: { claims: [{ claim: 'test' }] } });

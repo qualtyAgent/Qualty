@@ -218,6 +218,9 @@ export class TradeWatcherService implements OnModuleDestroy {
     try {
       const result = await this.pipeline.run(watched.mint, true, true);
 
+      // Pipeline was skipped because another run is already in progress — don't touch status
+      if (result.skipped) return;
+
       // Check if claims were extracted — if not, mark as no_claims
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
       if (hasClaims) return;

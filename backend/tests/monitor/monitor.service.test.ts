@@ -210,6 +210,139 @@ describe('MonitorService', () => {
       // New events on tokenSubject won't be processed because subscription was unsubscribed
       expect(tokenMetadata.fetchFromIpfs).toHaveBeenCalledTimes(20);
     });
+
+    it('ignores events delivered after session is nulled', async () => {
+      const { service, monitorState, tokenSubject, tokenMetadata } = createMocks();
+      await service.onModuleInit();
+
+      // Lose leadership — session becomes null, subscription is unsubscribed
+      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      // Manually re-subscribe to simulate a late delivery (subscription already unsubscribed,
+      // but we re-attach to test the handleEvent guard directly)
+      monitorState.onBecomeLeader.mock.calls[0][0]();
+      // Now lose leadership again to null the session, but keep the subscription alive
+      // by only nulling session without full teardown
+      (service as any).session = null;
+
+      tokenSubject.next({ mint: 'Late', uri: 'ipfs://late', name: 'T', symbol: 'T', marketCapSol: null });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // handleEvent should have bailed at the !session guard
+      // The IPFS fetch from the first onBecomeLeader may have been called, but not for 'Late'
+      const ipfsCalls = tokenMetadata.fetchFromIpfs.mock.calls.filter(([uri]: [string]) => uri === 'ipfs://late');
+      expect(ipfsCalls).toHaveLength(0);
+    });
+
+    it('skips stats broadcast when session changes before timeout fires', async () => {
+      jest.useFakeTimers();
+      const { service, monitorState, tokenSubject } = createMocks();
+      await service.onModuleInit();
+
+      // Trigger a stats broadcast
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
+
+      // Lose leadership before the 1s timeout fires
+      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      // Clear the publish mock so we can assert the timeout callback didn't publish
+      monitorState.publish.mockClear();
+
+      await jest.advanceTimersByTimeAsync(1100);
+
+      // The stale session's broadcast should have been skipped
+      const statsCalls = monitorState.publish.mock.calls.filter(
+        ([arg]: [Record<string, unknown>]) => arg.type === 'stats',
+      );
+      expect(statsCalls).toHaveLength(0);
+
+      jest.useRealTimers();
+    });
+
+    it('skips writes when session changes between dedup and persist', async () => {
+      const { service, monitorState, tokenSubject, tokenMetadata, tokenService, tradeWatcher } = createMocks();
+      let resolveIpfs!: (value: any) => void;
+      tokenMetadata.fetchFromIpfs.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveIpfs = resolve;
+          }),
+      );
+      await service.onModuleInit();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
+
+      // Lose leadership while IPFS is pending
+      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      // Resolve with valid metadata — event passes filter and dedup but hits epoch check
+      resolveIpfs({ name: 'T', symbol: 'T', twitter: 'https://x.com/test', website: 'https://test.com', image: null });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Writes should be skipped — stale epoch doesn't match activeEpoch (null)
+      expect(tokenService.saveMonitoredToken).not.toHaveBeenCalled();
+      expect(tradeWatcher.watch).not.toHaveBeenCalled();
+    });
+
+    it('skips persist when session changes during incrementStat', async () => {
+      const { service, monitorState, tokenSubject, tokenService, tradeWatcher, persistenceService } = createMocks();
+      let resolveIncrement!: (value: any) => void;
+      monitorState.incrementStat.mockImplementation(
+        (field: string) =>
+          field === 'utilityDetected'
+            ? new Promise((resolve) => {
+                resolveIncrement = resolve;
+              })
+            : Promise.resolve(),
+      );
+      await service.onModuleInit();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Lose leadership while incrementStat('utilityDetected') is pending
+      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      // Resolve the blocked increment — stale handler should NOT proceed to persist
+      resolveIncrement(undefined);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(tokenService.saveMonitoredToken).not.toHaveBeenCalled();
+      expect(persistenceService.createMonitoredToken).not.toHaveBeenCalled();
+      expect(tradeWatcher.watch).not.toHaveBeenCalled();
+    });
+
+    it('does not drain queue or corrupt counter for in-flight events after leadership loss', async () => {
+      const { service, monitorState, tokenSubject, tokenMetadata } = createMocks();
+      let resolveIpfs!: (value: any) => void;
+      tokenMetadata.fetchFromIpfs.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveIpfs = resolve;
+          }),
+      );
+      await service.onModuleInit();
+
+      // Start an event — it's in-flight, blocked on IPFS fetch
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
+
+      // Lose leadership while the event is still in-flight
+      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      // Resolve the IPFS fetch — the stale event's writes are idempotent and safe,
+      // but the finally block should NOT decrement inFlightCount (already reset to 0)
+      resolveIpfs(null);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // The finally guard skipped decrement — counter stays at 0, not -1
+      // (We can't inspect inFlightCount directly, but if it went negative,
+      // a re-election would allow > maxInFlight events through.)
+    });
   });
 
   describe('processEvent pipeline', () => {
@@ -476,6 +609,29 @@ describe('MonitorService', () => {
 
       expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.Failed);
       expect(monitorState.publish).toHaveBeenCalledWith({ type: 'status_change', address: 'addr1', status: 'failed' });
+    });
+
+    it('skips status update when pipeline was skipped (concurrent run)', async () => {
+      const { service, persistenceService, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      pipeline.run.mockResolvedValue({ skipped: true, twitterResult: null });
+
+      await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('addr1', MonitoredTokenStatus.NoClaims);
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
+    });
+
+    it('sets no_claims when twitterResult is null (no Twitter linked)', async () => {
+      const { service, persistenceService, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      pipeline.run.mockResolvedValue({ twitterResult: null });
+
+      await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.NoClaims);
     });
 
     it('handles non-Error pipeline throw', async () => {

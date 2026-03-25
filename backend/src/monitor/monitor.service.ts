@@ -18,6 +18,28 @@ import { PumpPortalService } from './pump-portal.service';
 import { SolPriceService } from './sol-price.service';
 import { TradeWatcherService } from './trade-watcher.service';
 
+// ── Leader session ──────────────────────────────────────────────────
+
+/** Sentinel error thrown when a stale handler detects leadership changed. */
+class StaleSessionError extends Error {}
+
+/**
+ * Encapsulates all state owned by a single leader term.
+ *
+ * Each election creates a fresh instance — counters and queue start at zero
+ * by construction. When leadership is lost, `this.session` is set to `null`,
+ * and stale handlers holding a reference to the old session can no longer
+ * match `this.session === session`.
+ */
+class LeaderSession {
+  inFlightCount = 0;
+  readonly queue: PumpPortalEvent[] = [];
+  tokenSubscription: Subscription | null = null;
+  statsBroadcastPending = false;
+}
+
+// ── Service ─────────────────────────────────────────────────────────
+
 /**
  * Orchestrates the monitor pipeline: PumpPortal events → IPFS metadata fetch →
  * filter → dedup → persist to DB → broadcast via Pub/Sub → trade watching.
@@ -37,14 +59,8 @@ export class MonitorService implements OnModuleInit {
   private readonly logger = new Logger(MonitorService.name);
   private readonly metrics = MetricsRecorder.getInstance();
 
-  private tokenSubscription: Subscription | null = null;
-  private inFlightCount = 0;
-
-  /** Pending events waiting for a free slot. */
-  private readonly queue: PumpPortalEvent[] = [];
-
-  /** Throttle stats broadcasts to 1/sec max. */
-  private statsBroadcastPending = false;
+  /** Current leader session — `null` when this replica is a follower. */
+  private session: LeaderSession | null = null;
 
   constructor(
     private readonly pumpPortal: PumpPortalService,
@@ -77,13 +93,22 @@ export class MonitorService implements OnModuleInit {
     }
   }
 
+  /** Throws if the given session is no longer the active leader session. */
+  private assertCurrentSession(session: LeaderSession): void {
+    if (this.session !== session) throw new StaleSessionError();
+  }
+
+  // ── Leader lifecycle ────────────────────────────────────────────────
+
   /** Called when this replica acquires the leader lock. */
   private async onBecomeLeader(): Promise<void> {
     this.logger.log('This replica is the monitor leader — starting pipeline');
 
-    this.tokenSubscription = this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
+    const session = new LeaderSession();
+    this.session = session;
 
-    // Clear stale mcap cache from previous leader, then rebuild watchlist from DB
+    session.tokenSubscription = this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
+
     await this.monitorState.clearMcapCache();
     await this.tradeWatcher.rebuildFromDb();
 
@@ -97,48 +122,55 @@ export class MonitorService implements OnModuleInit {
   private onLoseLeadership(): void {
     this.logger.warn('Leadership lost — tearing down leader pipeline');
 
+    const session = this.session;
+    this.session = null;
+
+    session?.tokenSubscription?.unsubscribe();
+
     this.pumpPortal.disconnect();
     this.solPrice.stop();
     this.tradeWatcher.stop();
     this.snapshot.stop();
 
-    if (this.tokenSubscription) {
-      this.tokenSubscription.unsubscribe();
-      this.tokenSubscription = null;
-    }
-
-    this.queue.length = 0;
-    this.inFlightCount = 0;
     this.metrics.setMonitorQueueDepth(0);
   }
 
-  /** Handles a raw PumpPortal event — queues if at capacity, drops if queue is full. */
-  private handleEvent(event: PumpPortalEvent): void {
-    void this.monitorState.incrementStat('totalLaunched');
-    this.scheduleStatsBroadcast();
+  // ── Event processing ────────────────────────────────────────────────
 
-    if (this.inFlightCount < CONFIG.monitor.maxInFlight) {
-      void this.processEvent(event);
-    } else if (this.queue.length < CONFIG.monitor.maxQueueSize) {
-      this.queue.push(event);
-      this.metrics.setMonitorQueueDepth(this.queue.length);
+  /**
+   * Handles a raw PumpPortal event — queues if at capacity, drops if queue is full.
+   * This is the single session null-check point. All downstream methods
+   * (`processEvent`, `drainQueue`) are only called when session is non-null.
+   */
+  private handleEvent(event: PumpPortalEvent): void {
+    const session = this.session;
+    if (!session) return;
+
+    void this.monitorState.incrementStat('totalLaunched');
+    this.scheduleStatsBroadcast(session);
+
+    if (session.inFlightCount < CONFIG.monitor.maxInFlight) {
+      void this.processEvent(event, session);
+    } else if (session.queue.length < CONFIG.monitor.maxQueueSize) {
+      session.queue.push(event);
+      this.metrics.setMonitorQueueDepth(session.queue.length);
     } else {
       this.metrics.incMonitorEventDropped();
     }
   }
 
-  private drainQueue(): void {
-    if (this.queue.length === 0) return;
+  private drainQueue(session: LeaderSession): void {
+    if (session.queue.length === 0) return;
     /* v8 ignore next -- defensive: unreachable since inFlightCount is decremented before drainQueue */
-    if (this.inFlightCount >= CONFIG.monitor.maxInFlight) return;
+    if (session.inFlightCount >= CONFIG.monitor.maxInFlight) return;
 
-    const next = this.queue.shift()!;
-    this.metrics.setMonitorQueueDepth(this.queue.length);
-    void this.processEvent(next);
+    const next = session.queue.shift()!;
+    this.metrics.setMonitorQueueDepth(session.queue.length);
+    void this.processEvent(next, session);
   }
 
-  private async processEvent(event: PumpPortalEvent): Promise<void> {
-    this.inFlightCount++;
+  private async processEvent(event: PumpPortalEvent, session: LeaderSession): Promise<void> {
+    session.inFlightCount++;
 
     try {
       if (!event.uri) return;
@@ -159,32 +191,37 @@ export class MonitorService implements OnModuleInit {
       }
 
       // Deduplicate by website domain (atomic set-if-not-exists)
-      const dedupKey = this.buildDedupKey(token.websiteUrl);
+      const dedupKey = buildDedupKey(token.websiteUrl);
       const isNew = await this.valkey.setNx(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
       if (!isNew) return;
 
-      // Count as utility detection
+      // Assert session ownership at each write boundary
+      this.assertCurrentSession(session);
+
       await this.monitorState.incrementStat('utilityDetected');
-      this.scheduleStatsBroadcast();
+      this.scheduleStatsBroadcast(session);
+      this.assertCurrentSession(session);
 
-      // Persist to DB — save token metadata + monitor status
       await this.persistToken(token);
+      this.assertCurrentSession(session);
 
-      // Broadcast to all replicas via Pub/Sub
       await this.monitorState.publish({ type: 'token', data: { ...token, status: 'monitoring' } });
+      this.assertCurrentSession(session);
 
-      // Start watching trade activity for this token
       this.tradeWatcher.watch(token);
 
       this.logger.log(
         `[Monitor] Match: ${token.symbol} — ${token.websiteUrl} — @${token.twitterHandle ?? 'community'}`,
       );
     } catch (error) {
+      if (error instanceof StaleSessionError) return;
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`[Monitor] Error processing ${event.mint}: ${message}`);
     } finally {
-      this.inFlightCount--;
-      this.drainQueue();
+      if (this.session === session) {
+        session.inFlightCount--;
+        this.drainQueue(session);
+      }
     }
   }
 
@@ -204,12 +241,13 @@ export class MonitorService implements OnModuleInit {
   }
 
   /** Broadcasts stats at most once per second. */
-  private scheduleStatsBroadcast(): void {
-    if (this.statsBroadcastPending) return;
-    this.statsBroadcastPending = true;
+  private scheduleStatsBroadcast(session: LeaderSession): void {
+    if (session.statsBroadcastPending) return;
+    session.statsBroadcastPending = true;
 
     setTimeout(async () => {
-      this.statsBroadcastPending = false;
+      session.statsBroadcastPending = false;
+      if (this.session !== session) return;
       const [allTime, today] = await Promise.all([this.monitorState.getStats(), this.monitorState.getTodayStats()]);
       await this.monitorState.publish({ type: 'stats', data: { allTime, today } });
     }, 1000).unref();
@@ -236,6 +274,9 @@ export class MonitorService implements OnModuleInit {
     try {
       const result = await this.pipeline.run(address, true);
 
+      // Pipeline was skipped because another run is already in progress — don't touch status
+      if (result.skipped) return;
+
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
       if (hasClaims) return;
 
@@ -255,16 +296,16 @@ export class MonitorService implements OnModuleInit {
       }
     }
   }
-
-  // ── Helpers ────────────────────────────────────────────────────────
-
-  private buildDedupKey(url: string): string {
-    try {
-      const parsed = new URL(ensureProtocol(url));
-      const domain = parsed.hostname.replace(/^www\./, '').toLowerCase();
-      return `monitor:seen:${domain}`;
-    } catch {
-      return `monitor:seen:${url.toLowerCase()}`;
-    }
-  }
 }
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+const buildDedupKey = (url: string): string => {
+  try {
+    const parsed = new URL(ensureProtocol(url));
+    const domain = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    return `monitor:seen:${domain}`;
+  } catch {
+    return `monitor:seen:${url.toLowerCase()}`;
+  }
+};
