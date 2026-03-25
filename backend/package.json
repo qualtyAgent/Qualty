@@ -60,6 +60,8 @@
     "@eslint/eslintrc": "^3.3.3",
     "@eslint/js": "^9.39.2",
     "@nestjs/cli": "^7.6.0",
+    "@swc/core": "^1.15.21",
+    "@swc/jest": "^0.2.39",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/pg": "^8.20.0",
@@ -77,7 +79,6 @@
     "jest": "^30.2.0",
     "prettier": "^3.8.1",
     "prettier-plugin-sh": "^0.18.0",
-    "ts-jest": "^29.4.6",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
   }
