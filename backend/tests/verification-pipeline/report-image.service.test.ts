@@ -1,13 +1,12 @@
-import { ClaimEntity } from '../../src/claim/claim.entity';
+import type { ClaimRow, ClaimVerdictWithClaim } from '../../src/claim/claim.converters';
 import { ReportImageService } from '../../src/verification-pipeline/report-image.service';
 import { TokenService } from '../../src/token/token.service';
 import { VerificationService } from '../../src/verification/verification.service';
 import {
   createMockTokenService,
   createMockVerificationService,
-  mockClaimVerdictEntity,
   mockToken,
-  mockVerificationEntity,
+  mockVerificationWithVerdicts,
   mockVerificationResult,
 } from '../mocks/factories';
 
@@ -58,7 +57,7 @@ describe('ReportImageService', () => {
   it('returns null when the verification has no results (toVerificationResult returns null)', async () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     // allVerified=false → no verificationMetadata → toVerificationResult() returns null
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: false }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: false }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -67,7 +66,7 @@ describe('ReportImageService', () => {
 
   it('returns a valid PNG buffer and filename for a completed verification', async () => {
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: 'MYTOKEN' }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -84,7 +83,7 @@ describe('ReportImageService', () => {
 
   it('sanitizes special characters in the token symbol for the filename', async () => {
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: '$TEST/123!' }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -96,7 +95,7 @@ describe('ReportImageService', () => {
   it('handles a missing token image gracefully (letter tile fallback)', async () => {
     // No image URL → the SVG should use the letter tile fallback instead of an <image> element
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: 'NOIMG', image: undefined }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -109,7 +108,7 @@ describe('ReportImageService', () => {
 
   it('defaults to "TOKEN" when the symbol is empty', async () => {
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: '' }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -120,7 +119,7 @@ describe('ReportImageService', () => {
   it('uses fallback filename when symbol has no alphanumeric chars (e.g. "!!!")', async () => {
     // All non-alphanumeric → sanitizeFilenameSymbol returns '' → buildFileName uses fallback
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: '!!!' }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -131,7 +130,7 @@ describe('ReportImageService', () => {
   it('handles whitespace-only symbol by defaulting to TOKEN', async () => {
     // Whitespace-only → collapseWhitespace returns '' → || 'TOKEN' fallback
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: '   ' }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -142,7 +141,7 @@ describe('ReportImageService', () => {
   it('handles dollar-sign-only symbol with display/tile fallbacks', async () => {
     // '$$$' → stripped = '' → display = '$TOKEN', tile = 'TK', symbol = 'TOKEN'
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: '$$$' }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -154,7 +153,7 @@ describe('ReportImageService', () => {
   it('truncates very long token symbols (>14 chars)', async () => {
     // TOKEN_SYMBOL_MAX_CHARS = 14, so a 20-char symbol triggers the truncation branch
     tokenService.findCached.mockResolvedValue(mockToken({ symbol: 'VERYLONGSYMBOLNAME12' }));
-    verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+    verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
     const result = await service.generateReport('So1anaAddr3ss');
 
@@ -166,7 +165,7 @@ describe('ReportImageService', () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     // Entity with metadata set (so toVerificationResult returns non-null) but no claim verdicts
     verificationService.findLatest.mockResolvedValue(
-      mockVerificationEntity({ claimVerdicts: [], metadata: mockVerificationResult().metadata }),
+      mockVerificationWithVerdicts({ claimVerdicts: [], metadata: mockVerificationResult().metadata }),
     );
 
     const result = await service.generateReport('So1anaAddr3ss');
@@ -178,10 +177,30 @@ describe('ReportImageService', () => {
   it('shows overflow note when >3 verdicts exist', async () => {
     tokenService.findCached.mockResolvedValue(mockToken());
     // Create 4 claim verdicts to trigger the overflow note (MAX_ROWS = 3)
-    const claims = Array.from({ length: 4 }, (_, i) => new ClaimEntity(i, `Claim ${i}`, 'Condition'));
-    const verdicts = claims.map((c) => mockClaimVerdictEntity(c, { status: 'verified' }));
+    const verdicts: ClaimVerdictWithClaim[] = Array.from({ length: 4 }, (_, i) => ({
+      id: 100 + i,
+      status: 'verified' as const,
+      evidence: 'Test evidence',
+      reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+      confidence: 0.85,
+      claimId: i + 1,
+      verificationId: 1,
+      claim: {
+        id: i + 1,
+        position: i,
+        claim: `Claim ${i}`,
+        passCondition: 'Condition',
+        platform: 'web',
+        lanes: ['ui'],
+        tokenAddress: 'So1anaAddr3ss',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as ClaimRow,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
     verificationService.findLatest.mockResolvedValue(
-      mockVerificationEntity({ claimVerdicts: verdicts, metadata: mockVerificationResult().metadata }),
+      mockVerificationWithVerdicts({ claimVerdicts: verdicts, metadata: mockVerificationResult().metadata }),
     );
 
     const result = await service.generateReport('So1anaAddr3ss');
@@ -215,7 +234,7 @@ describe('ReportImageService', () => {
       jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse());
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -228,7 +247,7 @@ describe('ReportImageService', () => {
       jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse());
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'http://example.com/token.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -242,7 +261,7 @@ describe('ReportImageService', () => {
       jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse());
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'ipfs://QmTestHash123/image.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -256,7 +275,7 @@ describe('ReportImageService', () => {
 
       const dataUrl = `data:image/png;base64,${TINY_PNG.toString('base64')}`;
       tokenService.findCached.mockResolvedValue(mockToken({ image: dataUrl }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -269,7 +288,7 @@ describe('ReportImageService', () => {
       jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse({ ok: false }));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -281,7 +300,7 @@ describe('ReportImageService', () => {
       jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse({ contentType: 'text/html' }));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -292,7 +311,7 @@ describe('ReportImageService', () => {
       jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse({ buffer: Buffer.alloc(0) }));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -309,7 +328,7 @@ describe('ReportImageService', () => {
       );
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -321,7 +340,7 @@ describe('ReportImageService', () => {
       const fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('should not fetch'));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: '   ' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 
@@ -335,7 +354,7 @@ describe('ReportImageService', () => {
       jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Network error'));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
-      verificationService.findLatest.mockResolvedValue(mockVerificationEntity({ allVerified: true }));
+      verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
 
       const result = await service.generateReport('So1anaAddr3ss');
 

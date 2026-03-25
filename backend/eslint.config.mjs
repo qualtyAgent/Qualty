@@ -48,7 +48,7 @@ export default defineConfig([
    * - `migrations/` — auto-generated TypeORM SQL, not hand-written code
    * - `tests/` — tested separately, different style rules apply
    */
-  globalIgnores(['**/node_modules', '**/dist', '**/migrations', '**/tests', 'eslint.config.mjs']),
+  globalIgnores(['**/node_modules', '**/dist', '**/migrations-archive', '**/tests', 'eslint.config.mjs']),
 
   {
     /**

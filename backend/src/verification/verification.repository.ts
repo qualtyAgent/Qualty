@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 
-import { TokenEntity } from '../token/token.entity';
+import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
+import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
 import { CostBreakdown } from '../types/cost';
 import { VerificationMetadata } from '../types/verification';
-import { VerificationEntity } from './verification.entity';
+import { VerificationRow, VerificationWithVerdicts } from './verification.converters';
+import { verifications } from './verification.schema';
 
 // ============================
 // Input types
@@ -32,23 +33,22 @@ export interface CreateVerificationInput {
 
 @Injectable()
 export class VerificationRepository {
-  constructor(
-    @InjectRepository(VerificationEntity)
-    private readonly repository: Repository<VerificationEntity>,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   /**
    * Finds the most recent verification for a token address.
-   * Explicitly loads `claimVerdicts → claim` so conversion methods
+   * Eagerly loads `claimVerdicts → claim` so conversion functions
    * like `toClaimVerdict()` have access to claim text.
    * Returns null if no verification exists for this token.
    */
-  async findLatestByAddress(address: string): Promise<VerificationEntity | null> {
-    return this.repository.findOne({
-      where: { token: { address } },
-      order: { createdAt: 'DESC' },
-      relations: { claimVerdicts: { claim: true } },
+  async findLatestByAddress(address: string): Promise<VerificationWithVerdicts | null> {
+    const row = await this.db.query.verifications.findFirst({
+      where: eq(verifications.tokenAddress, address),
+      orderBy: desc(verifications.createdAt),
+      with: { claimVerdicts: { with: { claim: true } } },
     });
+
+    return row ?? null;
   }
 
   /**
@@ -56,27 +56,32 @@ export class VerificationRepository {
    * Used by `getStatus()` so that cached page loads fall back to the last
    * successful (or in-progress) verification instead of showing nothing.
    */
-  async findLatestNonFailed(address: string): Promise<VerificationEntity | null> {
-    return this.repository.findOne({
-      where: { token: { address }, failedAt: IsNull() },
-      order: { createdAt: 'DESC' },
-      relations: { claimVerdicts: { claim: true } },
+  async findLatestNonFailed(address: string): Promise<VerificationWithVerdicts | null> {
+    const row = await this.db.query.verifications.findFirst({
+      where: and(eq(verifications.tokenAddress, address), isNull(verifications.failedAt)),
+      orderBy: desc(verifications.createdAt),
+      with: { claimVerdicts: { with: { claim: true } } },
     });
+
+    return row ?? null;
   }
 
   /**
    * Creates a new verification run for a token.
    * Verdicts are added later by the queue processor via ClaimVerdictRepository.
    */
-  async createForToken({ address, jobId, tweetsUsed, cost }: CreateVerificationInput): Promise<VerificationEntity> {
-    return this.repository.save(
-      this.repository.create({
-        token: { address } as TokenEntity,
+  async createForToken({ address, jobId, tweetsUsed, cost }: CreateVerificationInput): Promise<VerificationRow> {
+    const [row] = await this.db
+      .insert(verifications)
+      .values({
+        tokenAddress: address,
         jobId,
         tweetsUsed: tweetsUsed ?? null,
         cost: cost ?? null,
-      }),
-    );
+      })
+      .returning();
+
+    return row;
   }
 
   /**
@@ -84,7 +89,7 @@ export class VerificationRepository {
    * Used to clean up orphaned rows created before job deduplication kicked in.
    */
   async deleteById(id: number): Promise<void> {
-    await this.repository.delete(id);
+    await this.db.delete(verifications).where(eq(verifications.id, id));
   }
 
   /**
@@ -93,7 +98,10 @@ export class VerificationRepository {
    * and create a new one on the next scan.
    */
   async markFailed(verificationId: number): Promise<void> {
-    await this.repository.update(verificationId, { failedAt: new Date() });
+    await this.db
+      .update(verifications)
+      .set({ failedAt: new Date(), updatedAt: new Date() })
+      .where(eq(verifications.id, verificationId));
   }
 
   /**
@@ -101,8 +109,9 @@ export class VerificationRepository {
    * onto an existing verification row.
    */
   async saveVerificationMetadata(verificationId: number, meta: VerificationMetadata): Promise<void> {
-    await this.repository.update(verificationId, {
-      verificationMetadata: meta,
-    });
+    await this.db
+      .update(verifications)
+      .set({ verificationMetadata: meta, updatedAt: new Date() })
+      .where(eq(verifications.id, verificationId));
   }
 }

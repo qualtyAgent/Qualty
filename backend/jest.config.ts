@@ -11,9 +11,6 @@ const config: Config = {
     '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }],
   },
 
-  // Use V8's built-in coverage instead of Istanbul. V8 measures coverage at
-  // the engine level, so TypeScript decorator arrow callbacks (@ManyToOne,
-  // @OneToMany, @InjectRepository, etc.) don't show up as uncovered lines.
   coverageProvider: 'v8',
   // Mock langfuse — the real package uses dynamic import() in langfuse-core,
   // which crashes Jest's VM on Node.js 24 (ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG).
@@ -35,11 +32,20 @@ const config: Config = {
     '!src/validators/**',
     // --- Types (interfaces only, no runtime code) ---
     '!src/types/**',
-    // --- Database migrations & config ---
+    // --- Database schema declarations, migrations & config ---
     '!src/infrastructure/persistence/migrations/**',
-    '!src/infrastructure/persistence/data-source.ts',
-    '!src/infrastructure/persistence/typeorm.config.ts',
+    '!src/infrastructure/persistence/schema.ts',
+    '!src/infrastructure/persistence/drizzle.provider.ts',
+    '!src/infrastructure/persistence/drizzle.inject.ts',
     '!src/infrastructure/persistence/persistence.module.ts',
+    // Schema files (table declarations, no logic)
+    '!src/token/token.schema.ts',
+    '!src/claim/claim.schema.ts',
+    '!src/claim/claim-verdict.schema.ts',
+    '!src/verification/verification.schema.ts',
+    '!src/sprinter/sprint.schema.ts',
+    '!src/monitor/monitored-token.schema.ts',
+    '!src/monitor/monitor-daily-stats.schema.ts',
     // --- External service lifecycle (DynamoDB, Valkey, Langfuse, browser) ---
     '!src/infrastructure/dynamodb/**',
     '!src/infrastructure/valkey/**',
@@ -95,13 +101,11 @@ const config: Config = {
     '!src/public-api/index.ts',
     '!src/public-api/v1/v1.controller.ts',
     '!src/public-api/v2/v2.controller.ts',
-    // Monitor module wiring, entities (TypeORM decorators), WebSocket lifecycle
+    // Monitor module wiring, WebSocket lifecycle, infra services
     '!src/monitor/monitor.module.ts',
     '!src/monitor/monitor.gateway.ts',
     '!src/monitor/pump-portal.service.ts',
     '!src/monitor/monitor-state.service.ts',
-    '!src/monitor/monitored-token.entity.ts',
-    '!src/monitor/monitor-daily-stats.entity.ts',
     '!src/monitor/monitor-daily-stats.repository.ts',
     '!src/monitor/monitored-token.repository.ts',
     '!src/monitor/monitor.controller.ts',

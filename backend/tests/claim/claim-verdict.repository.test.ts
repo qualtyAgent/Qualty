@@ -1,51 +1,70 @@
-import { ClaimEntity } from '../../src/claim/claim.entity';
-import { ClaimVerdictEntity } from '../../src/claim/claim-verdict.entity';
 import { ClaimVerdictRepository } from '../../src/claim/claim-verdict.repository';
+import type { ClaimRow } from '../../src/claim/claim.converters';
 
-// ====================================================================
-// ClaimVerdictRepository — verdict persistence.
-//
-// Tests findAllForToken() which queries all historical verdicts for a
-// token. We mock the TypeORM Repository to capture find() arguments.
-// ====================================================================
+/**
+ * Creates a ClaimVerdictRepository with a mocked DrizzleDB.
+ */
+const createMockDb = () => {
+  const returning = jest.fn().mockResolvedValue([]);
+  const insertValues = jest.fn().mockReturnValue({ returning });
+  const insert = jest.fn().mockReturnValue({ values: insertValues });
 
-// Creates a ClaimVerdictRepository with a mocked TypeORM Repository.
-// The @InjectRepository decorator is just NestJS metadata — passing
-// a mock directly to the constructor works the same as DI at runtime.
-const createMockRepository = () => {
-  const mockRepo = {
-    find: jest.fn().mockResolvedValue([]),
-    save: jest.fn().mockImplementation((entities: ClaimVerdictEntity[]) => Promise.resolve(entities)),
+  // select().from().innerJoin().where().orderBy() chain for findAllForToken
+  const selectOrderBy = jest.fn().mockResolvedValue([]);
+  const selectWhere = jest.fn().mockReturnValue({ orderBy: selectOrderBy });
+  const selectInnerJoin = jest.fn().mockReturnValue({ where: selectWhere });
+  const selectFrom = jest.fn().mockReturnValue({ innerJoin: selectInnerJoin });
+  const select = jest.fn().mockReturnValue({ from: selectFrom });
+
+  const db = {
+    insert: insert as any,
+    select: select as any,
   };
 
-  const repo = new ClaimVerdictRepository(mockRepo as any);
+  const repo = new ClaimVerdictRepository(db as any);
 
-  return { repo, mockRepo };
+  return { repo, db, select, selectOrderBy, insert, insertValues, returning };
 };
+
+/** Helper — builds a minimal ClaimRow for testing. */
+const makeClaimRow = (id: number, claim: string, position = 0): ClaimRow =>
+  ({
+    id,
+    claim,
+    passCondition: 'pass condition',
+    position,
+    platform: 'web',
+    lanes: ['ui'],
+    tokenAddress: 'So1anaAddr3ss',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  }) as ClaimRow;
 
 // ====================================================================
 // findAllForToken
 // ====================================================================
 
 describe('ClaimVerdictRepository.findAllForToken()', () => {
-  test('queries verdicts filtered by token address, ordered by id DESC', async () => {
-    const { repo, mockRepo } = createMockRepository();
-
-    await repo.findAllForToken('So1anaAddr3ss');
-
-    expect(mockRepo.find).toHaveBeenCalledWith({
-      where: { claim: { token: { address: 'So1anaAddr3ss' } } },
-      relations: { claim: true },
-      order: { id: 'DESC' },
-    });
-  });
-
   test('returns empty array when no verdicts exist', async () => {
-    const { repo } = createMockRepository();
+    const { repo, selectOrderBy } = createMockDb();
+    selectOrderBy.mockResolvedValue([]);
 
-    const result = await repo.findAllForToken('unknown-addr');
+    const result = await repo.findAllForToken('So1anaAddr3ss');
 
     expect(result).toEqual([]);
+  });
+
+  test('maps joined rows to ClaimVerdictWithClaim shape', async () => {
+    const { repo, selectOrderBy } = createMockDb();
+    const claimData = { id: 1, claim: 'Token swap', position: 0 };
+    const verdictData = { id: 10, status: 'verified', claimId: 1 };
+    selectOrderBy.mockResolvedValue([{ claim_verdicts: verdictData, claims: claimData }]);
+
+    const result = await repo.findAllForToken('So1anaAddr3ss');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].status).toBe('verified');
+    expect(result[0].claim.claim).toBe('Token swap');
   });
 });
 
@@ -54,10 +73,11 @@ describe('ClaimVerdictRepository.findAllForToken()', () => {
 // ====================================================================
 
 describe('ClaimVerdictRepository.saveVerdicts()', () => {
-  test('creates verdict entities for matching claims', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    const claim = Object.assign(new ClaimEntity(0, 'Token swap', 'Condition'), { id: 1 });
+  test('creates verdict rows for matching claims', async () => {
+    const { repo, insertValues, returning } = createMockDb();
+    returning.mockResolvedValue([{ id: 1 }]);
 
+    const claims = [makeClaimRow(1, 'Token swap', 0)];
     const verdicts = [
       {
         claim: 'Token swap',
@@ -68,22 +88,21 @@ describe('ClaimVerdictRepository.saveVerdicts()', () => {
       },
     ];
 
-    await repo.saveVerdicts(42, [claim], verdicts);
+    await repo.saveVerdicts(42, claims, verdicts);
 
-    expect(mockRepo.save).toHaveBeenCalledTimes(1);
-    const saved: ClaimVerdictEntity[] = mockRepo.save.mock.calls[0][0];
-    expect(saved).toHaveLength(1);
-    expect(saved[0]).toBeInstanceOf(ClaimVerdictEntity);
-    expect(saved[0].status).toBe('verified');
-    expect(saved[0].evidence).toBe('Works');
+    const values = insertValues.mock.calls[0][0];
+    expect(values).toHaveLength(1);
+    expect(values[0].status).toBe('verified');
+    expect(values[0].evidence).toBe('Works');
+    expect(values[0].claimId).toBe(1);
+    expect(values[0].verificationId).toBe(42);
   });
 
   test('warns and skips verdicts for unknown claim text', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    // Spy on the real Logger instance created by the constructor
+    const { repo, insert } = createMockDb();
     const warnSpy = jest.spyOn((repo as any).logger, 'warn').mockImplementation(() => {});
-    const claim = Object.assign(new ClaimEntity(0, 'Token swap', 'Condition'), { id: 1 });
 
+    const claims = [makeClaimRow(1, 'Token swap', 0)];
     const verdicts = [
       {
         claim: 'Unknown claim',
@@ -94,21 +113,19 @@ describe('ClaimVerdictRepository.saveVerdicts()', () => {
       },
     ];
 
-    await repo.saveVerdicts(42, [claim], verdicts);
+    await repo.saveVerdicts(42, claims, verdicts);
 
-    // Should have logged a warning about the unmatched claim
     expect(warnSpy).toHaveBeenCalled();
-    // No matching entities → returns [] without calling save
-    expect(mockRepo.save).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
   });
 
   test('returns empty array when verdict list is empty', async () => {
-    const { repo, mockRepo } = createMockRepository();
-    const claim = Object.assign(new ClaimEntity(0, 'Token swap', 'Condition'), { id: 1 });
+    const { repo, insert } = createMockDb();
+    const claims = [makeClaimRow(1, 'Token swap', 0)];
 
-    const result = await repo.saveVerdicts(42, [claim], []);
+    const result = await repo.saveVerdicts(42, claims, []);
 
     expect(result).toEqual([]);
-    expect(mockRepo.save).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
   });
 });

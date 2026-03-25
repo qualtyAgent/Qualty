@@ -11,6 +11,7 @@ import { CONFIG } from './config';
 import { ApiValidationPipe } from './infrastructure/http/api-validation.pipe';
 import { GlobalExceptionFilter } from './infrastructure/http/global-exception.filter';
 import { HttpMetricsInterceptor } from './infrastructure/http/http-metrics.interceptor';
+import { DRIZZLE_DB, DrizzleDB } from './infrastructure/persistence/drizzle.provider';
 import { PublicApiModule } from './public-api';
 
 const { port: PORT, clientDomain: CLIENT_DOMAIN } = CONFIG.app;
@@ -65,6 +66,15 @@ async function bootstrap(): Promise<void> {
   };
   process.on('SIGTERM', () => forceExit('SIGTERM'));
   process.on('SIGINT', () => forceExit('SIGINT'));
+
+  // Run Drizzle migrations on startup if configured (replaces TypeORM migrationsRun)
+  if (CONFIG.db.runMigrations) {
+    const { migrate } = await import('drizzle-orm/node-postgres/migrator');
+    const db = app.get<DrizzleDB>(DRIZZLE_DB);
+    console.log('[Server] Running database migrations...');
+    await migrate(db, { migrationsFolder: './drizzle' });
+    console.log('[Server] Migrations complete');
+  }
 
   await app.listen(PORT);
   console.log(`[Server] Running on http://localhost:${PORT}/${API_PREFIX}`);

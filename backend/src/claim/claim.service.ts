@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { ExtractedClaim } from '../types/claim';
 import { ClaimVerdict, STICKY_VERIFIED_TOKEN_ADDRESS } from '../types/verification';
+import { toClaimVerdict, toExtractedClaim } from './claim.converters';
 import { ClaimRepository } from './claim.repository';
 import { ClaimVerdictRepository } from './claim-verdict.repository';
 
@@ -25,8 +26,8 @@ export class ClaimService {
    * Returns an empty array if no claims have been extracted yet.
    */
   async findByToken(address: string): Promise<ExtractedClaim[]> {
-    const entities = await this.claimRepository.findByTokenAddress(address);
-    return entities.map((e) => e.toExtractedClaim());
+    const rows = await this.claimRepository.findByTokenAddress(address);
+    return rows.map(toExtractedClaim);
   }
 
   /**
@@ -53,38 +54,16 @@ export class ClaimService {
   async findBestVerdicts(address: string): Promise<ClaimVerdict[]> {
     const allVerdicts = await this.claimVerdictRepository.findAllForToken(address);
 
-    // Group verdicts by claim ID — the array is already ordered by id DESC
-    // (most recent first) from the repository query.
-    const byClaim = new Map<number, typeof allVerdicts>();
-    for (const v of allVerdicts) {
-      const claimId = v.claim.id;
-      let group = byClaim.get(claimId);
-      if (!group) {
-        group = [];
-        byClaim.set(claimId, group);
-      }
-      group.push(v);
-    }
+    // Group by claim ID — the array is already ordered by id DESC (most recent first).
+    const byClaim = Map.groupBy(allVerdicts, (v) => v.claimId);
 
     // Pick the best verdict per claim: verified wins, otherwise most recent.
-    // Collect picks with their claim position so we can sort before converting.
-    const picks: { entity: (typeof allVerdicts)[0]; position: number }[] = [];
-    for (const [, verdicts] of byClaim) {
-      const verified = verdicts.find((v) => v.status === 'verified');
-      const pick = verified ?? verdicts[0];
-      picks.push({ entity: pick, position: pick.claim.position });
-    }
-
-    // Sort by original claim position so verdict order matches the extracted claims panel.
-    picks.sort((a, b) => a.position - b.position);
-
-    const best: ClaimVerdict[] = [];
-    for (const { entity } of picks) {
-      const converted = entity.toClaimVerdict();
-      if (converted) best.push(converted);
-    }
-
-    return best;
+    // Sort by claim position so verdict order matches the extracted claims panel.
+    return [...byClaim.values()]
+      .map((verdicts) => verdicts.find((v) => v.status === 'verified') ?? verdicts[0])
+      .sort((a, b) => a.claim.position - b.claim.position)
+      .map(toClaimVerdict)
+      .filter((v): v is ClaimVerdict => v !== null);
   }
 
   /**

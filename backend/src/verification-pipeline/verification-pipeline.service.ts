@@ -11,6 +11,7 @@ import { TwitterAgentService } from '../twitter-agent';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
+import { allClaimsVerified, toVerificationResult } from '../verification/verification.converters';
 import { VerificationService } from '../verification/verification.service';
 
 /** Valkey key prefix for tracking in-flight stage 1+2 pipelines. */
@@ -138,9 +139,9 @@ export class VerificationPipelineService {
     // All verdicts present → fully completed.
     // Enrich with best historical verdicts so a previously `verified` claim
     // isn't overwritten by a later flaky `inconclusive` run.
-    if (latestVerification.allClaimsVerified) {
+    if (allClaimsVerified(latestVerification)) {
       // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
-      const result = latestVerification.toVerificationResult()!;
+      const result = toVerificationResult(latestVerification)!;
       const enrichedVerdicts = await this.claimService.enrichWithBestVerdicts(result.verdicts, address);
       return {
         status: 'completed',
@@ -265,9 +266,9 @@ export class VerificationPipelineService {
     // Check if all claims already have verdicts (only when not force re-verifying)
     if (!force) {
       const existingVerification = await this.verificationService.findLatest(address);
-      if (existingVerification?.allClaimsVerified) {
+      if (existingVerification && allClaimsVerified(existingVerification)) {
         // allClaimsVerified is true → toVerificationResult() is guaranteed non-null
-        const result = existingVerification.toVerificationResult()!;
+        const result = toVerificationResult(existingVerification)!;
         const enrichedVerdicts = await this.claimService.enrichWithBestVerdicts(result.verdicts, address);
         return {
           tokenResult: token,

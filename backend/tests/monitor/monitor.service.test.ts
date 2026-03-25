@@ -303,9 +303,7 @@ describe('MonitorService', () => {
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await jest.advanceTimersByTimeAsync(1100);
 
-      expect(monitorState.publish).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'stats' }),
-      );
+      expect(monitorState.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'stats' }));
       jest.useRealTimers();
     });
   });

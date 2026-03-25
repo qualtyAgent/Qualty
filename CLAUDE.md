@@ -59,7 +59,7 @@ qualty/
         │   ├── valkey/        # ValkeyModule — shared Redis client for cache ops
         │   ├── http/          # Exception filter, validation pipe, metrics interceptor
         │   ├── metrics/       # Prometheus registry + MetricsRecorder singleton
-        │   └── persistence/   # TypeORM connection config + migrations
+        │   └── persistence/   # Drizzle connection provider + migration config
         ├── types/
         └── utils/
 ```
