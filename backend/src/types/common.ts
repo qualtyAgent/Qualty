@@ -7,3 +7,9 @@ export type LogFn = (message: string) => void;
  * BullMQ processor can call `job.updateProgress()` for frontend polling.
  */
 export type ProgressFn = (completed: number, total: number) => void;
+
+/** Pagination parameters for list queries. */
+export interface PaginationParams {
+  page: number;
+  limit: number;
+}

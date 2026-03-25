@@ -129,6 +129,12 @@ export class MetricsRecorder {
   /** Current number of events waiting in the monitor queue. */
   private monitorQueueDepth: client.Gauge;
 
+  /** Current number of tokens in the trade watcher watchlist. */
+  private monitorWatchlistSize: client.Gauge;
+
+  /** Number of times the oldest token was evicted to make room in the watchlist. */
+  private monitorWatchlistOverflowEvictions: client.Counter;
+
   // ---- HTTP metrics ----
 
   /** Total HTTP requests by method, route, and status code. */
@@ -257,6 +263,18 @@ export class MetricsRecorder {
       registers: [registry],
     });
 
+    this.monitorWatchlistSize = new client.Gauge({
+      name: 'monitor_watchlist_size',
+      help: 'Current number of tokens in the trade watcher watchlist',
+      registers: [registry],
+    });
+
+    this.monitorWatchlistOverflowEvictions = new client.Counter({
+      name: 'monitor_watchlist_overflow_evictions_total',
+      help: 'Number of times the oldest token was evicted to make room in the watchlist',
+      registers: [registry],
+    });
+
     // ---- HTTP metrics ----
 
     this.httpRequests = new client.Counter({
@@ -378,6 +396,16 @@ export class MetricsRecorder {
   /** Set the current monitor queue depth. */
   setMonitorQueueDepth(depth: number): void {
     this.monitorQueueDepth.set(depth);
+  }
+
+  /** Set the current trade watcher watchlist size. */
+  setMonitorWatchlistSize(size: number): void {
+    this.monitorWatchlistSize.set(size);
+  }
+
+  /** Record a watchlist overflow eviction (oldest token evicted to make room). */
+  incMonitorWatchlistOverflowEviction(): void {
+    this.monitorWatchlistOverflowEvictions.inc();
   }
 
   // ============================================

@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 
-import { MonitorDailyStatsRepository } from './monitor-daily-stats.repository';
+import { MonitorPersistenceService } from '../monitor-persistence';
 import { MonitorStateService } from './monitor-state.service';
 
 /** Returns today's UTC date as YYYY-MM-DD. */
@@ -27,7 +27,7 @@ export class MonitorSnapshotService implements OnModuleDestroy {
 
   constructor(
     private readonly monitorState: MonitorStateService,
-    private readonly dailyStatsRepo: MonitorDailyStatsRepository,
+    private readonly monitorPersistenceService: MonitorPersistenceService,
   ) {}
 
   /** Called by MonitorService when this replica becomes leader. */
@@ -35,11 +35,16 @@ export class MonitorSnapshotService implements OnModuleDestroy {
     void this.catchUpAndSchedule();
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /** Stops the midnight scheduler. Called on leadership loss. */
+  stop(): void {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.stop();
   }
 
   private async catchUpAndSchedule(): Promise<void> {
@@ -96,7 +101,7 @@ export class MonitorSnapshotService implements OnModuleDestroy {
   private async snapshot(forDate: string, newDate: string): Promise<void> {
     const todayStats = await this.monitorState.getTodayStats();
 
-    await this.dailyStatsRepo.upsert(forDate, todayStats);
+    await this.monitorPersistenceService.upsertDailyStats(forDate, todayStats);
     await this.monitorState.resetTodayStats();
     await this.monitorState.setStatsDate(newDate);
 

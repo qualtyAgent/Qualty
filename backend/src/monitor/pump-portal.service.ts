@@ -138,9 +138,11 @@ export class PumpPortalService implements OnModuleDestroy {
     });
   }
 
-  async onModuleDestroy(): Promise<void> {
-    this.shuttingDown = true;
-
+  /**
+   * Disconnects from PumpPortal without shutting down the service.
+   * Called on leadership loss — the service stays alive for potential re-election.
+   */
+  disconnect(): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -152,6 +154,14 @@ export class PumpPortalService implements OnModuleDestroy {
       this.ws = null;
     }
 
+    this.activeTradeSubscriptions.clear();
+    this.reconnectDelay = 1000;
+    this.logger.log('Disconnected from PumpPortal (leadership lost)');
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.shuttingDown = true;
+    this.disconnect();
     this.tokenSubject.complete();
     this.tradeSubject.complete();
   }

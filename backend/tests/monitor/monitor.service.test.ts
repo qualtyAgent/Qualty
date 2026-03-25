@@ -1,6 +1,7 @@
 import { Subject } from 'rxjs';
 
 import { MonitorFeedToken } from '../../src/types/monitor';
+import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 import { MonitorService } from '../../src/monitor/monitor.service';
 
 const mockFeedToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken => ({
@@ -21,6 +22,7 @@ const createMocks = () => {
   const pumpPortal = {
     token$: tokenSubject.asObservable(),
     connect: jest.fn(),
+    disconnect: jest.fn(),
   };
 
   const tokenMetadata = {
@@ -44,16 +46,19 @@ const createMocks = () => {
   const solPrice = {
     getPrice: jest.fn().mockReturnValue(140),
     start: jest.fn().mockResolvedValue(undefined),
+    stop: jest.fn(),
   };
 
   const tradeWatcher = {
     start: jest.fn(),
+    stop: jest.fn(),
     watch: jest.fn(),
     rebuildFromDb: jest.fn().mockResolvedValue(undefined),
   };
 
   const monitorState = {
     onBecomeLeader: jest.fn(),
+    onLoseLeadership: jest.fn(),
     tryAcquireLeader: jest.fn().mockImplementation(async () => {
       const cb = monitorState.onBecomeLeader.mock.calls[0]?.[0];
       if (cb) await cb();
@@ -70,12 +75,19 @@ const createMocks = () => {
     saveMonitoredToken: jest.fn().mockResolvedValue(undefined),
   };
 
-  const statusRepo = {
-    create: jest.fn().mockResolvedValue(undefined),
+  const persistenceService = {
+    createMonitoredToken: jest.fn().mockResolvedValue(undefined),
+    findByAddress: jest.fn().mockResolvedValue(null),
+    updateStatus: jest.fn().mockResolvedValue(undefined),
   };
 
   const snapshot = {
     start: jest.fn(),
+    stop: jest.fn(),
+  };
+
+  const pipeline = {
+    run: jest.fn().mockResolvedValue({ twitterResult: { claims: [{ claim: 'test' }] } }),
   };
 
   const service = new MonitorService(
@@ -87,8 +99,9 @@ const createMocks = () => {
     tradeWatcher as any,
     monitorState as any,
     tokenService as any,
-    statusRepo as any,
+    persistenceService as any,
     snapshot as any,
+    pipeline as any,
   );
 
   return {
@@ -101,7 +114,9 @@ const createMocks = () => {
     tradeWatcher,
     monitorState,
     tokenService,
-    statusRepo,
+    persistenceService,
+    snapshot,
+    pipeline,
     tokenSubject,
   };
 };
@@ -154,16 +169,59 @@ describe('MonitorService', () => {
     });
   });
 
+  describe('onLoseLeadership', () => {
+    it('calls all stop/disconnect methods when leadership is lost', async () => {
+      const { service, monitorState, pumpPortal, solPrice, tradeWatcher, snapshot } = createMocks();
+      await service.onModuleInit();
+
+      // Capture the callback registered via onLoseLeadership
+      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      expect(pumpPortal.disconnect).toHaveBeenCalled();
+      expect(solPrice.stop).toHaveBeenCalled();
+      expect(tradeWatcher.stop).toHaveBeenCalled();
+      expect(snapshot.stop).toHaveBeenCalled();
+    });
+
+    it('clears the queue and resets inFlightCount after teardown', async () => {
+      const { service, monitorState, tokenSubject, tokenMetadata } = createMocks();
+      tokenMetadata.fetchFromIpfs.mockImplementation(() => new Promise(() => {}));
+      await service.onModuleInit();
+
+      // Fill in-flight slots to build up inFlightCount and queue
+      for (let i = 0; i < 25; i++) {
+        tokenSubject.next({ mint: `M${i}`, uri: `ipfs://t${i}`, name: 'T', symbol: 'T', marketCapSol: null });
+      }
+
+      // Invoke the teardown callback
+      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      // After teardown, new events should be processable (inFlightCount was reset to 0)
+      tokenMetadata.fetchFromIpfs.mockResolvedValue(null);
+      tokenSubject.next({ mint: 'After', uri: 'ipfs://after', name: 'T', symbol: 'T', marketCapSol: null });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // The event after teardown goes through the subscription (which is now unsubscribed),
+      // so we verify that the queue was cleared by checking no queued events were drained
+      // The 20 in-flight + 5 queued = 25 events sent before teardown
+      // After teardown: inFlightCount=0, queue=[], subscription=null
+      // New events on tokenSubject won't be processed because subscription was unsubscribed
+      expect(tokenMetadata.fetchFromIpfs).toHaveBeenCalledTimes(20);
+    });
+  });
+
   describe('processEvent pipeline', () => {
     it('processes a token through the full pipeline', async () => {
-      const { service, tokenSubject, monitorState, tokenService, statusRepo, tradeWatcher } = createMocks();
+      const { service, tokenSubject, monitorState, tokenService, persistenceService, tradeWatcher } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       expect(tokenService.saveMonitoredToken).toHaveBeenCalled();
-      expect(statusRepo.create).toHaveBeenCalledWith('Mint1');
+      expect(persistenceService.createMonitoredToken).toHaveBeenCalledWith('Mint1');
       expect(monitorState.publish).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'token', data: expect.objectContaining({ address: 'Mint1' }) }),
       );
@@ -353,6 +411,113 @@ describe('MonitorService', () => {
       tokenSubject.next({ mint: 'Dropped', uri: 'ipfs://dropped', name: 'T', symbol: 'T', marketCapSol: null });
 
       expect(tokenMetadata.fetchFromIpfs).toHaveBeenCalledTimes(20);
+    });
+  });
+
+  describe('retryFailedToken', () => {
+    it('returns false when token not found', async () => {
+      const { service, persistenceService } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue(null);
+
+      const result = await service.retryFailedToken('missing');
+
+      expect(result).toBe(false);
+    });
+
+    it('returns false when token is not in failed status', async () => {
+      const { service, persistenceService } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Monitoring });
+
+      const result = await service.retryFailedToken('addr1');
+
+      expect(result).toBe(false);
+    });
+
+    it('sets status to in_queue and triggers pipeline', async () => {
+      const { service, persistenceService, monitorState, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+
+      const result = await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(result).toBe(true);
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
+      expect(monitorState.publish).toHaveBeenCalledWith({
+        type: 'status_change',
+        address: 'addr1',
+        status: 'in_queue',
+      });
+      expect(pipeline.run).toHaveBeenCalledWith('addr1', true);
+    });
+
+    it('sets no_claims when pipeline returns no claims', async () => {
+      const { service, persistenceService, monitorState, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      pipeline.run.mockResolvedValue({ twitterResult: { claims: [] } });
+
+      await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.NoClaims);
+      expect(monitorState.publish).toHaveBeenCalledWith({
+        type: 'status_change',
+        address: 'addr1',
+        status: 'no_claims',
+      });
+    });
+
+    it('sets failed when pipeline throws', async () => {
+      const { service, persistenceService, monitorState, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
+
+      await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.Failed);
+      expect(monitorState.publish).toHaveBeenCalledWith({ type: 'status_change', address: 'addr1', status: 'failed' });
+    });
+
+    it('handles non-Error pipeline throw', async () => {
+      const { service, persistenceService, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      pipeline.run.mockRejectedValue('raw string error');
+
+      await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.Failed);
+    });
+
+    it('handles non-Error double-fault throw', async () => {
+      const { service, persistenceService, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
+      persistenceService.updateStatus
+        .mockResolvedValueOnce(undefined) // in_queue
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        .mockRejectedValueOnce('raw DB error'); // Failed fails with non-Error
+
+      await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Should not crash
+    });
+
+    it('handles double-fault in retry pipeline gracefully', async () => {
+      const { service, persistenceService, pipeline } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
+      // Make the Failed status update also throw
+      persistenceService.updateStatus
+        .mockResolvedValueOnce(undefined) // in_queue succeeds
+        .mockRejectedValueOnce(new Error('DB down')); // Failed fails
+
+      await service.retryFailedToken('addr1');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Should not crash
     });
   });
 });

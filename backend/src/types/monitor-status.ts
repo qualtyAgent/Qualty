@@ -10,4 +10,6 @@ export enum MonitoredTokenStatus {
   VerificationComplete = 'verification_complete',
   /** No claims could be extracted (community URL, empty account, LLM found nothing). */
   NoClaims = 'no_claims',
+  /** Pipeline failed — claim extraction threw or all BullMQ retries exhausted. */
+  Failed = 'failed',
 }

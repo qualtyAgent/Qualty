@@ -1,7 +1,9 @@
 import { Subject } from 'rxjs';
 
-import { MonitorFeedToken } from '../../src/types/monitor';
+import { MetricsRecorder } from '../../src/infrastructure/metrics/metrics';
 import { TradeWatcherService } from '../../src/monitor/trade-watcher.service';
+import { MonitorFeedToken } from '../../src/types/monitor';
+import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 
 const mockToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken => ({
   address: 'TokenMint1',
@@ -14,6 +16,11 @@ const mockToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken 
   detectedAt: new Date().toISOString(),
   ...overrides,
 });
+
+const mockMetrics = {
+  setMonitorWatchlistSize: jest.fn(),
+  incMonitorWatchlistOverflowEviction: jest.fn(),
+};
 
 const createMocks = () => {
   const tradeSubject = new Subject<Record<string, unknown>>();
@@ -35,10 +42,10 @@ const createMocks = () => {
     publish: jest.fn().mockResolvedValue(undefined),
   };
 
-  const statusRepo = {
+  const persistenceService = {
     findActiveForWatchlist: jest.fn().mockResolvedValue([]),
     updateStatus: jest.fn().mockResolvedValue(undefined),
-    remove: jest.fn().mockResolvedValue(undefined),
+    removeMonitoredToken: jest.fn().mockResolvedValue(undefined),
   };
 
   const pipeline = {
@@ -49,20 +56,24 @@ const createMocks = () => {
     pumpPortal as any,
     solPrice as any,
     monitorState as any,
-    statusRepo as any,
+    persistenceService as any,
     pipeline as any,
   );
 
-  return { service, pumpPortal, solPrice, monitorState, statusRepo, pipeline, tradeSubject };
+  return { service, pumpPortal, solPrice, monitorState, persistenceService, pipeline, tradeSubject };
 };
 
 describe('TradeWatcherService', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    jest.spyOn(MetricsRecorder, 'getInstance').mockReturnValue(mockMetrics as any);
   });
 
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
+    mockMetrics.setMonitorWatchlistSize.mockClear();
+    mockMetrics.incMonitorWatchlistOverflowEviction.mockClear();
   });
 
   describe('watch()', () => {
@@ -201,7 +212,7 @@ describe('TradeWatcherService', () => {
 
   describe('pipeline error handling', () => {
     it('handles pipeline failure gracefully', async () => {
-      const { service, pipeline, tradeSubject } = createMocks();
+      const { service, pipeline, persistenceService, monitorState, tradeSubject } = createMocks();
       pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
       service.start();
       service.watch(mockToken());
@@ -209,11 +220,17 @@ describe('TradeWatcherService', () => {
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
       await jest.advanceTimersByTimeAsync(0);
 
-      // Should not crash — error is logged and swallowed
+      // Should update status to Failed and broadcast status_change
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.Failed);
+      expect(monitorState.publish).toHaveBeenCalledWith({
+        type: 'status_change',
+        address: 'TokenMint1',
+        status: 'failed',
+      });
     });
 
     it('handles non-Error pipeline failure', async () => {
-      const { service, pipeline, tradeSubject } = createMocks();
+      const { service, pipeline, persistenceService, monitorState, tradeSubject } = createMocks();
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
       pipeline.run.mockRejectedValue('raw string error');
       service.start();
@@ -221,10 +238,49 @@ describe('TradeWatcherService', () => {
 
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
       await jest.advanceTimersByTimeAsync(0);
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.Failed);
+      expect(monitorState.publish).toHaveBeenCalledWith({
+        type: 'status_change',
+        address: 'TokenMint1',
+        status: 'failed',
+      });
+    });
+
+    it('catches double-fault when persistenceService.updateStatus throws in catch block', async () => {
+      const { service, pipeline, persistenceService, tradeSubject } = createMocks();
+      pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
+      persistenceService.updateStatus
+        .mockResolvedValueOnce(undefined) // first call in verifyToken (InQueue) succeeds
+        .mockRejectedValueOnce(new Error('DB down')); // second call in catch block (Failed) throws
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      // Should not crash — the double-fault is caught and logged
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.Failed);
+    });
+
+    it('catches double-fault with non-Error throw', async () => {
+      const { service, pipeline, persistenceService, tradeSubject } = createMocks();
+      pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
+      persistenceService.updateStatus
+        .mockResolvedValueOnce(undefined) // InQueue succeeds
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        .mockRejectedValueOnce('raw DB error'); // Failed fails with non-Error
+      service.start();
+      service.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      // Should not crash
     });
 
     it('skips no_claims when pipeline returns claims', async () => {
-      const { service, pipeline, statusRepo, tradeSubject } = createMocks();
+      const { service, pipeline, persistenceService, tradeSubject } = createMocks();
       pipeline.run.mockResolvedValue({ twitterResult: { claims: [{ claim: 'test' }] } });
       service.start();
       service.watch(mockToken());
@@ -232,7 +288,7 @@ describe('TradeWatcherService', () => {
       tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
       await jest.advanceTimersByTimeAsync(0);
 
-      expect(statusRepo.updateStatus).not.toHaveBeenCalledWith(
+      expect(persistenceService.updateStatus).not.toHaveBeenCalledWith(
         'TokenMint1',
         expect.objectContaining({ status: 'no_claims' }),
       );
@@ -318,7 +374,7 @@ describe('TradeWatcherService', () => {
 
   describe('rebuildFromDb()', () => {
     it('rebuilds watchlist from active DB entities', async () => {
-      const { service, statusRepo, pumpPortal } = createMocks();
+      const { service, persistenceService, pumpPortal } = createMocks();
       const mockEntity = (addr: string, token: Record<string, unknown>) => {
         const detectedAt = new Date();
         return {
@@ -338,7 +394,7 @@ describe('TradeWatcherService', () => {
         };
       };
 
-      statusRepo.findActiveForWatchlist.mockResolvedValue([
+      persistenceService.findActiveForWatchlist.mockResolvedValue([
         mockEntity('Mint1', {
           symbol: 'TST',
           name: 'Test',
@@ -363,12 +419,68 @@ describe('TradeWatcherService', () => {
     });
 
     it('does nothing when no active entities', async () => {
-      const { service, statusRepo, pumpPortal } = createMocks();
-      statusRepo.findActiveForWatchlist.mockResolvedValue([]);
+      const { service, persistenceService, pumpPortal } = createMocks();
+      persistenceService.findActiveForWatchlist.mockResolvedValue([]);
 
       await service.rebuildFromDb();
 
       expect(pumpPortal.subscribeTrades).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('stop()', () => {
+    it('unsubscribes trades and clears the watchlist', () => {
+      const { service, pumpPortal } = createMocks();
+      service.start();
+      service.watch(mockToken({ address: 'A' }));
+      service.watch(mockToken({ address: 'B' }));
+
+      service.stop();
+
+      expect(pumpPortal.unsubscribeTrades).toHaveBeenCalledWith(['A', 'B']);
+    });
+
+    it('clears the stale timer', () => {
+      const { service, monitorState } = createMocks();
+      service.start();
+      service.watch(mockToken());
+
+      service.stop();
+      monitorState.publish.mockClear();
+
+      // Advancing past stale TTL should not trigger eviction after stop
+      jest.advanceTimersByTime(11 * 60 * 1000);
+      expect(monitorState.publish).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'token_removed' }));
+    });
+
+    it('unsubscribes from the trade$ observable', () => {
+      const { service, tradeSubject, monitorState } = createMocks();
+      service.start();
+      service.watch(mockToken());
+
+      service.stop();
+      monitorState.setMcap.mockClear();
+
+      // Emitting a trade after stop should not trigger mcap update
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 100 });
+      expect(monitorState.setMcap).not.toHaveBeenCalled();
+    });
+
+    it('sets watchlist size metric to 0', () => {
+      const { service } = createMocks();
+      service.start();
+      service.watch(mockToken());
+      mockMetrics.setMonitorWatchlistSize.mockClear();
+
+      service.stop();
+
+      expect(mockMetrics.setMonitorWatchlistSize).toHaveBeenCalledWith(0);
+    });
+
+    it('is safe to call when not started', () => {
+      const { service } = createMocks();
+      // Should not throw
+      service.stop();
     });
   });
 
@@ -393,6 +505,73 @@ describe('TradeWatcherService', () => {
       // Advancing timers should not trigger eviction after destroy
       jest.advanceTimersByTime(60_000);
       // No error = timer was cleared
+    });
+  });
+
+  describe('metrics', () => {
+    it('sets watchlist size after watch()', () => {
+      const { service } = createMocks();
+      mockMetrics.setMonitorWatchlistSize.mockClear();
+
+      service.watch(mockToken({ address: 'A' }));
+
+      expect(mockMetrics.setMonitorWatchlistSize).toHaveBeenCalledWith(1);
+    });
+
+    it('increments overflow eviction counter when evicting oldest', async () => {
+      const { service } = createMocks();
+
+      // Fill the watchlist (default max: 50)
+      for (let i = 0; i < 50; i++) {
+        jest.advanceTimersByTime(1);
+        service.watch(mockToken({ address: `Token${i}` }));
+        await jest.advanceTimersByTimeAsync(0);
+      }
+
+      mockMetrics.incMonitorWatchlistOverflowEviction.mockClear();
+
+      // Add one more — should evict oldest and increment overflow counter
+      service.watch(mockToken({ address: 'TokenNew' }));
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(mockMetrics.incMonitorWatchlistOverflowEviction).toHaveBeenCalledTimes(1);
+    });
+
+    it('updates watchlist size after stale eviction', async () => {
+      const { service } = createMocks();
+      service.start();
+      service.watch(mockToken());
+      mockMetrics.setMonitorWatchlistSize.mockClear();
+
+      // Advance past stale TTL (default: 10 minutes)
+      await jest.advanceTimersByTimeAsync(11 * 60 * 1000);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(mockMetrics.setMonitorWatchlistSize).toHaveBeenCalledWith(0);
+    });
+
+    it('sets watchlist size after rebuildFromDb()', async () => {
+      const { service, persistenceService } = createMocks();
+      const detectedAt = new Date();
+      persistenceService.findActiveForWatchlist.mockResolvedValue([
+        {
+          address: 'Mint1',
+          detectedAt,
+          token: {
+            symbol: 'TST',
+            name: 'Test',
+            image: null,
+            twitterUrl: null,
+            twitterHandle: null,
+            website: 'https://test.com',
+          },
+        },
+      ]);
+      mockMetrics.setMonitorWatchlistSize.mockClear();
+
+      await service.rebuildFromDb();
+
+      expect(mockMetrics.setMonitorWatchlistSize).toHaveBeenCalledWith(1);
     });
   });
 });

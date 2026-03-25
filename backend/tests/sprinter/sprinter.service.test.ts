@@ -1,5 +1,7 @@
+import { NotFoundException } from '@nestjs/common';
+
 import { SprinterService } from '../../src/sprinter/sprinter.service';
-import type { SprintWithToken } from '../../src/sprinter/sprint.converters';
+import { toSprintResult, type SprintWithToken } from '../../src/sprinter/sprint.converters';
 import {
   createMockCrawlService,
   createMockSprintRepository,
@@ -126,6 +128,60 @@ describe('SprinterService', () => {
       const result = await service.findCached('unknownAddr');
 
       expect(result).toBeNull();
+    });
+  });
+
+  // ============================
+  // getStatus() — Valkey check + DB lookup
+  // ============================
+
+  describe('getStatus()', () => {
+    const address = 'So1anaAddr3ss';
+
+    test('returns in_progress when Valkey lock exists', async () => {
+      valkey.exists.mockResolvedValue(true);
+
+      const result = await service.getStatus(address);
+
+      expect(valkey.exists).toHaveBeenCalledWith('sprint:running:So1anaAddr3ss');
+      expect(result).toEqual({ status: 'in_progress' });
+      expect(sprintRepository.findLatestByAddress).not.toHaveBeenCalled();
+    });
+
+    test('returns completed with result when cached', async () => {
+      const cachedRow: SprintWithToken = {
+        id: 'cached-uuid',
+        checks: defaultScanResult.checks,
+        pagesVisited: ['https://testtoken.com'],
+        siteUnreachable: false,
+        durationMs: 3000,
+        error: null,
+        domainCheckResult: { passed: true, domainType: 'custom' },
+        token: mockTokenRow(),
+        tokenAddress: 'So1anaAddr3ss',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as SprintWithToken;
+      sprintRepository.findLatestByAddress.mockResolvedValue(cachedRow);
+
+      const result = await service.getStatus(address);
+
+      expect(result).toEqual({ status: 'completed', result: toSprintResult(cachedRow) });
+    });
+
+    test('throws NotFoundException when no lock and no cached result', async () => {
+      sprintRepository.findLatestByAddress.mockResolvedValue(null);
+
+      await expect(service.getStatus(address)).rejects.toThrow(NotFoundException);
+    });
+
+    test('prioritizes Valkey lock over cached DB result', async () => {
+      valkey.exists.mockResolvedValue(true);
+
+      const result = await service.getStatus(address);
+
+      expect(result).toEqual({ status: 'in_progress' });
+      expect(sprintRepository.findLatestByAddress).not.toHaveBeenCalled();
     });
   });
 

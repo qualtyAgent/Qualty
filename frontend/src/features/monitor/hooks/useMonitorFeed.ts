@@ -20,6 +20,7 @@ const EMPTY_STATS: MonitorStats = { totalLaunched: 0, utilityDetected: 0, verifi
 /** Return type of {@link useMonitorFeed}. */
 export interface MonitorFeedResult {
   tokens: MonitorFeedToken[];
+  setTokens: React.Dispatch<React.SetStateAction<MonitorFeedToken[]>>;
   isConnected: boolean;
   allTimeStats: MonitorStats;
   todayStats: MonitorStats;
@@ -158,5 +159,5 @@ export const useMonitorFeed = (): MonitorFeedResult => {
     };
   }, [connect]);
 
-  return { tokens, isConnected, allTimeStats, todayStats, isLoading };
+  return { tokens, setTokens, isConnected, allTimeStats, todayStats, isLoading };
 };

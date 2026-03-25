@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import Redis from 'ioredis';
+import type Redis from 'ioredis';
 
 import { CONFIG } from '../config';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
-import { MonitorStats } from '../types/monitor';
+import { MONITOR_BROADCAST_CHANNEL, MonitorStats } from '../types/monitor';
 
 /** Valkey hash for all-time cumulative stats (never reset). */
 const KEY_STATS = 'monitor:stats';
@@ -17,8 +17,6 @@ const KEY_STATS_DATE = 'monitor:stats:date';
 const KEY_MCAP = 'monitor:mcap';
 /** Valkey key for leader election lock. */
 const KEY_LEADER = 'monitor:leader';
-/** Pub/Sub channel for broadcasting events to all replicas. */
-const CHANNEL_BROADCAST = 'monitor:broadcast';
 
 /** Leader lock TTL — if the leader dies, another replica takes over after this period. */
 const LEADER_LOCK_TTL_SECONDS = 30;
@@ -54,6 +52,9 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
   /** Callback invoked when this replica becomes the leader. */
   private onBecomeLeaderCallback: (() => void) | null = null;
 
+  /** Callback invoked when this replica loses the leader lock. */
+  private onLoseLeadershipCallback: (() => void) | null = null;
+
   /** Callback invoked for each Pub/Sub broadcast event. */
   private onBroadcastCallback: ((event: Record<string, unknown>) => void) | null = null;
 
@@ -62,15 +63,9 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     if (!CONFIG.monitor.enabled) return;
 
-    // Create a dedicated subscriber — override lazyConnect and retryStrategy
-    // from ValkeyService since the subscriber needs its own active connection
-    const { host, port, password } = this.valkey.getClient().options;
-    this.subscriber = new Redis({
-      host: host as string,
-      port: port as number,
-      password: password as string | undefined,
-    });
-    await this.subscriber.subscribe(CHANNEL_BROADCAST);
+    // Dedicated subscriber — ioredis requires a separate connection for subscriptions
+    this.subscriber = this.valkey.createClient();
+    await this.subscriber.subscribe(MONITOR_BROADCAST_CHANNEL);
 
     this.subscriber.on('message', (_channel: string, message: string) => {
       try {
@@ -81,7 +76,7 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
       }
     });
 
-    this.logger.log(`Replica ${this.replicaId.slice(0, 8)} subscribed to ${CHANNEL_BROADCAST}`);
+    this.logger.log(`Replica ${this.replicaId.slice(0, 8)} subscribed to ${MONITOR_BROADCAST_CHANNEL}`);
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -96,7 +91,7 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (this.subscriber) {
-      await this.subscriber.unsubscribe(CHANNEL_BROADCAST).catch(() => {});
+      await this.subscriber.unsubscribe(MONITOR_BROADCAST_CHANNEL).catch(() => {});
       this.subscriber.disconnect();
       this.subscriber = null;
     }
@@ -117,13 +112,17 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
     this.onBecomeLeaderCallback = callback;
   }
 
+  /** Registers a callback invoked when this replica loses the leader lock. */
+  onLoseLeadership(callback: () => void): void {
+    this.onLoseLeadershipCallback = callback;
+  }
+
   /**
    * Attempts to acquire the leader lock. On success, stops follower polling
    * and starts the heartbeat. On failure, starts polling to retry periodically.
    */
   async tryAcquireLeader(): Promise<boolean> {
-    const client = this.valkey.getClient();
-    const result = await client.set(KEY_LEADER, this.replicaId, 'EX', LEADER_LOCK_TTL_SECONDS, 'NX');
+    const result = await this.valkey.client.set(KEY_LEADER, this.replicaId, 'EX', LEADER_LOCK_TTL_SECONDS, 'NX');
 
     if (result === 'OK') {
       this._isLeader = true;
@@ -165,7 +164,6 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
 
   /** Renews the leader lock atomically — only extends TTL if we still own it. */
   private async renewLeader(): Promise<void> {
-    const client = this.valkey.getClient();
     const script = `
       if redis.call("GET", KEYS[1]) == ARGV[1] then
         return redis.call("EXPIRE", KEYS[1], ARGV[2])
@@ -174,7 +172,7 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
       end
     `;
 
-    const result = await client.eval(script, 1, KEY_LEADER, this.replicaId, LEADER_LOCK_TTL_SECONDS);
+    const result = await this.valkey.client.eval(script, 1, KEY_LEADER, this.replicaId, LEADER_LOCK_TTL_SECONDS);
 
     if (result === 0) {
       this._isLeader = false;
@@ -183,11 +181,12 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
         this.heartbeatTimer = null;
       }
       this.logger.warn(`Replica ${this.replicaId.slice(0, 8)} lost leader lock`);
+      this.onLoseLeadershipCallback?.();
+      this.startFollowerPoll();
     }
   }
 
   private async releaseLeader(): Promise<void> {
-    const client = this.valkey.getClient();
     const script = `
       if redis.call("GET", KEYS[1]) == ARGV[1] then
         return redis.call("DEL", KEYS[1])
@@ -195,7 +194,7 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
         return 0
       end
     `;
-    await client.eval(script, 1, KEY_LEADER, this.replicaId);
+    await this.valkey.client.eval(script, 1, KEY_LEADER, this.replicaId);
     this._isLeader = false;
   }
 
@@ -213,20 +212,20 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
 
   /** Reads all-time cumulative stats. */
   async getStats(): Promise<MonitorStats> {
-    const client = this.valkey.getClient();
-    return this.parseStats(await client.hgetall(KEY_STATS));
+    return this.parseStats(await this.valkey.client.hgetall(KEY_STATS));
   }
 
   /** Reads today's stats. */
   async getTodayStats(): Promise<MonitorStats> {
-    const client = this.valkey.getClient();
-    return this.parseStats(await client.hgetall(KEY_STATS_TODAY));
+    return this.parseStats(await this.valkey.client.hgetall(KEY_STATS_TODAY));
   }
 
   /** Increments a stat counter in both all-time and today hashes. */
   async incrementStat(field: keyof MonitorStats, by = 1): Promise<void> {
-    const client = this.valkey.getClient();
-    await Promise.all([client.hincrby(KEY_STATS, field, by), client.hincrby(KEY_STATS_TODAY, field, by)]);
+    await Promise.all([
+      this.valkey.client.hincrby(KEY_STATS, field, by),
+      this.valkey.client.hincrby(KEY_STATS_TODAY, field, by),
+    ]);
   }
 
   /** Reads the UTC date the today-counters belong to. */
@@ -241,22 +240,19 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
 
   /** Resets today's stats hash to zero. */
   async resetTodayStats(): Promise<void> {
-    const client = this.valkey.getClient();
-    await client.del(KEY_STATS_TODAY);
+    await this.valkey.client.del(KEY_STATS_TODAY);
   }
 
   // ── Mcap cache ──────────────────────────────────────────────────────
 
   /** Caches the latest mcap for a token. */
   async setMcap(address: string, marketCapSol: number, marketCapUsd: number | null): Promise<void> {
-    const client = this.valkey.getClient();
-    await client.hset(KEY_MCAP, address, JSON.stringify({ marketCapSol, marketCapUsd }));
+    await this.valkey.client.hset(KEY_MCAP, address, JSON.stringify({ marketCapSol, marketCapUsd }));
   }
 
   /** Reads cached mcap for a token. */
   async getMcap(address: string): Promise<{ marketCapSol: number; marketCapUsd: number | null } | null> {
-    const client = this.valkey.getClient();
-    const raw = await client.hget(KEY_MCAP, address);
+    const raw = await this.valkey.client.hget(KEY_MCAP, address);
     if (!raw) return null;
     try {
       return JSON.parse(raw) as { marketCapSol: number; marketCapUsd: number | null };
@@ -269,8 +265,7 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
   async getMcapBulk(addresses: string[]): Promise<Map<string, { marketCapSol: number; marketCapUsd: number | null }>> {
     if (addresses.length === 0) return new Map();
 
-    const client = this.valkey.getClient();
-    const values = await client.hmget(KEY_MCAP, ...addresses);
+    const values = await this.valkey.client.hmget(KEY_MCAP, ...addresses);
     const result = new Map<string, { marketCapSol: number; marketCapUsd: number | null }>();
 
     for (let i = 0; i < addresses.length; i++) {
@@ -288,14 +283,26 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
 
   /** Removes cached mcap for a token (on eviction). */
   async removeMcap(address: string): Promise<void> {
-    const client = this.valkey.getClient();
-    await client.hdel(KEY_MCAP, address);
+    await this.valkey.client.hdel(KEY_MCAP, address);
   }
 
   /** Clears the entire mcap cache. Called on leader startup to remove orphaned entries from previous leader. */
   async clearMcapCache(): Promise<void> {
-    const client = this.valkey.getClient();
-    await client.del(KEY_MCAP);
+    await this.valkey.client.del(KEY_MCAP);
+  }
+
+  /** Merges cached mcap data from Valkey into a list of monitor token DTOs. */
+  async enrichWithMcap(items: { address: string; marketCapSol?: number; marketCapUsd?: number }[]): Promise<void> {
+    const addresses = items.map((i) => i.address);
+    const mcapMap = await this.getMcapBulk(addresses);
+
+    for (const item of items) {
+      const mcap = mcapMap.get(item.address);
+      if (mcap) {
+        item.marketCapSol = mcap.marketCapSol;
+        if (mcap.marketCapUsd != null) item.marketCapUsd = mcap.marketCapUsd;
+      }
+    }
   }
 
   // ── Pub/Sub ─────────────────────────────────────────────────────────
@@ -307,7 +314,6 @@ export class MonitorStateService implements OnModuleInit, OnModuleDestroy {
 
   /** Publishes a broadcast event to all replicas. */
   async publish(event: Record<string, unknown>): Promise<void> {
-    const client = this.valkey.getClient();
-    await client.publish(CHANNEL_BROADCAST, JSON.stringify(event));
+    await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, event);
   }
 }

@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import Redis from 'ioredis';
+import Redis, { type RedisOptions } from 'ioredis';
 
 import { CONFIG } from '../../config';
 
@@ -17,17 +17,12 @@ import { CONFIG } from '../../config';
 @Injectable()
 export class ValkeyService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ValkeyService.name);
-  private readonly client: Redis;
+
+  /** Raw ioredis client for hash operations, Lua scripts, and other advanced use cases. */
+  readonly client: Redis;
 
   constructor() {
-    const { host, port, password } = CONFIG.valkey;
-
-    this.logger.log(`Connecting to Valkey at ${host}:${port}`);
-
-    this.client = new Redis({
-      host,
-      port,
-      password,
+    this.client = this.createClient({
       // Don't connect in the constructor — we connect explicitly in
       // onModuleInit so we can crash the app if Valkey is down.
       lazyConnect: true,
@@ -45,15 +40,27 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
    * Throws on failure — the app won't start if Valkey is unreachable.
    */
   async onModuleInit(): Promise<void> {
+    const { host, port } = CONFIG.valkey;
+    this.logger.log(`Connecting to Valkey at ${host}:${port}`);
+
     try {
       await this.client.connect();
       await this.client.ping();
-      this.logger.log(`Connected to Valkey at ${this.client.options.host}:${this.client.options.port}`);
+      this.logger.log(`Connected to Valkey at ${host}:${port}`);
     } catch (error) {
       this.logger.error('Failed to connect to Valkey — is it running?', error);
       this.client.disconnect();
       throw error;
     }
+  }
+
+  /**
+   * Creates a new ioredis connection using the shared Valkey config.
+   * Use for connections that need their own lifecycle (e.g. Pub/Sub subscribers).
+   */
+  createClient(overrides?: Partial<RedisOptions>): Redis {
+    const { host, port, password } = CONFIG.valkey;
+    return new Redis({ host, port, password, ...overrides });
   }
 
   /**
@@ -106,15 +113,13 @@ export class ValkeyService implements OnModuleInit, OnModuleDestroy {
     return result === 'OK';
   }
 
-  /** Exposes the raw ioredis client for advanced operations. */
-  getClient(): Redis {
-    return this.client;
+  /** Publishes a JSON-serialized message to a Pub/Sub channel. */
+  async publish(channel: string, message: Record<string, unknown>): Promise<void> {
+    await this.client.publish(channel, JSON.stringify(message));
   }
 
   async onModuleDestroy(): Promise<void> {
     this.logger.log('Closing Valkey connection');
-    // disconnect() closes the socket immediately. quit() would send a QUIT
-    // command first, but that needs an active connection to work.
     this.client.disconnect();
   }
 }

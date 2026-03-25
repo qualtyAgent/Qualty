@@ -13,13 +13,13 @@ const createMocks = () => {
     resetTodayStats: jest.fn().mockResolvedValue(undefined),
   };
 
-  const dailyStatsRepo = {
-    upsert: jest.fn().mockResolvedValue(undefined),
+  const persistenceService = {
+    upsertDailyStats: jest.fn().mockResolvedValue(undefined),
   };
 
-  const service = new MonitorSnapshotService(monitorState as any, dailyStatsRepo as any);
+  const service = new MonitorSnapshotService(monitorState as any, persistenceService as any);
 
-  return { service, monitorState, dailyStatsRepo };
+  return { service, monitorState, persistenceService };
 };
 
 /** Returns today's UTC date as YYYY-MM-DD (mirrors the service's internal helper). */
@@ -49,13 +49,13 @@ describe('MonitorSnapshotService', () => {
     });
 
     it('snapshots and resets when stats date is in the past', async () => {
-      const { service, monitorState, dailyStatsRepo } = createMocks();
+      const { service, monitorState, persistenceService } = createMocks();
       monitorState.getStatsDate.mockResolvedValue('2020-01-01');
 
       service.start();
       await jest.advanceTimersByTimeAsync(0);
 
-      expect(dailyStatsRepo.upsert).toHaveBeenCalledWith(
+      expect(persistenceService.upsertDailyStats).toHaveBeenCalledWith(
         '2020-01-01',
         expect.objectContaining({
           totalLaunched: 100,
@@ -69,13 +69,13 @@ describe('MonitorSnapshotService', () => {
     });
 
     it('does not snapshot when stats date is today', async () => {
-      const { service, monitorState, dailyStatsRepo } = createMocks();
+      const { service, monitorState, persistenceService } = createMocks();
       monitorState.getStatsDate.mockResolvedValue(utcToday());
 
       service.start();
       await jest.advanceTimersByTimeAsync(0);
 
-      expect(dailyStatsRepo.upsert).not.toHaveBeenCalled();
+      expect(persistenceService.upsertDailyStats).not.toHaveBeenCalled();
       expect(monitorState.resetTodayStats).not.toHaveBeenCalled();
 
       await service.onModuleDestroy();
@@ -106,7 +106,7 @@ describe('MonitorSnapshotService', () => {
 
   describe('midnight scheduling', () => {
     it('schedules next snapshot at midnight UTC', async () => {
-      const { service, monitorState, dailyStatsRepo } = createMocks();
+      const { service, monitorState, persistenceService } = createMocks();
       monitorState.getStatsDate.mockResolvedValue(utcToday());
 
       service.start();
@@ -118,26 +118,26 @@ describe('MonitorSnapshotService', () => {
       const msToMidnight = midnight.getTime() - now.getTime();
 
       // Reset mocks before midnight fires
-      dailyStatsRepo.upsert.mockClear();
+      persistenceService.upsertDailyStats.mockClear();
       monitorState.resetTodayStats.mockClear();
 
       await jest.advanceTimersByTimeAsync(msToMidnight + 100);
 
-      expect(dailyStatsRepo.upsert).toHaveBeenCalled();
+      expect(persistenceService.upsertDailyStats).toHaveBeenCalled();
       expect(monitorState.resetTodayStats).toHaveBeenCalled();
 
       await service.onModuleDestroy();
     });
 
     it('handles midnight snapshot errors gracefully and reschedules', async () => {
-      const { service, monitorState, dailyStatsRepo } = createMocks();
+      const { service, monitorState, persistenceService } = createMocks();
       monitorState.getStatsDate.mockResolvedValue(utcToday());
 
       service.start();
       await jest.advanceTimersByTimeAsync(0);
 
       // Make the snapshot fail at midnight
-      dailyStatsRepo.upsert.mockRejectedValueOnce(new Error('DB down'));
+      persistenceService.upsertDailyStats.mockRejectedValueOnce(new Error('DB down'));
 
       const now = new Date();
       const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
@@ -150,14 +150,14 @@ describe('MonitorSnapshotService', () => {
     });
 
     it('handles non-Error midnight snapshot exception', async () => {
-      const { service, monitorState, dailyStatsRepo } = createMocks();
+      const { service, monitorState, persistenceService } = createMocks();
       monitorState.getStatsDate.mockResolvedValue(utcToday());
 
       service.start();
       await jest.advanceTimersByTimeAsync(0);
 
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-      dailyStatsRepo.upsert.mockRejectedValueOnce('raw string');
+      persistenceService.upsertDailyStats.mockRejectedValueOnce('raw string');
 
       const now = new Date();
       const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
@@ -169,7 +169,7 @@ describe('MonitorSnapshotService', () => {
     });
 
     it('falls back to utcToday when statsDate is null at midnight', async () => {
-      const { service, monitorState, dailyStatsRepo } = createMocks();
+      const { service, monitorState, persistenceService } = createMocks();
       monitorState.getStatsDate.mockResolvedValue(utcToday());
 
       service.start();
@@ -184,7 +184,7 @@ describe('MonitorSnapshotService', () => {
 
       await jest.advanceTimersByTimeAsync(msToMidnight + 100);
 
-      expect(dailyStatsRepo.upsert).toHaveBeenCalled();
+      expect(persistenceService.upsertDailyStats).toHaveBeenCalled();
       await service.onModuleDestroy();
     });
   });

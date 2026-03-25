@@ -11,12 +11,12 @@
  * (`sprint:running:{address}`) that acts as a lightweight lock.
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
-import { SprintResult } from '../types/sprinter';
+import { SprintResult, SprintStatusResponse } from '../types/sprinter';
 import { Token } from '../types/token';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
@@ -41,6 +41,20 @@ export class SprinterService {
     private readonly sprintRepository: SprintRepository,
     private readonly valkey: ValkeyService,
   ) {}
+
+  /**
+   * Returns the sprint status for a token: `completed` with the result if cached,
+   * `in_progress` if a crawl is currently running, or throws 404 if neither.
+   */
+  async getStatus(address: string): Promise<SprintStatusResponse> {
+    const isRunning = await this.valkey.exists(`${SPRINT_RUNNING_PREFIX}${address}`);
+    if (isRunning) return { status: 'in_progress' };
+
+    const cached = await this.sprintRepository.findLatestByAddress(address);
+    if (cached) return { status: 'completed', result: toSprintResult(cached) };
+
+    throw new NotFoundException('No sprint result found for this token');
+  }
 
   /**
    * Looks up a cached sprint result for a token address.

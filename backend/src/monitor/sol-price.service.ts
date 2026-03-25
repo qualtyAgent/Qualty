@@ -42,11 +42,16 @@ export class SolPriceService implements OnModuleDestroy {
     this.logger.log(`SOL price service started (${priceTag}) — refreshing every ${REFRESH_INTERVAL_SECONDS}s`);
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /** Stops the price polling interval. Called on leadership loss. */
+  stop(): void {
     if (this.refreshTimer) {
       clearInterval(this.refreshTimer);
       this.refreshTimer = null;
     }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.stop();
   }
 
   /** Returns the latest SOL/USD price, or null if not yet available. */

@@ -1,17 +1,27 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
-import { MonitorTable, MonitorToolbar, type StatusFilter } from "../features/monitor/components/MonitorTable";
+import { retryFailedToken } from "../features/monitor/api";
+import { MonitorTable, MonitorToolbar } from "../features/monitor/components/MonitorTable";
+import { EMPTY_FILTER, type MonitorFilterState } from "../features/monitor/filter";
 import { useMonitorFeed } from "../features/monitor/hooks/useMonitorFeed";
 import type { MonitorStats } from "../features/monitor/types";
 
 type StatsView = "today" | "allTime";
 
 export const MonitorPage: React.FC = () => {
-  const { tokens, isConnected, allTimeStats: allTime, todayStats: today, isLoading } = useMonitorFeed();
+  const { tokens, setTokens, isConnected, allTimeStats: allTime, todayStats: today, isLoading } = useMonitorFeed();
 
   const [view, setView] = useState<StatsView>("today");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [filterState, setFilterState] = useState<MonitorFilterState>(EMPTY_FILTER);
+
+  const handleRetry = useCallback(
+    (address: string) => {
+      setTokens((prev) => prev.map((t) => (t.address === address ? { ...t, status: "in_queue" as const } : t)));
+      void retryFailedToken(address);
+    },
+    [setTokens],
+  );
 
   const stats = view === "today" ? today : allTime;
 
@@ -69,8 +79,8 @@ export const MonitorPage: React.FC = () => {
           <MonitorToolbar
             search={search}
             onSearchChange={setSearch}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
+            filterState={filterState}
+            onFilterChange={setFilterState}
           />
         </div>
 
@@ -78,7 +88,8 @@ export const MonitorPage: React.FC = () => {
           tokens={tokens}
           isConnected={isConnected}
           search={search}
-          statusFilter={statusFilter}
+          filterState={filterState}
+          onRetry={handleRetry}
           isLoading={isLoading}
         />
       </div>
