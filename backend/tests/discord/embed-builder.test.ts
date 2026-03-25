@@ -228,6 +228,14 @@ describe('buildVerificationEmbed', () => {
     expect(embed.description).toContain('[@test](https://x.com/test)');
   });
 
+  it('does not shorten addresses with 12 or fewer characters', () => {
+    const token = mockToken({ address: 'ShortAddr' });
+    const result = mockVerificationResult();
+
+    const embed = buildVerificationEmbed(token, result);
+    expect(embed.description).toContain('[ShortAddr](https://solscan.io/token/ShortAddr)');
+  });
+
   it('links contract address to Solscan', () => {
     const token = mockToken({ address: '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump' });
     const result = mockVerificationResult();

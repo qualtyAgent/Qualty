@@ -51,15 +51,25 @@ const createMocks = () => {
 
   const persistenceService = {
     updateStatus: jest.fn().mockResolvedValue(undefined),
+    findByAddress: jest.fn().mockResolvedValue(null),
   };
 
   const valkey = {
     publish: mockPublish,
   };
 
-  const processor = new VerificationProcessor(verificationService as any, persistenceService as any, valkey as any);
+  const discordWebhook = {
+    sendVerificationNotification: jest.fn().mockResolvedValue(undefined),
+  };
 
-  return { processor, verificationService, persistenceService, valkey, mockPublish };
+  const processor = new VerificationProcessor(
+    verificationService as any,
+    persistenceService as any,
+    valkey as any,
+    discordWebhook as any,
+  );
+
+  return { processor, verificationService, persistenceService, valkey, mockPublish, discordWebhook };
 };
 
 describe('VerificationProcessor', () => {
@@ -139,6 +149,31 @@ describe('VerificationProcessor', () => {
         completedClaims: 2,
         totalClaims: 2,
       });
+    });
+
+    it('sends Discord notification for monitor-originated tokens', async () => {
+      const { processor, persistenceService, discordWebhook } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ address: 'TokenMint123' });
+      const job = createMockJob();
+
+      await processor.process(job as any);
+
+      expect(persistenceService.findByAddress).toHaveBeenCalledWith('TokenMint123');
+      expect(discordWebhook.sendVerificationNotification).toHaveBeenCalledWith('TokenMint123', {
+        verdicts: [{ claimId: 1, status: 'verified' }],
+        metadata: { totalTimeMs: 5000 },
+      });
+    });
+
+    it('skips Discord notification for non-monitor tokens', async () => {
+      const { processor, persistenceService, discordWebhook } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue(null);
+      const job = createMockJob();
+
+      await processor.process(job as any);
+
+      expect(persistenceService.findByAddress).toHaveBeenCalledWith('TokenMint123');
+      expect(discordWebhook.sendVerificationNotification).not.toHaveBeenCalled();
     });
   });
 

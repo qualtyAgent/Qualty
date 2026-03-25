@@ -399,7 +399,6 @@ export const createMockValkeyService = () =>
 export const createMockDiscordWebhookService = () =>
   ({
     sendVerificationNotification: jest.fn().mockResolvedValue(undefined),
-    sendTest: jest.fn().mockResolvedValue(undefined),
   }) as unknown as jest.Mocked<DiscordWebhookService>;
 
 /** Build a mock EmailSession with sensible defaults. */

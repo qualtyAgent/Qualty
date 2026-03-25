@@ -87,27 +87,4 @@ describe('DiscordWebhookService', () => {
       ).resolves.toBeUndefined();
     });
   });
-
-  describe('sendTest', () => {
-    it('sends a test embed with mock data', async () => {
-      await service.sendTest();
-
-      expect(mockPost).toHaveBeenCalledWith(
-        'https://discord.com/api/webhooks/test/token',
-        expect.objectContaining({
-          embeds: expect.arrayContaining([
-            expect.objectContaining({
-              title: 'EXAMPLE | ExampleToken',
-            }),
-          ]),
-        }),
-      );
-    });
-
-    it('throws when webhook URL is not configured', async () => {
-      CONFIG.discord.webhookUrl = undefined;
-
-      await expect(service.sendTest()).rejects.toThrow('DISCORD_WEBHOOK_URL is not configured');
-    });
-  });
 });
