@@ -65,9 +65,8 @@ export class VerificationProcessor extends WorkerHost {
     // Update monitor status to complete
     await this.updateMonitorStatus(tokenAddress, MonitoredTokenStatus.VerificationComplete);
 
-    // Discord notification for monitor-originated tokens (fire-and-forget)
-    const monitorRow = await this.monitorPersistenceService.findByAddress(tokenAddress);
-    if (monitorRow) {
+    // Discord notification — only for monitor-originated jobs (best-effort)
+    if (job.data.notifyDiscord) {
       void this.discordWebhook.sendVerificationNotification(tokenAddress, result);
     }
 

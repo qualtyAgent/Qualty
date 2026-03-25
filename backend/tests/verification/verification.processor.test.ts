@@ -51,7 +51,6 @@ const createMocks = () => {
 
   const persistenceService = {
     updateStatus: jest.fn().mockResolvedValue(undefined),
-    findByAddress: jest.fn().mockResolvedValue(null),
   };
 
   const valkey = {
@@ -151,28 +150,33 @@ describe('VerificationProcessor', () => {
       });
     });
 
-    it('sends Discord notification for monitor-originated tokens', async () => {
-      const { processor, persistenceService, discordWebhook } = createMocks();
-      persistenceService.findByAddress.mockResolvedValue({ address: 'TokenMint123' });
-      const job = createMockJob();
+    it('sends Discord notification for monitor-originated jobs', async () => {
+      const { processor, discordWebhook } = createMocks();
+      const job = createMockJob({ data: { ...createMockJob().data, notifyDiscord: true } });
 
       await processor.process(job as any);
 
-      expect(persistenceService.findByAddress).toHaveBeenCalledWith('TokenMint123');
       expect(discordWebhook.sendVerificationNotification).toHaveBeenCalledWith('TokenMint123', {
         verdicts: [{ claimId: 1, status: 'verified' }],
         metadata: { totalTimeMs: 5000 },
       });
     });
 
-    it('skips Discord notification for non-monitor tokens', async () => {
-      const { processor, persistenceService, discordWebhook } = createMocks();
-      persistenceService.findByAddress.mockResolvedValue(null);
+    it('skips Discord notification for manual verification jobs', async () => {
+      const { processor, discordWebhook } = createMocks();
       const job = createMockJob();
 
       await processor.process(job as any);
 
-      expect(persistenceService.findByAddress).toHaveBeenCalledWith('TokenMint123');
+      expect(discordWebhook.sendVerificationNotification).not.toHaveBeenCalled();
+    });
+
+    it('skips Discord notification when notifyDiscord is explicitly false', async () => {
+      const { processor, discordWebhook } = createMocks();
+      const job = createMockJob({ data: { ...createMockJob().data, notifyDiscord: false } });
+
+      await processor.process(job as any);
+
       expect(discordWebhook.sendVerificationNotification).not.toHaveBeenCalled();
     });
   });

@@ -34,6 +34,7 @@ const makeMockJob = (overrides: Record<string, any> = {}) => ({
   timestamp: Date.now(),
   finishedOn: undefined,
   getState: jest.fn().mockResolvedValue('active'),
+  updateData: jest.fn().mockResolvedValue(undefined),
   ...overrides,
 });
 
@@ -80,6 +81,43 @@ describe('QueueService.enqueueVerification()', () => {
     expect(result.created).toBe(false);
     expect(result.jobId).toBe('existing-job');
     expect(mockQueue.add).not.toHaveBeenCalled();
+  });
+
+  test('does not mutate notifyDiscord when monitor deduplicates onto manual job', async () => {
+    const { service, mockQueue } = createService();
+    const existingJob = makeMockJob({ id: 'existing-job', data: { ...makeMockJob().data, notifyDiscord: false } });
+    mockQueue.getJobs.mockResolvedValue([existingJob]);
+
+    await service.enqueueVerification(
+      {
+        verificationId: 2,
+        tokenAddress: 'addr123',
+        websiteUrl: 'https://test.com',
+        claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
+        notifyDiscord: true,
+      },
+      'new-job-uuid',
+    );
+
+    expect(existingJob.updateData).not.toHaveBeenCalled();
+  });
+
+  test('does not mutate notifyDiscord when manual deduplicates onto monitor job', async () => {
+    const { service, mockQueue } = createService();
+    const existingJob = makeMockJob({ id: 'existing-job', data: { ...makeMockJob().data, notifyDiscord: true } });
+    mockQueue.getJobs.mockResolvedValue([existingJob]);
+
+    await service.enqueueVerification(
+      {
+        verificationId: 2,
+        tokenAddress: 'addr123',
+        websiteUrl: 'https://test.com',
+        claims: [{ claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] }],
+      },
+      'new-job-uuid',
+    );
+
+    expect(existingJob.updateData).not.toHaveBeenCalled();
   });
 });
 

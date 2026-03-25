@@ -5,7 +5,14 @@ import { createMockTokenService, mockToken, mockVerificationResult } from '../mo
 // Mock axios — return a controllable instance from create()
 const mockPost = jest.fn().mockResolvedValue({ status: 204 });
 jest.mock('axios', () => ({ create: jest.fn(() => ({ post: mockPost })) }));
-jest.mock('axios-retry', () => jest.fn());
+
+// Capture the retryCondition callback passed to axiosRetry
+let capturedRetryCondition: (error: any) => boolean;
+jest.mock('axios-retry', () =>
+  jest.fn((_client: unknown, opts: { retryCondition: (error: any) => boolean }) => {
+    capturedRetryCondition = opts.retryCondition;
+  }),
+);
 
 describe('DiscordWebhookService', () => {
   const mockTokenService = createMockTokenService();
@@ -85,6 +92,29 @@ describe('DiscordWebhookService', () => {
       await expect(
         service.sendVerificationNotification('So1anaAddr3ss', mockVerificationResult()),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('retry policy', () => {
+    it('retries on 429 rate limit', () => {
+      expect(capturedRetryCondition({ response: { status: 429 } })).toBe(true);
+    });
+
+    it('retries on 5xx server errors', () => {
+      expect(capturedRetryCondition({ response: { status: 500 } })).toBe(true);
+      expect(capturedRetryCondition({ response: { status: 502 } })).toBe(true);
+      expect(capturedRetryCondition({ response: { status: 503 } })).toBe(true);
+    });
+
+    it('does not retry on network errors (no response)', () => {
+      expect(capturedRetryCondition({ code: 'ECONNRESET' })).toBe(false);
+      expect(capturedRetryCondition({})).toBe(false);
+    });
+
+    it('does not retry on 4xx client errors', () => {
+      expect(capturedRetryCondition({ response: { status: 400 } })).toBe(false);
+      expect(capturedRetryCondition({ response: { status: 401 } })).toBe(false);
+      expect(capturedRetryCondition({ response: { status: 404 } })).toBe(false);
     });
   });
 });

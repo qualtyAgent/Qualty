@@ -19,7 +19,12 @@ export class DiscordWebhookService {
     axiosRetry(this.client, {
       retries: 3,
       retryDelay: axiosRetry.exponentialDelay,
-      retryCondition: (error) => axiosRetry.isNetworkOrIdempotentRequestError(error) || error.response?.status === 429,
+      retryCondition: (error) => {
+        const status = error.response?.status;
+        // Only retry on explicit server responses — never on network errors
+        // where the POST may have already been accepted by Discord.
+        return status === 429 || (status !== undefined && status >= 500);
+      },
     });
   }
 
