@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { API_BASE_URL } from "../../../constants/api";
-import { useMonitorStore } from "../store";
-import type { MonitorWsMessage } from "../types";
+import { fetchMonitoredTokensPaginated, fetchMonitorStats } from "../api";
+import type { MonitorFeedToken, MonitorStats, MonitorStatsPayload, MonitorWsMessage } from "../types";
 
 /**
  * Derives the WebSocket URL from the HTTP API base URL.
@@ -14,64 +15,98 @@ const buildWsUrl = (): string => {
 };
 
 const MAX_BACKOFF_MS = 30_000;
+const EMPTY_STATS: MonitorStats = { totalLaunched: 0, utilityDetected: 0, verifiedCount: 0, droppedCount: 0 };
+
+/** Return type of {@link useMonitorFeed}. */
+export interface MonitorFeedResult {
+  tokens: MonitorFeedToken[];
+  isConnected: boolean;
+  allTimeStats: MonitorStats;
+  todayStats: MonitorStats;
+  isLoading: boolean;
+}
 
 /**
- * Connects to the Qualty Monitor WebSocket for live updates.
- *
- * The initial token list is loaded via REST (TanStack Query in the page).
- * This hook handles real-time updates: new tokens, mcap changes, verified,
- * and removal events. Writes to the Zustand store so components re-render.
+ * Merges REST polling (TanStack Query) with live WebSocket updates for the
+ * Qualty Monitor page. REST provides the baseline data every 30s; WebSocket
+ * pushes real-time token and stats changes in between.
  */
-export const useMonitorWebSocket = (): void => {
-  const sync = useMonitorStore((s) => s.sync);
-  const syncStats = useMonitorStore((s) => s.syncStats);
+export const useMonitorFeed = (): MonitorFeedResult => {
+  const [tokens, setTokens] = useState<MonitorFeedToken[]>([]);
+  const [isConnected, setIsConnected] = useState(false);
+  const [allTimeStats, setAllTimeStats] = useState<MonitorStats>(EMPTY_STATS);
+  const [todayStats, setTodayStats] = useState<MonitorStats>(EMPTY_STATS);
+
+  // ── REST polling ────────────────────────────────────────────────────
+
+  const { data: tokenData, isLoading } = useQuery({
+    queryKey: ["monitor-tokens"],
+    queryFn: () => fetchMonitoredTokensPaginated(0, 100),
+    refetchInterval: 30_000,
+  });
+
+  const { data: statsData } = useQuery({
+    queryKey: ["monitor-stats"],
+    queryFn: fetchMonitorStats,
+    refetchInterval: 30_000,
+  });
+
+  useEffect(() => {
+    if (tokenData?.items) setTokens(tokenData.items);
+  }, [tokenData]);
+
+  useEffect(() => {
+    if (statsData) {
+      setAllTimeStats(statsData.allTime);
+      setTodayStats(statsData.today);
+    }
+  }, [statsData]);
+
+  // ── WebSocket ───────────────────────────────────────────────────────
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backoffRef = useRef(1000);
   const unmountedRef = useRef(false);
 
+  const applySyncStats = useCallback((payload: MonitorStatsPayload) => {
+    setAllTimeStats(payload.allTime);
+    setTodayStats(payload.today);
+  }, []);
+
   const handleMessage = useCallback(
     (event: MessageEvent) => {
       try {
         const message = JSON.parse(event.data as string) as MonitorWsMessage;
 
-        if (message.type === "init") {
-          // Lightweight — just confirms connection. REST handles the data.
-          return;
-        }
-
-        // getState() reads outside React to avoid stale closure over tokens array
-        const store = useMonitorStore.getState();
+        if (message.type === "init") return;
 
         if (message.type === "token") {
-          if (store.tokens.some((t) => t.address === message.data.address)) return;
-          sync({ tokens: [message.data, ...store.tokens] });
+          setTokens((prev) => (prev.some((t) => t.address === message.data.address) ? prev : [message.data, ...prev]));
         } else if (message.type === "status_change") {
-          sync({
-            tokens: store.tokens.map((t) => (t.address === message.address ? { ...t, status: message.status } : t)),
-          });
+          setTokens((prev) => prev.map((t) => (t.address === message.address ? { ...t, status: message.status } : t)));
         } else if (message.type === "token_update") {
-          sync({
-            tokens: store.tokens.map((t) =>
+          setTokens((prev) =>
+            prev.map((t) =>
               t.address === message.address
                 ? { ...t, marketCapSol: message.marketCapSol, marketCapUsd: message.marketCapUsd }
                 : t,
             ),
-          });
+          );
         } else if (message.type === "token_removed") {
-          sync({ tokens: store.tokens.filter((t) => t.address !== message.address) });
+          setTokens((prev) => prev.filter((t) => t.address !== message.address));
         } else if (message.type === "stats") {
-          syncStats(message.data);
+          applySyncStats(message.data);
         }
       } catch {
         // Malformed JSON — ignore
       }
     },
-    [sync, syncStats],
+    [applySyncStats],
   );
 
   const connect = useCallback(() => {
+    /* v8 ignore next -- @preserve */
     if (unmountedRef.current) return;
 
     const url = buildWsUrl();
@@ -80,13 +115,13 @@ export const useMonitorWebSocket = (): void => {
 
     ws.onopen = () => {
       backoffRef.current = 1000;
-      sync({ isConnected: true });
+      setIsConnected(true);
     };
 
     ws.onmessage = handleMessage;
 
     ws.onclose = () => {
-      sync({ isConnected: false });
+      setIsConnected(false);
       wsRef.current = null;
 
       if (unmountedRef.current) return;
@@ -102,7 +137,7 @@ export const useMonitorWebSocket = (): void => {
     ws.onerror = () => {
       // close event fires after error — reconnection handled there
     };
-  }, [handleMessage, sync]);
+  }, [handleMessage]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -122,4 +157,6 @@ export const useMonitorWebSocket = (): void => {
       }
     };
   }, [connect]);
+
+  return { tokens, isConnected, allTimeStats, todayStats, isLoading };
 };
