@@ -29,15 +29,17 @@ scrape_configs:
           - name: label
             values: ["prometheus.scrape=true"]
     relabel_configs:
-      # Build the scrape address from the container's network IP + port label.
-      # __meta_docker_network_ip is the container's IP on the Docker network,
-      # prometheus.port is set in docker-compose.prod.yml labels.
+      # Backend containers are on two networks (default + browser-net).
+      # docker_sd_configs may pick the browser-net IP for __meta_docker_network_ip,
+      # which Prometheus can't reach. Use the container name instead — Docker DNS
+      # resolves it to the correct IP on the shared default network.
       - source_labels:
           [
-            __meta_docker_network_ip,
+            __meta_docker_container_name,
             __meta_docker_container_label_prometheus_port,
           ]
-        separator: ":"
+        regex: "/?(.+);(.*)"
+        replacement: "$1:$2"
         target_label: __address__
       # Use the prometheus.path label as the metrics endpoint path
       - source_labels: [__meta_docker_container_label_prometheus_path]
