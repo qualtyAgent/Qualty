@@ -58,7 +58,15 @@ describe('ClaimVerdictRepository.saveVerdicts()', () => {
     const { repo, mockRepo } = createMockRepository();
     const claim = Object.assign(new ClaimEntity(0, 'Token swap', 'Condition'), { id: 1 });
 
-    const verdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Works' }];
+    const verdicts = [
+      {
+        claim: 'Token swap',
+        status: 'verified' as const,
+        evidence: 'Works',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.85,
+      },
+    ];
 
     await repo.saveVerdicts(42, [claim], verdicts);
 
@@ -76,7 +84,15 @@ describe('ClaimVerdictRepository.saveVerdicts()', () => {
     const warnSpy = jest.spyOn((repo as any).logger, 'warn').mockImplementation(() => {});
     const claim = Object.assign(new ClaimEntity(0, 'Token swap', 'Condition'), { id: 1 });
 
-    const verdicts = [{ claim: 'Unknown claim', status: 'larp' as const }];
+    const verdicts = [
+      {
+        claim: 'Unknown claim',
+        status: 'larp' as const,
+        evidence: 'Missing',
+        reasonCode: 'NEGATIVE_PROOF' as const,
+        confidence: 0.7,
+      },
+    ];
 
     await repo.saveVerdicts(42, [claim], verdicts);
 

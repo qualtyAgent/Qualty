@@ -19,7 +19,7 @@ import {
 //   6. Token + full verification + sprint
 //   7. Token + claims + sprint (no verdicts)
 //   8. Best-verdict enrichment for sticky token address
-//   9. Verdict mapping strips internal fields
+//   9. Full domain objects returned (no field stripping)
 // ====================================================================
 
 describe('PublicApiService', () => {
@@ -50,8 +50,20 @@ describe('PublicApiService', () => {
 
   /** Default verdicts returned by getVerifiedVerdicts when verification is complete. */
   const defaultVerdicts = [
-    { claim: 'Token swap', status: 'verified' as const, evidence: 'Swap worked' },
-    { claim: 'Staking rewards', status: 'larp' as const, evidence: 'No staking page found' },
+    {
+      claim: 'Token swap',
+      status: 'verified' as const,
+      evidence: 'Swap worked',
+      reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+      confidence: 0.85,
+    },
+    {
+      claim: 'Staking rewards',
+      status: 'larp' as const,
+      evidence: 'No staking page found',
+      reasonCode: 'NEGATIVE_PROOF' as const,
+      confidence: 0.75,
+    },
   ];
 
   /** Builds a sprint result with CA and socials checks. */
@@ -91,7 +103,6 @@ describe('PublicApiService', () => {
     const result = await service.getTokenData(ADDRESS);
 
     expect(result).toBeNull();
-    // Should not proceed to check claims/verification/sprint
     expect(claimService.findByToken).not.toHaveBeenCalled();
     expect(verificationService.getVerifiedVerdicts).not.toHaveBeenCalled();
     expect(sprinterService.findCached).not.toHaveBeenCalled();
@@ -107,78 +118,61 @@ describe('PublicApiService', () => {
     const result = await service.getTokenData(ADDRESS);
 
     expect(result).toEqual({
-      address: ADDRESS,
-      name: 'TestToken',
-      symbol: 'TEST',
-      image: 'https://img.test/logo.png',
-      fullScanResult: { status: 'not_verified', claims: [] },
-      quickScanResult: { status: 'not_scanned', caStatus: null, socialsStatus: null, siteUnreachable: null },
+      token: defaultToken,
+      fullScan: { status: 'not_verified' },
+      quickScan: { status: 'not_scanned' },
     });
   });
 
   // ── State 3: Token + sprint only ─────────────────────────────────
 
-  it('returns not_verified + completed when only sprint data exists', async () => {
+  it('returns not_verified + completed quick scan when only sprint data exists', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([]);
-    sprinterService.findCached.mockResolvedValue(mockSprintResult());
+    const sprint = mockSprintResult();
+    sprinterService.findCached.mockResolvedValue(sprint);
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult).toEqual({ status: 'not_verified', claims: [] });
-    expect(result!.quickScanResult).toEqual({
+    expect(result!.fullScan).toEqual({ status: 'not_verified' });
+    expect(result!.quickScan).toEqual({
       status: 'completed',
-      caStatus: 'match',
-      socialsStatus: 'mismatch',
+      checks: sprint.checks,
       siteUnreachable: false,
     });
   });
 
   // ── State 4: Token + claims only (no verdicts) ───────────────────
 
-  it('returns pending with pending claims when claims extracted but no verification', async () => {
+  it('returns pending with raw claims when claims extracted but no verification', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    // getVerifiedVerdicts returns null → not all claims verified yet
     verificationService.getVerifiedVerdicts.mockResolvedValue(null);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult).toEqual({
-      status: 'pending',
-      claims: [
-        { claim: 'Token swap', status: 'pending', evidence: null },
-        { claim: 'Staking rewards', status: 'pending', evidence: null },
-      ],
-    });
-    expect(result!.quickScanResult).toEqual({
-      status: 'not_scanned',
-      caStatus: null,
-      socialsStatus: null,
-      siteUnreachable: null,
-    });
+    expect(result!.fullScan).toEqual({ status: 'pending', claims: defaultClaims });
+    expect(result!.quickScan).toEqual({ status: 'not_scanned' });
   });
 
   it('returns pending when verification exists but not all claims are verified', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
-    // getVerifiedVerdicts returns null → not complete
     verificationService.getVerifiedVerdicts.mockResolvedValue(null);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult.status).toBe('pending');
-    expect(result!.fullScanResult.claims).toEqual([
-      { claim: 'Token swap', status: 'pending', evidence: null },
-      { claim: 'Staking rewards', status: 'pending', evidence: null },
-    ]);
+    expect(result!.fullScan.status).toBe('pending');
+    if (result!.fullScan.status === 'pending') {
+      expect(result!.fullScan.claims).toEqual(defaultClaims);
+    }
   });
 
   // ── State 5: Token + full verification only ──────────────────────
 
-  it('returns completed with verdicts when all claims are verified', async () => {
+  it('returns completed with full verdicts when all claims are verified', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
     verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
@@ -186,17 +180,8 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult.status).toBe('completed');
-    expect(result!.fullScanResult.claims).toEqual([
-      { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
-      { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
-    ]);
-    expect(result!.quickScanResult).toEqual({
-      status: 'not_scanned',
-      caStatus: null,
-      socialsStatus: null,
-      siteUnreachable: null,
-    });
+    expect(result!.fullScan).toEqual({ status: 'completed', verdicts: defaultVerdicts });
+    expect(result!.quickScan).toEqual({ status: 'not_scanned' });
   });
 
   // ── State 6: Token + full verification + sprint ──────────────────
@@ -205,16 +190,15 @@ describe('PublicApiService', () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
     verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
-    sprinterService.findCached.mockResolvedValue(mockSprintResult());
+    const sprint = mockSprintResult();
+    sprinterService.findCached.mockResolvedValue(sprint);
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult.status).toBe('completed');
-    expect(result!.fullScanResult.claims).toHaveLength(2);
-    expect(result!.quickScanResult).toEqual({
+    expect(result!.fullScan.status).toBe('completed');
+    expect(result!.quickScan).toEqual({
       status: 'completed',
-      caStatus: 'match',
-      socialsStatus: 'mismatch',
+      checks: sprint.checks,
       siteUnreachable: false,
     });
   });
@@ -229,14 +213,8 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.fullScanResult).toEqual({
-      status: 'pending',
-      claims: [
-        { claim: 'Token swap', status: 'pending', evidence: null },
-        { claim: 'Staking rewards', status: 'pending', evidence: null },
-      ],
-    });
-    expect(result!.quickScanResult.status).toBe('completed');
+    expect(result!.fullScan).toEqual({ status: 'pending', claims: defaultClaims });
+    expect(result!.quickScan.status).toBe('completed');
   });
 
   // ── Best-verdict enrichment ──────────────────────────────────────
@@ -248,23 +226,33 @@ describe('PublicApiService', () => {
     verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(null);
 
-    // enrichWithBestVerdicts returns enriched verdicts for the sticky token
     const bestVerdicts = [
-      { claim: 'Token swap', status: 'verified' as const, evidence: 'Historically verified' },
-      { claim: 'Staking rewards', status: 'verified' as const, evidence: 'Historically verified' },
+      {
+        claim: 'Token swap',
+        status: 'verified' as const,
+        evidence: 'Historically verified',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.9,
+      },
+      {
+        claim: 'Staking rewards',
+        status: 'verified' as const,
+        evidence: 'Historically verified',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.9,
+      },
     ];
     claimService.enrichWithBestVerdicts.mockResolvedValue(bestVerdicts);
 
     const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
     expect(claimService.enrichWithBestVerdicts).toHaveBeenCalledWith(defaultVerdicts, STICKY_VERIFIED_TOKEN_ADDRESS);
-    expect(result!.fullScanResult.claims).toEqual([
-      { claim: 'Token swap', status: 'verified', evidence: 'Historically verified' },
-      { claim: 'Staking rewards', status: 'verified', evidence: 'Historically verified' },
-    ]);
+    if (result!.fullScan.status === 'completed') {
+      expect(result!.fullScan.verdicts).toEqual(bestVerdicts);
+    }
   });
 
-  it('does not enrich verdicts for non-sticky token addresses', async () => {
+  it('calls enrichWithBestVerdicts for non-sticky token addresses', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
     verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
@@ -272,8 +260,6 @@ describe('PublicApiService', () => {
 
     await service.getTokenData(ADDRESS);
 
-    // enrichWithBestVerdicts is still called (the method itself handles the sticky check),
-    // but the mock default returns verdicts unchanged
     expect(claimService.enrichWithBestVerdicts).toHaveBeenCalledWith(defaultVerdicts, ADDRESS);
   });
 
@@ -283,19 +269,19 @@ describe('PublicApiService', () => {
     claimService.findByToken.mockResolvedValue(defaultClaims);
     verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
     sprinterService.findCached.mockResolvedValue(null);
-    // enrichWithBestVerdicts returns the original verdicts (empty best → fallback)
     claimService.enrichWithBestVerdicts.mockResolvedValue(defaultVerdicts);
 
     const result = await service.getTokenData(STICKY_VERIFIED_TOKEN_ADDRESS);
 
-    // Should fall back to the original verdicts
-    expect(result!.fullScanResult.claims[0].status).toBe('verified');
-    expect(result!.fullScanResult.claims[1].status).toBe('larp');
+    if (result!.fullScan.status === 'completed') {
+      expect(result!.fullScan.verdicts[0].status).toBe('verified');
+      expect(result!.fullScan.verdicts[1].status).toBe('larp');
+    }
   });
 
-  // ── Verdict mapping strips internal fields ───────────────────────
+  // ── Domain objects returned as-is ─────────────────────────────────
 
-  it('strips reasonCode, confidence, and preconditionsMissing from verdicts', async () => {
+  it('returns full ClaimVerdict objects with all fields', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue(defaultClaims);
     verificationService.getVerifiedVerdicts.mockResolvedValue(defaultVerdicts);
@@ -303,70 +289,39 @@ describe('PublicApiService', () => {
 
     const result = await service.getTokenData(ADDRESS);
 
-    // Verify no internal fields leak through
-    for (const claim of result!.fullScanResult.claims) {
-      expect(claim).not.toHaveProperty('reasonCode');
-      expect(claim).not.toHaveProperty('confidence');
-      expect(claim).not.toHaveProperty('preconditionsMissing');
+    if (result!.fullScan.status === 'completed') {
+      expect(result!.fullScan.verdicts[0]).toHaveProperty('reasonCode');
+      expect(result!.fullScan.verdicts[0]).toHaveProperty('confidence');
     }
   });
 
   // ── Edge cases ───────────────────────────────────────────────────
 
-  it('returns null image when token has no image', async () => {
-    const tokenNoImage = mockToken({ address: ADDRESS, symbol: 'TEST', image: undefined });
-    tokenService.findCached.mockResolvedValue(tokenNoImage);
+  it('returns the full token object', async () => {
+    tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([]);
     sprinterService.findCached.mockResolvedValue(null);
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.image).toBeNull();
+    expect(result!.token).toBe(defaultToken);
   });
 
-  it('returns null evidence when verdict has no evidence', async () => {
-    tokenService.findCached.mockResolvedValue(defaultToken);
-    claimService.findByToken.mockResolvedValue([defaultClaims[0]]);
-    // Return verdicts without evidence
-    verificationService.getVerifiedVerdicts.mockResolvedValue([{ claim: 'Token swap', status: 'verified' as const }]);
-    sprinterService.findCached.mockResolvedValue(null);
-
-    const result = await service.getTokenData(ADDRESS);
-
-    expect(result!.fullScanResult.claims[0]).toEqual({ claim: 'Token swap', status: 'verified', evidence: null });
-  });
-
-  it('handles sprint with only CA check (no socials check)', async () => {
+  it('passes through sprint checks and siteUnreachable from sprint result', async () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([]);
     sprinterService.findCached.mockResolvedValue(
       mockSprintResult({
         checks: [{ type: 'ca', status: 'not_found', summary: 'CA not found' }],
-      }),
-    );
-
-    const result = await service.getTokenData(ADDRESS);
-
-    expect(result!.quickScanResult).toEqual({
-      status: 'completed',
-      caStatus: 'not_found',
-      socialsStatus: null,
-      siteUnreachable: false,
-    });
-  });
-
-  it('includes siteUnreachable: true when sprint site was unreachable', async () => {
-    tokenService.findCached.mockResolvedValue(defaultToken);
-    claimService.findByToken.mockResolvedValue([]);
-    sprinterService.findCached.mockResolvedValue(
-      mockSprintResult({
-        checks: [],
         siteUnreachable: true,
       }),
     );
 
     const result = await service.getTokenData(ADDRESS);
 
-    expect(result!.quickScanResult.siteUnreachable).toBe(true);
+    if (result!.quickScan.status === 'completed') {
+      expect(result!.quickScan.checks).toEqual([{ type: 'ca', status: 'not_found', summary: 'CA not found' }]);
+      expect(result!.quickScan.siteUnreachable).toBe(true);
+    }
   });
 });

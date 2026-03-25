@@ -18,6 +18,8 @@ import { VerificationEntity } from './verification.entity';
 export interface CreateVerificationInput {
   /** Token contract address this verification belongs to. */
   address: string;
+  /** BullMQ job ID for this verification run. */
+  jobId: string;
   /** Tweet texts sent to the LLM (audit/debug). */
   tweetsUsed?: string[] | null;
   /** Per-run cost breakdown (SocialData + LLM). */
@@ -66,22 +68,15 @@ export class VerificationRepository {
    * Creates a new verification run for a token.
    * Verdicts are added later by the queue processor via ClaimVerdictRepository.
    */
-  async createForToken({ address, tweetsUsed, cost }: CreateVerificationInput): Promise<VerificationEntity> {
+  async createForToken({ address, jobId, tweetsUsed, cost }: CreateVerificationInput): Promise<VerificationEntity> {
     return this.repository.save(
       this.repository.create({
         token: { address } as TokenEntity,
+        jobId,
         tweetsUsed: tweetsUsed ?? null,
         cost: cost ?? null,
       }),
     );
-  }
-
-  /**
-   * Links a BullMQ job ID to a verification run so the frontend
-   * can poll job progress for a specific verification.
-   */
-  async setJobId(verificationId: number, jobId: string): Promise<void> {
-    await this.repository.update(verificationId, { jobId });
   }
 
   /**

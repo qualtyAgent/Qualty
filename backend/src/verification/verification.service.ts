@@ -77,14 +77,6 @@ export class VerificationService {
   }
 
   /**
-   * Links a BullMQ job ID to a verification run so the frontend
-   * can poll job progress for a specific verification.
-   */
-  async setJobId(verificationId: number, jobId: string): Promise<void> {
-    await this.verificationRepository.setJobId(verificationId, jobId);
-  }
-
-  /**
    * Deletes an orphaned verification run.
    * Called when job deduplication means the new row would never receive verdicts.
    */
@@ -122,20 +114,20 @@ export class VerificationService {
    * @param url - The token's website URL to verify claims against
    * @param claims - The extracted claims to verify
    * @param tokenAddress - Solana mint address (passed to wallet context)
-   * @param onProgress - Optional callback fired each time a claim finishes,
+   * @param onProgress - Callback fired each time a claim finishes,
    *                      so the BullMQ processor can report progress to the frontend
-   * @param jobId - BullMQ job ID for log correlation. When provided, all log lines
-   *                 from this verification run include `[job:<id>]` so concurrent jobs
+   * @param jobId - BullMQ job ID for log correlation — all log lines from this
+   *                 verification run include `[job:<id>]` so concurrent jobs
    *                 are distinguishable in stdout and Loki.
    */
   async verify(
     url: string,
     claims: ExtractedClaim[],
-    tokenAddress?: string,
-    onProgress?: ProgressFn,
-    jobId?: string,
+    tokenAddress: string,
+    onProgress: ProgressFn,
+    jobId: string,
   ): Promise<VerificationResult> {
-    this.logger.log(`Starting verification for ${tokenAddress ?? 'unknown'} against ${url} [job:${jobId ?? 'inline'}]`);
+    this.logger.log(`Starting verification for ${tokenAddress} against ${url} [job:${jobId}]`);
     return verifyClaims(claims, url, this.langfuseClientService.getClient(), tokenAddress, onProgress, jobId);
   }
 }

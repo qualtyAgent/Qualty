@@ -48,9 +48,9 @@ export class VerificationEntity {
   @Column({ type: 'jsonb', nullable: true })
   verificationMetadata?: VerificationMetadata | null;
 
-  /** BullMQ job ID linking this verification run to a queue job. Null for legacy rows. */
-  @Column({ type: 'varchar', length: 128, nullable: true })
-  jobId?: string | null;
+  /** BullMQ job ID linking this verification run to a queue job. */
+  @Column({ type: 'varchar', length: 128 })
+  jobId!: string;
 
   /**
    * Set when the BullMQ job exhausts all retry attempts and permanently fails.

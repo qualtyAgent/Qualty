@@ -70,6 +70,8 @@ export const mockClaimVerdict = (overrides: Partial<ClaimVerdict> = {}): ClaimVe
   claim: "Integrates with Raydium for token swaps",
   status: "verified",
   evidence: "Swap interface found on homepage with Raydium branding",
+  reasonCode: "REAL_OUTPUT_OBSERVED",
+  confidence: 0.85,
   ...overrides,
 });
 

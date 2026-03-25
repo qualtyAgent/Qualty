@@ -50,6 +50,21 @@ describe('TokenService', () => {
   });
 
   // ============================
+  // saveMonitoredToken()
+  // ============================
+
+  describe('saveMonitoredToken()', () => {
+    test('delegates to tokenRepository.saveMonitoredToken', async () => {
+      const { service, tokenRepository } = createService();
+      const data = { address: 'mint1', symbol: 'TKN', name: 'Token' };
+
+      await service.saveMonitoredToken(data);
+
+      expect(tokenRepository.saveMonitoredToken).toHaveBeenCalledWith(data);
+    });
+  });
+
+  // ============================
   // getTwitterProfile()
   // ============================
 

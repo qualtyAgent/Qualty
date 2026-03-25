@@ -76,8 +76,20 @@ export const mockTwitterResult = (overrides: Record<string, unknown> = {}) => ({
 /** Builds a VerificationResult with sensible defaults. */
 export const mockVerificationResult = (overrides: Partial<VerificationResult> = {}): VerificationResult => ({
   verdicts: [
-    { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
-    { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
+    {
+      claim: 'Token swap',
+      status: 'verified',
+      evidence: 'Swap worked',
+      reasonCode: 'REAL_OUTPUT_OBSERVED',
+      confidence: 0.85,
+    },
+    {
+      claim: 'Staking rewards',
+      status: 'larp',
+      evidence: 'No staking page found',
+      reasonCode: 'NEGATIVE_PROOF',
+      confidence: 0.75,
+    },
   ],
   metadata: {
     stepsUsed: 12,
@@ -131,9 +143,9 @@ export const mockClaimVerdictEntity = (
   Object.assign(new ClaimVerdictEntity(), {
     id: Math.floor(Math.random() * 10000),
     status: verdict.status ?? 'verified',
-    evidence: verdict.evidence ?? null,
-    reasonCode: verdict.reasonCode ?? null,
-    confidence: verdict.confidence ?? null,
+    evidence: verdict.evidence ?? 'Test evidence',
+    reasonCode: verdict.reasonCode ?? 'REAL_OUTPUT_OBSERVED',
+    confidence: verdict.confidence ?? 0.85,
     claim: claimEntity,
   });
 
@@ -153,7 +165,7 @@ export const mockVerificationEntity = (
     claimVerdicts?: ClaimVerdictEntity[];
     allVerified?: boolean;
     metadata?: VerificationResult['metadata'] | null;
-    jobId?: string | null;
+    jobId?: string;
     failedAt?: Date | null;
   } = {},
 ): VerificationEntity => {
@@ -179,7 +191,7 @@ export const mockVerificationEntity = (
     id: opts.id ?? 1,
     claimVerdicts,
     verificationMetadata: opts.metadata ?? (opts.allVerified ? mockVerificationResult().metadata : null),
-    jobId: opts.jobId ?? null,
+    jobId: opts.jobId ?? 'job-mock-default',
     failedAt: opts.failedAt ?? null,
   });
 };
@@ -206,7 +218,6 @@ export const createMockVerificationService = () =>
     findLatestNonFailed: jest.fn<Promise<VerificationEntity | null>, [string]>(),
     getVerifiedVerdicts: jest.fn().mockResolvedValue(null),
     createRun: jest.fn(),
-    setJobId: jest.fn<Promise<void>, [number, string]>(),
     deleteRun: jest.fn<Promise<void>, [number]>(),
     markFailed: jest.fn<Promise<void>, [number]>(),
     saveResults: jest.fn<Promise<void>, [number, string, unknown]>(),
@@ -248,6 +259,7 @@ export const createMockTokenRepository = () =>
   ({
     findByAddress: jest.fn(),
     saveToken: jest.fn(),
+    saveMonitoredToken: jest.fn(),
     updateTwitterProfile: jest.fn(),
   }) as unknown as jest.Mocked<TokenRepository>;
 
@@ -257,7 +269,6 @@ export const createMockVerificationRepository = () =>
     findLatestByAddress: jest.fn(),
     findLatestNonFailed: jest.fn(),
     createForToken: jest.fn(),
-    setJobId: jest.fn(),
     deleteById: jest.fn(),
     markFailed: jest.fn(),
     saveVerificationMetadata: jest.fn(),

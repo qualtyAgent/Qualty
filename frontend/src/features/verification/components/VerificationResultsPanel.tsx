@@ -146,8 +146,8 @@ const simplifyClaim2SuccessPayload = (text: string): string => {
   return `${head}${details.join(" | ")}. Raw transaction payload hidden.`;
 };
 
-const simplifyEvidence = (evidence: string | null | undefined, claimIndex: number): string => {
-  const text = evidence?.trim();
+const simplifyEvidence = (evidence: string, claimIndex: number): string => {
+  const text = evidence.trim();
   if (!text) return "No evidence text available for this verdict.";
 
   // Claim 2 only: simplify successful raw transaction payloads.

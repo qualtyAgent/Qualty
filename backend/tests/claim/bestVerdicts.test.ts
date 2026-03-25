@@ -23,9 +23,9 @@ const makeVerdictEntity = (id: number, claimEntity: ClaimEntity, verdict: Partia
   Object.assign(new ClaimVerdictEntity(), {
     id,
     status: verdict.status ?? 'inconclusive',
-    evidence: verdict.evidence ?? null,
-    reasonCode: verdict.reasonCode ?? null,
-    confidence: verdict.confidence ?? null,
+    evidence: verdict.evidence ?? 'Test evidence',
+    reasonCode: verdict.reasonCode ?? 'REAL_OUTPUT_OBSERVED',
+    confidence: verdict.confidence ?? 0.85,
     claim: claimEntity,
   });
 

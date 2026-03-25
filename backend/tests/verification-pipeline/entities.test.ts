@@ -139,21 +139,6 @@ describe('ClaimVerdictEntity.toClaimVerdict()', () => {
     });
   });
 
-  test('maps nullable evidence, reasonCode, confidence to undefined', () => {
-    const claim = new ClaimEntity(0, 'Token swap', 'Pass if swap returns a quote');
-    const verdict = mockClaimVerdictEntity(claim, { status: 'larp' });
-    // Factory defaults nullable fields to null
-    verdict.evidence = null;
-    verdict.reasonCode = null;
-    verdict.confidence = null;
-
-    const result = verdict.toClaimVerdict()!;
-
-    expect(result.evidence).toBeUndefined();
-    expect(result.reasonCode).toBeUndefined();
-    expect(result.confidence).toBeUndefined();
-  });
-
   test('pulls claim text from the related ClaimEntity', () => {
     const claim = new ClaimEntity(3, 'Staking rewards', 'Pass if staking APY is displayed');
     const verdict = mockClaimVerdictEntity(claim, { status: 'verified' });
@@ -180,26 +165,22 @@ describe('ClaimVerdictEntity.toClaimVerdict()', () => {
 describe('ClaimVerdictEntity constructor', () => {
   test('sets all fields from verdict + claimEntity + verificationId', () => {
     const claim = new ClaimEntity(0, 'Token swap', 'Pass if swap works');
-    const verdict = { claim: 'Token swap', status: 'verified' as const, evidence: 'It worked', confidence: 0.9 };
+    const verdict = {
+      claim: 'Token swap',
+      status: 'verified' as const,
+      evidence: 'It worked',
+      reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+      confidence: 0.9,
+    };
 
     const entity = new ClaimVerdictEntity(verdict, claim, 42);
 
     expect(entity.status).toBe('verified');
     expect(entity.evidence).toBe('It worked');
+    expect(entity.reasonCode).toBe('REAL_OUTPUT_OBSERVED');
     expect(entity.confidence).toBe(0.9);
     expect(entity.claim).toBe(claim);
     expect(entity.verification.id).toBe(42);
-  });
-
-  test('maps undefined verdict fields to null', () => {
-    const claim = new ClaimEntity(0, 'Test', 'Condition');
-    const verdict = { claim: 'Test', status: 'larp' as const };
-
-    const entity = new ClaimVerdictEntity(verdict, claim, 1);
-
-    expect(entity.evidence).toBeNull();
-    expect(entity.reasonCode).toBeNull();
-    expect(entity.confidence).toBeNull();
   });
 
   test('returns early when any argument is missing', () => {

@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { Job, Queue } from 'bullmq';
@@ -56,7 +54,7 @@ export class QueueService {
    * address already exists in waiting/active state, returns the existing
    * job ID instead of creating a duplicate.
    */
-  async enqueueVerification(data: VerificationJobData): Promise<EnqueueResult> {
+  async enqueueVerification(data: VerificationJobData, jobId: string): Promise<EnqueueResult> {
     // Check for existing active/waiting job for this token.
     // If found, return its ID and signal that no new job was created —
     // the caller should skip creating a new verification row.
@@ -66,7 +64,7 @@ export class QueueService {
       return { jobId: existingJobId, created: false };
     }
 
-    const job = await this.queue.add('verify', data, { ...JOB_OPTIONS, jobId: randomUUID() });
+    const job = await this.queue.add('verify', data, { ...JOB_OPTIONS, jobId });
     this.logger.log(`Enqueued job ${job.id} for ${data.tokenAddress} (${data.claims.length} claims)`);
     return { jobId: job.id!, created: true };
   }

@@ -83,9 +83,21 @@ describe('ClaimVerdictRepository.saveVerdicts()', () => {
     const { repo, mockRepo } = createMockRepository();
 
     await repo.saveVerdicts(42, claims, [
-      { claim: 'Token swap', status: 'verified', evidence: 'Works' },
+      {
+        claim: 'Token swap',
+        status: 'verified' as const,
+        evidence: 'Works',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.85,
+      },
       // This verdict has no matching claim — should be silently skipped
-      { claim: 'Non-existent claim', status: 'larp', evidence: 'Missing' },
+      {
+        claim: 'Non-existent claim',
+        status: 'larp' as const,
+        evidence: 'Missing',
+        reasonCode: 'NEGATIVE_PROOF' as const,
+        confidence: 0.7,
+      },
     ]);
 
     const saved: ClaimVerdictEntity[] = mockRepo.save.mock.calls[0][0];
@@ -97,7 +109,15 @@ describe('ClaimVerdictRepository.saveVerdicts()', () => {
     const claims = [makeClaimEntity(1, 'Token swap', 'Pass if swap returns a quote', 0)];
     const { repo, mockRepo } = createMockRepository();
 
-    await repo.saveVerdicts(42, claims, [{ claim: 'Completely different claim', status: 'verified', evidence: 'N/A' }]);
+    await repo.saveVerdicts(42, claims, [
+      {
+        claim: 'Completely different claim',
+        status: 'verified' as const,
+        evidence: 'N/A',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.85,
+      },
+    ]);
 
     // save() should not be called since no verdicts matched any claim
     expect(mockRepo.save).not.toHaveBeenCalled();
@@ -110,19 +130,5 @@ describe('ClaimVerdictRepository.saveVerdicts()', () => {
     await repo.saveVerdicts(42, claims, []);
 
     expect(mockRepo.save).not.toHaveBeenCalled();
-  });
-
-  test('maps undefined verdict fields to null on the entity', async () => {
-    const claims = [makeClaimEntity(1, 'Token swap', 'Pass if swap returns a quote', 0)];
-    const { repo, mockRepo } = createMockRepository();
-
-    // Verdict with only required fields — evidence, reasonCode, confidence are undefined
-    await repo.saveVerdicts(42, claims, [{ claim: 'Token swap', status: 'untestable' }]);
-
-    const saved: ClaimVerdictEntity[] = mockRepo.save.mock.calls[0][0];
-    expect(saved[0].status).toBe('untestable');
-    expect(saved[0].evidence).toBeNull();
-    expect(saved[0].reasonCode).toBeNull();
-    expect(saved[0].confidence).toBeNull();
   });
 });

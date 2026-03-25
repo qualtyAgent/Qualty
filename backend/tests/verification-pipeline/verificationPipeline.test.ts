@@ -145,7 +145,6 @@ describe('VerificationPipelineService.run()', () => {
     expect(claimService.saveForToken).toHaveBeenCalled();
     expect(verificationService.createRun).toHaveBeenCalled();
     expect(queueService.enqueueVerification).toHaveBeenCalled();
-    expect(verificationService.setJobId).toHaveBeenCalledWith(42, 'job-uuid-123');
   });
 
   test('returns full cache when token + claims + verdicts all exist', async () => {
@@ -175,9 +174,9 @@ describe('VerificationPipelineService.run()', () => {
     expect(queueService.enqueueVerification).not.toHaveBeenCalled();
   });
 
-  test('enqueues verification when claims are cached but not verified', async () => {
+  test('enqueues verification when claims are cached but prior run failed', async () => {
     const token = mockToken();
-    const cachedVerification = mockVerificationEntity({ id: 7, allVerified: false });
+    const failedVerification = mockVerificationEntity({ id: 7, allVerified: false, failedAt: new Date() });
 
     tokenService.findCached.mockResolvedValue(token);
     claimService.findByToken.mockResolvedValue([
@@ -188,7 +187,7 @@ describe('VerificationPipelineService.run()', () => {
         lanes: ['ui'] as ClaimLane[],
       },
     ]);
-    verificationService.findLatest.mockResolvedValue(cachedVerification);
+    verificationService.findLatest.mockResolvedValue(failedVerification);
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
     verificationService.createRun.mockResolvedValue(mockVerificationEntity({ id: 8 }));
 
@@ -253,8 +252,7 @@ describe('VerificationPipelineService.run()', () => {
 
     await runPipeline('new-job-addr', false);
 
-    // New job → link job ID to verification, do NOT delete the row
-    expect(verificationService.setJobId).toHaveBeenCalledWith(10, 'new-job-id');
+    // New job → do NOT delete the row
     expect(verificationService.deleteRun).not.toHaveBeenCalled();
   });
 
@@ -278,9 +276,8 @@ describe('VerificationPipelineService.run()', () => {
 
     const result = await runPipeline('dedup-addr', false);
 
-    // Dedup → delete the orphaned verification row, do NOT link job ID
+    // Dedup → delete the orphaned verification row
     expect(verificationService.deleteRun).toHaveBeenCalledWith(20);
-    expect(verificationService.setJobId).not.toHaveBeenCalled();
 
     // Should still return the existing job ID so the frontend can poll it
     expect(result.jobId).toBe('existing-job-id');
@@ -487,7 +484,15 @@ describe('VerificationPipelineService.run()', () => {
     tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
 
     // enrichWithBestVerdicts returns enriched verdicts for the sticky token
-    const bestVerdicts = [{ claim: 'Token swap', status: 'verified' as const, evidence: 'Works from a prior run' }];
+    const bestVerdicts = [
+      {
+        claim: 'Token swap',
+        status: 'verified' as const,
+        evidence: 'Works from a prior run',
+        reasonCode: 'REAL_OUTPUT_OBSERVED' as const,
+        confidence: 0.9,
+      },
+    ];
     claimService.enrichWithBestVerdicts.mockResolvedValue(bestVerdicts);
 
     const result = await runPipeline(STICKY_VERIFIED_TOKEN_ADDRESS, false);
@@ -702,23 +707,6 @@ describe('VerificationPipelineService.getStatus()', () => {
     expect(result.status).toBe('not_found');
     expect(result.claims).toHaveLength(1);
     expect(result.twitterResult).not.toBeNull();
-  });
-
-  test('returns "not_found" when verification has no jobId and is incomplete', async () => {
-    tokenService.findCached.mockResolvedValue(mockToken());
-    claimService.findByToken.mockResolvedValue([
-      { claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] as ClaimLane[] },
-    ]);
-    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
-    // Verification exists but has no jobId and is not complete
-    verificationService.findLatestNonFailed.mockResolvedValue(mockVerificationEntity({ id: 5, jobId: null }));
-
-    // Suppress the warn log
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
-
-    const result = await pipeline.getStatus('orphaned-addr');
-
-    expect(result.status).toBe('not_found');
   });
 
   test('falls back to last successful verification when latest run failed', async () => {

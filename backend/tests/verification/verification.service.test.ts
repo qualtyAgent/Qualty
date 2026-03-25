@@ -10,7 +10,15 @@ import {
 // Mock the browser agent orchestrator — we don't want to import Playwright in tests
 jest.mock('../../src/services/browser-agent/orchestrator', () => ({
   verifyClaims: jest.fn().mockResolvedValue({
-    verdicts: [{ claim: 'Test claim', status: 'verified', evidence: 'Worked' }],
+    verdicts: [
+      {
+        claim: 'Test claim',
+        status: 'verified',
+        evidence: 'Worked',
+        reasonCode: 'REAL_OUTPUT_OBSERVED',
+        confidence: 0.85,
+      },
+    ],
     metadata: { stepsUsed: 5, totalTimeMs: 3000, runId: 'run-mock', apiCost: 0.01, llmCalls: 3 },
   }),
 }));
@@ -63,25 +71,11 @@ describe('VerificationService', () => {
       const entity = mockVerificationEntity({ id: 42 });
       verificationRepository.createForToken.mockResolvedValue(entity);
 
-      const input = { address: 'addr123', tweetsUsed: ['tweet1'], cost: null };
+      const input = { address: 'addr123', jobId: 'job-test-1', tweetsUsed: ['tweet1'], cost: null };
       const result = await service.createRun(input);
 
       expect(result).toBe(entity);
       expect(verificationRepository.createForToken).toHaveBeenCalledWith(input);
-    });
-  });
-
-  // ============================
-  // setJobId()
-  // ============================
-
-  describe('setJobId()', () => {
-    test('delegates to verificationRepository.setJobId', async () => {
-      const { service, verificationRepository } = createService();
-
-      await service.setJobId(42, 'job-uuid');
-
-      expect(verificationRepository.setJobId).toHaveBeenCalledWith(42, 'job-uuid');
     });
   });
 
@@ -148,8 +142,20 @@ describe('VerificationService', () => {
       const result = await service.getVerifiedVerdicts('addr123');
 
       expect(result).toEqual([
-        { claim: 'Token swap', status: 'verified', evidence: 'Swap worked' },
-        { claim: 'Staking rewards', status: 'larp', evidence: 'No staking page found' },
+        {
+          claim: 'Token swap',
+          status: 'verified',
+          evidence: 'Swap worked',
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+        },
+        {
+          claim: 'Staking rewards',
+          status: 'larp',
+          evidence: 'No staking page found',
+          reasonCode: 'REAL_OUTPUT_OBSERVED',
+          confidence: 0.85,
+        },
       ]);
     });
   });
@@ -200,7 +206,8 @@ describe('VerificationService', () => {
         },
       ];
 
-      const result = await service.verify('https://example.com', claims, 'addr123');
+      const onProgress = jest.fn();
+      const result = await service.verify('https://example.com', claims, 'addr123', onProgress, 'job-test-1');
 
       expect(result.verdicts).toHaveLength(1);
       expect(result.verdicts[0].status).toBe('verified');
@@ -212,24 +219,9 @@ describe('VerificationService', () => {
         'https://example.com',
         null, // langfuse client (disabled in tests)
         'addr123',
-        undefined,
-        undefined,
+        onProgress,
+        'job-test-1',
       );
-    });
-
-    test('logs "unknown" when tokenAddress is undefined', async () => {
-      const { service } = createService();
-      const claims = [
-        { claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] as ClaimLane[] },
-      ];
-
-      // Spy on the real Logger instance to verify the log message
-      const logSpy = jest.spyOn((service as any).logger, 'log').mockImplementation(() => {});
-
-      await service.verify('https://example.com', claims);
-
-      // tokenAddress is undefined → logs 'unknown' instead of the address
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('unknown'));
     });
   });
 });
