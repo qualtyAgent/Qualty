@@ -1,4 +1,4 @@
-import { parseTradeEvent } from '../../src/monitor/trade-event-parser';
+import { parseTradeEvent } from '../../../src/monitor/runtimes/trade-event-parser';
 
 describe('parseTradeEvent', () => {
   it('returns null when mint is missing', () => {

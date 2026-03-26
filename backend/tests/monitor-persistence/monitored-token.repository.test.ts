@@ -98,6 +98,27 @@ describe('MonitoredTokenRepository', () => {
     });
   });
 
+  describe('findStatus()', () => {
+    it('returns status when found', async () => {
+      const { repo, findFirst } = createMockDb();
+      findFirst.mockResolvedValue({ status: 'monitoring' });
+
+      const result = await repo.findStatus('addr1');
+
+      expect(result).toBe('monitoring');
+      expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ columns: { status: true } }));
+    });
+
+    it('returns null when not found', async () => {
+      const { repo, findFirst } = createMockDb();
+      findFirst.mockResolvedValue(undefined);
+
+      const result = await repo.findStatus('missing');
+
+      expect(result).toBeNull();
+    });
+  });
+
   describe('findByAddress()', () => {
     it('returns row when found', async () => {
       const { repo, findFirst } = createMockDb();

@@ -47,6 +47,8 @@ qualty/
         │── twitter-agent/     # NestJS module: SocialData + LLM claim extraction
         │── sprinter/          # Fast website scanner (CA + socials checks)
         │── monitor/           # Live pump.fun token feed, trade watching, verification trigger
+        │── monitor-persistence/  # Shared persistence for monitored tokens + daily stats
+        │── discord/           # Discord webhook notifications for monitor verifications
         │
         │── common/            # Shared DTOs (AddressParamDto)
         │

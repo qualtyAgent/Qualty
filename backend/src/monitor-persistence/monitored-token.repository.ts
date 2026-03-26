@@ -45,6 +45,16 @@ export class MonitoredTokenRepository {
     await this.db.delete(monitoredTokens).where(eq(monitoredTokens.address, address));
   }
 
+  /** Returns the current status for a token, or null if not tracked. Lightweight — no joins. */
+  async findStatus(address: string): Promise<MonitoredTokenStatus | null> {
+    const row = await this.db.query.monitoredTokens.findFirst({
+      where: eq(monitoredTokens.address, address),
+      columns: { status: true },
+    });
+
+    return row?.status ?? null;
+  }
+
   /** Finds a single status row by address with the token relation loaded. */
   async findByAddress(address: string): Promise<MonitoredTokenWithToken | null> {
     const row = await this.db.query.monitoredTokens.findFirst({

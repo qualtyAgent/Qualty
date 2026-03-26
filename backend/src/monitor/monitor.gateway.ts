@@ -3,7 +3,7 @@ import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketSe
 import WebSocket, { Server } from 'ws';
 
 import { CONFIG } from '../config';
-import { MonitorStateService } from './monitor-state.service';
+import { MonitorPubSubService } from './monitor-pubsub.service';
 
 /**
  * WebSocket gateway for the Qualty Monitor live token feed.
@@ -24,13 +24,13 @@ export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect,
 
   private clientCount = 0;
 
-  constructor(private readonly monitorState: MonitorStateService) {}
+  constructor(private readonly monitorPubSubService: MonitorPubSubService) {}
 
   async onModuleInit(): Promise<void> {
     if (!CONFIG.monitor.enabled) return;
 
     // Forward all Pub/Sub events to local WebSocket clients
-    this.monitorState.onBroadcast((event) => this.broadcast(event));
+    this.monitorPubSubService.onBroadcast((event) => this.broadcast(event));
   }
 
   handleConnection(client: WebSocket): void {

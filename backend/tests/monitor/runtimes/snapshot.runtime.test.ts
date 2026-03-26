@@ -1,7 +1,7 @@
-import { MonitorSnapshotService } from '../../src/monitor/monitor-snapshot.service';
+import { SnapshotRuntime } from '../../../src/monitor/runtimes/snapshot.runtime';
 
 const createMocks = () => {
-  const monitorState = {
+  const monitorStatsService = {
     getStatsDate: jest.fn().mockResolvedValue(null),
     setStatsDate: jest.fn().mockResolvedValue(undefined),
     getTodayStats: jest.fn().mockResolvedValue({
@@ -17,42 +17,42 @@ const createMocks = () => {
     upsertDailyStats: jest.fn().mockResolvedValue(undefined),
   };
 
-  const service = new MonitorSnapshotService(monitorState as any, persistenceService as any);
+  const runtime = new SnapshotRuntime(monitorStatsService as any, persistenceService as any);
 
-  return { service, monitorState, persistenceService };
+  return { runtime, monitorStatsService, persistenceService };
 };
 
-/** Returns today's UTC date as YYYY-MM-DD (mirrors the service's internal helper). */
+/** Returns today's UTC date as YYYY-MM-DD (mirrors the runtime's internal helper). */
 const utcToday = (): string => new Date().toISOString().slice(0, 10);
 
-describe('MonitorSnapshotService', () => {
+describe('SnapshotRuntime', () => {
   beforeEach(() => {
     jest.useFakeTimers();
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     jest.useRealTimers();
   });
 
   describe('catch-up on start', () => {
     it('initializes stats date when none exists', async () => {
-      const { service, monitorState } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue(null);
+      const { runtime, monitorStatsService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue(null);
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
-      expect(monitorState.setStatsDate).toHaveBeenCalledWith(utcToday());
-      expect(monitorState.resetTodayStats).not.toHaveBeenCalled();
+      expect(monitorStatsService.setStatsDate).toHaveBeenCalledWith(utcToday());
+      expect(monitorStatsService.resetTodayStats).not.toHaveBeenCalled();
 
-      await service.onModuleDestroy();
+      runtime.stop();
     });
 
     it('snapshots and resets when stats date is in the past', async () => {
-      const { service, monitorState, persistenceService } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue('2020-01-01');
+      const { runtime, monitorStatsService, persistenceService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue('2020-01-01');
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
       expect(persistenceService.upsertDailyStats).toHaveBeenCalledWith(
@@ -62,54 +62,54 @@ describe('MonitorSnapshotService', () => {
           utilityDetected: 10,
         }),
       );
-      expect(monitorState.resetTodayStats).toHaveBeenCalled();
-      expect(monitorState.setStatsDate).toHaveBeenCalledWith(utcToday());
+      expect(monitorStatsService.resetTodayStats).toHaveBeenCalled();
+      expect(monitorStatsService.setStatsDate).toHaveBeenCalledWith(utcToday());
 
-      await service.onModuleDestroy();
+      runtime.stop();
     });
 
     it('does not snapshot when stats date is today', async () => {
-      const { service, monitorState, persistenceService } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue(utcToday());
+      const { runtime, monitorStatsService, persistenceService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue(utcToday());
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
       expect(persistenceService.upsertDailyStats).not.toHaveBeenCalled();
-      expect(monitorState.resetTodayStats).not.toHaveBeenCalled();
+      expect(monitorStatsService.resetTodayStats).not.toHaveBeenCalled();
 
-      await service.onModuleDestroy();
+      runtime.stop();
     });
 
     it('handles catch-up errors gracefully', async () => {
-      const { service, monitorState } = createMocks();
-      monitorState.getStatsDate.mockRejectedValue(new Error('Valkey down'));
+      const { runtime, monitorStatsService } = createMocks();
+      monitorStatsService.getStatsDate.mockRejectedValue(new Error('Valkey down'));
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
       // Should not crash — continues to schedule midnight
-      await service.onModuleDestroy();
+      runtime.stop();
     });
 
     it('handles non-Error catch-up exceptions', async () => {
-      const { service, monitorState } = createMocks();
+      const { runtime, monitorStatsService } = createMocks();
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-      monitorState.getStatsDate.mockRejectedValue('raw string');
+      monitorStatsService.getStatsDate.mockRejectedValue('raw string');
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
-      await service.onModuleDestroy();
+      runtime.stop();
     });
   });
 
   describe('midnight scheduling', () => {
     it('schedules next snapshot at midnight UTC', async () => {
-      const { service, monitorState, persistenceService } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue(utcToday());
+      const { runtime, monitorStatsService, persistenceService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue(utcToday());
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
       // Advance to just past midnight
@@ -119,21 +119,21 @@ describe('MonitorSnapshotService', () => {
 
       // Reset mocks before midnight fires
       persistenceService.upsertDailyStats.mockClear();
-      monitorState.resetTodayStats.mockClear();
+      monitorStatsService.resetTodayStats.mockClear();
 
       await jest.advanceTimersByTimeAsync(msToMidnight + 100);
 
       expect(persistenceService.upsertDailyStats).toHaveBeenCalled();
-      expect(monitorState.resetTodayStats).toHaveBeenCalled();
+      expect(monitorStatsService.resetTodayStats).toHaveBeenCalled();
 
-      await service.onModuleDestroy();
+      runtime.stop();
     });
 
     it('handles midnight snapshot errors gracefully and reschedules', async () => {
-      const { service, monitorState, persistenceService } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue(utcToday());
+      const { runtime, monitorStatsService, persistenceService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue(utcToday());
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
       // Make the snapshot fail at midnight
@@ -146,14 +146,14 @@ describe('MonitorSnapshotService', () => {
       await jest.advanceTimersByTimeAsync(msToMidnight + 100);
 
       // Should not crash — reschedules for next midnight
-      await service.onModuleDestroy();
+      runtime.stop();
     });
 
     it('handles non-Error midnight snapshot exception', async () => {
-      const { service, monitorState, persistenceService } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue(utcToday());
+      const { runtime, monitorStatsService, persistenceService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue(utcToday());
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
@@ -165,18 +165,18 @@ describe('MonitorSnapshotService', () => {
 
       await jest.advanceTimersByTimeAsync(msToMidnight + 100);
 
-      await service.onModuleDestroy();
+      runtime.stop();
     });
 
     it('falls back to utcToday when statsDate is null at midnight', async () => {
-      const { service, monitorState, persistenceService } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue(utcToday());
+      const { runtime, monitorStatsService, persistenceService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue(utcToday());
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
       // At midnight, getStatsDate returns null
-      monitorState.getStatsDate.mockResolvedValue(null);
+      monitorStatsService.getStatsDate.mockResolvedValue(null);
 
       const now = new Date();
       const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
@@ -185,21 +185,21 @@ describe('MonitorSnapshotService', () => {
       await jest.advanceTimersByTimeAsync(msToMidnight + 100);
 
       expect(persistenceService.upsertDailyStats).toHaveBeenCalled();
-      await service.onModuleDestroy();
+      runtime.stop();
     });
   });
 
-  describe('onModuleDestroy', () => {
+  describe('stop', () => {
     it('clears the scheduled timer', async () => {
-      const { service, monitorState } = createMocks();
-      monitorState.getStatsDate.mockResolvedValue(utcToday());
+      const { runtime, monitorStatsService } = createMocks();
+      monitorStatsService.getStatsDate.mockResolvedValue(utcToday());
 
-      service.start();
+      runtime.start();
       await jest.advanceTimersByTimeAsync(0);
 
-      await service.onModuleDestroy();
+      runtime.stop();
 
-      // No errors when advancing timers after destroy
+      // No errors when advancing timers after stop
       await jest.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     });
   });

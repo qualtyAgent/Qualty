@@ -1,15 +1,17 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { Subscription } from 'rxjs';
 
-import { CONFIG } from '../config';
-import { MetricsRecorder } from '../infrastructure/metrics/metrics';
-import { MonitorPersistenceService, toFeedToken } from '../monitor-persistence';
-import { MonitorFeedToken } from '../types/monitor';
-import { MonitoredTokenStatus } from '../types/monitor-status';
-import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
-import { MonitorStateService } from './monitor-state.service';
-import { PumpPortalService } from './pump-portal.service';
-import { SolPriceService } from './sol-price.service';
+import { CONFIG } from '../../config';
+import { MetricsRecorder } from '../../infrastructure/metrics/metrics';
+import { MonitorPersistenceService, toFeedToken } from '../../monitor-persistence';
+import { MonitorFeedToken } from '../../types/monitor';
+import { MonitoredTokenStatus } from '../../types/monitor-status';
+import { VerificationPipelineService } from '../../verification-pipeline/verification-pipeline.service';
+import { McapCacheService } from '../mcap-cache.service';
+import { MonitorPubSubService } from '../monitor-pubsub.service';
+import { MonitorStatsService } from '../monitor-stats.service';
+import { PumpPortalService } from '../pump-portal.service';
+import { SolPriceRuntime } from './sol-price.runtime';
 import { parseTradeEvent } from './trade-event-parser';
 
 /** In-memory state for a single token being watched for trade activity. */
@@ -35,17 +37,18 @@ const MIGRATION_VERIFY_RATIO = 0.45;
 /**
  * Watches trade activity for tokens detected by the monitor.
  *
- * After a token passes the filter, this service subscribes to its PumpPortal
+ * After a token passes the filter, this runtime subscribes to its PumpPortal
  * trade stream for live mcap updates. When a token's USD mcap crosses 45% of
- * pump.fun's migration threshold (360 SOL × SOL price × 0.45), it's marked
+ * pump.fun's migration threshold (360 SOL x SOL price x 0.45), it's marked
  * verified and unsubscribed from trades.
  *
  * Stale tokens (no trades for N minutes, not verified) are evicted — deleted
  * from both the watchlist and the DB.
+ *
+ * Created per leader election and discarded on leadership loss.
  */
-@Injectable()
-export class TradeWatcherService implements OnModuleDestroy {
-  private readonly logger = new Logger(TradeWatcherService.name);
+export class TradeWatcherRuntime {
+  private readonly logger = new Logger(TradeWatcherRuntime.name);
   private readonly metrics = MetricsRecorder.getInstance();
 
   /** In-memory watchlist of tokens being tracked for trade activity. Only the leader maintains this. */
@@ -56,13 +59,15 @@ export class TradeWatcherService implements OnModuleDestroy {
 
   constructor(
     private readonly pumpPortal: PumpPortalService,
-    private readonly solPrice: SolPriceService,
-    private readonly monitorState: MonitorStateService,
+    private readonly solPrice: SolPriceRuntime,
+    private readonly monitorStats: MonitorStatsService,
+    private readonly monitorPubSubService: MonitorPubSubService,
+    private readonly mcapCache: McapCacheService,
     private readonly monitorPersistenceService: MonitorPersistenceService,
     private readonly pipeline: VerificationPipelineService,
   ) {}
 
-  /** Starts trade watching. Called by MonitorService when this replica becomes leader. */
+  /** Starts trade watching. Called when the leader runtime starts up. */
   start(): void {
     this.logger.log(
       `Trade watcher started — max ${CONFIG.monitor.watchlistMaxSize} tokens, ` +
@@ -145,10 +150,6 @@ export class TradeWatcherService implements OnModuleDestroy {
     this.metrics.setMonitorWatchlistSize(0);
   }
 
-  async onModuleDestroy(): Promise<void> {
-    this.stop();
-  }
-
   /** Handles a raw trade event from PumpPortal. */
   private async handleTrade(raw: Record<string, unknown>): Promise<void> {
     const parsed = parseTradeEvent(raw);
@@ -168,8 +169,8 @@ export class TradeWatcherService implements OnModuleDestroy {
     const marketCapUsd = solUsd !== null ? parsed.marketCapSol * solUsd : null;
 
     // Cache mcap in Valkey (survives page refresh) + broadcast to all replicas
-    await this.monitorState.setMcap(watched.mint, parsed.marketCapSol, marketCapUsd);
-    await this.monitorState.publish({
+    await this.mcapCache.setMcap(watched.mint, parsed.marketCapSol, marketCapUsd);
+    await this.monitorPubSubService.publish({
       type: 'token_update',
       address: watched.mint,
       marketCapSol: parsed.marketCapSol,
@@ -188,16 +189,20 @@ export class TradeWatcherService implements OnModuleDestroy {
   /** Token crossed the mcap threshold — trigger the full verification pipeline. */
   private async verifyToken(watched: WatchedToken, marketCapUsd: number): Promise<void> {
     watched.verified = true;
+    this.watchlist.delete(watched.mint);
+    this.metrics.setMonitorWatchlistSize(this.watchlist.size);
 
     this.pumpPortal.unsubscribeTrades([watched.mint]);
 
     // Clear cached mcap — no longer tracking trades
-    await this.monitorState.removeMcap(watched.mint);
+    await this.mcapCache.removeMcap(watched.mint);
 
     // Update DB status + increment verified counter + broadcast
-    await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.InQueue);
-    await this.monitorState.incrementStat('verifiedCount');
-    await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'in_queue' });
+    const updated = await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.InQueue);
+    if (updated) {
+      await this.monitorStats.incrementStat('verifiedCount');
+      await this.monitorPubSubService.publish({ type: 'status_change', address: watched.mint, status: 'in_queue' });
+    }
 
     this.logger.log(
       `Threshold crossed for ${watched.feedToken.symbol} (${watched.mint}) — ` +
@@ -225,16 +230,23 @@ export class TradeWatcherService implements OnModuleDestroy {
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
       if (hasClaims) return;
 
-      await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
-      await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'no_claims' });
-      this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
+      const updated = await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
+      if (updated) {
+        await this.monitorPubSubService.publish({ type: 'status_change', address: watched.mint, status: 'no_claims' });
+        this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Pipeline failed for ${watched.mint}: ${message}`);
 
       try {
-        await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.Failed);
-        await this.monitorState.publish({ type: 'status_change', address: watched.mint, status: 'failed' });
+        const failUpdated = await this.monitorPersistenceService.updateStatus(
+          watched.mint,
+          MonitoredTokenStatus.Failed,
+        );
+        if (failUpdated) {
+          await this.monitorPubSubService.publish({ type: 'status_change', address: watched.mint, status: 'failed' });
+        }
       } catch (statusError) {
         const statusMsg = statusError instanceof Error ? statusError.message : String(statusError);
         this.logger.error(`Failed to update status for ${watched.mint}: ${statusMsg}`);
@@ -259,9 +271,9 @@ export class TradeWatcherService implements OnModuleDestroy {
     for (const mint of toEvict) {
       this.watchlist.delete(mint);
       await this.monitorPersistenceService.removeMonitoredToken(mint);
-      await this.monitorState.removeMcap(mint);
-      await this.monitorState.incrementStat('droppedCount');
-      await this.monitorState.publish({ type: 'token_removed', address: mint });
+      await this.mcapCache.removeMcap(mint);
+      await this.monitorStats.incrementStat('droppedCount');
+      await this.monitorPubSubService.publish({ type: 'token_removed', address: mint });
     }
 
     this.metrics.setMonitorWatchlistSize(this.watchlist.size);
@@ -283,8 +295,8 @@ export class TradeWatcherService implements OnModuleDestroy {
     this.pumpPortal.unsubscribeTrades([victim.mint]);
     this.watchlist.delete(victim.mint);
     await this.monitorPersistenceService.removeMonitoredToken(victim.mint);
-    await this.monitorState.removeMcap(victim.mint);
-    await this.monitorState.publish({ type: 'token_removed', address: victim.mint });
+    await this.mcapCache.removeMcap(victim.mint);
+    await this.monitorPubSubService.publish({ type: 'token_removed', address: victim.mint });
 
     this.metrics.incMonitorWatchlistOverflowEviction();
     this.metrics.setMonitorWatchlistSize(this.watchlist.size);

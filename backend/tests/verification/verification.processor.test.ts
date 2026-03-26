@@ -50,7 +50,7 @@ const createMocks = () => {
   };
 
   const persistenceService = {
-    updateStatus: jest.fn().mockResolvedValue(undefined),
+    updateStatus: jest.fn().mockResolvedValue(true),
   };
 
   const valkey = {

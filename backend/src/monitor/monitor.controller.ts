@@ -3,15 +3,17 @@ import { BadRequestException, Controller, Get, Param, Post, Query } from '@nestj
 import { AddressParamDto } from '../common/address-param.dto';
 import { MonitorPersistenceService } from '../monitor-persistence';
 import { MonitorStatsPayload } from '../types/monitor';
+import { McapCacheService } from './mcap-cache.service';
 import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from './monitor.dto';
 import { MonitorService } from './monitor.service';
-import { MonitorStateService } from './monitor-state.service';
+import { MonitorStatsService } from './monitor-stats.service';
 
 @Controller('monitor')
 export class MonitorController {
   constructor(
     private readonly monitorPersistenceService: MonitorPersistenceService,
-    private readonly monitorStateService: MonitorStateService,
+    private readonly monitorStatsService: MonitorStatsService,
+    private readonly mcapCacheService: McapCacheService,
     private readonly monitorService: MonitorService,
   ) {}
 
@@ -26,8 +28,7 @@ export class MonitorController {
     const filter = status ? { status } : undefined;
 
     const result = await this.monitorPersistenceService.findPaginated({ page, limit }, filter);
-    const items = result.items.map(MonitoredTokenDto.fromEntity);
-    await this.monitorStateService.enrichWithMcap(items);
+    const items = await this.mcapCacheService.withMcap(result.items.map(MonitoredTokenDto.fromEntity));
 
     return new MonitorTokensPaginatedDto(items, result.total, page, limit);
   }
@@ -43,8 +44,8 @@ export class MonitorController {
   @Get('stats')
   async getStats(): Promise<MonitorStatsPayload> {
     const [allTime, today] = await Promise.all([
-      this.monitorStateService.getStats(),
-      this.monitorStateService.getTodayStats(),
+      this.monitorStatsService.getStats(),
+      this.monitorStatsService.getTodayStats(),
     ]);
     return { allTime, today };
   }

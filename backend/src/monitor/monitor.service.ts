@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Subscription } from 'rxjs';
 
 import { CONFIG } from '../config';
+import { BoundedQueue } from '../infrastructure/bounded-queue';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { MonitorPersistenceService } from '../monitor-persistence';
@@ -11,38 +12,97 @@ import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { ensureProtocol } from '../utils/url';
 import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
+import { LeaderElectionService } from './leader-election.service';
+import { McapCacheService } from './mcap-cache.service';
 import { MonitorFilterService } from './monitor-filter.service';
-import { MonitorSnapshotService } from './monitor-snapshot.service';
-import { MonitorStateService } from './monitor-state.service';
+import { MonitorPubSubService } from './monitor-pubsub.service';
+import { MonitorStatsService } from './monitor-stats.service';
 import { PumpPortalService } from './pump-portal.service';
-import { SolPriceService } from './sol-price.service';
-import { TradeWatcherService } from './trade-watcher.service';
+import { SnapshotRuntime } from './runtimes/snapshot.runtime';
+import { SolPriceRuntime } from './runtimes/sol-price.runtime';
+import { TradeWatcherRuntime } from './runtimes/trade-watcher.runtime';
 
-// ── Leader session ──────────────────────────────────────────────────
+// ── Leader runtime ───────────────────────────────────────────────────
 
 /** Sentinel error thrown when a stale handler detects leadership changed. */
 class StaleSessionError extends Error {}
 
+/** Dependencies injected into each MonitorLeaderRuntime instance. */
+interface MonitorLeaderRuntimeDeps {
+  pumpPortal: PumpPortalService;
+  monitorStats: MonitorStatsService;
+  monitorPubSubService: MonitorPubSubService;
+  mcapCache: McapCacheService;
+  persistenceService: MonitorPersistenceService;
+  pipeline: VerificationPipelineService;
+}
+
 /**
  * Encapsulates all state owned by a single leader term.
  *
- * Each election creates a fresh instance — counters and queue start at zero
- * by construction. When leadership is lost, `this.session` is set to `null`,
- * and stale handlers holding a reference to the old session can no longer
- * match `this.session === session`.
+ * Each election creates a fresh instance — counters, queue, and sub-runtimes
+ * start from zero by construction. When leadership is lost, `MonitorService`
+ * calls `stop()` and discards the reference, causing all leader-owned state
+ * (watchlist, timers, price cache) to be garbage collected.
  */
-class LeaderSession {
-  inFlightCount = 0;
-  readonly queue: PumpPortalEvent[] = [];
+class MonitorLeaderRuntime {
+  readonly queue = new BoundedQueue(CONFIG.monitor.maxInFlight, CONFIG.monitor.maxQueueSize);
   tokenSubscription: Subscription | null = null;
   statsBroadcastPending = false;
+  private stopped = false;
+
+  readonly solPrice: SolPriceRuntime;
+  readonly tradeWatcher: TradeWatcherRuntime;
+  readonly snapshot: SnapshotRuntime;
+
+  constructor(private readonly deps: MonitorLeaderRuntimeDeps) {
+    this.solPrice = new SolPriceRuntime();
+    this.tradeWatcher = new TradeWatcherRuntime(
+      deps.pumpPortal,
+      this.solPrice,
+      deps.monitorStats,
+      deps.monitorPubSubService,
+      deps.mcapCache,
+      deps.persistenceService,
+      deps.pipeline,
+    );
+    this.snapshot = new SnapshotRuntime(deps.monitorStats, deps.persistenceService);
+  }
+
+  /** Starts all sub-runtimes and connects to PumpPortal. */
+  async start(): Promise<void> {
+    await this.deps.mcapCache.clearMcapCache();
+    if (this.stopped) return;
+
+    await this.tradeWatcher.rebuildFromDb();
+    if (this.stopped) return;
+
+    await this.solPrice.start();
+    if (this.stopped) return;
+
+    this.tradeWatcher.start();
+    this.snapshot.start();
+    this.deps.pumpPortal.connect();
+  }
+
+  /** Stops all sub-runtimes and disconnects PumpPortal. */
+  stop(): void {
+    this.stopped = true;
+    this.tokenSubscription?.unsubscribe();
+    this.tokenSubscription = null;
+    this.queue.clear();
+    this.deps.pumpPortal.disconnect();
+    this.solPrice.stop();
+    this.tradeWatcher.stop();
+    this.snapshot.stop();
+  }
 }
 
 // ── Service ─────────────────────────────────────────────────────────
 
 /**
- * Orchestrates the monitor pipeline: PumpPortal events → IPFS metadata fetch →
- * filter → dedup → persist to DB → broadcast via Pub/Sub → trade watching.
+ * Orchestrates the monitor pipeline: PumpPortal events -> IPFS metadata fetch ->
+ * filter -> dedup -> persist to DB -> broadcast via Pub/Sub -> trade watching.
  *
  * Uses leader election — only the leader connects to PumpPortal and processes
  * the feed. All replicas serve WebSocket clients via Pub/Sub forwarding.
@@ -59,20 +119,20 @@ export class MonitorService implements OnModuleInit {
   private readonly logger = new Logger(MonitorService.name);
   private readonly metrics = MetricsRecorder.getInstance();
 
-  /** Current leader session — `null` when this replica is a follower. */
-  private session: LeaderSession | null = null;
+  /** Current leader runtime — `null` when this replica is a follower. */
+  private session: MonitorLeaderRuntime | null = null;
 
   constructor(
     private readonly pumpPortal: PumpPortalService,
     private readonly tokenMetadata: TokenMetadataService,
     private readonly filterService: MonitorFilterService,
     private readonly valkey: ValkeyService,
-    private readonly solPrice: SolPriceService,
-    private readonly tradeWatcher: TradeWatcherService,
-    private readonly monitorState: MonitorStateService,
+    private readonly leaderElection: LeaderElectionService,
+    private readonly monitorStats: MonitorStatsService,
+    private readonly monitorPubSubService: MonitorPubSubService,
+    private readonly mcapCache: McapCacheService,
     private readonly tokenService: TokenService,
     private readonly persistenceService: MonitorPersistenceService,
-    private readonly snapshot: MonitorSnapshotService,
     private readonly pipeline: VerificationPipelineService,
   ) {}
 
@@ -83,18 +143,18 @@ export class MonitorService implements OnModuleInit {
     }
 
     // Register what happens when this replica becomes or loses leadership
-    this.monitorState.onBecomeLeader(() => void this.onBecomeLeader());
-    this.monitorState.onLoseLeadership(() => this.onLoseLeadership());
+    this.leaderElection.onBecomeLeader(() => void this.onBecomeLeader());
+    this.leaderElection.onLoseLeadership(() => this.onLoseLeadership());
 
     // Try to acquire the leader lock
-    const acquired = await this.monitorState.tryAcquireLeader();
+    const acquired = await this.leaderElection.tryAcquireLeader();
     if (!acquired) {
       this.logger.log('Another replica is the leader — serving WebSocket clients only');
     }
   }
 
   /** Throws if the given session is no longer the active leader session. */
-  private assertCurrentSession(session: LeaderSession): void {
+  private assertCurrentSession(session: MonitorLeaderRuntime): void {
     if (this.session !== session) throw new StaleSessionError();
   }
 
@@ -104,18 +164,20 @@ export class MonitorService implements OnModuleInit {
   private async onBecomeLeader(): Promise<void> {
     this.logger.log('This replica is the monitor leader — starting pipeline');
 
-    const session = new LeaderSession();
+    const session = new MonitorLeaderRuntime({
+      pumpPortal: this.pumpPortal,
+      monitorStats: this.monitorStats,
+      monitorPubSubService: this.monitorPubSubService,
+      mcapCache: this.mcapCache,
+      persistenceService: this.persistenceService,
+      pipeline: this.pipeline,
+    });
     this.session = session;
 
+    session.queue.onDrain = () => this.metrics.setMonitorQueueDepth(session.queue.size);
     session.tokenSubscription = this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
 
-    await this.monitorState.clearMcapCache();
-    await this.tradeWatcher.rebuildFromDb();
-
-    await this.solPrice.start();
-    this.tradeWatcher.start();
-    this.snapshot.start();
-    this.pumpPortal.connect();
+    await session.start();
   }
 
   /** Called when this replica loses the leader lock. Tears down all leader-owned work. */
@@ -125,12 +187,7 @@ export class MonitorService implements OnModuleInit {
     const session = this.session;
     this.session = null;
 
-    session?.tokenSubscription?.unsubscribe();
-
-    this.pumpPortal.disconnect();
-    this.solPrice.stop();
-    this.tradeWatcher.stop();
-    this.snapshot.stop();
+    session?.stop();
 
     this.metrics.setMonitorQueueDepth(0);
   }
@@ -146,32 +203,18 @@ export class MonitorService implements OnModuleInit {
     const session = this.session;
     if (!session) return;
 
-    void this.monitorState.incrementStat('totalLaunched');
+    void this.monitorStats.incrementStat('totalLaunched');
     this.scheduleStatsBroadcast(session);
 
-    if (session.inFlightCount < CONFIG.monitor.maxInFlight) {
-      void this.processEvent(event, session);
-    } else if (session.queue.length < CONFIG.monitor.maxQueueSize) {
-      session.queue.push(event);
-      this.metrics.setMonitorQueueDepth(session.queue.length);
+    const accepted = session.queue.add(() => this.processEvent(event, session));
+    if (accepted) {
+      this.metrics.setMonitorQueueDepth(session.queue.size);
     } else {
       this.metrics.incMonitorEventDropped();
     }
   }
 
-  private drainQueue(session: LeaderSession): void {
-    if (session.queue.length === 0) return;
-    /* v8 ignore next -- defensive: unreachable since inFlightCount is decremented before drainQueue */
-    if (session.inFlightCount >= CONFIG.monitor.maxInFlight) return;
-
-    const next = session.queue.shift()!;
-    this.metrics.setMonitorQueueDepth(session.queue.length);
-    void this.processEvent(next, session);
-  }
-
-  private async processEvent(event: PumpPortalEvent, session: LeaderSession): Promise<void> {
-    session.inFlightCount++;
-
+  private async processEvent(event: PumpPortalEvent, session: MonitorLeaderRuntime): Promise<void> {
     try {
       if (!event.uri) return;
 
@@ -184,7 +227,7 @@ export class MonitorService implements OnModuleInit {
       // Enrich with initial market cap from the PumpPortal creation event
       if (event.marketCapSol != null) {
         token.marketCapSol = event.marketCapSol;
-        const solUsd = this.solPrice.getPrice();
+        const solUsd = session.solPrice.getPrice();
         if (solUsd !== null) {
           token.marketCapUsd = event.marketCapSol * solUsd;
         }
@@ -198,17 +241,17 @@ export class MonitorService implements OnModuleInit {
       // Assert session ownership at each write boundary
       this.assertCurrentSession(session);
 
-      await this.monitorState.incrementStat('utilityDetected');
+      await this.monitorStats.incrementStat('utilityDetected');
       this.scheduleStatsBroadcast(session);
       this.assertCurrentSession(session);
 
       await this.persistToken(token);
       this.assertCurrentSession(session);
 
-      await this.monitorState.publish({ type: 'token', data: { ...token, status: 'monitoring' } });
+      await this.monitorPubSubService.publish({ type: 'token', data: { ...token, status: 'monitoring' } });
       this.assertCurrentSession(session);
 
-      this.tradeWatcher.watch(token);
+      session.tradeWatcher.watch(token);
 
       this.logger.log(
         `[Monitor] Match: ${token.symbol} — ${token.websiteUrl} — @${token.twitterHandle ?? 'community'}`,
@@ -217,11 +260,6 @@ export class MonitorService implements OnModuleInit {
       if (error instanceof StaleSessionError) return;
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`[Monitor] Error processing ${event.mint}: ${message}`);
-    } finally {
-      if (this.session === session) {
-        session.inFlightCount--;
-        this.drainQueue(session);
-      }
     }
   }
 
@@ -241,15 +279,15 @@ export class MonitorService implements OnModuleInit {
   }
 
   /** Broadcasts stats at most once per second. */
-  private scheduleStatsBroadcast(session: LeaderSession): void {
+  private scheduleStatsBroadcast(session: MonitorLeaderRuntime): void {
     if (session.statsBroadcastPending) return;
     session.statsBroadcastPending = true;
 
     setTimeout(async () => {
       session.statsBroadcastPending = false;
       if (this.session !== session) return;
-      const [allTime, today] = await Promise.all([this.monitorState.getStats(), this.monitorState.getTodayStats()]);
-      await this.monitorState.publish({ type: 'stats', data: { allTime, today } });
+      const [allTime, today] = await Promise.all([this.monitorStats.getStats(), this.monitorStats.getTodayStats()]);
+      await this.monitorPubSubService.publish({ type: 'stats', data: { allTime, today } });
     }, 1000).unref();
   }
 
@@ -263,8 +301,10 @@ export class MonitorService implements OnModuleInit {
     const row = await this.persistenceService.findByAddress(address);
     if (!row || row.status !== MonitoredTokenStatus.Failed) return false;
 
-    await this.persistenceService.updateStatus(address, MonitoredTokenStatus.InQueue);
-    await this.monitorState.publish({ type: 'status_change', address, status: 'in_queue' });
+    const updated = await this.persistenceService.updateStatus(address, MonitoredTokenStatus.InQueue);
+    if (!updated) return false;
+
+    await this.monitorPubSubService.publish({ type: 'status_change', address, status: 'in_queue' });
 
     void this.runRetryPipeline(address);
     return true;
@@ -280,16 +320,20 @@ export class MonitorService implements OnModuleInit {
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
       if (hasClaims) return;
 
-      await this.persistenceService.updateStatus(address, MonitoredTokenStatus.NoClaims);
-      await this.monitorState.publish({ type: 'status_change', address, status: 'no_claims' });
-      this.logger.log(`No claims extracted for ${address} on retry — marked as no_claims`);
+      const updated = await this.persistenceService.updateStatus(address, MonitoredTokenStatus.NoClaims);
+      if (updated) {
+        await this.monitorPubSubService.publish({ type: 'status_change', address, status: 'no_claims' });
+        this.logger.log(`No claims extracted for ${address} on retry — marked as no_claims`);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Retry pipeline failed for ${address}: ${message}`);
 
       try {
-        await this.persistenceService.updateStatus(address, MonitoredTokenStatus.Failed);
-        await this.monitorState.publish({ type: 'status_change', address, status: 'failed' });
+        const failUpdated = await this.persistenceService.updateStatus(address, MonitoredTokenStatus.Failed);
+        if (failUpdated) {
+          await this.monitorPubSubService.publish({ type: 'status_change', address, status: 'failed' });
+        }
       } catch (statusError) {
         const statusMsg = statusError instanceof Error ? statusError.message : String(statusError);
         this.logger.error(`Failed to update status for ${address}: ${statusMsg}`);

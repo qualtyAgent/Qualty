@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import axios from 'axios';
 import { z } from 'zod';
 
@@ -21,19 +21,22 @@ const BinancePriceSchema = z.object({
  *
  * Polls every 30 seconds and caches the latest price in memory.
  * On fetch failure, the last known price is kept (not reset to null).
+ *
+ * Created per leader election and discarded on leadership loss.
  */
-@Injectable()
-export class SolPriceService implements OnModuleDestroy {
-  private readonly logger = new Logger(SolPriceService.name);
+export class SolPriceRuntime {
+  private readonly logger = new Logger(SolPriceRuntime.name);
 
   /** Current SOL/USD price. Null until the first successful fetch. */
   private price: number | null = null;
 
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
 
-  /** Starts polling. Called by MonitorService when this replica becomes leader. */
+  /** Starts polling. Called when the leader runtime starts up. */
   async start(): Promise<void> {
     await this.fetchPrice();
+    if (this.stopped) return;
 
     this.refreshTimer = setInterval(() => void this.fetchPrice(), REFRESH_INTERVAL_SECONDS * 1000);
     this.refreshTimer.unref();
@@ -44,14 +47,11 @@ export class SolPriceService implements OnModuleDestroy {
 
   /** Stops the price polling interval. Called on leadership loss. */
   stop(): void {
+    this.stopped = true;
     if (this.refreshTimer) {
       clearInterval(this.refreshTimer);
       this.refreshTimer = null;
     }
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    this.stop();
   }
 
   /** Returns the latest SOL/USD price, or null if not yet available. */

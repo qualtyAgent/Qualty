@@ -1,37 +1,37 @@
 import axios from 'axios';
 
-import { SolPriceService } from '../../src/monitor/sol-price.service';
+import { SolPriceRuntime } from '../../../src/monitor/runtimes/sol-price.runtime';
 
 jest.mock('axios');
 
-describe('SolPriceService', () => {
+describe('SolPriceRuntime', () => {
   const mockedAxios = jest.mocked(axios);
-  let service: SolPriceService;
+  let runtime: SolPriceRuntime;
 
   beforeEach(() => {
-    service = new SolPriceService();
+    runtime = new SolPriceRuntime();
     mockedAxios.get.mockReset();
   });
 
-  afterEach(async () => {
-    await service.onModuleDestroy();
+  afterEach(() => {
+    runtime.stop();
   });
 
   it('returns null before first fetch', () => {
-    expect(service.getPrice()).toBeNull();
+    expect(runtime.getPrice()).toBeNull();
   });
 
   it('fetches and caches SOL price on init', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: { price: '140.50' } });
 
-    await service.start();
+    await runtime.start();
 
-    expect(service.getPrice()).toBe(140.5);
+    expect(runtime.getPrice()).toBe(140.5);
   });
 
   it('keeps last known price on fetch failure', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: { price: '100.00' } });
-    await service.start();
+    await runtime.start();
 
     mockedAxios.get.mockRejectedValueOnce(new Error('network error'));
     // Trigger a manual refresh by advancing timers
@@ -39,65 +39,65 @@ describe('SolPriceService', () => {
     jest.advanceTimersByTime(30_000);
     jest.useRealTimers();
 
-    expect(service.getPrice()).toBe(100);
+    expect(runtime.getPrice()).toBe(100);
   });
 
   it('returns null when Binance response fails Zod validation', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: { invalid: true } });
 
-    await service.start();
+    await runtime.start();
 
-    expect(service.getPrice()).toBeNull();
+    expect(runtime.getPrice()).toBeNull();
   });
 
   it('returns null when price string is not a valid number', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: { price: 'not-a-number' } });
 
-    await service.start();
+    await runtime.start();
 
-    expect(service.getPrice()).toBeNull();
+    expect(runtime.getPrice()).toBeNull();
   });
 
   it('returns null when price is zero', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: { price: '0' } });
 
-    await service.start();
+    await runtime.start();
 
-    expect(service.getPrice()).toBeNull();
+    expect(runtime.getPrice()).toBeNull();
   });
 
   it('returns null when price is negative', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: { price: '-50' } });
 
-    await service.start();
+    await runtime.start();
 
-    expect(service.getPrice()).toBeNull();
+    expect(runtime.getPrice()).toBeNull();
   });
 
   it('handles network errors gracefully', async () => {
     mockedAxios.get.mockRejectedValueOnce(new Error('timeout'));
 
-    await service.start();
+    await runtime.start();
 
-    expect(service.getPrice()).toBeNull();
+    expect(runtime.getPrice()).toBeNull();
   });
 
-  it('clears refresh timer on destroy', async () => {
+  it('clears refresh timer on stop', async () => {
     mockedAxios.get.mockResolvedValueOnce({ data: { price: '140' } });
-    await service.start();
+    await runtime.start();
 
-    await service.onModuleDestroy();
+    runtime.stop();
 
-    // Calling destroy again should be safe (no double-clear errors)
-    await service.onModuleDestroy();
+    // Calling stop again should be safe (no double-clear errors)
+    runtime.stop();
   });
 
   it('handles non-Error exception gracefully', async () => {
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
     mockedAxios.get.mockRejectedValueOnce('raw string error');
 
-    await service.start();
+    await runtime.start();
 
-    expect(service.getPrice()).toBeNull();
+    expect(runtime.getPrice()).toBeNull();
   });
 });

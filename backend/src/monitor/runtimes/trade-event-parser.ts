@@ -52,6 +52,7 @@ const pick = (raw: Record<string, unknown>, ...keys: string[]): unknown => {
   for (const key of keys) {
     if (raw[key] !== undefined) return raw[key];
   }
+
   return undefined;
 };
 

@@ -24,8 +24,7 @@ const createMocks = () => {
     findPaginated: jest.fn().mockResolvedValue({ items: [mockRow('mint1')], total: 1 }),
   };
 
-  const monitorStateService = {
-    enrichWithMcap: jest.fn().mockResolvedValue(undefined),
+  const monitorStatsService = {
     getStats: jest
       .fn()
       .mockResolvedValue({ totalLaunched: 100, utilityDetected: 10, verifiedCount: 3, droppedCount: 5 }),
@@ -34,28 +33,33 @@ const createMocks = () => {
       .mockResolvedValue({ totalLaunched: 20, utilityDetected: 2, verifiedCount: 1, droppedCount: 1 }),
   };
 
+  const mcapCacheService = {
+    withMcap: jest.fn().mockImplementation((items: unknown[]) => Promise.resolve(items)),
+  };
+
   const monitorService = {
     retryFailedToken: jest.fn().mockResolvedValue(true),
   };
 
   const controller = new MonitorController(
     monitorPersistenceService as any,
-    monitorStateService as any,
+    monitorStatsService as any,
+    mcapCacheService as any,
     monitorService as any,
   );
 
-  return { controller, monitorPersistenceService, monitorStateService, monitorService };
+  return { controller, monitorPersistenceService, monitorStatsService, mcapCacheService, monitorService };
 };
 
 describe('MonitorController', () => {
   describe('getTokens()', () => {
     it('returns paginated tokens with mcap enrichment', async () => {
-      const { controller, monitorPersistenceService, monitorStateService } = createMocks();
+      const { controller, monitorPersistenceService, mcapCacheService } = createMocks();
 
       const result = await controller.getTokens({ page: 0, limit: 20 });
 
       expect(monitorPersistenceService.findPaginated).toHaveBeenCalledWith({ page: 0, limit: 20 }, undefined);
-      expect(monitorStateService.enrichWithMcap).toHaveBeenCalledWith(
+      expect(mcapCacheService.withMcap).toHaveBeenCalledWith(
         expect.arrayContaining([expect.objectContaining({ address: 'mint1' })]),
       );
       expect(result.items).toHaveLength(1);

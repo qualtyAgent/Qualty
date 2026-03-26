@@ -4,6 +4,11 @@ import { MonitorFeedToken } from '../../src/types/monitor';
 import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 import { MonitorService } from '../../src/monitor/monitor.service';
 
+// SolPriceRuntime calls axios.get on start — mock it to avoid real HTTP calls
+jest.mock('axios', () => ({
+  get: jest.fn().mockResolvedValue({ data: { price: '140.00' } }),
+}));
+
 const mockFeedToken = (overrides: Partial<MonitorFeedToken> = {}): MonitorFeedToken => ({
   address: 'Mint1',
   symbol: 'TST',
@@ -21,8 +26,11 @@ const createMocks = () => {
 
   const pumpPortal = {
     token$: tokenSubject.asObservable(),
+    trade$: new Subject().asObservable(),
     connect: jest.fn(),
     disconnect: jest.fn(),
+    subscribeTrades: jest.fn(),
+    unsubscribeTrades: jest.fn(),
   };
 
   const tokenMetadata = {
@@ -43,32 +51,33 @@ const createMocks = () => {
     setNx: jest.fn().mockResolvedValue(true),
   };
 
-  const solPrice = {
-    getPrice: jest.fn().mockReturnValue(140),
-    start: jest.fn().mockResolvedValue(undefined),
-    stop: jest.fn(),
-  };
-
-  const tradeWatcher = {
-    start: jest.fn(),
-    stop: jest.fn(),
-    watch: jest.fn(),
-    rebuildFromDb: jest.fn().mockResolvedValue(undefined),
-  };
-
-  const monitorState = {
+  const leaderElection = {
     onBecomeLeader: jest.fn(),
     onLoseLeadership: jest.fn(),
     tryAcquireLeader: jest.fn().mockImplementation(async () => {
-      const cb = monitorState.onBecomeLeader.mock.calls[0]?.[0];
+      const cb = leaderElection.onBecomeLeader.mock.calls[0]?.[0];
       if (cb) await cb();
       return true;
     }),
-    publish: jest.fn().mockResolvedValue(undefined),
-    clearMcapCache: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const monitorStats = {
     incrementStat: jest.fn().mockResolvedValue(undefined),
     getStats: jest.fn().mockResolvedValue({}),
     getTodayStats: jest.fn().mockResolvedValue({}),
+    getStatsDate: jest.fn().mockResolvedValue(null),
+    setStatsDate: jest.fn().mockResolvedValue(undefined),
+    resetTodayStats: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const monitorPubSubService = {
+    publish: jest.fn().mockResolvedValue(undefined),
+  };
+
+  const mcapCache = {
+    clearMcapCache: jest.fn().mockResolvedValue(undefined),
+    setMcap: jest.fn().mockResolvedValue(undefined),
+    removeMcap: jest.fn().mockResolvedValue(undefined),
   };
 
   const tokenService = {
@@ -78,12 +87,10 @@ const createMocks = () => {
   const persistenceService = {
     createMonitoredToken: jest.fn().mockResolvedValue(undefined),
     findByAddress: jest.fn().mockResolvedValue(null),
-    updateStatus: jest.fn().mockResolvedValue(undefined),
-  };
-
-  const snapshot = {
-    start: jest.fn(),
-    stop: jest.fn(),
+    findActiveForWatchlist: jest.fn().mockResolvedValue([]),
+    updateStatus: jest.fn().mockResolvedValue(true),
+    removeMonitoredToken: jest.fn().mockResolvedValue(undefined),
+    upsertDailyStats: jest.fn().mockResolvedValue(undefined),
   };
 
   const pipeline = {
@@ -95,12 +102,12 @@ const createMocks = () => {
     tokenMetadata as any,
     filterService as any,
     valkey as any,
-    solPrice as any,
-    tradeWatcher as any,
-    monitorState as any,
+    leaderElection as any,
+    monitorStats as any,
+    monitorPubSubService as any,
+    mcapCache as any,
     tokenService as any,
     persistenceService as any,
-    snapshot as any,
     pipeline as any,
   );
 
@@ -110,12 +117,12 @@ const createMocks = () => {
     tokenMetadata,
     filterService,
     valkey,
-    solPrice,
-    tradeWatcher,
-    monitorState,
+    leaderElection,
+    monitorStats,
+    monitorPubSubService,
+    mcapCache,
     tokenService,
     persistenceService,
-    snapshot,
     pipeline,
     tokenSubject,
   };
@@ -124,12 +131,12 @@ const createMocks = () => {
 describe('MonitorService', () => {
   describe('onModuleInit', () => {
     it('registers leader callback and acquires lock', async () => {
-      const { service, monitorState } = createMocks();
+      const { service, leaderElection } = createMocks();
 
       await service.onModuleInit();
 
-      expect(monitorState.onBecomeLeader).toHaveBeenCalled();
-      expect(monitorState.tryAcquireLeader).toHaveBeenCalled();
+      expect(leaderElection.onBecomeLeader).toHaveBeenCalled();
+      expect(leaderElection.tryAcquireLeader).toHaveBeenCalled();
     });
 
     it('does not connect when monitor is disabled', async () => {
@@ -145,9 +152,9 @@ describe('MonitorService', () => {
     });
 
     it('logs when not the leader', async () => {
-      const { service, monitorState, pumpPortal } = createMocks();
-      monitorState.onBecomeLeader.mockImplementation(() => {});
-      monitorState.tryAcquireLeader.mockResolvedValue(false);
+      const { service, leaderElection, pumpPortal } = createMocks();
+      leaderElection.onBecomeLeader.mockImplementation(() => {});
+      leaderElection.tryAcquireLeader.mockResolvedValue(false);
 
       await service.onModuleInit();
 
@@ -156,36 +163,32 @@ describe('MonitorService', () => {
   });
 
   describe('onBecomeLeader', () => {
-    it('subscribes to tokens, rebuilds watchlist, starts watcher, connects', async () => {
-      const { service, pumpPortal, tradeWatcher, solPrice } = createMocks();
+    it('creates runtime, rebuilds watchlist, starts sub-runtimes, connects', async () => {
+      const { service, pumpPortal, mcapCache, persistenceService } = createMocks();
 
       await service.onModuleInit();
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(tradeWatcher.rebuildFromDb).toHaveBeenCalled();
-      expect(solPrice.start).toHaveBeenCalled();
-      expect(tradeWatcher.start).toHaveBeenCalled();
+      expect(mcapCache.clearMcapCache).toHaveBeenCalled();
+      expect(persistenceService.findActiveForWatchlist).toHaveBeenCalled();
       expect(pumpPortal.connect).toHaveBeenCalled();
     });
   });
 
   describe('onLoseLeadership', () => {
-    it('calls all stop/disconnect methods when leadership is lost', async () => {
-      const { service, monitorState, pumpPortal, solPrice, tradeWatcher, snapshot } = createMocks();
+    it('calls stop on the runtime (disconnects PumpPortal)', async () => {
+      const { service, leaderElection, pumpPortal } = createMocks();
       await service.onModuleInit();
 
       // Capture the callback registered via onLoseLeadership
-      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
       loseLeadershipCb();
 
       expect(pumpPortal.disconnect).toHaveBeenCalled();
-      expect(solPrice.stop).toHaveBeenCalled();
-      expect(tradeWatcher.stop).toHaveBeenCalled();
-      expect(snapshot.stop).toHaveBeenCalled();
     });
 
     it('clears the queue and resets inFlightCount after teardown', async () => {
-      const { service, monitorState, tokenSubject, tokenMetadata } = createMocks();
+      const { service, leaderElection, tokenSubject, tokenMetadata } = createMocks();
       tokenMetadata.fetchFromIpfs.mockImplementation(() => new Promise(() => {}));
       await service.onModuleInit();
 
@@ -195,7 +198,7 @@ describe('MonitorService', () => {
       }
 
       // Invoke the teardown callback
-      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
       loseLeadershipCb();
 
       // After teardown, new events should be processable (inFlightCount was reset to 0)
@@ -212,16 +215,16 @@ describe('MonitorService', () => {
     });
 
     it('ignores events delivered after session is nulled', async () => {
-      const { service, monitorState, tokenSubject, tokenMetadata } = createMocks();
+      const { service, leaderElection, tokenSubject, tokenMetadata } = createMocks();
       await service.onModuleInit();
 
       // Lose leadership — session becomes null, subscription is unsubscribed
-      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
       loseLeadershipCb();
 
       // Manually re-subscribe to simulate a late delivery (subscription already unsubscribed,
       // but we re-attach to test the handleEvent guard directly)
-      monitorState.onBecomeLeader.mock.calls[0][0]();
+      leaderElection.onBecomeLeader.mock.calls[0][0]();
       // Now lose leadership again to null the session, but keep the subscription alive
       // by only nulling session without full teardown
       (service as any).session = null;
@@ -237,23 +240,23 @@ describe('MonitorService', () => {
 
     it('skips stats broadcast when session changes before timeout fires', async () => {
       jest.useFakeTimers();
-      const { service, monitorState, tokenSubject } = createMocks();
+      const { service, leaderElection, monitorPubSubService, tokenSubject } = createMocks();
       await service.onModuleInit();
 
       // Trigger a stats broadcast
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
 
       // Lose leadership before the 1s timeout fires
-      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
       loseLeadershipCb();
 
       // Clear the publish mock so we can assert the timeout callback didn't publish
-      monitorState.publish.mockClear();
+      monitorPubSubService.publish.mockClear();
 
       await jest.advanceTimersByTimeAsync(1100);
 
       // The stale session's broadcast should have been skipped
-      const statsCalls = monitorState.publish.mock.calls.filter(
+      const statsCalls = monitorPubSubService.publish.mock.calls.filter(
         ([arg]: [Record<string, unknown>]) => arg.type === 'stats',
       );
       expect(statsCalls).toHaveLength(0);
@@ -262,7 +265,7 @@ describe('MonitorService', () => {
     });
 
     it('skips writes when session changes between dedup and persist', async () => {
-      const { service, monitorState, tokenSubject, tokenMetadata, tokenService, tradeWatcher } = createMocks();
+      const { service, leaderElection, tokenSubject, tokenMetadata, tokenService } = createMocks();
       let resolveIpfs!: (value: any) => void;
       tokenMetadata.fetchFromIpfs.mockImplementation(
         () =>
@@ -275,28 +278,26 @@ describe('MonitorService', () => {
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
 
       // Lose leadership while IPFS is pending
-      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
       loseLeadershipCb();
 
       // Resolve with valid metadata — event passes filter and dedup but hits epoch check
       resolveIpfs({ name: 'T', symbol: 'T', twitter: 'https://x.com/test', website: 'https://test.com', image: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      // Writes should be skipped — stale epoch doesn't match activeEpoch (null)
+      // Writes should be skipped — stale session doesn't match this.session (null)
       expect(tokenService.saveMonitoredToken).not.toHaveBeenCalled();
-      expect(tradeWatcher.watch).not.toHaveBeenCalled();
     });
 
     it('skips persist when session changes during incrementStat', async () => {
-      const { service, monitorState, tokenSubject, tokenService, tradeWatcher, persistenceService } = createMocks();
+      const { service, leaderElection, monitorStats, tokenSubject, tokenService, persistenceService } = createMocks();
       let resolveIncrement!: (value: any) => void;
-      monitorState.incrementStat.mockImplementation(
-        (field: string) =>
-          field === 'utilityDetected'
-            ? new Promise((resolve) => {
-                resolveIncrement = resolve;
-              })
-            : Promise.resolve(),
+      monitorStats.incrementStat.mockImplementation((field: string) =>
+        field === 'utilityDetected'
+          ? new Promise((resolve) => {
+              resolveIncrement = resolve;
+            })
+          : Promise.resolve(),
       );
       await service.onModuleInit();
 
@@ -304,7 +305,7 @@ describe('MonitorService', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       // Lose leadership while incrementStat('utilityDetected') is pending
-      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
       loseLeadershipCb();
 
       // Resolve the blocked increment — stale handler should NOT proceed to persist
@@ -313,11 +314,72 @@ describe('MonitorService', () => {
 
       expect(tokenService.saveMonitoredToken).not.toHaveBeenCalled();
       expect(persistenceService.createMonitoredToken).not.toHaveBeenCalled();
-      expect(tradeWatcher.watch).not.toHaveBeenCalled();
+    });
+
+    it('aborts start() when leadership is lost during startup await', async () => {
+      const { service, leaderElection, pumpPortal, mcapCache } = createMocks();
+      let resolveClearCache!: () => void;
+      mcapCache.clearMcapCache.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveClearCache = resolve;
+          }),
+      );
+
+      // Don't await onBecomeLeader — let it block on clearMcapCache
+      leaderElection.tryAcquireLeader.mockImplementation(async () => {
+        const cb = leaderElection.onBecomeLeader.mock.calls[0]?.[0];
+        if (cb) void cb(); // fire-and-forget, don't await
+        return true;
+      });
+
+      await service.onModuleInit();
+
+      // Leadership lost while clearMcapCache is pending
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+
+      // Clear the disconnect call from onLoseLeadership so we can assert connect isn't called after
+      pumpPortal.connect.mockClear();
+
+      // Resolve clearMcapCache — start() should bail at the stopped check
+      resolveClearCache();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // pumpPortal.connect should NOT have been called — start() exited early
+      expect(pumpPortal.connect).not.toHaveBeenCalled();
+    });
+
+    it('aborts start() when leadership is lost during rebuildFromDb', async () => {
+      const { service, leaderElection, pumpPortal, persistenceService } = createMocks();
+      let resolveRebuild!: () => void;
+      persistenceService.findActiveForWatchlist.mockImplementation(
+        () =>
+          new Promise<any[]>((resolve) => {
+            resolveRebuild = () => resolve([]);
+          }),
+      );
+
+      leaderElection.tryAcquireLeader.mockImplementation(async () => {
+        const cb = leaderElection.onBecomeLeader.mock.calls[0]?.[0];
+        if (cb) void cb();
+        return true;
+      });
+
+      await service.onModuleInit();
+
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
+      loseLeadershipCb();
+      pumpPortal.connect.mockClear();
+
+      resolveRebuild();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(pumpPortal.connect).not.toHaveBeenCalled();
     });
 
     it('does not drain queue or corrupt counter for in-flight events after leadership loss', async () => {
-      const { service, monitorState, tokenSubject, tokenMetadata } = createMocks();
+      const { service, leaderElection, tokenSubject, tokenMetadata } = createMocks();
       let resolveIpfs!: (value: any) => void;
       tokenMetadata.fetchFromIpfs.mockImplementation(
         () =>
@@ -331,7 +393,7 @@ describe('MonitorService', () => {
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
 
       // Lose leadership while the event is still in-flight
-      const loseLeadershipCb = monitorState.onLoseLeadership.mock.calls[0][0];
+      const loseLeadershipCb = leaderElection.onLoseLeadership.mock.calls[0][0];
       loseLeadershipCb();
 
       // Resolve the IPFS fetch — the stale event's writes are idempotent and safe,
@@ -347,7 +409,7 @@ describe('MonitorService', () => {
 
   describe('processEvent pipeline', () => {
     it('processes a token through the full pipeline', async () => {
-      const { service, tokenSubject, monitorState, tokenService, persistenceService, tradeWatcher } = createMocks();
+      const { service, tokenSubject, monitorPubSubService, tokenService, persistenceService } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
@@ -355,93 +417,79 @@ describe('MonitorService', () => {
 
       expect(tokenService.saveMonitoredToken).toHaveBeenCalled();
       expect(persistenceService.createMonitoredToken).toHaveBeenCalledWith('Mint1');
-      expect(monitorState.publish).toHaveBeenCalledWith(
+      expect(monitorPubSubService.publish).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'token', data: expect.objectContaining({ address: 'Mint1' }) }),
       );
-      expect(tradeWatcher.watch).toHaveBeenCalled();
     });
 
     it('skips events with no uri', async () => {
-      const { service, tokenSubject, monitorState } = createMocks();
+      const { service, tokenSubject, monitorPubSubService } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: '', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(monitorState.publish).not.toHaveBeenCalled();
+      expect(monitorPubSubService.publish).not.toHaveBeenCalled();
     });
 
     it('skips when IPFS metadata fetch returns null', async () => {
-      const { service, tokenSubject, tokenMetadata, monitorState } = createMocks();
+      const { service, tokenSubject, tokenMetadata, monitorPubSubService } = createMocks();
       tokenMetadata.fetchFromIpfs.mockResolvedValue(null);
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(monitorState.publish).not.toHaveBeenCalled();
+      expect(monitorPubSubService.publish).not.toHaveBeenCalled();
     });
 
     it('skips when filter returns null', async () => {
-      const { service, tokenSubject, filterService, monitorState } = createMocks();
+      const { service, tokenSubject, filterService, monitorPubSubService } = createMocks();
       filterService.tryBuild.mockReturnValue(null);
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(monitorState.publish).not.toHaveBeenCalled();
+      expect(monitorPubSubService.publish).not.toHaveBeenCalled();
     });
 
     it('skips duplicate domains (dedup)', async () => {
-      const { service, tokenSubject, valkey, monitorState } = createMocks();
+      const { service, tokenSubject, valkey, monitorPubSubService } = createMocks();
       valkey.setNx.mockResolvedValue(false);
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(monitorState.publish).not.toHaveBeenCalled();
+      expect(monitorPubSubService.publish).not.toHaveBeenCalled();
     });
 
     it('enriches token with marketCapSol and marketCapUsd', async () => {
-      const { service, tokenSubject, monitorState } = createMocks();
+      const { service, tokenSubject, monitorPubSubService } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      const published = monitorState.publish.mock.calls[0][0] as Record<string, any>;
+      const published = monitorPubSubService.publish.mock.calls[0][0] as Record<string, any>;
       expect(published.data.marketCapSol).toBe(100);
       expect(published.data.marketCapUsd).toBe(14000);
     });
 
-    it('skips marketCapUsd when SOL price is unavailable', async () => {
-      const { service, tokenSubject, solPrice, monitorState } = createMocks();
-      solPrice.getPrice.mockReturnValue(null);
-      await service.onModuleInit();
-
-      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      const published = monitorState.publish.mock.calls[0][0] as Record<string, any>;
-      expect(published.data.marketCapSol).toBe(100);
-      expect(published.data.marketCapUsd).toBeUndefined();
-    });
-
     it('handles Error exceptions gracefully', async () => {
-      const { service, tokenSubject, tokenMetadata, monitorState } = createMocks();
+      const { service, tokenSubject, tokenMetadata, monitorPubSubService } = createMocks();
       tokenMetadata.fetchFromIpfs.mockRejectedValue(new Error('IPFS down'));
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(monitorState.publish).not.toHaveBeenCalled();
+      expect(monitorPubSubService.publish).not.toHaveBeenCalled();
     });
 
     it('handles non-Error exceptions gracefully', async () => {
-      const { service, tokenSubject, tokenMetadata, monitorState } = createMocks();
+      const { service, tokenSubject, tokenMetadata, monitorPubSubService } = createMocks();
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
       tokenMetadata.fetchFromIpfs.mockRejectedValue('raw string');
       await service.onModuleInit();
@@ -449,7 +497,7 @@ describe('MonitorService', () => {
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      expect(monitorState.publish).not.toHaveBeenCalled();
+      expect(monitorPubSubService.publish).not.toHaveBeenCalled();
     });
 
     it('logs community when twitterHandle is null', async () => {
@@ -488,13 +536,13 @@ describe('MonitorService', () => {
   describe('stats broadcast', () => {
     it('broadcasts stats after throttle delay', async () => {
       jest.useFakeTimers();
-      const { service, tokenSubject, monitorState } = createMocks();
+      const { service, tokenSubject, monitorPubSubService } = createMocks();
       await service.onModuleInit();
 
       tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
       await jest.advanceTimersByTimeAsync(1100);
 
-      expect(monitorState.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'stats' }));
+      expect(monitorPubSubService.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'stats' }));
       jest.useRealTimers();
     });
   });
@@ -566,8 +614,19 @@ describe('MonitorService', () => {
       expect(result).toBe(false);
     });
 
+    it('returns false when updateStatus is rejected (status changed between reads)', async () => {
+      const { service, persistenceService, monitorPubSubService } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
+      persistenceService.updateStatus.mockResolvedValue(false);
+
+      const result = await service.retryFailedToken('addr1');
+
+      expect(result).toBe(false);
+      expect(monitorPubSubService.publish).not.toHaveBeenCalled();
+    });
+
     it('sets status to in_queue and triggers pipeline', async () => {
-      const { service, persistenceService, monitorState, pipeline } = createMocks();
+      const { service, persistenceService, monitorPubSubService, pipeline } = createMocks();
       persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
 
       const result = await service.retryFailedToken('addr1');
@@ -575,7 +634,7 @@ describe('MonitorService', () => {
 
       expect(result).toBe(true);
       expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
-      expect(monitorState.publish).toHaveBeenCalledWith({
+      expect(monitorPubSubService.publish).toHaveBeenCalledWith({
         type: 'status_change',
         address: 'addr1',
         status: 'in_queue',
@@ -584,7 +643,7 @@ describe('MonitorService', () => {
     });
 
     it('sets no_claims when pipeline returns no claims', async () => {
-      const { service, persistenceService, monitorState, pipeline } = createMocks();
+      const { service, persistenceService, monitorPubSubService, pipeline } = createMocks();
       persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
       pipeline.run.mockResolvedValue({ twitterResult: { claims: [] } });
 
@@ -592,7 +651,7 @@ describe('MonitorService', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.NoClaims);
-      expect(monitorState.publish).toHaveBeenCalledWith({
+      expect(monitorPubSubService.publish).toHaveBeenCalledWith({
         type: 'status_change',
         address: 'addr1',
         status: 'no_claims',
@@ -600,7 +659,7 @@ describe('MonitorService', () => {
     });
 
     it('sets failed when pipeline throws', async () => {
-      const { service, persistenceService, monitorState, pipeline } = createMocks();
+      const { service, persistenceService, monitorPubSubService, pipeline } = createMocks();
       persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
       pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
 
@@ -608,7 +667,11 @@ describe('MonitorService', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.Failed);
-      expect(monitorState.publish).toHaveBeenCalledWith({ type: 'status_change', address: 'addr1', status: 'failed' });
+      expect(monitorPubSubService.publish).toHaveBeenCalledWith({
+        type: 'status_change',
+        address: 'addr1',
+        status: 'failed',
+      });
     });
 
     it('skips status update when pipeline was skipped (concurrent run)', async () => {
@@ -651,7 +714,7 @@ describe('MonitorService', () => {
       persistenceService.findByAddress.mockResolvedValue({ status: MonitoredTokenStatus.Failed });
       pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
       persistenceService.updateStatus
-        .mockResolvedValueOnce(undefined) // in_queue
+        .mockResolvedValueOnce(true) // in_queue
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         .mockRejectedValueOnce('raw DB error'); // Failed fails with non-Error
 
@@ -667,7 +730,7 @@ describe('MonitorService', () => {
       pipeline.run.mockRejectedValue(new Error('pipeline crashed'));
       // Make the Failed status update also throw
       persistenceService.updateStatus
-        .mockResolvedValueOnce(undefined) // in_queue succeeds
+        .mockResolvedValueOnce(true) // in_queue succeeds
         .mockRejectedValueOnce(new Error('DB down')); // Failed fails
 
       await service.retryFailedToken('addr1');

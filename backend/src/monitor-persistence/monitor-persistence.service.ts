@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { PaginationParams } from '../types/common';
 import { MonitorStats } from '../types/monitor';
@@ -11,9 +11,23 @@ import {
   MonitoredTokensPaginated,
 } from './monitored-token.repository';
 
+const { Monitoring, InQueue, Verifying, VerificationComplete, NoClaims, Failed } = MonitoredTokenStatus;
+
+/** Valid status transitions — each key maps to the statuses it can transition to. */
+const VALID_TRANSITIONS: Record<MonitoredTokenStatus, MonitoredTokenStatus[]> = {
+  [Monitoring]: [InQueue, Failed],
+  [InQueue]: [Verifying, NoClaims, Failed],
+  [Verifying]: [VerificationComplete, Failed],
+  [VerificationComplete]: [],
+  [NoClaims]: [InQueue],
+  [Failed]: [InQueue],
+};
+
 /** Facade over both monitored-token and daily-stats repositories. */
 @Injectable()
 export class MonitorPersistenceService {
+  private readonly logger = new Logger(MonitorPersistenceService.name);
+
   constructor(
     private readonly monitoredTokenRepository: MonitoredTokenRepository,
     private readonly monitorDailyStatsRepository: MonitorDailyStatsRepository,
@@ -26,9 +40,22 @@ export class MonitorPersistenceService {
     return this.monitoredTokenRepository.create(address);
   }
 
-  /** Updates the status of a monitored token. */
-  async updateStatus(address: string, status: MonitoredTokenStatus): Promise<void> {
-    return this.monitoredTokenRepository.updateStatus(address, status);
+  /**
+   * Updates the status of a monitored token with transition validation.
+   * Returns `true` if the update was applied, `false` if skipped (missing row or invalid transition).
+   */
+  async updateStatus(address: string, status: MonitoredTokenStatus): Promise<boolean> {
+    const current = await this.monitoredTokenRepository.findStatus(address);
+    if (current === null) return false;
+
+    const allowed = VALID_TRANSITIONS[current];
+    if (!allowed.includes(status)) {
+      this.logger.warn(`Invalid transition ${current} → ${status} for ${address} — skipped`);
+      return false;
+    }
+
+    await this.monitoredTokenRepository.updateStatus(address, status);
+    return true;
   }
 
   /** Deletes a monitored token (stale eviction). */
