@@ -40,11 +40,15 @@ describe('DiscordWebhookService', () => {
       expect(mockPost).toHaveBeenCalledWith(
         'https://discord.com/api/webhooks/test/token',
         expect.objectContaining({
+          username: 'Qualty Alerts',
+          avatar_url: expect.any(String),
           embeds: expect.arrayContaining([
             expect.objectContaining({
               title: 'TEST | TestToken',
               description: expect.any(String),
               color: expect.any(Number),
+              fields: expect.any(Array),
+              footer: expect.objectContaining({ text: expect.any(String) }),
             }),
           ]),
         }),

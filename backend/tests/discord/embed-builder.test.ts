@@ -1,23 +1,102 @@
-import { buildVerificationEmbed } from '../../src/discord/embed-builder';
+import { buildVerificationEmbed, buildWebhookPayload } from '../../src/discord/embed-builder';
 import { ClaimStatus } from '../../src/types/verification';
 import { mockClaimVerdict, mockToken, mockVerificationResult } from '../mocks/factories';
 
 describe('buildVerificationEmbed', () => {
-  it('builds a complete embed with token metadata and verdicts', () => {
+  it('builds a complete embed with claims in description and metadata in fields', () => {
     const token = mockToken();
     const result = mockVerificationResult();
 
     const embed = buildVerificationEmbed(token, result);
 
     expect(embed.title).toBe('TEST | TestToken');
-    expect(embed.description).toContain('solscan.io/token/So1anaAddr3ss');
-    expect(embed.description).toContain('testtoken.com');
-    expect(embed.description).toContain('@testtoken');
+    expect(embed.url).toContain('/dashboard/So1anaAddr3ss');
     expect(embed.description).toContain('Claim 01');
     expect(embed.description).toContain('Claim 02');
     expect(embed.description).toContain('✅');
     expect(embed.description).toContain('❌');
-    expect(embed.timestamp).toBeDefined();
+    expect(embed.footer.text).toBeDefined();
+    expect(embed.fields).toHaveLength(3);
+  });
+
+  it('puts contract address in fields, not description', () => {
+    const token = mockToken();
+    const result = mockVerificationResult();
+
+    const embed = buildVerificationEmbed(token, result);
+
+    // Metadata should not be in description
+    expect(embed.description).not.toContain('solscan.io');
+    // CA field should contain shortened address linked to Solscan
+    const caField = embed.fields.find((f) => f.name === 'Contract Address');
+    expect(caField).toBeDefined();
+    expect(caField!.value).toContain('solscan.io/token/So1anaAddr3ss');
+    expect(caField!.inline).toBe(true);
+  });
+
+  it('puts project links in a field with Solscan, website, and twitter', () => {
+    const token = mockToken({ website: 'https://example.com', twitter: 'https://x.com/test' });
+    const result = mockVerificationResult();
+
+    const embed = buildVerificationEmbed(token, result);
+
+    const linksField = embed.fields.find((f) => f.name === 'Project links');
+    expect(linksField).toBeDefined();
+    expect(linksField!.value).toContain('[Solscan]');
+    expect(linksField!.value).toContain('[Web](https://example.com)');
+    expect(linksField!.value).toContain('[Twitter](https://x.com/test)');
+    expect(linksField!.inline).toBe(true);
+  });
+
+  it('omits web and twitter from project links when not available', () => {
+    const token = mockToken({ website: undefined, twitter: undefined });
+    const result = mockVerificationResult();
+
+    const embed = buildVerificationEmbed(token, result);
+
+    const linksField = embed.fields.find((f) => f.name === 'Project links');
+    expect(linksField).toBeDefined();
+    expect(linksField!.value).toBe(`[Solscan](https://solscan.io/token/${token.address})`);
+  });
+
+  it('includes a "More details" field linking to qualty dashboard', () => {
+    const token = mockToken();
+    const result = mockVerificationResult();
+
+    const embed = buildVerificationEmbed(token, result);
+
+    const detailsField = embed.fields.find((f) => f.name === 'More details');
+    expect(detailsField).toBeDefined();
+    expect(detailsField!.value).toContain('View on Qualty.io');
+    expect(detailsField!.value).toContain(`/dashboard/${token.address}`);
+    expect(detailsField!.inline).toBe(true);
+  });
+
+  it('puts verdict summary in footer, not description', () => {
+    const result = mockVerificationResult({
+      verdicts: [
+        mockClaimVerdict({ status: 'verified' }),
+        mockClaimVerdict({ status: 'verified' }),
+        mockClaimVerdict({ status: 'larp' }),
+        mockClaimVerdict({ status: 'untestable' }),
+      ],
+    });
+
+    const embed = buildVerificationEmbed(mockToken(), result);
+
+    expect(embed.footer.text).toContain('2/4 verified');
+    expect(embed.footer.text).toContain('1 larp');
+    expect(embed.footer.text).toContain('1 untestable');
+    // Summary should not be in description
+    expect(embed.description).not.toContain('2/4 verified');
+  });
+
+  it('shows "No verdicts" in footer when there are no verdicts', () => {
+    const result = mockVerificationResult({ verdicts: [] });
+    const embed = buildVerificationEmbed(mockToken(), result);
+
+    expect(embed.color).toBe(0x6b7280);
+    expect(embed.footer.text).toBe('No verdicts');
   });
 
   it('uses green color when majority of verdicts are verified', () => {
@@ -72,14 +151,6 @@ describe('buildVerificationEmbed', () => {
     expect(embed.color).toBe(0x6b7280);
   });
 
-  it('uses gray color when there are no verdicts', () => {
-    const result = mockVerificationResult({ verdicts: [] });
-    const embed = buildVerificationEmbed(mockToken(), result);
-
-    expect(embed.color).toBe(0x6b7280);
-    expect(embed.description).toContain('No verdicts');
-  });
-
   it('includes correct emoji for each verdict status', () => {
     const statusEmojis: [ClaimStatus, string][] = [
       ['verified', '✅'],
@@ -97,22 +168,6 @@ describe('buildVerificationEmbed', () => {
       const embed = buildVerificationEmbed(mockToken(), result);
       expect(embed.description).toContain(emoji);
     }
-  });
-
-  it('builds summary with verdict counts', () => {
-    const result = mockVerificationResult({
-      verdicts: [
-        mockClaimVerdict({ status: 'verified' }),
-        mockClaimVerdict({ status: 'verified' }),
-        mockClaimVerdict({ status: 'larp' }),
-        mockClaimVerdict({ status: 'untestable' }),
-      ],
-    });
-
-    const embed = buildVerificationEmbed(mockToken(), result);
-    expect(embed.description).toContain('2/4 verified');
-    expect(embed.description).toContain('1 larp');
-    expect(embed.description).toContain('1 untestable');
   });
 
   it('truncates claims when there are more than 15', () => {
@@ -134,7 +189,6 @@ describe('buildVerificationEmbed', () => {
     });
 
     const embed = buildVerificationEmbed(mockToken(), result);
-    // Should be truncated with ellipsis
     expect(embed.description).not.toContain(longClaim);
     expect(embed.description).toContain('…');
   });
@@ -156,10 +210,10 @@ describe('buildVerificationEmbed', () => {
     const embed = buildVerificationEmbed(token, result);
 
     expect(embed.thumbnail).toBeUndefined();
-    expect(embed.description).not.toContain('🌐');
-    expect(embed.description).not.toContain('𝕏');
-    // Should still have the address link
-    expect(embed.description).toContain('solscan.io');
+    // Project links should only have Solscan
+    const linksField = embed.fields.find((f) => f.name === 'Project links');
+    expect(linksField!.value).not.toContain('Web');
+    expect(linksField!.value).not.toContain('Twitter');
   });
 
   it('includes token image as thumbnail when available', () => {
@@ -186,7 +240,6 @@ describe('buildVerificationEmbed', () => {
   });
 
   it('truncates description when it would exceed 4096 characters', () => {
-    // Create 15 claims with max-length claim text and evidence to force overflow
     const verdicts = Array.from({ length: 15 }, (_, i) =>
       mockClaimVerdict({
         claim: `Claim ${i + 1}: ${'X'.repeat(190)}`,
@@ -219,13 +272,14 @@ describe('buildVerificationEmbed', () => {
     expect(embed.description).toContain('Claim 01');
   });
 
-  it('makes website and twitter clickable markdown links', () => {
-    const token = mockToken({ website: 'https://example.com', twitter: 'https://x.com/test' });
+  it('uses three-dot ellipsis in shortened addresses', () => {
+    const token = mockToken({ address: '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump' });
     const result = mockVerificationResult();
 
     const embed = buildVerificationEmbed(token, result);
-    expect(embed.description).toContain('[example.com](https://example.com)');
-    expect(embed.description).toContain('[@test](https://x.com/test)');
+
+    const caField = embed.fields.find((f) => f.name === 'Contract Address');
+    expect(caField!.value).toContain('`7akWM6...pump`');
   });
 
   it('does not shorten addresses with 12 or fewer characters', () => {
@@ -233,16 +287,28 @@ describe('buildVerificationEmbed', () => {
     const result = mockVerificationResult();
 
     const embed = buildVerificationEmbed(token, result);
-    expect(embed.description).toContain('[ShortAddr](https://solscan.io/token/ShortAddr)');
+
+    const caField = embed.fields.find((f) => f.name === 'Contract Address');
+    expect(caField!.value).toContain('`ShortAddr`');
   });
 
-  it('links contract address to Solscan', () => {
+  it('links embed title to qualty dashboard', () => {
     const token = mockToken({ address: '7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump' });
     const result = mockVerificationResult();
 
     const embed = buildVerificationEmbed(token, result);
-    expect(embed.description).toContain(
-      '[7akWM6…pump](https://solscan.io/token/7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump)',
-    );
+    expect(embed.url).toContain('/dashboard/7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump');
+  });
+});
+
+describe('buildWebhookPayload', () => {
+  it('wraps embed with bot username and avatar', () => {
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult());
+    const payload = buildWebhookPayload(embed);
+
+    expect(payload.username).toBe('Qualty Alerts');
+    expect(payload.avatar_url).toBe('https://i.postimg.cc/QMhLCbNc/IMG-9568.jpg');
+    expect(payload.embeds).toHaveLength(1);
+    expect(payload.embeds[0]).toBe(embed);
   });
 });
