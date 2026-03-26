@@ -15,7 +15,7 @@ describe('buildVerificationEmbed', () => {
     expect(embed.description).toContain('Claim 02');
     expect(embed.description).toContain('✅');
     expect(embed.description).toContain('❌');
-    expect(embed.footer.text).toBeDefined();
+    expect(embed.footer.text).toMatch(/^Today at \d{1,2}:\d{2} [AP]M$/);
     expect(embed.fields).toHaveLength(3);
   });
 
@@ -34,7 +34,7 @@ describe('buildVerificationEmbed', () => {
     expect(caField!.inline).toBe(true);
   });
 
-  it('puts project links in a field with Solscan, website, and twitter', () => {
+  it('puts project links in a field with website and twitter', () => {
     const token = mockToken({ website: 'https://example.com', twitter: 'https://x.com/test' });
     const result = mockVerificationResult();
 
@@ -42,21 +42,20 @@ describe('buildVerificationEmbed', () => {
 
     const linksField = embed.fields.find((f) => f.name === 'Project links');
     expect(linksField).toBeDefined();
-    expect(linksField!.value).toContain('[Solscan]');
+    expect(linksField!.value).not.toContain('[Solscan]');
     expect(linksField!.value).toContain('[Web](https://example.com)');
     expect(linksField!.value).toContain('[Twitter](https://x.com/test)');
     expect(linksField!.inline).toBe(true);
   });
 
-  it('omits web and twitter from project links when not available', () => {
+  it('omits project links field when no website or twitter', () => {
     const token = mockToken({ website: undefined, twitter: undefined });
     const result = mockVerificationResult();
 
     const embed = buildVerificationEmbed(token, result);
 
     const linksField = embed.fields.find((f) => f.name === 'Project links');
-    expect(linksField).toBeDefined();
-    expect(linksField!.value).toBe(`[Solscan](https://solscan.io/token/${token.address})`);
+    expect(linksField).toBeUndefined();
   });
 
   it('includes a "More details" field linking to qualty dashboard', () => {
@@ -72,7 +71,7 @@ describe('buildVerificationEmbed', () => {
     expect(detailsField!.inline).toBe(true);
   });
 
-  it('puts verdict summary in footer, not description', () => {
+  it('puts verdict summary in description and timestamp in footer', () => {
     const result = mockVerificationResult({
       verdicts: [
         mockClaimVerdict({ status: 'verified' }),
@@ -84,19 +83,19 @@ describe('buildVerificationEmbed', () => {
 
     const embed = buildVerificationEmbed(mockToken(), result);
 
-    expect(embed.footer.text).toContain('2/4 verified');
-    expect(embed.footer.text).toContain('1 larp');
-    expect(embed.footer.text).toContain('1 untestable');
-    // Summary should not be in description
-    expect(embed.description).not.toContain('2/4 verified');
+    expect(embed.description).toContain('`2/4 verified');
+    expect(embed.description).toContain('1 larp');
+    expect(embed.description).toContain('1 untestable');
+    expect(embed.footer.text).toMatch(/^Today at \d{1,2}:\d{2} [AP]M$/);
   });
 
-  it('shows "No verdicts" in footer when there are no verdicts', () => {
+  it('shows "No verdicts" in description when there are no verdicts', () => {
     const result = mockVerificationResult({ verdicts: [] });
     const embed = buildVerificationEmbed(mockToken(), result);
 
     expect(embed.color).toBe(0x6b7280);
-    expect(embed.footer.text).toBe('No verdicts');
+    expect(embed.description).toContain('`No verdicts`');
+    expect(embed.footer.text).toMatch(/^Today at \d{1,2}:\d{2} [AP]M$/);
   });
 
   it('uses green color when majority of verdicts are verified', () => {
@@ -210,10 +209,9 @@ describe('buildVerificationEmbed', () => {
     const embed = buildVerificationEmbed(token, result);
 
     expect(embed.thumbnail).toBeUndefined();
-    // Project links should only have Solscan
+    // No project links field when no website or twitter
     const linksField = embed.fields.find((f) => f.name === 'Project links');
-    expect(linksField!.value).not.toContain('Web');
-    expect(linksField!.value).not.toContain('Twitter');
+    expect(linksField).toBeUndefined();
   });
 
   it('includes token image as thumbnail when available', () => {

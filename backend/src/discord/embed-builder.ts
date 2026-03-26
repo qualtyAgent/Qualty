@@ -107,6 +107,13 @@ const dashboardUrl = (address: string): string => {
 /** Returns the Solscan URL for a token. */
 const solscanUrl = (address: string): string => `https://solscan.io/token/${address}`;
 
+/** Formats "Today at h:mm AM/PM" for the embed footer. */
+const formatFooterTimestamp = (): string => {
+  const now = new Date();
+  const time = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  return `Today at ${time}`;
+};
+
 // ── Claims section ───────────────────────────────────────────────────
 
 const buildClaimBlock = (verdict: ClaimVerdict, index: number): string => {
@@ -114,7 +121,7 @@ const buildClaimBlock = (verdict: ClaimVerdict, index: number): string => {
   const emoji = STATUS_EMOJI[verdict.status];
 
   const lines: string[] = [];
-  lines.push(`**Claim ${num}** ${emoji}`);
+  lines.push(`**Claim ${num} ${emoji}**`);
   lines.push(truncate(verdict.claim, MAX_CLAIM_TEXT));
 
   if (verdict.evidence) {
@@ -140,14 +147,16 @@ const buildFields = (token: Token): DiscordEmbedField[] => {
   });
 
   // Project links
-  const links: string[] = [`[Solscan](${solscanUrl(token.address)})`];
+  const links: string[] = [];
   if (token.website) links.push(`[Web](${token.website})`);
   if (token.twitter) links.push(`[Twitter](${token.twitter})`);
-  fields.push({
-    name: 'Project links',
-    value: links.join(' • '),
-    inline: true,
-  });
+  if (links.length > 0) {
+    fields.push({
+      name: 'Project links',
+      value: links.join(' • '),
+      inline: true,
+    });
+  }
 
   // More details
   fields.push({
@@ -187,6 +196,9 @@ export const buildVerificationEmbed = (token: Token, result: VerificationResult)
     parts.push('');
   }
 
+  // Verdict summary at the bottom of claims
+  parts.push(` \`${buildSummary(result.verdicts)}\``);
+
   // Build description, respecting Discord's 4096 char limit
   let description = parts.join('\n').trimEnd();
   if (description.length > MAX_DESCRIPTION) {
@@ -199,7 +211,7 @@ export const buildVerificationEmbed = (token: Token, result: VerificationResult)
     description,
     color: pickColor(result.verdicts, result.isDrainer),
     thumbnail: token.image ? { url: token.image } : undefined,
-    footer: { text: buildSummary(result.verdicts) },
+    footer: { text: formatFooterTimestamp() },
     fields: buildFields(token),
   };
 };
