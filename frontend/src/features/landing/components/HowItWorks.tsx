@@ -14,7 +14,7 @@ const CAPABILITIES: Capability[] = [
   {
     title: "Claims into objectives",
     description:
-      "Qualty extracts public claims from the project's X profile and website, " +
+      "Qualty extracts public claims from the project's X profile, " +
       "then converts them into testable verification objectives.",
   },
   {
@@ -26,7 +26,7 @@ const CAPABILITIES: Capability[] = [
   {
     title: "Evidence Backed Verdicts",
     description:
-      "Each claim is marked Verified, Disproved, Untestable, or Inconclusive, " +
+      "Each claim is marked Verified, Larp, Broken, Untestable, Inconclusive, or Site Not Functioning, " +
       "with a receipt showing what was tested and why the verdict was reached.",
   },
 ];

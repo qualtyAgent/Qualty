@@ -29,8 +29,8 @@ const getSectionLabel = (slug: string): string => {
 /** Quick-nav buttons shown on the "What is Qualty" intro page — one per major section. */
 const WHAT_IS_QUALTY_JUMPS = [
   { label: "Using Qualty", title: "Verification", slug: "verification" },
-  { label: "How It Works", title: "Claims Extraction", slug: "claims-extraction" },
-  { label: "Roadmap", title: "Qualty Monitor", slug: "qualty-monitor" },
+  { label: "How It Works", title: "Browser Agent", slug: "browser-agent" },
+  { label: "Vision", title: "Quality Assurance", slug: "quality-assurance" },
 ];
 
 /** Props for a section jump button on the intro page. */
@@ -73,22 +73,58 @@ const WhatIsQualtyContent: React.FC<WhatIsQualtyContentProps> = ({ onNavigate })
       </p>
 
       <p>
-        Qualty extracts public claims and converts them into testable objectives, runs live functional checks across
-        real product surfaces, and returns evidence-backed reports showing what works and what fails.
+        It extracts public claims, converts them into testable objectives, runs live functional checks across real
+        product surfaces, and returns evidence-backed reports showing what works and what fails.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Today</h2>
+
+      <p>Qualty is a Solana token verification agent.</p>
+
+      <p>
+        When a user submits a contract address, Qualty scans the project&apos;s public X profile and extracts marketing
+        claims about product utility. It then runs a browser agent to test the live product.
       </p>
 
       <p>
-        For users and traders, Qualty offers fast and safe verification of product utility, where an
-        empirically-generated QA score can assist your trading strategy and remove risks associated with manual
-        research.
+        Next, Qualty generates a structured report with supporting evidence. The report includes a verdict for each
+        claim, based on direct interaction with the product.
       </p>
 
       <p>
-        For developers, Qualty provides production-grade QA: continuously validating critical flows, getting clear,
-        reproducible evidence in the case of system outages and minimizing time-to-detection.
+        In addition, <span className="font-semibold text-white">Qualty Monitor</span> tracks new pump.fun launches in
+        real time. It filters tokens for utility signals and automatically starts verification when market cap passes a
+        defined threshold. This process runs without manual input.
       </p>
 
-      <p>Explore our full Documentation to find out more about how Qualty works</p>
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Where This Goes</h2>
+
+      <p>
+        The browser agent behind larp detection is also the execution engine for a broader product:{" "}
+        <span className="font-semibold text-white">automated QA for Web3 teams</span>. It already supports isolated
+        browser sessions, wallet connection and transaction flows, on-chain state verification via RPC, and structured
+        evidence collection at the claim level.
+      </p>
+
+      <p>
+        Going forward, teams will be able to run Qualty on a schedule against their own applications. Core product
+        workflows get re-tested automatically. Regressions are detected early through run-over-run comparison. Each run
+        produces a structured, auditable report that can be diffed against previous results.
+      </p>
+
+      <p>
+        The core technology already runs in production. The next step is expanding from one-time trader scans to
+        recurring, team-configured verification — a change in scheduling and audience, not in the underlying
+        infrastructure.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <p>Explore the full documentation to learn more about how Qualty works.</p>
 
       <div className="grid gap-3 pt-1 md:grid-cols-3">
         {WHAT_IS_QUALTY_JUMPS.map((jump) => (
@@ -101,13 +137,11 @@ const WhatIsQualtyContent: React.FC<WhatIsQualtyContentProps> = ({ onNavigate })
 
 const VerificationContent: React.FC = () => {
   return (
-    <div className="mt-8 space-y-6 text-[15px] leading-[1.72] text-white/84">
+    <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
-        To start a verification, go to the <span className="font-semibold text-white">Dashboard</span> page.
-        <br />
-        <br />
-        Paste the token&apos;s <span className="font-semibold text-white">contract address (CA)</span> into the input
-        field, and the scan begins automatically.
+        To start a verification, go to the <span className="font-semibold text-white">Dashboard</span> page and paste a
+        token&apos;s <span className="font-semibold text-white">contract address (CA)</span> into the input field. The
+        scan begins automatically.
       </p>
 
       <div
@@ -120,19 +154,49 @@ const VerificationContent: React.FC = () => {
         </p>
       </div>
 
-      <p>Qualty then carries out two main tasks in the background:</p>
+      <div className="h-px w-full bg-white/14" />
 
-      <ol className="list-decimal space-y-2 pl-6 marker:text-white/65">
-        <li>
-          It scans public Social Media profiles and turns marketing claims about product utility into testable claims.
-        </li>
-        <li>
-          It deploys the Qualty browser agent to interact with the project&apos;s website and empirically test whether
-          expectations set by marketing claims are met in production.
-        </li>
-      </ol>
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">What Happens Next</h2>
 
-      <p>When the run completes, Qualty returns a report with claim-by-claim outcomes and supporting evidence.</p>
+      <p>
+        Once you submit a CA, the scan runs through two stages. You&apos;ll see live progress logs as each stage runs.
+      </p>
+
+      <div className="space-y-4">
+        <p>
+          <span className="font-semibold text-white">Stage 1 — Claims Extraction</span>
+          <br />
+          Qualty fetches the token&apos;s metadata, finds its linked X account, and extracts marketing claims about
+          product utility. Each claim is converted into a testable objective with a clear pass condition.
+        </p>
+        <p>
+          <span className="font-semibold text-white">Stage 2 — Browser Agent Verification</span>
+          <br />
+          The extracted claims are queued for verification. The browser agent opens the project&apos;s website in an
+          isolated session and tests each claim through live interaction — clicking through flows, checking endpoints,
+          connecting wallets if needed.
+        </p>
+      </div>
+
+      <p>
+        Stage 1 streams results in real time. When it completes, Stage 2 enters a{" "}
+        <span className="font-semibold text-white">queue</span> — you can close the page and come back later. The
+        dashboard shows the job&apos;s position and estimated wait time.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Results</h2>
+
+      <p>
+        When verification completes, the dashboard loads a structured report with claim-by-claim outcomes and supporting
+        evidence. Each claim shows its verdict, the evidence the agent collected, and a summary of what was tested.
+      </p>
+
+      <p>
+        If the token has been scanned before, Qualty loads the cached report instantly. You can trigger a fresh run
+        using <span className="font-semibold text-white">Force Reverify</span> if you believe the report is outdated.
+      </p>
     </div>
   );
 };
@@ -146,9 +210,8 @@ const ResultsContent: React.FC = () => {
       </p>
 
       <p>
-        Together with an overall <span className="font-semibold text-white">QA score</span>, Qualty produces a list of
-        claim-by-claim outcomes with gathered evidence, so you can see exactly what was checked and why each conclusion
-        was reached.
+        Qualty produces a list of <span className="font-semibold text-white">claim-by-claim outcomes</span> with
+        gathered evidence, so you can see exactly what was checked and why each conclusion was reached.
       </p>
 
       <div className="h-px w-full bg-white/14" />
@@ -167,12 +230,21 @@ const ResultsContent: React.FC = () => {
           live testing, or observed behavior clearly contradicted what was marketed for the public.
         </p>
         <p>
+          <span className="font-semibold text-white">Broken</span> - The feature exists but is non-functional — the
+          agent found the relevant UI or endpoint but it errored, crashed, or failed to complete the expected flow.
+        </p>
+        <p>
           <span className="font-semibold text-white">Untestable</span> - The claim could not be fairly tested due to
           missing prerequisites (gated access or restricted flows, for example).
         </p>
         <p>
           <span className="font-semibold text-white">Site Not Functioning</span> - The target website was broken or
           unavailable during verification.
+        </p>
+        <p>
+          <span className="font-semibold text-white">Inconclusive</span> - The agent could not gather enough evidence to
+          confidently confirm or deny the claim. This typically happens when the investigation was cut short by budget
+          or time limits, or when the available signals were ambiguous.
         </p>
       </div>
 
@@ -263,19 +335,35 @@ const ClaimsExtractionContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
       <p>
-        Qualty first identifies the project&apos;s public X account, collects profile and tweet data, and builds a clean
-        dataset for analysis. Tweets are fetched in parallel with fallback paths to improve reliability. The data then
-        goes through consistent preprocessing, including stable ordering, removal of empty posts, and deduplication of
-        repeated text to reduce noise and ensure consistent results between runs.
+        Before the browser agent can verify anything, it needs to know{" "}
+        <span className="font-semibold text-white">what to test</span>. Claims extraction is the bridge between
+        unstructured social data and structured verification objectives — no human writes test cases.
       </p>
 
       <div className="h-px w-full bg-white/14" />
 
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Data Collection</h2>
+
       <p>
-        This dataset is sent to a dedicated claim extraction agent with strict output rules. The agent extracts only
-        actionable utility claims and defines clear pass conditions for verification. The process enforces several
-        constraints:
+        Qualty identifies the project&apos;s public X account, collects profile and tweet data, and builds a clean
+        dataset for analysis. Tweets are fetched in parallel with fallback paths to improve reliability.
       </p>
+
+      <p>
+        The data goes through consistent preprocessing, including stable ordering, removal of empty posts, and
+        deduplication of repeated text to reduce noise and ensure consistent results between runs.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Claim Extraction Agent</h2>
+
+      <p>
+        The preprocessed dataset is sent to a dedicated claim extraction agent with strict output rules. The agent
+        extracts only actionable utility claims and defines clear pass conditions for verification.
+      </p>
+
+      <p>The process enforces several constraints:</p>
 
       <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
         <li>live-only claims (exclude roadmap/teaser language),</li>
@@ -284,6 +372,8 @@ const ClaimsExtractionContent: React.FC = () => {
       </ul>
 
       <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Output Validation</h2>
 
       <p>
         All outputs are validated against a required structure (claim and pass condition). Invalid or malformed entries
@@ -447,21 +537,19 @@ const FeaturesContent: React.FC = () => {
       <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Terminal Access</h2>
 
       <p>
-        Qualty includes controlled terminal execution as part of its verification runtime, allowing it to test utility
-        that depends on command-line interaction — such as CLI tools, install/setup scripts, developer workflows, bots,
-        and infrastructure integrations. Instead of only confirming that a page describes a tool, Qualty can verify that
-        the tool runs, produces expected outputs, and behaves consistently with the project&apos;s public claims and
-        documentation. This expands verification from &ldquo;the interface exists&rdquo; to &ldquo;the utility works in
-        the way users are expected to use it.&rdquo;
+        Qualty includes controlled terminal execution in its verification runtime. This allows testing for utility that
+        depends on command-line usage, including CLI tools, install scripts, setup flows, developer workflows, bots, and
+        infrastructure integrations.
       </p>
 
       <p>
-        To keep this safe and trustworthy, terminal execution is performed in a restricted, monitored, and auditable
-        environment. Runs are bounded, logged, and treated as evidence-generating checks rather than open-ended
-        automation, so results remain reproducible and traceable within the final receipt. For users, this means deeper
-        proof on technically complex projects; for builders, it means developer-facing functionality can be validated in
-        the same evidence-backed framework as browser features, rather than being left untested or judged only by
-        screenshots and marketing copy.
+        Qualty verifies that tools run, produce expected output, and match public project claims. This extends
+        verification to real usage paths and measurable utility outcomes.
+      </p>
+
+      <p>
+        Terminal execution runs in a restricted, monitored, and auditable environment. Each run is bounded and logged.
+        Every check is evidence-generating, reproducible, and traceable in the final receipt.
       </p>
     </div>
   );
@@ -515,6 +603,8 @@ const QualtyBetaContent: React.FC = () => {
 const QualtyTokenContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 text-[15px] leading-[1.72] text-white/84">
+      <p>Qualty token is used to participate in the pump.fun Build In Public Hackathon.</p>
+
       <div
         className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/8 px-4 py-3 text-[14px]
           text-white/86 md:text-[15px]"
@@ -566,62 +656,32 @@ const QualtyMonitorContent: React.FC = () => {
 
       <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">How It Works</h2>
 
-      <div className="space-y-3">
-        <p>Monitor connects to the pump.fun launch feed and runs every token through a filter pipeline:</p>
-        <ol className="list-decimal space-y-2 pl-6 marker:text-white/65">
-          <li>
-            <span className="font-semibold text-white">Metadata fetch</span> — Token metadata is pulled from IPFS
-            immediately after launch.
-          </li>
-          <li>
-            <span className="font-semibold text-white">Utility filter</span> — Only tokens with both a Twitter/X account
-            and a custom project website pass through. Social links, aggregators, free builders, and known blocked
-            domains are rejected.
-          </li>
-          <li>
-            <span className="font-semibold text-white">Trade monitoring</span> — Tokens that pass the filter are
-            subscribed to live trade data. Market cap is tracked in real time.
-          </li>
-          <li>
-            <span className="font-semibold text-white">Auto-verification</span> — When a token&apos;s market cap crosses
-            45% of the pump.fun migration threshold, the full verification pipeline runs automatically (claim extraction
-            + browser agent).
-          </li>
-        </ol>
-      </div>
+      <p>Monitor connects to the pump.fun launch feed and runs every token through a four-stage filter pipeline.</p>
 
-      <div className="h-px w-full bg-white/14" />
-
-      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Token Lifecycle</h2>
-
-      <p>Every token in the Monitor feed has a status that reflects where it is in the pipeline:</p>
-
-      <div className="space-y-4">
-        <p>
-          <span className="font-semibold text-white">Monitoring</span> — The token passed the utility filter and is
-          being watched for trade activity. Market cap updates in real time.
-        </p>
-        <p>
-          <span className="font-semibold text-white">In Queue</span> — The token crossed the market cap threshold and is
-          queued for full verification.
-        </p>
-        <p>
-          <span className="font-semibold text-white">Verifying</span> — The browser agent is actively testing the
-          token&apos;s claims against its website.
-        </p>
-        <p>
-          <span className="font-semibold text-white">Complete</span> — Verification finished. Results are available on
-          the token&apos;s dashboard page.
-        </p>
-        <p>
-          <span className="font-semibold text-white">No Claims</span> — The token reached the threshold but no testable
-          claims could be extracted from its Twitter account (e.g. community-only accounts or empty profiles).
-        </p>
-      </div>
-
-      <div className="h-px w-full bg-white/14" />
-
-      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Stale Tokens</h2>
+      <ol className="list-decimal space-y-3 pl-6 marker:text-white/65">
+        <li>
+          <span className="font-semibold text-white">Metadata fetch</span>
+          <br />
+          Token metadata is pulled from IPFS immediately after launch.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Utility filter</span>
+          <br />
+          Only tokens with both a Twitter/X account and a custom project website pass through. Social links,
+          aggregators, free builders, and known blocked domains are rejected.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Trade monitoring</span>
+          <br />
+          Tokens that pass the filter are subscribed to live trade data. Market cap is tracked in real time.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Auto-verification</span>
+          <br />
+          When a token&apos;s market cap crosses 45% of the pump.fun migration threshold, the full verification pipeline
+          runs automatically (claim extraction + browser agent).
+        </li>
+      </ol>
 
       <p>
         Tokens with <span className="font-semibold text-white">no trades for 10 minutes</span> are automatically removed
@@ -631,35 +691,83 @@ const QualtyMonitorContent: React.FC = () => {
 
       <div className="h-px w-full bg-white/14" />
 
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Token Lifecycle</h2>
+
+      <p>Every token in the Monitor feed has a status that reflects where it is in the pipeline.</p>
+
+      <div
+        className="grid gap-px overflow-hidden rounded-xl border border-white/10 bg-white/10"
+        role="list"
+        aria-label="Token lifecycle statuses"
+      >
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-28 shrink-0 font-semibold text-white">Monitoring</span>
+          <span className="text-white/68">
+            Passed the utility filter and being watched for trade activity. Market cap updates in real time.
+          </span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-28 shrink-0 font-semibold text-white">In Queue</span>
+          <span className="text-white/68">Crossed the market cap threshold and queued for full verification.</span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-28 shrink-0 font-semibold text-white">Verifying</span>
+          <span className="text-white/68">
+            The browser agent is actively testing the token&apos;s claims against its website.
+          </span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-28 shrink-0 font-semibold text-white">Complete</span>
+          <span className="text-white/68">
+            Verification finished. Results are available on the token&apos;s dashboard page.
+          </span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-28 shrink-0 font-semibold text-white">No Claims</span>
+          <span className="text-white/68">
+            Reached the threshold but no testable claims could be extracted from its Twitter account.
+          </span>
+        </div>
+      </div>
+
+      <div className="h-px w-full bg-white/14" />
+
       <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Stats Dashboard</h2>
 
-      <div className="space-y-3">
-        <p>The Monitor page includes live stats that update in real time:</p>
-        <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
-          <li>
-            <span className="font-semibold text-white">Tokens Launched</span> — Total pump.fun launches observed
-          </li>
-          <li>
-            <span className="font-semibold text-white">Utility Detected</span> — Tokens that passed the utility filter
-          </li>
-          <li>
-            <span className="font-semibold text-white">Dropped</span> — Tokens removed due to inactivity
-          </li>
-          <li>
-            <span className="font-semibold text-white">Utility Rate</span> — Percentage of launches that qualify as
-            utility
-          </li>
-          <li>
-            <span className="font-semibold text-white">Verified</span> — Tokens that crossed the threshold and entered
-            verification
-          </li>
-        </ul>
-        <p>
-          Stats can be toggled between <span className="font-semibold text-white">Today</span> and{" "}
-          <span className="font-semibold text-white">All Time</span> views. Daily snapshots are stored for historical
-          analysis.
-        </p>
+      <p>The Monitor page includes live stats that update in real time.</p>
+
+      <div
+        className="grid gap-px overflow-hidden rounded-xl border border-white/10 bg-white/10"
+        role="list"
+        aria-label="Monitor stats"
+      >
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-34 shrink-0 font-semibold text-white">Tokens Launched</span>
+          <span className="text-white/68">Total pump.fun launches observed.</span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-34 shrink-0 font-semibold text-white">Utility Detected</span>
+          <span className="text-white/68">Tokens that passed the utility filter.</span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-34 shrink-0 font-semibold text-white">Dropped</span>
+          <span className="text-white/68">Tokens removed due to inactivity.</span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-34 shrink-0 font-semibold text-white">Utility Rate</span>
+          <span className="text-white/68">Percentage of launches that qualify as utility.</span>
+        </div>
+        <div className="flex gap-4 bg-[#0e0e0e] px-4 py-3" role="listitem">
+          <span className="w-34 shrink-0 font-semibold text-white">Verified</span>
+          <span className="text-white/68">Tokens that crossed the threshold and entered verification.</span>
+        </div>
       </div>
+
+      <p>
+        Stats can be toggled between <span className="font-semibold text-white">Today</span> and{" "}
+        <span className="font-semibold text-white">All Time</span> views. Daily snapshots are stored for historical
+        analysis.
+      </p>
     </div>
   );
 };
@@ -686,9 +794,9 @@ const QualtySuiteContent: React.FC = () => {
       <div className="h-px w-full bg-white/14" />
 
       <p>
-        <span className="font-semibold text-white">Qualty Architect</span> focuses on deeper verification. It allocates
-        more reasoning time to handle complex workflows, unfamiliar interfaces, and advanced utility claims more
-        reliably. This mode is designed for users who want stronger assurance before making decisions.
+        <span className="font-semibold text-white">Qualty Architect</span> (planned) will focus on deeper verification.
+        It will allocate more reasoning time to handle complex workflows, unfamiliar interfaces, and advanced utility
+        claims more reliably. This mode is designed for users who want stronger assurance before making decisions.
       </p>
 
       <p>Additional profiles will be added over time based on user feedback and observed scan patterns.</p>
@@ -704,17 +812,28 @@ const QualityAssuranceContent: React.FC = () => {
         one-time verification into continuous QA for builders.
       </p>
 
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Same Engine, New Use</h2>
+
       <p>
-        Instead of generating a single report, Qualty runs checks continuously on a preset schedule chosen by the team.
-        Key product workflows are re-tested against the live application, ensuring things keep working over time - not
-        just right after a release.
+        The browser agent already running in production for larp detection is the same engine that powers continuous QA.
+        It includes isolated sessions, wallet interaction, on-chain verification, and evidence-backed verdicts. The core
+        system is built, deployed, and operating at scale.
       </p>
 
       <p>
-        This is especially important in Web3, where teams ship quickly and even small issues can quickly lead to user
-        complaints or loss of confidence. Continuous monitoring helps catch regressions early, whether caused by new
-        updates or existing workflows silently breaking due to dependency changes, infrastructure issues, or unexpected
-        edge cases.
+        The next phase expands scheduling and user scope. Instead of one-time scans triggered by traders, development
+        teams configure Qualty to re-test their own products on recurring schedules.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">How It Works</h2>
+
+      <p>
+        Instead of generating a single report, Qualty runs checks continuously on a preset schedule chosen by the team.
+        Key product workflows are re-tested against the live application, ensuring things keep working over time.
       </p>
 
       <p>
@@ -723,13 +842,23 @@ const QualityAssuranceContent: React.FC = () => {
         before users notice.
       </p>
 
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Why This Matters</h2>
+
+      <p>
+        Web3 teams ship quickly and even small issues can lead to user complaints or loss of confidence. Continuous
+        monitoring helps catch regressions early, whether caused by new updates or existing workflows silently breaking
+        due to dependency changes, infrastructure issues, or unexpected edge cases.
+      </p>
+
       <p>
         By repeatedly testing real user flows, Qualty acts as an automated QA layer for production. It helps teams
         detect broken integrations, failed user paths, and hidden issues early while supporting fast iteration.
       </p>
 
       <p>
-        Qualty complements existing CI/CD and testing setups by validating the live product itself - making sure shipped
+        Qualty complements existing CI/CD and testing setups by validating the live product itself — making sure shipped
         features continue to work in real conditions.
       </p>
     </div>

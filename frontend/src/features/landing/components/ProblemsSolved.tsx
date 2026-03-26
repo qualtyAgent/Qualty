@@ -24,7 +24,6 @@ const USE_CASES: UseCase[] = [
     agentOutcome:
       "Live stream of scanned tokens with stored receipts, updated claim " +
       'statuses, and faster "instant" results for previously indexed projects.',
-    comingSoon: true,
   },
   {
     title: "Qualty for Developers",
