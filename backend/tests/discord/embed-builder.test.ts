@@ -15,7 +15,7 @@ describe('buildVerificationEmbed', () => {
     expect(embed.description).toContain('Claim 02');
     expect(embed.description).toContain('✅');
     expect(embed.description).toContain('❌');
-    expect(embed.footer.text).toMatch(/^Today at \d{1,2}:\d{2} [AP]M$/);
+    expect(embed.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(embed.fields).toHaveLength(3);
   });
 
@@ -86,7 +86,7 @@ describe('buildVerificationEmbed', () => {
     expect(embed.description).toContain('`2/4 verified');
     expect(embed.description).toContain('1 larp');
     expect(embed.description).toContain('1 untestable');
-    expect(embed.footer.text).toMatch(/^Today at \d{1,2}:\d{2} [AP]M$/);
+    expect(embed.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
   it('shows "No verdicts" in description when there are no verdicts', () => {
@@ -95,7 +95,7 @@ describe('buildVerificationEmbed', () => {
 
     expect(embed.color).toBe(0x6b7280);
     expect(embed.description).toContain('`No verdicts`');
-    expect(embed.footer.text).toMatch(/^Today at \d{1,2}:\d{2} [AP]M$/);
+    expect(embed.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
   it('uses green color when majority of verdicts are verified', () => {

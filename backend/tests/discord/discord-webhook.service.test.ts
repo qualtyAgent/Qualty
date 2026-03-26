@@ -48,7 +48,7 @@ describe('DiscordWebhookService', () => {
               description: expect.any(String),
               color: expect.any(Number),
               fields: expect.any(Array),
-              footer: expect.objectContaining({ text: expect.any(String) }),
+              timestamp: expect.any(String),
             }),
           ]),
         }),

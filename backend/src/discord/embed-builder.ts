@@ -16,7 +16,8 @@ export interface DiscordEmbed {
   description: string;
   color: number;
   thumbnail?: { url: string };
-  footer: { text: string };
+  footer?: { text: string };
+  timestamp: string;
   fields: DiscordEmbedField[];
 }
 
@@ -107,12 +108,11 @@ const dashboardUrl = (address: string): string => {
 /** Returns the Solscan URL for a token. */
 const solscanUrl = (address: string): string => `https://solscan.io/token/${address}`;
 
-/** Formats "Today at h:mm AM/PM" for the embed footer. */
-const formatFooterTimestamp = (): string => {
-  const now = new Date();
-  const time = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-  return `Today at ${time}`;
-};
+/**
+ * Returns an ISO 8601 timestamp for the Discord embed `timestamp` field.
+ * Discord renders this in each viewer's local timezone.
+ */
+const isoTimestamp = (): string => new Date().toISOString();
 
 // ── Claims section ───────────────────────────────────────────────────
 
@@ -211,7 +211,7 @@ export const buildVerificationEmbed = (token: Token, result: VerificationResult)
     description,
     color: pickColor(result.verdicts, result.isDrainer),
     thumbnail: token.image ? { url: token.image } : undefined,
-    footer: { text: formatFooterTimestamp() },
+    timestamp: isoTimestamp(),
     fields: buildFields(token),
   };
 };
