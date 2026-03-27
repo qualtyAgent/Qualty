@@ -3,8 +3,6 @@ import { DocsNavItem, DocsPageContent } from "./types";
 /** Ordered sidebar navigation items — section headers + page links. */
 export const DOC_NAV: DocsNavItem[] = [
   { id: "what-is-qualty", title: "What is Qualty", slug: "what-is-qualty" },
-  { id: "qualty-beta", title: "Qualty Beta", slug: "qualty-beta" },
-  { id: "qualty-token", title: "$QUALTY", slug: "qualty-token" },
 
   { id: "using-qualty", title: "USING QUALTY", slug: "using-qualty", isHeader: true },
   { id: "verification", title: "Verification", slug: "verification" },
@@ -17,9 +15,13 @@ export const DOC_NAV: DocsNavItem[] = [
   { id: "browser-agent", title: "Browser Agent", slug: "browser-agent" },
   { id: "features", title: "Features", slug: "features" },
 
-  { id: "roadmap", title: "ROADMAP", slug: "roadmap", isHeader: true },
+  { id: "vision", title: "VISION", slug: "vision", isHeader: true },
   { id: "qualty-suite", title: "Qualty Suite", slug: "qualty-suite" },
   { id: "quality-assurance", title: "Quality Assurance", slug: "quality-assurance" },
+
+  { id: "platform", title: "PLATFORM", slug: "platform", isHeader: true },
+  { id: "qualty-beta", title: "Qualty Beta", slug: "qualty-beta" },
+  { id: "qualty-token", title: "$QUALTY", slug: "qualty-token" },
 ];
 
 /** Slug-to-page-content map — drives which pages are "available" in the sidebar. */

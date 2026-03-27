@@ -6,7 +6,7 @@ import { CONFIG } from '../config';
 import { TokenService } from '../token';
 import { Token } from '../types/token';
 import { VerificationResult } from '../types/verification';
-import { buildVerificationEmbed, DiscordWebhookPayload } from './embed-builder';
+import { buildVerificationEmbed, buildWebhookPayload } from './embed-builder';
 
 @Injectable()
 export class DiscordWebhookService {
@@ -52,7 +52,7 @@ export class DiscordWebhookService {
 
   private async postEmbed(token: Token, result: VerificationResult): Promise<void> {
     const embed = buildVerificationEmbed(token, result);
-    const payload: DiscordWebhookPayload = { embeds: [embed] };
+    const payload = buildWebhookPayload(embed);
     await this.client.post(CONFIG.discord.webhookUrl!, payload);
   }
 }

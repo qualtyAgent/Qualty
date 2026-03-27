@@ -1,21 +1,37 @@
+import { CONFIG } from '../config';
 import { Token } from '../types/token';
 import { ClaimStatus, ClaimVerdict, VerificationResult } from '../types/verification';
+
+/** Discord embed field (inline or full-width). */
+interface DiscordEmbedField {
+  name: string;
+  value: string;
+  inline: boolean;
+}
 
 /** Discord embed object sent via webhook. */
 export interface DiscordEmbed {
   title: string;
+  url: string;
   description: string;
   color: number;
   thumbnail?: { url: string };
+  footer?: { text: string };
   timestamp: string;
+  fields: DiscordEmbedField[];
 }
 
 /** Discord webhook request body. */
 export interface DiscordWebhookPayload {
+  username: string;
+  avatar_url: string;
   embeds: DiscordEmbed[];
 }
 
 // ── Constants ────────────────────────────────────────────────────────
+
+const WEBHOOK_USERNAME = 'Qualty Alerts';
+const WEBHOOK_AVATAR_URL = 'https://i.postimg.cc/QMhLCbNc/IMG-9568.jpg';
 
 const STATUS_EMOJI: Record<ClaimStatus, string> = {
   verified: '✅',
@@ -44,7 +60,7 @@ const truncate = (text: string, maxLen: number): string =>
 
 /** Shortens a Solana address for display: first 6 + last 4 chars. */
 const shortenAddress = (address: string): string =>
-  address.length <= 12 ? address : `${address.slice(0, 6)}…${address.slice(-4)}`;
+  address.length <= 12 ? address : `${address.slice(0, 6)}...${address.slice(-4)}`;
 
 /** Picks embed color based on verdict distribution. */
 const pickColor = (verdicts: ClaimVerdict[], isDrainer?: boolean): number => {
@@ -83,28 +99,20 @@ const buildSummary = (verdicts: ClaimVerdict[]): string => {
   return parts.join(' · ') || 'No verdicts';
 };
 
-// ── Metadata section ─────────────────────────────────────────────────
-
-const buildMetadataBlock = (token: Token): string => {
-  const lines: string[] = [];
-
-  // CA linked to Solscan
-  lines.push(`[${shortenAddress(token.address)}](https://solscan.io/token/${token.address})`);
-
-  // Website + Twitter on one line
-  const links: string[] = [];
-  if (token.website) {
-    const displayUrl = token.website.replace(/^https?:\/\//, '').replace(/\/$/, '');
-    links.push(`🌐 [${displayUrl}](${token.website})`);
-  }
-  if (token.twitter) {
-    const handle = token.twitter.replace(/^https?:\/\/(x\.com|twitter\.com)\//, '@');
-    links.push(`𝕏 [${handle}](${token.twitter})`);
-  }
-  if (links.length > 0) lines.push(links.join(' · '));
-
-  return lines.join('\n');
+/** Returns the public Qualty dashboard URL for a token. */
+const dashboardUrl = (address: string): string => {
+  const origin = CONFIG.app.clientDomain ?? 'https://qualty.io';
+  return `${origin}/dashboard/${address}?force=false`;
 };
+
+/** Returns the Solscan URL for a token. */
+const solscanUrl = (address: string): string => `https://solscan.io/token/${address}`;
+
+/**
+ * Returns an ISO 8601 timestamp for the Discord embed `timestamp` field.
+ * Discord renders this in each viewer's local timezone.
+ */
+const isoTimestamp = (): string => new Date().toISOString();
 
 // ── Claims section ───────────────────────────────────────────────────
 
@@ -113,11 +121,10 @@ const buildClaimBlock = (verdict: ClaimVerdict, index: number): string => {
   const emoji = STATUS_EMOJI[verdict.status];
 
   const lines: string[] = [];
-  lines.push(`**Claim ${num}** ${emoji}`);
+  lines.push(`**Claim ${num} ${emoji}**`);
   lines.push(truncate(verdict.claim, MAX_CLAIM_TEXT));
 
   if (verdict.evidence) {
-    // Each line of evidence gets a blockquote prefix
     const evidenceLines = truncate(verdict.evidence, MAX_EVIDENCE_TEXT).split('\n');
     for (const line of evidenceLines) {
       lines.push(`> ${line}`);
@@ -127,11 +134,45 @@ const buildClaimBlock = (verdict: ClaimVerdict, index: number): string => {
   return lines.join('\n');
 };
 
+// ── Fields section ──────────────────────────────────────────────────
+
+const buildFields = (token: Token): DiscordEmbedField[] => {
+  const fields: DiscordEmbedField[] = [];
+
+  // Contract Address
+  fields.push({
+    name: 'Contract Address',
+    value: `[\`${shortenAddress(token.address)}\`](${solscanUrl(token.address)})`,
+    inline: true,
+  });
+
+  // Project links
+  const links: string[] = [];
+  if (token.website) links.push(`[Web](${token.website})`);
+  if (token.twitter) links.push(`[Twitter](${token.twitter})`);
+  if (links.length > 0) {
+    fields.push({
+      name: 'Project links',
+      value: links.join(' • '),
+      inline: true,
+    });
+  }
+
+  // More details
+  fields.push({
+    name: 'More details',
+    value: `[View on Qualty.io](${dashboardUrl(token.address)})`,
+    inline: true,
+  });
+
+  return fields;
+};
+
 // ── Main builder ─────────────────────────────────────────────────────
 
 /**
  * Builds a Discord embed for a completed verification.
- * Mirrors the dashboard layout: token metadata → numbered claims with verdicts → summary.
+ * Claims with verdicts in the description, token metadata as inline fields, summary in the footer.
  */
 export const buildVerificationEmbed = (token: Token, result: VerificationResult): DiscordEmbed => {
   const parts: string[] = [];
@@ -141,10 +182,6 @@ export const buildVerificationEmbed = (token: Token, result: VerificationResult)
     parts.push('🚨 **DRAINER DETECTED** 🚨');
     parts.push('');
   }
-
-  // Token metadata
-  parts.push(buildMetadataBlock(token));
-  parts.push('');
 
   // Claims with verdicts
   const claimsToShow = result.verdicts.slice(0, MAX_CLAIMS);
@@ -159,20 +196,29 @@ export const buildVerificationEmbed = (token: Token, result: VerificationResult)
     parts.push('');
   }
 
-  // Summary
-  parts.push(`**${buildSummary(result.verdicts)}**`);
+  // Verdict summary at the bottom of claims
+  parts.push(` \`${buildSummary(result.verdicts)}\``);
 
   // Build description, respecting Discord's 4096 char limit
-  let description = parts.join('\n');
+  let description = parts.join('\n').trimEnd();
   if (description.length > MAX_DESCRIPTION) {
     description = `${description.slice(0, MAX_DESCRIPTION - 4)}…`;
   }
 
   return {
     title: `${token.symbol} | ${token.name}`,
+    url: dashboardUrl(token.address),
     description,
     color: pickColor(result.verdicts, result.isDrainer),
     thumbnail: token.image ? { url: token.image } : undefined,
-    timestamp: new Date().toISOString(),
+    timestamp: isoTimestamp(),
+    fields: buildFields(token),
   };
 };
+
+/** Builds the full webhook payload with bot identity. */
+export const buildWebhookPayload = (embed: DiscordEmbed): DiscordWebhookPayload => ({
+  username: WEBHOOK_USERNAME,
+  avatar_url: WEBHOOK_AVATAR_URL,
+  embeds: [embed],
+});
