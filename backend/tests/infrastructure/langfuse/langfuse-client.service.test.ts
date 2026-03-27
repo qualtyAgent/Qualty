@@ -11,7 +11,7 @@ import { LangfuseClientService } from '../../../src/infrastructure/langfuse/lang
 const langfuseConfig = {
   secretKey: undefined as string | undefined,
   publicKey: undefined as string | undefined,
-  baseUrl: 'http://localhost:3002',
+  baseUrl: 'http://localhost:9092',
   sampleRate: undefined as number | undefined,
   environment: 'test',
   release: '1.0.0',
@@ -48,7 +48,7 @@ describe('LangfuseClientService', () => {
     // Reset config to disabled by default (no keys)
     langfuseConfig.secretKey = undefined;
     langfuseConfig.publicKey = undefined;
-    langfuseConfig.baseUrl = 'http://localhost:3002';
+    langfuseConfig.baseUrl = 'http://localhost:9092';
     langfuseConfig.sampleRate = undefined;
 
     service = new LangfuseClientService();
@@ -128,7 +128,7 @@ describe('LangfuseClientService', () => {
     test('checks localhost port reachability and succeeds when port is open', async () => {
       langfuseConfig.secretKey = 'sk-test';
       langfuseConfig.publicKey = 'pk-test';
-      langfuseConfig.baseUrl = 'http://localhost:3002';
+      langfuseConfig.baseUrl = 'http://localhost:9092';
 
       // Simulate successful TCP connection — when `once('connect')` is registered,
       // immediately invoke its callback to simulate the port being open.
@@ -145,7 +145,7 @@ describe('LangfuseClientService', () => {
     test('throws when localhost port is unreachable', async () => {
       langfuseConfig.secretKey = 'sk-test';
       langfuseConfig.publicKey = 'pk-test';
-      langfuseConfig.baseUrl = 'http://localhost:3002';
+      langfuseConfig.baseUrl = 'http://localhost:9092';
 
       // Simulate connection error — invoke the 'error' callback
       mockSocket.once.mockImplementation((event: string, cb: () => void) => {
@@ -192,7 +192,7 @@ describe('LangfuseClientService', () => {
     test('throws when localhost port check times out', async () => {
       langfuseConfig.secretKey = 'sk-test';
       langfuseConfig.publicKey = 'pk-test';
-      langfuseConfig.baseUrl = 'http://127.0.0.1:3002';
+      langfuseConfig.baseUrl = 'http://127.0.0.1:9092';
 
       // Simulate socket timeout — invoke the 'timeout' callback
       mockSocket.once.mockImplementation((event: string, cb: () => void) => {

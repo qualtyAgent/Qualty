@@ -14,14 +14,14 @@ export { claims, claimsPlatformEnum } from '../../claim/claim.schema';
 export { claimVerdicts, claimVerdictsReasonCodeEnum, claimVerdictsStatusEnum } from '../../claim/claim-verdict.schema';
 export { verifications } from '../../verification/verification.schema';
 export { sprints } from '../../sprinter/sprint.schema';
-export { monitoredTokens, monitoredTokensStatusEnum } from '../../monitor-persistence/monitored-token.schema';
-export { monitorDailyStats } from '../../monitor-persistence/monitor-daily-stats.schema';
+export { monitoredTokens, monitoredTokensStatusEnum } from '../../monitor-infrastructure/monitored-token.schema';
+export { monitorDailyStats } from '../../monitor-infrastructure/monitor-daily-stats.schema';
 
 // ── Imports for relations ───────────────────────────────────────────
 
 import { claims } from '../../claim/claim.schema';
 import { claimVerdicts } from '../../claim/claim-verdict.schema';
-import { monitoredTokens } from '../../monitor-persistence/monitored-token.schema';
+import { monitoredTokens } from '../../monitor-infrastructure/monitored-token.schema';
 import { sprints } from '../../sprinter/sprint.schema';
 import { tokens } from '../../token/token.schema';
 import { verifications } from '../../verification/verification.schema';

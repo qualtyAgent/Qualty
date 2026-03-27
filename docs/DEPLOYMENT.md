@@ -156,11 +156,11 @@ docker-compose.prod.yml (includes observability + langfuse compose files):
   frontend (x2)      — Nginx SPA at /* (image from GHCR, port 80 internal, 2 replicas)
   watchtower         — Auto-updates backend + frontend with rolling restart
   prometheus         — Metrics collection (127.0.0.1:9090, SSH tunnel only)
-  grafana            — Dashboards + log exploration (127.0.0.1:3001, SSH tunnel only)
-  loki               — Log aggregation (127.0.0.1:3100, SSH tunnel only)
+  grafana            — Dashboards + log exploration (127.0.0.1:9091, SSH tunnel only)
+  loki               — Log aggregation (127.0.0.1:9093, SSH tunnel only)
   alloy              — Ships Docker container logs to Loki (replaces Promtail)
   postgres-exporter  — Exports DB metrics to Prometheus
-  langfuse-web       — LLM trace UI (127.0.0.1:3002, SSH tunnel only)
+  langfuse-web       — LLM trace UI (127.0.0.1:9092, SSH tunnel only)
   langfuse-worker    — Background trace ingestion
   langfuse-postgres  — Langfuse transactional DB (separate from app DB)
   langfuse-clickhouse — OLAP DB for traces
@@ -190,21 +190,21 @@ All included services share the same Docker network and `.env` file automaticall
 Grafana, Prometheus, and Langfuse are bound to `127.0.0.1` on the VPS (not publicly routable). Access them via SSH tunnel:
 
 ```bash
-ssh -L 3001:localhost:3001 -L 3002:localhost:3002 -L 3100:localhost:3100 -L 9090:localhost:9090 user@your-vps
+ssh -L 9090:localhost:9090 -L 9091:localhost:9091 -L 9092:localhost:9092 -L 9093:localhost:9093 user@your-vps
 ```
 
 Then open locally:
-- **Grafana:** http://localhost:3001 (login with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`)
-- **Langfuse:** http://localhost:3002 (create account on first login, then generate API keys in Settings → API Keys)
+- **Grafana:** http://localhost:9091 (login with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`)
+- **Langfuse:** http://localhost:9092 (create account on first login, then generate API keys in Settings → API Keys)
 - **Prometheus:** http://localhost:9090
-- **Loki API:** http://localhost:3100 (direct API access; usually queried via Grafana instead)
+- **Loki API:** http://localhost:9093 (direct API access; usually queried via Grafana instead)
 
 ### Local Dev → VPS Langfuse
 
 Both local dev and production backends push traces to the **same Langfuse instance** on the VPS. This gives you a single global trace store:
 
 - **Production backend:** Uses `LANGFUSE_BASE_URL=http://langfuse-web:3000` (Docker internal network)
-- **Local dev backend:** Set `LANGFUSE_BASE_URL=http://localhost:3002` in `backend/.env.local`, then open the SSH tunnel above
+- **Local dev backend:** Set `LANGFUSE_BASE_URL=http://localhost:9092` in `backend/.env.local`, then open the SSH tunnel above
 
 Prometheus only scrapes the production backend (pull-based, Docker network only). Local dev metrics don't go to Prometheus — that's fine since dashboards show production data.
 

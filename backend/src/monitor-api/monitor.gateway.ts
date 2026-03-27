@@ -2,16 +2,13 @@ import { Logger, OnModuleInit } from '@nestjs/common';
 import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import WebSocket, { Server } from 'ws';
 
-import { CONFIG } from '../config';
 import { MonitorPubSubService } from './monitor-pubsub.service';
 
 /**
  * WebSocket gateway for the Qualty Monitor live token feed.
  *
  * Listens on `/api/v1/ws/monitor`. All replicas run this gateway.
- * Live data flows from the leader → Valkey Pub/Sub → all gateways → all clients.
- *
- * The gateway no longer depends on MonitorService (no circular dep).
+ * Live data flows from the monitor process → Valkey Pub/Sub → all gateways → all clients.
  * New clients receive a lightweight `init` message; the full token list
  * is loaded via the REST endpoint (`GET /api/v1/monitor/tokens`).
  */
@@ -27,9 +24,6 @@ export class MonitorGateway implements OnGatewayConnection, OnGatewayDisconnect,
   constructor(private readonly monitorPubSubService: MonitorPubSubService) {}
 
   async onModuleInit(): Promise<void> {
-    if (!CONFIG.monitor.enabled) return;
-
-    // Forward all Pub/Sub events to local WebSocket clients
     this.monitorPubSubService.onBroadcast((event) => this.broadcast(event));
   }
 

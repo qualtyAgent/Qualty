@@ -33,7 +33,7 @@ docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d p
 3. Open:
 
 - Prometheus: http://localhost:9090
-- Grafana: http://localhost:3001
+- Grafana: http://localhost:9091
 
 4. Login to Grafana:
 

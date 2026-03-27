@@ -1,4 +1,4 @@
-import { MonitorDailyStatsRepository } from '../../src/monitor-persistence/monitor-daily-stats.repository';
+import { MonitorDailyStatsRepository } from '../../src/monitor-infrastructure/monitor-daily-stats.repository';
 
 const createMockDb = () => {
   const onConflictDoUpdate = jest.fn().mockResolvedValue(undefined);

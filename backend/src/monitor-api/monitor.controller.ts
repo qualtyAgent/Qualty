@@ -1,12 +1,10 @@
 import { BadRequestException, Controller, Get, Param, Post, Query } from '@nestjs/common';
 
 import { AddressParamDto } from '../common/address-param.dto';
-import { MonitorPersistenceService } from '../monitor-persistence';
+import { McapCacheService, MonitorPersistenceService, MonitorStatsService } from '../monitor-infrastructure';
 import { MonitorStatsPayload } from '../types/monitor';
-import { McapCacheService } from './mcap-cache.service';
 import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from './monitor.dto';
-import { MonitorService } from './monitor.service';
-import { MonitorStatsService } from './monitor-stats.service';
+import { MonitorApiService } from './monitor-api.service';
 
 @Controller('monitor')
 export class MonitorController {
@@ -14,7 +12,7 @@ export class MonitorController {
     private readonly monitorPersistenceService: MonitorPersistenceService,
     private readonly monitorStatsService: MonitorStatsService,
     private readonly mcapCacheService: McapCacheService,
-    private readonly monitorService: MonitorService,
+    private readonly monitorApiService: MonitorApiService,
   ) {}
 
   /**
@@ -36,8 +34,8 @@ export class MonitorController {
   /** `POST /api/v1/monitor/tokens/:address/retry` — retries a failed token. */
   @Post('tokens/:address/retry')
   async retryToken(@Param() { address }: AddressParamDto): Promise<void> {
-    const accepted = await this.monitorService.retryFailedToken(address);
-    if (!accepted) throw new BadRequestException('Token not found or not in failed status');
+    const accepted = await this.monitorApiService.retryFailedToken(address);
+    if (!accepted) throw new BadRequestException('Token not found or not in a retryable status');
   }
 
   /** `GET /api/v1/monitor/stats` — returns all-time + today stats. */

@@ -1,7 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type Redis from 'ioredis';
 
-import { CONFIG } from '../config';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { MONITOR_BROADCAST_CHANNEL } from '../types/monitor';
 
@@ -24,9 +23,6 @@ export class MonitorPubSubService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly valkey: ValkeyService) {}
 
   async onModuleInit(): Promise<void> {
-    if (!CONFIG.monitor.enabled) return;
-
-    // Dedicated subscriber — ioredis requires a separate connection for subscriptions
     this.subscriber = this.valkey.createClient();
     await this.subscriber.subscribe(MONITOR_BROADCAST_CHANNEL);
 

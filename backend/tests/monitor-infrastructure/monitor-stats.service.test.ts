@@ -1,4 +1,4 @@
-import { MonitorStatsService } from '../../src/monitor/monitor-stats.service';
+import { MonitorStatsService } from '../../src/monitor-infrastructure/monitor-stats.service';
 
 const createMockClient = () => ({
   hgetall: jest.fn().mockResolvedValue({}),

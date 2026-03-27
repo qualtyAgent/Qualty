@@ -1,4 +1,4 @@
-import { MonitorPersistenceService } from '../../src/monitor-persistence/monitor-persistence.service';
+import { MonitorPersistenceService } from '../../src/monitor-infrastructure/monitor-persistence.service';
 import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 
 const createMocks = () => {
@@ -79,6 +79,16 @@ describe('MonitorPersistenceService', () => {
       expect(tokenRepo.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
     });
 
+    it('allows retry from TriggerFailed to InQueue', async () => {
+      const { service, tokenRepo } = createMocks();
+      tokenRepo.findStatus.mockResolvedValue(MonitoredTokenStatus.TriggerFailed);
+
+      const result = await service.updateStatus('addr1', MonitoredTokenStatus.InQueue);
+
+      expect(result).toBe(true);
+      expect(tokenRepo.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
+    });
+
     it('allows retry from NoClaims to InQueue', async () => {
       const { service, tokenRepo } = createMocks();
       tokenRepo.findStatus.mockResolvedValue(MonitoredTokenStatus.NoClaims);
@@ -96,9 +106,15 @@ describe('MonitorPersistenceService', () => {
       [MonitoredTokenStatus.InQueue, MonitoredTokenStatus.NoClaims],
       [MonitoredTokenStatus.InQueue, MonitoredTokenStatus.Failed],
       [MonitoredTokenStatus.Verifying, MonitoredTokenStatus.VerificationComplete],
+      [MonitoredTokenStatus.InQueue, MonitoredTokenStatus.TriggerFailed],
       [MonitoredTokenStatus.Verifying, MonitoredTokenStatus.Failed],
       [MonitoredTokenStatus.Failed, MonitoredTokenStatus.InQueue],
       [MonitoredTokenStatus.NoClaims, MonitoredTokenStatus.InQueue],
+      [MonitoredTokenStatus.TriggerFailed, MonitoredTokenStatus.InQueue],
+      [MonitoredTokenStatus.TriggerFailed, MonitoredTokenStatus.Verifying],
+      [MonitoredTokenStatus.TriggerFailed, MonitoredTokenStatus.VerificationComplete],
+      [MonitoredTokenStatus.TriggerFailed, MonitoredTokenStatus.NoClaims],
+      [MonitoredTokenStatus.TriggerFailed, MonitoredTokenStatus.Failed],
     ])('allows %s → %s', async (from, to) => {
       const { service, tokenRepo } = createMocks();
       tokenRepo.findStatus.mockResolvedValue(from);

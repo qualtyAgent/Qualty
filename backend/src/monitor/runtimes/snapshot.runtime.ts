@@ -1,7 +1,6 @@
 import { Logger } from '@nestjs/common';
 
-import { MonitorPersistenceService } from '../../monitor-persistence';
-import { MonitorStatsService } from '../monitor-stats.service';
+import { MonitorPersistenceService, MonitorStatsService } from '../../monitor-infrastructure';
 
 /** Returns today's UTC date as YYYY-MM-DD. */
 const utcToday = (): string => new Date().toISOString().slice(0, 10);
@@ -16,11 +15,11 @@ const msUntilMidnightUtc = (): number => {
 /**
  * Snapshots daily monitor stats to PostgreSQL at midnight UTC.
  *
- * Runs on the leader only. At midnight: reads today's Valkey counters,
+ * Runs on the monitor process. At midnight: reads today's Valkey counters,
  * saves them to `monitor_daily_stats`, resets today's hash.
  * On startup, catches up if a midnight was missed.
  *
- * Created per leader election and discarded on leadership loss.
+ * Created by `MonitorService.onModuleInit()` and destroyed on shutdown.
  */
 export class SnapshotRuntime {
   private readonly logger = new Logger(SnapshotRuntime.name);
@@ -37,7 +36,7 @@ export class SnapshotRuntime {
     void this.catchUpAndSchedule();
   }
 
-  /** Stops the midnight scheduler. Called on leadership loss. */
+  /** Stops the midnight scheduler. Called on shutdown. */
   stop(): void {
     this.stopped = true;
 

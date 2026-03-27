@@ -1,4 +1,4 @@
-import { MonitoredTokenRepository } from '../../src/monitor-persistence/monitored-token.repository';
+import { MonitoredTokenRepository } from '../../src/monitor-infrastructure/monitored-token.repository';
 import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 
 const createMockDb = () => {

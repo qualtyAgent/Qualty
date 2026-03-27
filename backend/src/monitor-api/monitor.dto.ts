@@ -2,12 +2,12 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
 
-import type { MonitoredTokenWithToken } from '../monitor-persistence';
+import type { MonitoredTokenWithToken } from '../monitor-infrastructure';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 
 // Re-export so existing consumers that imported from here don't break
 export type { PaginationParams } from '../types/common';
-export type { MonitoredTokensFilter } from '../monitor-persistence';
+export type { MonitoredTokensFilter } from '../monitor-infrastructure';
 
 /** Validated query params for `GET /monitor/tokens`. */
 export class MonitorTokensQueryDto {

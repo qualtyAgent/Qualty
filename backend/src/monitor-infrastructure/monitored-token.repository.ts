@@ -65,6 +65,7 @@ export class MonitoredTokenRepository {
     return row ?? null;
   }
 
+  // TODO: re-think if we need this
   /**
    * Paginated query — returns tokens with their metadata, filterable by status.
    * Eagerly loads the token relation so the controller can return full token data.
@@ -93,7 +94,7 @@ export class MonitoredTokenRepository {
     return { items, total };
   }
 
-  /** Finds all active (monitoring) tokens — for leader failover trade watchlist rebuild. */
+  /** Finds all active (monitoring) tokens — used to rebuild the trade watchlist on startup. */
   async findActiveForWatchlist(): Promise<MonitoredTokenWithToken[]> {
     const rows = await this.db.query.monitoredTokens.findMany({
       where: eq(monitoredTokens.status, MonitoredTokenStatus.Monitoring),

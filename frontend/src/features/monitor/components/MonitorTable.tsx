@@ -26,6 +26,7 @@ const STATUS_CONFIG: Record<MonitoredTokenStatus, { label: string; variant: stri
   verification_complete: { label: "Complete", variant: "success" },
   no_claims: { label: "No Claims", variant: "muted" },
   failed: { label: "Failed", variant: "danger" },
+  trigger_failed: { label: "Failed", variant: "danger" },
 };
 
 const TokenStatusBadge: React.FC<{ status: MonitoredTokenStatus; compact?: boolean }> = ({ status, compact }) => {
@@ -96,6 +97,7 @@ const filterTokens = (
   if (filterState.active.size > 0) {
     filtered = filtered.filter((t) => {
       if (filterState.active.has(t.status as FilterChipStatus)) return true;
+      if (t.status === "trigger_failed" && filterState.active.has("failed")) return true;
       if (t.status === "no_claims" && filterState.active.has("verification_complete") && filterState.includeNoClaims) {
         return true;
       }
@@ -265,7 +267,7 @@ const MonitorRow: React.FC<{
       <td className="px-2.5 py-5 text-center md:px-3">
         <div className="flex items-center justify-center gap-1.5">
           <TokenStatusBadge status={token.status} />
-          {token.status === "failed" && (
+          {(token.status === "failed" || token.status === "trigger_failed") && (
             <button
               type="button"
               onClick={(e) => {
@@ -330,7 +332,7 @@ const MonitorCard: React.FC<{
         </div>
         <div className="flex items-center gap-1.5">
           <TokenStatusBadge status={token.status} compact />
-          {token.status === "failed" && (
+          {(token.status === "failed" || token.status === "trigger_failed") && (
             <button
               type="button"
               onClick={(e) => {

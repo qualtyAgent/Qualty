@@ -1,12 +1,5 @@
-import { MonitorPubSubService } from '../../src/monitor/monitor-pubsub.service';
+import { MonitorPubSubService } from '../../src/monitor-api/monitor-pubsub.service';
 import { MONITOR_BROADCAST_CHANNEL } from '../../src/types/monitor';
-
-// Mock CONFIG before importing the service (module-level read in source)
-jest.mock('../../src/config', () => ({
-  CONFIG: {
-    monitor: { enabled: true },
-  },
-}));
 
 const mockSubscriber = {
   subscribe: jest.fn().mockResolvedValue(undefined),
@@ -92,23 +85,6 @@ describe('MonitorPubSubService', () => {
       await service.publish(event);
 
       expect(valkey.publish).toHaveBeenCalledWith(MONITOR_BROADCAST_CHANNEL, event);
-    });
-  });
-
-  describe('disabled monitor', () => {
-    it('skips initialization when monitor is disabled', async () => {
-      const { CONFIG } = jest.requireMock('../../src/config') as { CONFIG: { monitor: { enabled: boolean } } };
-      const prev = CONFIG.monitor.enabled;
-      CONFIG.monitor.enabled = false;
-
-      try {
-        const { service, valkey } = createMocks();
-        await service.onModuleInit();
-
-        expect(valkey.createClient).not.toHaveBeenCalled();
-      } finally {
-        CONFIG.monitor.enabled = prev;
-      }
     });
   });
 

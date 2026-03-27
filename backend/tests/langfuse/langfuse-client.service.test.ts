@@ -139,7 +139,7 @@ describe('LangfuseClientService', () => {
     it('checks port reachability for localhost base URL and succeeds when reachable', async () => {
       cfg.secretKey = 'sk-lf-test';
       cfg.publicKey = 'pk-lf-test';
-      cfg.baseUrl = 'http://localhost:3002';
+      cfg.baseUrl = 'http://localhost:9092';
 
       // Simulate successful TCP connect
       mockSocket.once.mockImplementation((event: string, cb: () => void) => {
@@ -154,27 +154,27 @@ describe('LangfuseClientService', () => {
     it('throws when localhost port is unreachable (error event)', async () => {
       cfg.secretKey = 'sk-lf-test';
       cfg.publicKey = 'pk-lf-test';
-      cfg.baseUrl = 'http://localhost:3002';
+      cfg.baseUrl = 'http://localhost:9092';
 
       // Simulate ECONNREFUSED — 'error' fires
       mockSocket.once.mockImplementation((event: string, cb: () => void) => {
         if (event === 'error') setTimeout(cb, 0);
       });
 
-      await expect(service.onModuleInit()).rejects.toThrow('Cannot reach http://localhost:3002');
+      await expect(service.onModuleInit()).rejects.toThrow('Cannot reach http://localhost:9092');
     });
 
     it('throws when localhost port times out', async () => {
       cfg.secretKey = 'sk-lf-test';
       cfg.publicKey = 'pk-lf-test';
-      cfg.baseUrl = 'http://127.0.0.1:3002';
+      cfg.baseUrl = 'http://127.0.0.1:9092';
 
       // Simulate timeout
       mockSocket.once.mockImplementation((event: string, cb: () => void) => {
         if (event === 'timeout') setTimeout(cb, 0);
       });
 
-      await expect(service.onModuleInit()).rejects.toThrow('Cannot reach http://127.0.0.1:3002');
+      await expect(service.onModuleInit()).rejects.toThrow('Cannot reach http://127.0.0.1:9092');
     });
 
     it('uses port 443 for https URLs without explicit port', async () => {

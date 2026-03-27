@@ -22,7 +22,7 @@ const BinancePriceSchema = z.object({
  * Polls every 30 seconds and caches the latest price in memory.
  * On fetch failure, the last known price is kept (not reset to null).
  *
- * Created per leader election and discarded on leadership loss.
+ * Created by `MonitorService.onModuleInit()` and destroyed on shutdown.
  */
 export class SolPriceRuntime {
   private readonly logger = new Logger(SolPriceRuntime.name);
@@ -33,7 +33,7 @@ export class SolPriceRuntime {
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
 
-  /** Starts polling. Called when the leader runtime starts up. */
+  /** Starts polling. Called by MonitorService on startup. */
   async start(): Promise<void> {
     await this.fetchPrice();
     if (this.stopped) return;
@@ -45,7 +45,7 @@ export class SolPriceRuntime {
     this.logger.log(`SOL price service started (${priceTag}) — refreshing every ${REFRESH_INTERVAL_SECONDS}s`);
   }
 
-  /** Stops the price polling interval. Called on leadership loss. */
+  /** Stops the price polling interval. Called on shutdown. */
   stop(): void {
     this.stopped = true;
     if (this.refreshTimer) {

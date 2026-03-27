@@ -1,4 +1,4 @@
-import { McapCacheService } from '../../src/monitor/mcap-cache.service';
+import { McapCacheService } from '../../src/monitor-infrastructure/mcap-cache.service';
 
 const createMockClient = () => ({
   hset: jest.fn().mockResolvedValue(1),

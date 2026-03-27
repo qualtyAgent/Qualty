@@ -35,6 +35,6 @@ docker compose up -d db
 docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d prometheus grafana postgres-exporter
 ```
 
-- Grafana: `http://localhost:3001`
+- Grafana: `http://localhost:9091`
 - Prometheus: `http://localhost:9090`
 - Full guide: `docs/observability.md`

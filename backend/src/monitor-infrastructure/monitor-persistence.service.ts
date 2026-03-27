@@ -11,16 +11,17 @@ import {
   MonitoredTokensPaginated,
 } from './monitored-token.repository';
 
-const { Monitoring, InQueue, Verifying, VerificationComplete, NoClaims, Failed } = MonitoredTokenStatus;
+const { Monitoring, InQueue, Verifying, VerificationComplete, NoClaims, Failed, TriggerFailed } = MonitoredTokenStatus;
 
 /** Valid status transitions — each key maps to the statuses it can transition to. */
 const VALID_TRANSITIONS: Record<MonitoredTokenStatus, MonitoredTokenStatus[]> = {
   [Monitoring]: [InQueue, Failed],
-  [InQueue]: [Verifying, NoClaims, Failed],
+  [InQueue]: [Verifying, NoClaims, Failed, TriggerFailed],
   [Verifying]: [VerificationComplete, Failed],
   [VerificationComplete]: [],
   [NoClaims]: [InQueue],
   [Failed]: [InQueue],
+  [TriggerFailed]: [InQueue, Verifying, VerificationComplete, NoClaims, Failed],
 };
 
 /** Facade over both monitored-token and daily-stats repositories. */
@@ -68,12 +69,13 @@ export class MonitorPersistenceService {
     return this.monitoredTokenRepository.findByAddress(address);
   }
 
+  // TODO: re-think if we need this
   /** Paginated query with optional status filter. */
   async findPaginated(pagination: PaginationParams, filter?: MonitoredTokensFilter): Promise<MonitoredTokensPaginated> {
     return this.monitoredTokenRepository.findPaginated(pagination, filter);
   }
 
-  /** Finds all active (monitoring) tokens — for leader failover trade watchlist rebuild. */
+  /** Finds all active (monitoring) tokens — used to rebuild the trade watchlist on startup. */
   async findActiveForWatchlist(): Promise<MonitoredTokenWithToken[]> {
     return this.monitoredTokenRepository.findActiveForWatchlist();
   }

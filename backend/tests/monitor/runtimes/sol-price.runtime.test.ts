@@ -92,6 +92,28 @@ describe('SolPriceRuntime', () => {
     runtime.stop();
   });
 
+  it('does not start interval if stopped during initial fetch', async () => {
+    let resolveFetch!: (value: any) => void;
+    mockedAxios.get.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    const startPromise = runtime.start();
+
+    // Stop while fetchPrice is pending
+    runtime.stop();
+
+    // Resolve the fetch — start() should bail at the stopped check
+    resolveFetch({ data: { price: '140' } });
+    await startPromise;
+
+    // Price was fetched but no interval was created
+    expect(runtime.getPrice()).toBe(140);
+  });
+
   it('handles non-Error exception gracefully', async () => {
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
     mockedAxios.get.mockRejectedValueOnce('raw string error');

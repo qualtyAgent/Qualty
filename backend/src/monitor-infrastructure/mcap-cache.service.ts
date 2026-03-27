@@ -59,7 +59,7 @@ export class McapCacheService {
     await this.valkey.client.hdel(KEY_MCAP, address);
   }
 
-  /** Clears the entire mcap cache. Called on leader startup to remove orphaned entries from previous leader. */
+  /** Clears the entire mcap cache. Called on monitor startup to remove stale entries from a previous run. */
   async clearMcapCache(): Promise<void> {
     await this.valkey.client.del(KEY_MCAP);
   }

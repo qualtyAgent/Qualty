@@ -15,9 +15,8 @@ const PUMP_PORTAL_WS_URL = 'wss://pumpportal.fun/api/data';
  * message with a `mint` field is parsed and emitted via RxJS observables.
  * Auto-reconnects with exponential backoff (1s → 30s cap).
  *
- * Unlike the MVP, this service does NOT auto-connect in `onModuleInit`.
- * The {@link MonitorService} calls `connect()` only when this replica
- * becomes the leader.
+ * Does NOT auto-connect in `onModuleInit` — {@link MonitorService} calls
+ * `connect()` during startup after the watchlist is rebuilt.
  */
 @Injectable()
 export class PumpPortalService implements OnModuleDestroy {
@@ -104,8 +103,7 @@ export class PumpPortalService implements OnModuleDestroy {
   }
 
   /**
-   * Connects to PumpPortal WebSocket. Called by MonitorService when this
-   * replica becomes the leader.
+   * Connects to PumpPortal WebSocket. Called by MonitorService on startup.
    */
   connect(): void {
     if (this.shuttingDown) return;
@@ -138,9 +136,15 @@ export class PumpPortalService implements OnModuleDestroy {
     });
   }
 
+  /** Returns the current WebSocket connection status for health checks. */
+  getConnectionStatus(): 'connected' | 'reconnecting' | 'disconnected' {
+    if (this.ws?.readyState === WebSocket.OPEN) return 'connected';
+    if (this.reconnectTimer) return 'reconnecting';
+    return 'disconnected';
+  }
+
   /**
-   * Disconnects from PumpPortal without shutting down the service.
-   * Called on leadership loss — the service stays alive for potential re-election.
+   * Disconnects from PumpPortal without completing the full shutdown sequence.
    */
   disconnect(): void {
     if (this.reconnectTimer) {
@@ -156,7 +160,7 @@ export class PumpPortalService implements OnModuleDestroy {
 
     this.activeTradeSubscriptions.clear();
     this.reconnectDelay = 1000;
-    this.logger.log('Disconnected from PumpPortal (leadership lost)');
+    this.logger.log('Disconnected from PumpPortal');
   }
 
   async onModuleDestroy(): Promise<void> {

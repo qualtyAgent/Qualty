@@ -6,7 +6,7 @@ import { CONFIG } from '../config';
 import { DiscordWebhookService } from '../discord';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
-import { MonitorPersistenceService } from '../monitor-persistence';
+import { MonitorPersistenceService } from '../monitor-infrastructure';
 import { VERIFICATION_QUEUE, VerificationJobData, VerificationJobProgress } from '../queue/queue.types';
 import { MONITOR_BROADCAST_CHANNEL } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';

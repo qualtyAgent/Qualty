@@ -23,15 +23,17 @@ qualty/
 │   ├── .prettierrc
 │   ├── index.html
 │   └── src/
-└── backend/                   # NestJS API server (port 3000)
+└── backend/                   # NestJS API server (port 3000) + monitor process (port 3002)
     ├── Dockerfile
     ├── package.json
     ├── nest-cli.json
     ├── tsconfig.json
     ├── eslint.config.mjs
     └── src/
-        ├── main.ts
-        ├── app.module.ts      # Slim root — imports feature modules only
+        ├── main.ts            # API backend entry point (port 3000)
+        ├── monitor-main.ts    # Monitor process entry point (port 3002)
+        ├── app.module.ts      # API backend root module — imports feature modules only
+        ├── monitor-app.module.ts  # Monitor process root module — PersistenceModule + ValkeyModule + MonitorModule
         ├── config.ts          # Centralized typed config (reads all env vars)
         ├── assets/            # Static files copied to dist/ by nest build
         │   ├── fonts/         # TTF fonts for report image generation (JetBrains Mono, Sora)
@@ -46,8 +48,9 @@ qualty/
         │── llm/               # Provider-agnostic LLM service (abstract + Anthropic impl)
         │── twitter-agent/     # NestJS module: SocialData + LLM claim extraction
         │── sprinter/          # Fast website scanner (CA + socials checks)
-        │── monitor/           # Live pump.fun token feed, trade watching, verification trigger
-        │── monitor-persistence/  # Shared persistence for monitored tokens + daily stats
+        │── monitor/           # Monitor process: PumpPortal feed, trade watching, verification trigger
+        │── monitor-api/       # API backend: REST endpoints, WebSocket gateway, Pub/Sub, retry
+        │── monitor-infrastructure/  # Shared persistence, stats counters, mcap cache for monitor
         │── discord/           # Discord webhook notifications for monitor verifications
         │
         │── common/            # Shared DTOs (AddressParamDto)
@@ -70,9 +73,10 @@ qualty/
 
 ```bash
 # Development
-npm run dev              # Start both servers: NestJS (3000) + Vite (5173)
-npm run server:dev       # Start NestJS backend only (nest start --watch)
+npm run dev              # Start all three: API backend (3000) + frontend (5173) + monitor (3002)
+npm run server:dev       # Start NestJS API backend only (nest start --watch)
 npm run client:dev       # Start Vite React frontend only
+npm run monitor:dev      # Start monitor process only (nest start --watch --entryFile monitor-main)
 
 # Build
 npm run build            # Build backend + frontend (separate outputs)
@@ -109,8 +113,10 @@ ESLint and Prettier are configured per service. Frontend uses React plugins + br
 
 ## Environment Variables
 
-Put environment variables in `backend/.env`.
+Put environment variables in `backend/.env` for local development.
 `backend/.env.local` can be used for local overrides (loaded with `override: true` by `utils/load-env.ts`).
+
+**Production (Docker):** env vars are set in the root `.env` file (read by `docker-compose.prod.yml` for Compose interpolation and `env_file` injection). The root `.env` is SCP'd to the VPS during deployment. Variables like `MONITOR_INTERNAL_SECRET` must be in the root `.env`, not `backend/.env`.
 
 **API keys:**
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
@@ -158,7 +164,7 @@ Put environment variables in `backend/.env`.
 **Langfuse (observability):**
 - `LANGFUSE_SECRET_KEY` (optional)
 - `LANGFUSE_PUBLIC_KEY` (optional)
-- `LANGFUSE_BASE_URL` (default: `http://localhost:3002`)
+- `LANGFUSE_BASE_URL` (default: `http://localhost:9092`)
 - `LANGFUSE_SAMPLE_RATE` (optional) — Tracing sample rate, clamped to [0, 1]
 - `LANGFUSE_ENVIRONMENT` (default: `NODE_ENV` or `development`)
 
@@ -168,6 +174,11 @@ Put environment variables in `backend/.env`.
 
 **Discord:**
 - `DISCORD_WEBHOOK_URL` (optional) — Discord webhook URL for verification notifications. When set, the backend sends a rich embed to this webhook after each monitor-triggered verification completes.
+
+**Monitor process:**
+- `MONITOR_PORT` (default: `3002`) — Port for the standalone monitor process
+- `MONITOR_API_BASE_URL` (default: `http://localhost:3000`) — Base URL of the API backend. The monitor calls this to trigger the verification pipeline via HTTP. In Docker: `http://backend:3000`.
+- `MONITOR_INTERNAL_SECRET` — **required** — shared secret for the internal pipeline endpoint (`X-Internal-Key` header). Must be non-empty in all environments. Set in the root `.env`.
 
 **Docker (VPS only):**
 - `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Set once: `echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env`
@@ -209,8 +220,14 @@ Concurrent pipelines for the same token are prevented via a Valkey key (`pipelin
 
 The frontend `sseRequest<T>()` helper (in `api/sse.ts`) parses these events, forwards logs via an `onLog` callback, and resolves with the `result` data.
 
-**Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. Both run via `concurrently`. Local services (Postgres, Valkey) run via `docker-compose.yml`.
-**Prod setup:** Both services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Frontend deploy sources `frontend/.env.production` for build args (`VITE_API_BASE_URL`, `VITE_GOOGLE_SHEETS_WEBHOOK_URL`). Backend env vars are SCP'd from `backend/.env` to the VPS (note: `backend/.env.local` is local-only and not deployed — used for local Langfuse keys that differ from prod).
+**Two-process backend:** The backend runs as two separate processes from the same codebase:
+- **API backend** (`main.ts` / `AppModule`, port 3000) — REST API, WebSocket gateway, BullMQ workers, SSE pipelines. Scales horizontally (multiple replicas behind Traefik).
+- **Monitor process** (`monitor-main.ts` / `MonitorAppModule`, port 3002) — PumpPortal WebSocket connection, IPFS metadata fetch, token filtering, trade watching, mcap threshold detection. Runs as a single instance (no leader election needed — Docker restarts on crash). Triggers the API backend's verification pipeline via HTTP (`MonitorHttpClientService`) instead of running it in-process.
+
+The monitor publishes events to Valkey Pub/Sub; API backend replicas subscribe and forward to their local WebSocket clients. The two processes share the same PostgreSQL database and Valkey instance.
+
+**Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. All three processes run via `concurrently` (`npm run dev`). Local services (Postgres, Valkey) run via `docker-compose.yml`.
+**Prod setup:** All services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Frontend deploy sources `frontend/.env.production` for build args (`VITE_API_BASE_URL`, `VITE_GOOGLE_SHEETS_WEBHOOK_URL`). Backend env vars are set in the root `.env` file (read by `docker-compose.prod.yml` for Compose interpolation and `env_file` injection). The root `.env` is SCP'd to the VPS during deployment. `backend/.env.local` is local-only and not deployed — used for local Langfuse keys that differ from prod.
 
 ## Key Details
 

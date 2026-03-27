@@ -1,5 +1,5 @@
-import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from '../../src/monitor/monitor.dto';
-import type { MonitoredTokenWithToken } from '../../src/monitor-persistence/monitored-token.converters';
+import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from '../../src/monitor-api/monitor.dto';
+import type { MonitoredTokenWithToken } from '../../src/monitor-infrastructure/monitored-token.converters';
 import type { TokenRow } from '../../src/token/token.converters';
 import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 

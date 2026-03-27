@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
-import { MonitorController } from '../../src/monitor/monitor.controller';
+import { MonitorApiService } from '../../src/monitor-api/monitor-api.service';
+import { MonitorController } from '../../src/monitor-api/monitor.controller';
 import { MonitoredTokenStatus } from '../../src/types/monitor-status';
 
 const mockRow = (address: string) => ({
@@ -37,18 +38,18 @@ const createMocks = () => {
     withMcap: jest.fn().mockImplementation((items: unknown[]) => Promise.resolve(items)),
   };
 
-  const monitorService = {
+  const monitorApiService = {
     retryFailedToken: jest.fn().mockResolvedValue(true),
-  };
+  } as jest.Mocked<Pick<MonitorApiService, 'retryFailedToken'>>;
 
   const controller = new MonitorController(
     monitorPersistenceService as any,
     monitorStatsService as any,
     mcapCacheService as any,
-    monitorService as any,
+    monitorApiService as any,
   );
 
-  return { controller, monitorPersistenceService, monitorStatsService, mcapCacheService, monitorService };
+  return { controller, monitorPersistenceService, monitorStatsService, mcapCacheService, monitorApiService };
 };
 
 describe('MonitorController', () => {
@@ -89,16 +90,16 @@ describe('MonitorController', () => {
   });
 
   describe('retryToken()', () => {
-    it('delegates to monitorService and returns on success', async () => {
-      const { controller, monitorService } = createMocks();
+    it('delegates to monitorApiService and returns on success', async () => {
+      const { controller, monitorApiService } = createMocks();
 
       await expect(controller.retryToken({ address: 'addr1' })).resolves.toBeUndefined();
-      expect(monitorService.retryFailedToken).toHaveBeenCalledWith('addr1');
+      expect(monitorApiService.retryFailedToken).toHaveBeenCalledWith('addr1');
     });
 
-    it('throws BadRequestException when token not found or not failed', async () => {
-      const { controller, monitorService } = createMocks();
-      monitorService.retryFailedToken.mockResolvedValue(false);
+    it('throws BadRequestException when token not found or not in a retryable status', async () => {
+      const { controller, monitorApiService } = createMocks();
+      monitorApiService.retryFailedToken.mockResolvedValue(false);
 
       await expect(controller.retryToken({ address: 'addr1' })).rejects.toThrow(BadRequestException);
     });
