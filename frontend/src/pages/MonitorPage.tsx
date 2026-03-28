@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 
 import { retryFailedToken } from "../features/monitor/api";
-import { MonitorTable, MonitorToolbar } from "../features/monitor/components/MonitorTable";
+import { MonitorTable } from "../features/monitor/components/MonitorTable";
+import { MonitorToolbar } from "../features/monitor/components/MonitorToolbar";
 import { EMPTY_FILTER, type MonitorFilterState } from "../features/monitor/filter";
 import { useMonitorFeed } from "../features/monitor/hooks/useMonitorFeed";
 import type { MonitorStats } from "../features/monitor/types";

@@ -9,6 +9,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
 ## Component Patterns
 
 - Components use `React.FC<Props>` arrow function pattern with named exports.
+- **Keep components small and focused.** One component per file. If a component is getting long, consider whether it's doing too much and could be split into sub-components. Pure functions, shared constants, and hooks that are used across multiple components belong in separate files (e.g. `*.utils.ts`). Constants that are only used by one component (CSS class strings, config arrays for rendering) can stay in that component's file — they're implementation details, not shared code.
 - Tailwind CSS v4 — uses `@import "tailwindcss"` + `@theme` block in `index.css` (not tailwind.config.js). Vite plugin: `@tailwindcss/vite`.
 - Brand color: `#9c48e2` (purple), available as `bg-brand`, `text-brand`, etc.
 - Surface colors: `surface-0` through `surface-3` for dark theme layering.
