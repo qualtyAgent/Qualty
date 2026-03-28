@@ -72,15 +72,57 @@ describe('MonitorController', () => {
     it('passes status filter when provided', async () => {
       const { controller, monitorPersistenceService } = createMocks();
 
-      await controller.getTokens({ page: 1, limit: 10, status: MonitoredTokenStatus.Monitoring });
+      await controller.getTokens({ page: 1, limit: 10, status: [MonitoredTokenStatus.Monitoring] });
 
       expect(monitorPersistenceService.findPaginated).toHaveBeenCalledWith(
         { page: 1, limit: 10 },
-        { status: MonitoredTokenStatus.Monitoring },
+        { status: [MonitoredTokenStatus.Monitoring], search: undefined, sortBy: undefined, sortOrder: undefined },
       );
     });
 
-    it('passes undefined filter when status is not provided', async () => {
+    it('passes multi-status filter', async () => {
+      const { controller, monitorPersistenceService } = createMocks();
+
+      await controller.getTokens({
+        page: 0,
+        limit: 20,
+        status: [MonitoredTokenStatus.Failed, MonitoredTokenStatus.VerificationComplete],
+      });
+
+      expect(monitorPersistenceService.findPaginated).toHaveBeenCalledWith(
+        { page: 0, limit: 20 },
+        {
+          status: [MonitoredTokenStatus.Failed, MonitoredTokenStatus.VerificationComplete],
+          search: undefined,
+          sortBy: undefined,
+          sortOrder: undefined,
+        },
+      );
+    });
+
+    it('passes search filter', async () => {
+      const { controller, monitorPersistenceService } = createMocks();
+
+      await controller.getTokens({ page: 0, limit: 20, search: 'bonk' });
+
+      expect(monitorPersistenceService.findPaginated).toHaveBeenCalledWith(
+        { page: 0, limit: 20 },
+        { status: undefined, search: 'bonk', sortBy: undefined, sortOrder: undefined },
+      );
+    });
+
+    it('passes sort params', async () => {
+      const { controller, monitorPersistenceService } = createMocks();
+
+      await controller.getTokens({ page: 0, limit: 20, sortBy: 'updatedAt', sortOrder: 'desc' });
+
+      expect(monitorPersistenceService.findPaginated).toHaveBeenCalledWith(
+        { page: 0, limit: 20 },
+        { status: undefined, search: undefined, sortBy: 'updatedAt', sortOrder: 'desc' },
+      );
+    });
+
+    it('passes undefined filter when no filter params are provided', async () => {
       const { controller, monitorPersistenceService } = createMocks();
 
       await controller.getTokens({ page: 0, limit: 20 });

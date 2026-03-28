@@ -5,7 +5,7 @@ import { DexScreenerPair, DexScreenerResponseSchema } from '../types/dexscreener
 import { IpfsTokenMetadata, IpfsTokenMetadataSchema } from '../types/monitor';
 import { PumpFunCoinSchema } from '../types/pumpfun';
 import { Token } from '../types/token';
-import { extractIpfsPath, IPFS_GATEWAYS, rewriteIpfsUrl } from '../utils/ipfs';
+import { extractIpfsPath, IPFS_GATEWAYS, sanitizeImageUrl } from '../utils/ipfs';
 import { extractTwitterHandle } from '../utils/twitter';
 
 const DEXSCREENER_API = 'https://api.dexscreener.com/tokens/v1';
@@ -78,7 +78,7 @@ export class TokenMetadataService {
     if (!merged) return null;
 
     // Rewrite IPFS image URLs (common for pump.fun tokens) to Pinata gateway
-    if (merged.image) merged.image = rewriteIpfsUrl(merged.image);
+    if (merged.image) merged.image = sanitizeImageUrl(merged.image) ?? undefined;
 
     return merged;
   }

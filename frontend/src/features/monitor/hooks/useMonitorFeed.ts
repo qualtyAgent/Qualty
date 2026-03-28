@@ -17,6 +17,9 @@ const buildWsUrl = (): string => {
 const MAX_BACKOFF_MS = 30_000;
 const EMPTY_STATS: MonitorStats = { totalLaunched: 0, utilityDetected: 0, verifiedCount: 0, droppedCount: 0 };
 
+/** Statuses that indicate a token has finished processing and should leave the live feed. */
+const TERMINAL_STATUSES = new Set(["verification_complete", "no_claims", "failed", "trigger_failed"]);
+
 /** Return type of {@link useMonitorFeed}. */
 export interface MonitorFeedResult {
   tokens: MonitorFeedToken[];
@@ -25,6 +28,8 @@ export interface MonitorFeedResult {
   allTimeStats: MonitorStats;
   todayStats: MonitorStats;
   isLoading: boolean;
+  /** True when the REST response had more tokens than the fetch limit. */
+  isTruncated: boolean;
 }
 
 /**
@@ -42,7 +47,7 @@ export const useMonitorFeed = (): MonitorFeedResult => {
 
   const { data: tokenData, isLoading } = useQuery({
     queryKey: ["monitor-tokens"],
-    queryFn: () => fetchMonitoredTokensPaginated(0, 100),
+    queryFn: () => fetchMonitoredTokensPaginated(0, 200, "monitoring,in_queue,verifying"),
     refetchInterval: 30_000,
   });
 
@@ -85,7 +90,13 @@ export const useMonitorFeed = (): MonitorFeedResult => {
         if (message.type === "token") {
           setTokens((prev) => (prev.some((t) => t.address === message.data.address) ? prev : [message.data, ...prev]));
         } else if (message.type === "status_change") {
-          setTokens((prev) => prev.map((t) => (t.address === message.address ? { ...t, status: message.status } : t)));
+          if (TERMINAL_STATUSES.has(message.status)) {
+            setTokens((prev) => prev.filter((t) => t.address !== message.address));
+          } else {
+            setTokens((prev) =>
+              prev.map((t) => (t.address === message.address ? { ...t, status: message.status } : t)),
+            );
+          }
         } else if (message.type === "token_update") {
           setTokens((prev) =>
             prev.map((t) =>
@@ -159,5 +170,7 @@ export const useMonitorFeed = (): MonitorFeedResult => {
     };
   }, [connect]);
 
-  return { tokens, setTokens, isConnected, allTimeStats, todayStats, isLoading };
+  const isTruncated = (tokenData?.total ?? 0) > 200;
+
+  return { tokens, setTokens, isConnected, allTimeStats, todayStats, isLoading, isTruncated };
 };

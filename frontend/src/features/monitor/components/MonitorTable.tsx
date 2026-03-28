@@ -1,65 +1,64 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback } from "react";
 
-import type { MonitorFilterState } from "../filter";
 import type { MonitorFeedToken } from "../types";
-import { filterTokens, type SortDirection, type SortField, sortTokens, useNow } from "./monitor-table.utils";
+import { type SortDirection, type SortField, useNow } from "./monitor-table.utils";
 import { MonitorCard } from "./MonitorCard";
 import { MonitorRow } from "./MonitorRow";
 import { SortHeader } from "./SortHeader";
 
 export const PAGE_SIZE = 20;
 
-interface MonitorTableProps {
-  tokens: MonitorFeedToken[];
-  isConnected: boolean;
-  search: string;
-  filterState: MonitorFilterState;
-  onRetry: (address: string) => void;
-  isLoading?: boolean;
+/** Sort state — owned by the parent page. */
+export interface MonitorTableSort {
+  field: SortField | null;
+  direction: SortDirection;
+  onSort: (field: SortField) => void;
+  /** Which fields show sort controls — defaults to all when omitted. */
+  sortableFields?: SortField[];
 }
 
-/** Monitor token table with search, filter, sort, and pagination. */
+/** Server-side pagination state (history only). */
+export interface MonitorTablePagination {
+  totalPages: number;
+  currentPage: number;
+  onPageChange: (page: number) => void;
+  totalCount?: number;
+}
+
+interface MonitorTableProps {
+  tokens: MonitorFeedToken[];
+  /** Total number of tokens before filtering — used to distinguish "no data" from "no matches". */
+  unfilteredCount?: number;
+  onRetry: (address: string) => void;
+  isLoading?: boolean;
+  emptyMessage?: string;
+  noMatchesMessage?: string;
+  loadingMessage?: string;
+  sort?: MonitorTableSort;
+  pagination?: MonitorTablePagination;
+}
+
+/** Presentational monitor token table with optional sort headers and pagination. */
 export const MonitorTable: React.FC<MonitorTableProps> = ({
   tokens,
-  isConnected,
-  search,
-  filterState,
+  unfilteredCount,
   onRetry,
   isLoading,
+  emptyMessage = "No tokens to display.",
+  noMatchesMessage = "No tokens match your search or filter.",
+  loadingMessage = "Loading tokens...",
+  sort,
+  pagination,
 }) => {
   const navigate = useNavigate();
   const now = useNow();
 
-  const [sortField, setSortField] = useState<SortField | null>(null);
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
-  const [page, setPage] = useState(0);
-
-  useEffect(() => setPage(0), [search, filterState, sortField, sortDirection]);
-
-  const handleSort = (field: SortField): void => {
-    if (field !== sortField) {
-      // New field — start with its default direction
-      setSortField(field);
-      setSortDirection(field === "detected" ? "desc" : "asc");
-    } else if (sortDirection === (field === "detected" ? "desc" : "asc")) {
-      // At default direction — flip
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
-    } else {
-      // At flipped direction — clear sort
-      setSortField(null);
-    }
-  };
-
-  const processed = useMemo(() => {
-    const filtered = filterTokens(tokens, search, filterState);
-    return sortField ? sortTokens(filtered, sortField, sortDirection) : filtered;
-  }, [tokens, search, filterState, sortField, sortDirection]);
-
-  const totalPages = Math.max(1, Math.ceil(processed.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const pageTokens = processed.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const sortField = sort?.field ?? null;
+  const sortDirection = sort?.direction ?? "desc";
+  const handleSort = sort?.onSort ?? (() => {});
+  const sortable = sort?.sortableFields ? new Set(sort.sortableFields) : null;
 
   const openReport = useCallback(
     (address: string): void => {
@@ -71,27 +70,16 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({
   if (isLoading) {
     return (
       <div className="rounded-md border border-white/10 bg-[#111111] px-3 py-10 text-center">
-        <p className="text-xs text-white/45">Loading tokens...</p>
+        <p className="text-xs text-white/45">{loadingMessage}</p>
       </div>
     );
   }
 
   if (tokens.length === 0) {
+    const message = unfilteredCount != null && unfilteredCount > 0 ? noMatchesMessage : emptyMessage;
     return (
       <div className="rounded-md border border-white/10 bg-[#111111] px-3 py-10 text-center">
-        <p className="text-xs text-white/45">
-          {isConnected
-            ? "Waiting for tokens... Utility tokens with Twitter + custom website are rare."
-            : "Connecting to monitor feed..."}
-        </p>
-      </div>
-    );
-  }
-
-  if (processed.length === 0) {
-    return (
-      <div className="rounded-md border border-white/10 bg-[#111111] px-3 py-8 text-center">
-        <p className="text-xs text-white/45">No tokens match your search or filter.</p>
+        <p className="text-xs text-white/45">{message}</p>
       </div>
     );
   }
@@ -100,7 +88,7 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({
     <div className="space-y-3">
       {/* Mobile cards */}
       <div className="space-y-2 lg:hidden">
-        {pageTokens.map((token) => (
+        {tokens.map((token) => (
           <MonitorCard key={token.address} token={token} now={now} onOpen={openReport} onRetry={onRetry} />
         ))}
       </div>
@@ -130,28 +118,47 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({
               <th scope="col" className="border-t border-white/10 bg-[#111111] px-2.5 py-3 font-medium md:px-3">
                 Website
               </th>
-              <SortHeader
-                label="Mcap"
-                field="mcap"
-                activeField={sortField}
-                direction={sortDirection}
-                onSort={handleSort}
-                className="border-t border-white/10 bg-[#111111] py-3 text-center"
-              />
+              {sortable === null || sortable.has("mcap") ? (
+                <SortHeader
+                  label="Mcap"
+                  field="mcap"
+                  activeField={sortField}
+                  direction={sortDirection}
+                  onSort={handleSort}
+                  className="border-t border-white/10 bg-[#111111] py-3 text-center"
+                />
+              ) : (
+                <th
+                  scope="col"
+                  className="border-t border-white/10 bg-[#111111] px-2.5 py-3 text-center font-medium md:px-3"
+                >
+                  Mcap
+                </th>
+              )}
               <th
                 scope="col"
                 className="border-t border-white/10 bg-[#111111] px-2.5 py-3 text-center font-medium md:px-3"
               >
                 Status
               </th>
-              <SortHeader
-                label="Detected"
-                field="detected"
-                activeField={sortField}
-                direction={sortDirection}
-                onSort={handleSort}
-                className="rounded-tr-md border-t border-r border-white/10 bg-[#111111] py-3 text-right"
-              />
+              {sortable === null || sortable.has("detected") ? (
+                <SortHeader
+                  label="Detected"
+                  field="detected"
+                  activeField={sortField}
+                  direction={sortDirection}
+                  onSort={handleSort}
+                  className="rounded-tr-md border-t border-r border-white/10 bg-[#111111] py-3 text-right"
+                />
+              ) : (
+                <th
+                  scope="col"
+                  className="rounded-tr-md border-t border-r border-white/10 bg-[#111111] px-2.5 py-3 text-right
+                    font-medium md:px-3"
+                >
+                  Detected
+                </th>
+              )}
             </tr>
           </thead>
           <tbody
@@ -161,47 +168,68 @@ export const MonitorTable: React.FC<MonitorTableProps> = ({
               [&>tr>td:first-child]:border-l [&>tr>td:first-child]:border-white/10 [&>tr>td:last-child]:border-r
               [&>tr>td:last-child]:border-white/10"
           >
-            {pageTokens.map((token) => (
+            {tokens.map((token) => (
               <MonitorRow key={token.address} token={token} now={now} onOpen={openReport} onRetry={onRetry} />
             ))}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between pt-1">
-          <p className="text-xs text-white/40">
-            {processed.length} token{processed.length !== 1 && "s"}
-            {search || filterState.active.size > 0 ? " matched" : ""}
-          </p>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={safePage === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="rounded-md border border-white/10 p-2 text-white/50 transition-colors hover:bg-white/5
-                hover:text-white active:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30 sm:p-1.5"
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
-            <span className="min-w-16 text-center text-xs text-white/50 tabular-nums">
-              {safePage + 1} / {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={safePage >= totalPages - 1}
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className="rounded-md border border-white/10 p-2 text-white/50 transition-colors hover:bg-white/5
-                hover:text-white active:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30 sm:p-1.5"
-              aria-label="Next page"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+      {/* Pagination — only for server-paginated mode */}
+      {pagination && pagination.totalPages > 1 && (
+        <Pagination
+          totalPages={pagination.totalPages}
+          currentPage={pagination.currentPage}
+          onPageChange={pagination.onPageChange}
+          totalCount={pagination.totalCount}
+        />
       )}
     </div>
   );
 };
+
+// ── Pagination ────────────────────────────────────────────────────────
+
+interface PaginationProps {
+  totalPages: number;
+  currentPage: number;
+  onPageChange: (page: number) => void;
+  totalCount?: number;
+}
+
+const Pagination: React.FC<PaginationProps> = ({ totalPages, currentPage, onPageChange, totalCount }) => (
+  <div className="flex items-center justify-between pt-1">
+    {totalCount != null ? (
+      <p className="ml-1 text-xs text-white/40 tabular-nums">
+        {totalCount.toLocaleString()} token{totalCount !== 1 && "s"}
+      </p>
+    ) : (
+      <div />
+    )}
+    <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        disabled={currentPage === 0}
+        onClick={() => onPageChange(Math.max(0, currentPage - 1))}
+        className="rounded-md border border-white/10 p-2 text-white/50 transition-colors hover:bg-white/5
+          hover:text-white active:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30 sm:p-1.5"
+        aria-label="Previous page"
+      >
+        <ChevronLeft className="h-3.5 w-3.5" />
+      </button>
+      <span className="min-w-16 text-center text-xs text-white/50 tabular-nums">
+        {currentPage + 1} / {totalPages}
+      </span>
+      <button
+        type="button"
+        disabled={currentPage >= totalPages - 1}
+        onClick={() => onPageChange(Math.min(totalPages - 1, currentPage + 1))}
+        className="rounded-md border border-white/10 p-2 text-white/50 transition-colors hover:bg-white/5
+          hover:text-white active:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30 sm:p-1.5"
+        aria-label="Next page"
+      >
+        <ChevronRight className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  </div>
+);

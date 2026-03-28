@@ -1,6 +1,7 @@
 import { BadRequestException, Controller, Get, Param, Post, Query } from '@nestjs/common';
 
 import { AddressParamDto } from '../common/address-param.dto';
+import type { MonitoredTokensFilter } from '../monitor-infrastructure';
 import { McapCacheService, MonitorPersistenceService, MonitorStatsService } from '../monitor-infrastructure';
 import { MonitorStatsPayload } from '../types/monitor';
 import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from './monitor.dto';
@@ -22,8 +23,9 @@ export class MonitorController {
    */
   @Get('tokens')
   async getTokens(@Query() query: MonitorTokensQueryDto): Promise<MonitorTokensPaginatedDto> {
-    const { page, limit, status } = query;
-    const filter = status ? { status } : undefined;
+    const { page, limit, status, search, sortBy, sortOrder } = query;
+    const filter: MonitoredTokensFilter | undefined =
+      status || search || sortBy || sortOrder ? { status, search, sortBy, sortOrder } : undefined;
 
     const result = await this.monitorPersistenceService.findPaginated({ page, limit }, filter);
     const items = await this.mcapCacheService.withMcap(result.items.map(MonitoredTokenDto.fromEntity));

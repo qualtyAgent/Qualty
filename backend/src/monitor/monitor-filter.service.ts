@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { IpfsTokenMetadata, MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
 import { isCustomWebsite } from '../utils/domain';
-import { rewriteIpfsUrl } from '../utils/ipfs';
+import { sanitizeImageUrl } from '../utils/ipfs';
 import { extractTwitterHandle } from '../utils/twitter';
 import { ensureProtocol, hasProtocol } from '../utils/url';
 
@@ -54,7 +54,7 @@ export class MonitorFilterService {
 
     const name = event.name || metadata.name || 'Unknown';
     const symbol = event.symbol || metadata.symbol || '???';
-    const image = metadata.image ? rewriteIpfsUrl(metadata.image) : null;
+    const image = metadata.image ? sanitizeImageUrl(metadata.image) : null;
     const websiteUrl = ensureProtocol(rawWebsite);
 
     return {

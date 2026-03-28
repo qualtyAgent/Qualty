@@ -14,17 +14,29 @@ export const IPFS_GATEWAYS = [
 ];
 
 /**
+ * Matches bare IPFS CIDs without any protocol or gateway prefix.
+ * - CIDv0: base58btc, starts with `Qm`, 46 characters
+ * - CIDv1: base32lower, starts with `baf` (e.g. `bafybei...`, `bafkrei...`)
+ */
+const BARE_CID_REGEX = /^(Qm[1-9A-HJ-NP-Za-km-z]{44,}|baf[a-z2-7]{50,})$/;
+
+/**
  * Extract the IPFS content path from a URL. Returns null if the URL isn't IPFS.
  *
- * Handles two common formats:
+ * Handles three formats:
+ * - `QmAbc123...` or `bafybei...` — bare CID (no prefix)
  * - `ipfs://QmAbc123...` — bare IPFS protocol
  * - `https://gateway.io/ipfs/QmAbc123...` — gateway-wrapped URL
  *
+ * @example extractIpfsPath("bafkreid7jbs...") // "bafkreid7jbs..."
  * @example extractIpfsPath("ipfs://QmAbc123") // "QmAbc123"
  * @example extractIpfsPath("https://cf-ipfs.com/ipfs/QmAbc?w=200") // "QmAbc?w=200"
  * @example extractIpfsPath("https://cdn.dexscreener.com/img.png") // null
  */
 export const extractIpfsPath = (url: string): string | null => {
+  // Handle bare CIDs (no protocol or gateway prefix)
+  if (BARE_CID_REGEX.test(url)) return url;
+
   // Handle the ipfs:// protocol scheme
   const protocolMatch = url.match(/^ipfs:\/\/(.+)$/i);
   if (protocolMatch?.[1]) {
@@ -58,4 +70,23 @@ export const rewriteIpfsUrl = (url: string): string => {
   if (!ipfsPath) return url;
 
   return `${IPFS_GATEWAYS[0]}${ipfsPath}`;
+};
+
+/**
+ * Rewrite IPFS URLs to the primary gateway, then validate the result is a
+ * proper HTTP(S) URL. Returns `null` for strings that can't be turned into
+ * valid image URLs (e.g. bare filenames like `hash.webp`).
+ *
+ * @example sanitizeImageUrl("bafkreid7jbs...") // "https://pump.mypinata.cloud/ipfs/bafkreid7jbs..."
+ * @example sanitizeImageUrl("https://cdn.example.com/img.png") // "https://cdn.example.com/img.png"
+ * @example sanitizeImageUrl("abc123.webp") // null
+ */
+export const sanitizeImageUrl = (url: string): string | null => {
+  const rewritten = rewriteIpfsUrl(url);
+  try {
+    const parsed = new URL(rewritten);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? rewritten : null;
+  } catch {
+    return null;
+  }
 };

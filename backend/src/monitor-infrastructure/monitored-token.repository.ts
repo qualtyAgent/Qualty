@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { count, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
 
 import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
 import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
@@ -11,7 +11,10 @@ import { monitoredTokens } from './monitored-token.schema';
 
 /** Filter fields for monitored token queries. */
 export interface MonitoredTokensFilter {
-  status?: MonitoredTokenStatus;
+  status?: MonitoredTokenStatus[];
+  search?: string;
+  sortBy?: 'detectedAt' | 'updatedAt';
+  sortOrder?: 'asc' | 'desc';
 }
 
 /** Paginated query result. */
@@ -65,13 +68,30 @@ export class MonitoredTokenRepository {
     return row ?? null;
   }
 
-  // TODO: re-think if we need this
   /**
-   * Paginated query — returns tokens with their metadata, filterable by status.
-   * Eagerly loads the token relation so the controller can return full token data.
+   * Paginated query — returns tokens with their metadata.
+   * Supports multi-status filter, text search (across token fields), and configurable sort.
    */
   async findPaginated(pagination: PaginationParams, filter?: MonitoredTokensFilter): Promise<MonitoredTokensPaginated> {
-    const conditions = filter?.status ? eq(monitoredTokens.status, filter.status) : undefined;
+    const statusCondition =
+      filter?.status && filter.status.length > 0 ? inArray(monitoredTokens.status, filter.status) : undefined;
+
+    // Sequential scan — fine at current scale (~300 rows). If this becomes slow at
+    // ~50k+ rows, add a pg_trgm GIN index on the searched columns to make ilike use an index scan.
+    const searchCondition = filter?.search
+      ? or(
+          ilike(tokens.symbol, `%${filter.search}%`),
+          ilike(tokens.name, `%${filter.search}%`),
+          ilike(tokens.address, `%${filter.search}%`),
+          ilike(tokens.website, `%${filter.search}%`),
+          ilike(tokens.twitterHandle, `%${filter.search}%`),
+        )
+      : undefined;
+
+    const conditions = and(statusCondition, searchCondition);
+
+    const sortColumn = filter?.sortBy === 'updatedAt' ? monitoredTokens.updatedAt : monitoredTokens.detectedAt;
+    const orderBy = filter?.sortOrder === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
     const [items, [{ total }]] = await Promise.all([
       this.db
@@ -79,7 +99,7 @@ export class MonitoredTokenRepository {
         .from(monitoredTokens)
         .leftJoin(tokens, eq(monitoredTokens.address, tokens.address))
         .where(conditions)
-        .orderBy(desc(monitoredTokens.detectedAt))
+        .orderBy(orderBy)
         .offset(pagination.page * pagination.limit)
         .limit(pagination.limit)
         .then((rows) =>
@@ -88,7 +108,11 @@ export class MonitoredTokenRepository {
             token: r.tokens!,
           })),
         ),
-      this.db.select({ total: count() }).from(monitoredTokens).where(conditions),
+      this.db
+        .select({ total: count() })
+        .from(monitoredTokens)
+        .leftJoin(tokens, eq(monitoredTokens.address, tokens.address))
+        .where(conditions),
     ]);
 
     return { items, total };

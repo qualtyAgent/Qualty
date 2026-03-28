@@ -146,12 +146,10 @@ describe('MonitorPersistenceService', () => {
     const fakeResult = { items: [{ address: 'a' }], total: 1 };
     tokenRepo.findPaginated.mockResolvedValue(fakeResult);
 
-    const result = await service.findPaginated({ page: 0, limit: 20 }, { status: MonitoredTokenStatus.Monitoring });
+    const filter = { status: [MonitoredTokenStatus.Monitoring], search: 'bonk' };
+    const result = await service.findPaginated({ page: 0, limit: 20 }, filter);
     expect(result).toBe(fakeResult);
-    expect(tokenRepo.findPaginated).toHaveBeenCalledWith(
-      { page: 0, limit: 20 },
-      { status: MonitoredTokenStatus.Monitoring },
-    );
+    expect(tokenRepo.findPaginated).toHaveBeenCalledWith({ page: 0, limit: 20 }, filter);
   });
 
   it('delegates findActiveForWatchlist to tokenRepo.findActiveForWatchlist', async () => {

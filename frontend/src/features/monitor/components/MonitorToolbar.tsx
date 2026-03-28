@@ -12,8 +12,6 @@ const FILTER_CHIPS: { value: FilterChipStatus; label: string }[] = [
   { value: "monitoring", label: "Monitoring" },
   { value: "in_queue", label: "In Queue" },
   { value: "verifying", label: "Verifying" },
-  { value: "verification_complete", label: "Complete" },
-  { value: "failed", label: "Failed" },
 ];
 
 interface MonitorToolbarProps {
@@ -59,40 +57,26 @@ export const MonitorToolbar: React.FC<MonitorToolbarProps> = ({
         />
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-white/2 p-0.5">
+      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-white/2 p-0.5">
+        <button
+          type="button"
+          onClick={clearAll}
+          className={`${filterChipClass} ${
+            isAllSelected ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70" }`}
+        >
+          All
+        </button>
+        {FILTER_CHIPS.map((chip) => (
           <button
+            key={chip.value}
             type="button"
-            onClick={clearAll}
+            onClick={() => toggleChip(chip.value)}
             className={`${filterChipClass} ${
-              isAllSelected ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70" }`}
+            filterState.active.has(chip.value) ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70" }`}
           >
-            All
+            {chip.label}
           </button>
-          {FILTER_CHIPS.map((chip) => (
-            <button
-              key={chip.value}
-              type="button"
-              onClick={() => toggleChip(chip.value)}
-              className={`${filterChipClass} ${
-              filterState.active.has(chip.value) ? "bg-white/10 text-white" : "text-white/45 hover:text-white/70" }`}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
-
-        {filterState.active.has("verification_complete") && (
-          <label className="flex cursor-pointer items-center gap-1.5 self-end text-xs text-white/50">
-            <input
-              type="checkbox"
-              checked={filterState.includeNoClaims}
-              onChange={(e) => onFilterChange({ ...filterState, includeNoClaims: e.target.checked })}
-              className="accent-brand h-3 w-3 rounded"
-            />
-            Include tokens with no claims
-          </label>
-        )}
+        ))}
       </div>
     </div>
   );

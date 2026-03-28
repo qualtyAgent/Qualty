@@ -25,9 +25,10 @@ const createMockDb = () => {
   const leftJoin = jest.fn().mockReturnValue({ where });
   const from = jest.fn().mockReturnValue({ leftJoin });
 
-  // count query: select().from().where()
+  // count query: select().from().leftJoin().where()
   const countWhere = jest.fn().mockResolvedValue([{ total: 0 }]);
-  const countFrom = jest.fn().mockReturnValue({ where: countWhere });
+  const countLeftJoin = jest.fn().mockReturnValue({ where: countWhere });
+  const countFrom = jest.fn().mockReturnValue({ leftJoin: countLeftJoin });
 
   const select = jest
     .fn()
@@ -164,13 +165,30 @@ describe('MonitoredTokenRepository', () => {
       expect(result.total).toBe(0);
     });
 
-    it('passes status filter condition when provided', async () => {
+    it('passes multi-status filter condition when provided', async () => {
       const m = createMockDb();
       m.thenFn.mockImplementation((mapper: (rows: any[]) => any) => Promise.resolve(mapper([])));
 
-      await m.repo.findPaginated({ page: 0, limit: 20 }, { status: MonitoredTokenStatus.Monitoring });
+      await m.repo.findPaginated(
+        { page: 0, limit: 20 },
+        { status: [MonitoredTokenStatus.Monitoring, MonitoredTokenStatus.Failed] },
+      );
 
       // Verifies the query was built (no assertion on internal drizzle calls — just that it doesn't throw)
+    });
+
+    it('accepts search filter without throwing', async () => {
+      const m = createMockDb();
+      m.thenFn.mockImplementation((mapper: (rows: any[]) => any) => Promise.resolve(mapper([])));
+
+      await m.repo.findPaginated({ page: 0, limit: 20 }, { search: 'bonk' });
+    });
+
+    it('accepts sort params without throwing', async () => {
+      const m = createMockDb();
+      m.thenFn.mockImplementation((mapper: (rows: any[]) => any) => Promise.resolve(mapper([])));
+
+      await m.repo.findPaginated({ page: 0, limit: 20 }, { sortBy: 'updatedAt', sortOrder: 'asc' });
     });
   });
 

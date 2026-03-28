@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsEnum, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 import type { MonitoredTokenWithToken } from '../monitor-infrastructure';
 import { MonitoredTokenStatus } from '../types/monitor-status';
@@ -20,13 +20,40 @@ export class MonitorTokensQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(100)
+  @Max(200)
   @IsOptional()
   limit: number = 20;
 
-  @IsEnum(MonitoredTokenStatus)
+  @Transform(({ value }) => {
+    // Normalize to a single string — handles repeated query params (?status=a&status=b)
+    const raw = Array.isArray(value) ? value.join(',') : value;
+    if (!raw || typeof raw !== 'string') return undefined;
+    const values = [
+      ...new Set(
+        raw
+          .split(',')
+          .map((s: string) => s.trim())
+          .filter(Boolean),
+      ),
+    ];
+    return values.length > 0 ? values : undefined;
+  })
+  @IsEnum(MonitoredTokenStatus, { each: true })
   @IsOptional()
-  status?: MonitoredTokenStatus;
+  status?: MonitoredTokenStatus[];
+
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || undefined : undefined))
+  @IsString()
+  @IsOptional()
+  search?: string;
+
+  @IsIn(['detectedAt', 'updatedAt'])
+  @IsOptional()
+  sortBy?: 'detectedAt' | 'updatedAt';
+
+  @IsIn(['asc', 'desc'])
+  @IsOptional()
+  sortOrder?: 'asc' | 'desc';
 }
 
 // ── Response DTOs ───────────────────────────────────────────────────
