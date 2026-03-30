@@ -54,6 +54,16 @@ describe("monitor api", () => {
 
       expect(mockGet).toHaveBeenCalledWith("/monitor/tokens", { params: { page: "1", limit: "25" } });
     });
+
+    test("includes sort params when provided", async () => {
+      mockGet.mockResolvedValue({ data: mockMonitorTokensResponse() });
+
+      await fetchMonitoredTokensPaginated(0, 50, undefined, undefined, "detectedAt", "desc");
+
+      expect(mockGet).toHaveBeenCalledWith("/monitor/tokens", {
+        params: { page: "0", limit: "50", sortBy: "detectedAt", sortOrder: "desc" },
+      });
+    });
   });
 
   describe("fetchMonitorStats", () => {
