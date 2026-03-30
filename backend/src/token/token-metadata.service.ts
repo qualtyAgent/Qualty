@@ -94,12 +94,14 @@ export class TokenMetadataService {
    */
   private async fetchFromDexScreener(address: string): Promise<Token | null> {
     try {
-      const res = await fetch(`${DEXSCREENER_API}/solana/${encodeURIComponent(address)}`);
-      if (!res.ok) return null;
+      const res = await axios.get(`${DEXSCREENER_API}/solana/${encodeURIComponent(address)}`, {
+        validateStatus: () => true,
+      });
+      if (res.status < 200 || res.status >= 300) return null;
 
       // Validate the API response against our Zod schema.
       // safeParse returns { success, data } or { success, error } — never throws.
-      const parsed = DexScreenerResponseSchema.safeParse(await res.json());
+      const parsed = DexScreenerResponseSchema.safeParse(res.data);
       if (!parsed.success || parsed.data.length === 0) return null;
 
       // Pick the pair with the highest USD liquidity — that's the most relevant market.
@@ -149,23 +151,21 @@ export class TokenMetadataService {
    * Returns null on network errors, non-200 responses, or invalid data.
    */
   private async fetchFromPumpFun(address: string): Promise<Token | null> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-
     try {
-      const res = await fetch(`${PUMPFUN_API}/${encodeURIComponent(address)}`, {
+      const res = await axios.get(`${PUMPFUN_API}/${encodeURIComponent(address)}`, {
         headers: {
           Accept: 'application/json',
           Origin: 'https://pump.fun',
           'User-Agent': 'Mozilla/5.0 (compatible; Qualty/1.0)',
         },
-        signal: controller.signal,
+        timeout: 5000,
+        validateStatus: () => true,
       });
 
-      if (!res.ok) return null;
+      if (res.status < 200 || res.status >= 300) return null;
 
       // Validate the pump.fun response — returns null if the shape doesn't match
-      const parsed = PumpFunCoinSchema.safeParse(await res.json());
+      const parsed = PumpFunCoinSchema.safeParse(res.data);
       if (!parsed.success) return null;
 
       const data = parsed.data;
@@ -192,11 +192,6 @@ export class TokenMetadataService {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(`pump.fun fetch failed for ${address}: ${message}`);
       return null;
-      /* v8 ignore next 4 -- V8 tracks finally as a separate branch for exception vs normal entry */
-    } finally {
-      // Always clear the 5s abort timer — prevents handle leaks when fetch()
-      // resolves (or rejects) before the timeout fires.
-      clearTimeout(timeout);
     }
   }
 

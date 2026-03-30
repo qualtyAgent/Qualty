@@ -1,3 +1,4 @@
+import { CONFIG } from '../../src/config';
 import { buildVerificationEmbed, buildWebhookPayload } from '../../src/discord/embed-builder';
 import { ClaimStatus } from '../../src/types/verification';
 import { mockClaimVerdict, mockToken, mockVerificationResult } from '../mocks/factories';
@@ -296,6 +297,19 @@ describe('buildVerificationEmbed', () => {
 
     const embed = buildVerificationEmbed(token, result);
     expect(embed.url).toContain('/dashboard/7akWM6p1RjNELPkRyypr1wzGrrinqsbqdfNP2Zytpump');
+  });
+
+  it('falls back to qualty.io when CLIENT_DOMAIN is not configured', () => {
+    const original = CONFIG.app.clientDomain;
+    CONFIG.app.clientDomain = undefined;
+
+    try {
+      const embed = buildVerificationEmbed(mockToken(), mockVerificationResult());
+
+      expect(embed.url).toContain('https://qualty.io/dashboard/');
+    } finally {
+      CONFIG.app.clientDomain = original;
+    }
   });
 });
 

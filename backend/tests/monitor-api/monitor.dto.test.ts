@@ -1,3 +1,5 @@
+import { plainToInstance } from 'class-transformer';
+
 import { MonitoredTokenDto, MonitorTokensPaginatedDto, MonitorTokensQueryDto } from '../../src/monitor-api/monitor.dto';
 import type { MonitoredTokenWithToken } from '../../src/monitor-infrastructure/monitored-token.converters';
 import type { TokenRow } from '../../src/token/token.converters';
@@ -105,62 +107,57 @@ describe('MonitorTokensQueryDto', () => {
   });
 
   describe('status @Transform', () => {
-    /** Simulates the @Transform decorator logic for the status field. */
-    const transformStatus = (value: unknown): MonitoredTokenStatus[] | undefined => {
-      if (!value || typeof value !== 'string') return undefined;
-      const values = [
-        ...new Set(
-          value
-            .split(',')
-            .map((s: string) => s.trim())
-            .filter(Boolean),
-        ),
-      ];
-      return values.length > 0 ? (values as MonitoredTokenStatus[]) : undefined;
-    };
-
     it('parses comma-separated statuses', () => {
-      expect(transformStatus('verification_complete,failed')).toEqual(['verification_complete', 'failed']);
+      const dto = plainToInstance(MonitorTokensQueryDto, { status: 'verification_complete,failed' });
+      expect(dto.status).toEqual(['verification_complete', 'failed']);
     });
 
     it('trims whitespace around values', () => {
-      expect(transformStatus(' failed , verification_complete ')).toEqual(['failed', 'verification_complete']);
+      const dto = plainToInstance(MonitorTokensQueryDto, { status: ' failed , verification_complete ' });
+      expect(dto.status).toEqual(['failed', 'verification_complete']);
     });
 
     it('deduplicates values', () => {
-      expect(transformStatus('failed,failed')).toEqual(['failed']);
+      const dto = plainToInstance(MonitorTokensQueryDto, { status: 'failed,failed' });
+      expect(dto.status).toEqual(['failed']);
     });
 
     it('returns undefined for empty string', () => {
-      expect(transformStatus('')).toBeUndefined();
+      const dto = plainToInstance(MonitorTokensQueryDto, { status: '' });
+      expect(dto.status).toBeUndefined();
+    });
+
+    it('returns undefined when all values are empty after filtering', () => {
+      const dto = plainToInstance(MonitorTokensQueryDto, { status: ',, ,' });
+      expect(dto.status).toBeUndefined();
     });
 
     it('returns undefined for non-string values', () => {
-      expect(transformStatus(undefined)).toBeUndefined();
-      expect(transformStatus(null)).toBeUndefined();
-      expect(transformStatus(123)).toBeUndefined();
+      expect(plainToInstance(MonitorTokensQueryDto, { status: undefined }).status).toBeUndefined();
+      expect(plainToInstance(MonitorTokensQueryDto, { status: null }).status).toBeUndefined();
+      expect(plainToInstance(MonitorTokensQueryDto, { status: 123 }).status).toBeUndefined();
+    });
+
+    it('handles repeated query params (array input)', () => {
+      const dto = plainToInstance(MonitorTokensQueryDto, { status: ['monitoring', 'failed'] });
+      expect(dto.status).toEqual(['monitoring', 'failed']);
     });
   });
 
   describe('search @Transform', () => {
-    /** Simulates the @Transform decorator logic for the search field. */
-    const transformSearch = (value: unknown): string | undefined => {
-      return typeof value === 'string' ? value.trim() || undefined : undefined;
-    };
-
     it('trims and returns non-empty search', () => {
-      expect(transformSearch('bonk')).toBe('bonk');
-      expect(transformSearch(' bonk ')).toBe('bonk');
+      expect(plainToInstance(MonitorTokensQueryDto, { search: 'bonk' }).search).toBe('bonk');
+      expect(plainToInstance(MonitorTokensQueryDto, { search: ' bonk ' }).search).toBe('bonk');
     });
 
     it('returns undefined for blank string', () => {
-      expect(transformSearch('  ')).toBeUndefined();
-      expect(transformSearch('')).toBeUndefined();
+      expect(plainToInstance(MonitorTokensQueryDto, { search: '  ' }).search).toBeUndefined();
+      expect(plainToInstance(MonitorTokensQueryDto, { search: '' }).search).toBeUndefined();
     });
 
     it('returns undefined for non-string values', () => {
-      expect(transformSearch(undefined)).toBeUndefined();
-      expect(transformSearch(null)).toBeUndefined();
+      expect(plainToInstance(MonitorTokensQueryDto, { search: undefined }).search).toBeUndefined();
+      expect(plainToInstance(MonitorTokensQueryDto, { search: null }).search).toBeUndefined();
     });
   });
 });

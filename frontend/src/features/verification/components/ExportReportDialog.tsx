@@ -2,6 +2,8 @@ import { Loader2 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 
+import { fetchReportImage } from "@/api";
+
 import { Button } from "../../../components/ui/button";
 import { getReportImageUrl } from "../utils/reportImage";
 
@@ -81,8 +83,7 @@ export const ExportReportDialog: React.FC<ExportReportDialogProps> = ({ open, on
     try {
       setIsCopying(true);
       setDidCopy(false);
-      const response = await fetch(reportImageUrl);
-      const blob = await response.blob();
+      const blob = await fetchReportImage(address);
       const mimeType = blob.type?.startsWith("image/") ? blob.type : "image/png";
       await navigator.clipboard.write([new ClipboardItem({ [mimeType]: blob })]);
       setDidCopy(true);
@@ -114,8 +115,7 @@ export const ExportReportDialog: React.FC<ExportReportDialogProps> = ({ open, on
 
     try {
       setIsDownloading(true);
-      const response = await fetch(reportImageUrl);
-      const blob = await response.blob();
+      const blob = await fetchReportImage(address);
 
       // Create a same-origin blob URL so the `download` attribute is respected
       const blobUrl = URL.createObjectURL(blob);
