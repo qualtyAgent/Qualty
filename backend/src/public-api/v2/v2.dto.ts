@@ -142,6 +142,12 @@ export class TokenScanResponseDto {
   @ApiProperty({ description: 'Token image URL — null if unavailable', nullable: true, type: String })
   image!: string | null;
 
+  @ApiProperty({ description: 'X/Twitter profile URL — null if unavailable', nullable: true, type: String })
+  twitter!: string | null;
+
+  @ApiProperty({ description: 'DexScreener pair URL — null if unavailable', nullable: true, type: String })
+  dexUrl!: string | null;
+
   @ApiProperty({ description: 'Full scan verification results', type: FullScanResultDto })
   fullScanResult!: FullScanResultDto;
 
@@ -153,6 +159,8 @@ export class TokenScanResponseDto {
     name: string,
     symbol: string,
     image: string | null,
+    twitter: string | null,
+    dexUrl: string | null,
     fullScanResult: FullScanResultDto,
     quickScanResult: QuickScanResultDto,
   ) {
@@ -160,6 +168,8 @@ export class TokenScanResponseDto {
     this.name = name;
     this.symbol = symbol;
     this.image = image;
+    this.twitter = twitter;
+    this.dexUrl = dexUrl;
     this.fullScanResult = fullScanResult;
     this.quickScanResult = quickScanResult;
   }
@@ -170,6 +180,8 @@ export class TokenScanResponseDto {
       data.token.name,
       data.token.symbol,
       data.token.image ?? null,
+      data.token.twitter ?? null,
+      data.token.dexUrl ?? null,
       FullScanResultDto.fromDomain(data.fullScan),
       QuickScanResultDto.fromDomain(data.quickScan),
     );
