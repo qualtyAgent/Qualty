@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 import type { ClaimRow, ClaimVerdictWithClaim } from '../../src/claim/claim.converters';
 import { ReportImageService } from '../../src/verification-pipeline/report-image.service';
 import { TokenService } from '../../src/token/token.service';
@@ -19,6 +21,9 @@ const TINY_PNG = Buffer.from(
 /** PNG magic bytes for assertion: 0x89 P N G \r \n 0x1A \n */
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+jest.mock('axios');
+const mockedAxios = jest.mocked(axios);
+
 // ====================================================================
 // Tests
 // ====================================================================
@@ -32,6 +37,7 @@ describe('ReportImageService', () => {
     tokenService = createMockTokenService();
     verificationService = createMockVerificationService();
     service = new ReportImageService(tokenService, verificationService);
+    mockedAxios.get.mockReset();
   });
 
   it('returns null when the token is not found', async () => {
@@ -210,28 +216,22 @@ describe('ReportImageService', () => {
   });
 
   // ==========================================================================
-  // Token image fetching — mock global.fetch to cover server-side image fetch
+  // Token image fetching — mock axios to cover server-side image fetch
   // ==========================================================================
 
   describe('image fetching', () => {
-    /** Builds a mock fetch Response that returns image data. */
-    const mockFetchResponse = (opts?: { ok?: boolean; contentType?: string; buffer?: Buffer }) => {
-      const { ok = true, contentType = 'image/png', buffer = TINY_PNG } = opts ?? {};
-      const ab = new ArrayBuffer(buffer.length);
-      new Uint8Array(ab).set(buffer);
+    /** Builds a mock axios response that returns image data. */
+    const mockAxiosImageResponse = (opts?: { status?: number; contentType?: string; buffer?: Buffer }) => {
+      const { status = 200, contentType = 'image/png', buffer = TINY_PNG } = opts ?? {};
       return Promise.resolve({
-        ok,
-        headers: { get: (name: string) => (name === 'content-type' ? contentType : null) },
-        arrayBuffer: () => Promise.resolve(ab),
-      } as unknown as Response);
+        status,
+        headers: { 'content-type': contentType },
+        data: buffer,
+      });
     };
 
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
-
     it('fetches and embeds the token image when image URL is provided', async () => {
-      jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse());
+      mockedAxios.get.mockImplementation(() => mockAxiosImageResponse());
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
@@ -240,11 +240,14 @@ describe('ReportImageService', () => {
 
       expect(result).not.toBeNull();
       expect(result!.buffer.subarray(0, 8)).toEqual(PNG_MAGIC);
-      expect(global.fetch).toHaveBeenCalled();
+      expect(mockedAxios.get).toHaveBeenCalled();
     });
 
-    it('tries HTTPS variant for http:// image URLs', async () => {
-      jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse());
+    it('falls back to HTTPS variant when http:// fails', async () => {
+      // First call (http://) fails, second call (https://) succeeds — proves fallback ordering
+      mockedAxios.get
+        .mockImplementationOnce(() => mockAxiosImageResponse({ status: 404 }))
+        .mockImplementationOnce(() => mockAxiosImageResponse());
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'http://example.com/token.png' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
@@ -252,13 +255,16 @@ describe('ReportImageService', () => {
       const result = await service.generateReport('So1anaAddr3ss');
 
       expect(result).not.toBeNull();
-      // Should have tried both the original http:// and https:// variant
-      const fetchedUrls = (global.fetch as jest.Mock).mock.calls.map((c: unknown[]) => c[0]);
+      const fetchedUrls = mockedAxios.get.mock.calls.map((c) => c[0]);
       expect(fetchedUrls[0]).toBe('http://example.com/token.png');
+      expect(fetchedUrls[1]).toBe('https://example.com/token.png');
     });
 
-    it('tries IPFS gateway variants for IPFS image URLs', async () => {
-      jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse());
+    it('falls back to later IPFS gateways when earlier ones fail', async () => {
+      // First gateway fails, second succeeds — proves fallback ordering
+      mockedAxios.get
+        .mockImplementationOnce(() => mockAxiosImageResponse({ status: 500 }))
+        .mockImplementationOnce(() => mockAxiosImageResponse());
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'ipfs://QmTestHash123/image.png' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
@@ -266,12 +272,12 @@ describe('ReportImageService', () => {
       const result = await service.generateReport('So1anaAddr3ss');
 
       expect(result).not.toBeNull();
-      // Should have tried multiple IPFS gateway URLs
-      expect((global.fetch as jest.Mock).mock.calls.length).toBeGreaterThanOrEqual(1);
+      // Should have tried at least 2 IPFS gateway URLs
+      expect(mockedAxios.get.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
 
     it('passes through data: image URLs without fetching', async () => {
-      const fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('should not fetch'));
+      mockedAxios.get.mockRejectedValue(new Error('should not fetch'));
 
       const dataUrl = `data:image/png;base64,${TINY_PNG.toString('base64')}`;
       tokenService.findCached.mockResolvedValue(mockToken({ image: dataUrl }));
@@ -281,11 +287,11 @@ describe('ReportImageService', () => {
 
       expect(result).not.toBeNull();
       // data: URLs are returned directly — no fetch call needed
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(mockedAxios.get).not.toHaveBeenCalled();
     });
 
     it('falls back to letter tile on non-200 response', async () => {
-      jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse({ ok: false }));
+      mockedAxios.get.mockImplementation(() => mockAxiosImageResponse({ status: 404 }));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
@@ -297,7 +303,7 @@ describe('ReportImageService', () => {
     });
 
     it('falls back to letter tile on non-image content type', async () => {
-      jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse({ contentType: 'text/html' }));
+      mockedAxios.get.mockImplementation(() => mockAxiosImageResponse({ contentType: 'text/html' }));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
@@ -308,7 +314,7 @@ describe('ReportImageService', () => {
     });
 
     it('falls back to letter tile on empty image buffer', async () => {
-      jest.spyOn(global, 'fetch').mockImplementation(() => mockFetchResponse({ buffer: Buffer.alloc(0) }));
+      mockedAxios.get.mockImplementation(() => mockAxiosImageResponse({ buffer: Buffer.alloc(0) }));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
@@ -319,12 +325,12 @@ describe('ReportImageService', () => {
     });
 
     it('falls back to letter tile on missing content-type header', async () => {
-      jest.spyOn(global, 'fetch').mockImplementation(() =>
+      mockedAxios.get.mockImplementation(() =>
         Promise.resolve({
-          ok: true,
-          headers: { get: () => null },
-          arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-        } as unknown as Response),
+          status: 200,
+          headers: {},
+          data: Buffer.alloc(0),
+        }),
       );
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
@@ -337,7 +343,7 @@ describe('ReportImageService', () => {
     });
 
     it('handles whitespace-only image URL as missing image', async () => {
-      const fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('should not fetch'));
+      mockedAxios.get.mockRejectedValue(new Error('should not fetch'));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: '   ' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));
@@ -347,11 +353,11 @@ describe('ReportImageService', () => {
       expect(result).not.toBeNull();
       expect(result!.buffer.subarray(0, 8)).toEqual(PNG_MAGIC);
       // Whitespace-only URL → buildImageCandidates returns [] → no fetch
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(mockedAxios.get).not.toHaveBeenCalled();
     });
 
     it('falls back to letter tile on fetch rejection (network error)', async () => {
-      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Network error'));
+      mockedAxios.get.mockRejectedValue(new Error('Network error'));
 
       tokenService.findCached.mockResolvedValue(mockToken({ image: 'https://example.com/token.png' }));
       verificationService.findLatest.mockResolvedValue(mockVerificationWithVerdicts({ allVerified: true }));

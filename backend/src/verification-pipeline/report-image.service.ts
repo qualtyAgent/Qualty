@@ -3,6 +3,7 @@ import * as path from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
 import { Resvg } from '@resvg/resvg-js';
+import axios from 'axios';
 
 import { TokenService } from '../token/token.service';
 import { Token } from '../types/token';
@@ -648,17 +649,18 @@ export class ReportImageService {
     // Data URLs are already in the right format — pass through
     if (url.startsWith('data:image/')) return url;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), TOKEN_IMAGE_FETCH_TIMEOUT_MS);
-
     try {
-      const res = await fetch(url, { signal: controller.signal, redirect: 'follow' });
-      if (!res.ok) return null;
+      const res = await axios.get(url, {
+        timeout: TOKEN_IMAGE_FETCH_TIMEOUT_MS,
+        responseType: 'arraybuffer',
+        validateStatus: () => true,
+      });
+      if (res.status < 200 || res.status >= 300) return null;
 
-      const contentType = res.headers.get('content-type') ?? '';
+      const contentType = (res.headers['content-type'] as string) ?? '';
       if (!contentType.startsWith('image/')) return null;
 
-      const buffer = Buffer.from(await res.arrayBuffer());
+      const buffer = Buffer.from(res.data);
       if (buffer.byteLength === 0) return null;
 
       // Extract the MIME type before any parameters (e.g. "image/png; charset=utf-8" → "image/png").
@@ -668,9 +670,6 @@ export class ReportImageService {
       return `data:${mimeType};base64,${buffer.toString('base64')}`;
     } catch {
       return null;
-      /* v8 ignore next 3 -- V8 tracks finally as a separate branch for exception vs normal entry */
-    } finally {
-      clearTimeout(timeout);
     }
   }
 

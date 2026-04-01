@@ -339,6 +339,29 @@ describe("useMonitorFeed", () => {
     expect(result.current.tokens[1].status).toBe("monitoring");
   });
 
+  test("status_change with terminal status removes token from list", async () => {
+    const tokens = [
+      mockMonitorFeedToken({ address: "addr1", status: "verifying" }),
+      mockMonitorFeedToken({ address: "addr2", status: "monitoring" }),
+    ];
+    fetchMonitoredTokensPaginatedMock.mockResolvedValue(mockMonitorTokensResponse({ items: tokens, total: 2 }));
+
+    const { result } = await renderFeed();
+
+    await vi.waitFor(() => {
+      expect(result.current.tokens).toHaveLength(2);
+    });
+
+    const ws = MockWebSocket.latest();
+    ws.onopen!();
+    ws.send({ type: "status_change", address: "addr1", status: "verification_complete" });
+
+    await vi.waitFor(() => {
+      expect(result.current.tokens).toHaveLength(1);
+    });
+    expect(result.current.tokens[0].address).toBe("addr2");
+  });
+
   test("token_update message updates only the matching token's market cap", async () => {
     const tokens = [
       mockMonitorFeedToken({ address: "addr1" }),

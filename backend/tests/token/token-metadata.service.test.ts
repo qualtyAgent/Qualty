@@ -35,24 +35,23 @@ const makePumpFunResponse = (overrides: Record<string, any> = {}) => ({
 });
 
 jest.mock('axios');
+const mockedAxios = jest.mocked(axios);
 
 describe('TokenMetadataService', () => {
   let service: TokenMetadataService;
-  let fetchSpy: jest.SpyInstance;
 
   beforeEach(() => {
     service = new TokenMetadataService();
-    // Mock global fetch — check URL to return different responses for each API
-    fetchSpy = jest.spyOn(global, 'fetch');
-  });
-
-  afterEach(() => {
-    jest.restoreAllMocks();
+    mockedAxios.get.mockReset();
   });
 
   // Suppress console.error from expected error paths
   beforeEach(() => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   // ============================
@@ -61,11 +60,11 @@ describe('TokenMetadataService', () => {
 
   describe('fetchToken()', () => {
     test('returns merged token when both APIs respond', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(makeDexScreenerResponse()) });
+          return Promise.resolve({ status: 200, data: makeDexScreenerResponse() });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -78,11 +77,11 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns DexScreener-only token when pump.fun fails', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(makeDexScreenerResponse()) });
+          return Promise.resolve({ status: 200, data: makeDexScreenerResponse() });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -92,11 +91,11 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns pump.fun-only token when DexScreener fails', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -106,7 +105,7 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns null when both APIs fail', async () => {
-      fetchSpy.mockResolvedValue({ ok: false });
+      mockedAxios.get.mockResolvedValue({ status: 404, data: null });
 
       const result = await service.fetchToken('addr123');
 
@@ -114,11 +113,11 @@ describe('TokenMetadataService', () => {
     });
 
     test('rewrites IPFS image URL to Pinata gateway', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -127,14 +126,34 @@ describe('TokenMetadataService', () => {
       expect(result!.image).toContain('mypinata.cloud');
     });
 
+    test('clears image when sanitizeImageUrl returns null (non-http protocol)', async () => {
+      // An image URL with a protocol that sanitizeImageUrl rejects (not http/https after rewrite)
+      // triggers the ?? undefined branch on line 81
+      mockedAxios.get.mockImplementation((url: string) => {
+        if (url.includes('dexscreener')) {
+          return Promise.resolve({ status: 404, data: null });
+        }
+        return Promise.resolve({
+          status: 200,
+          data: makePumpFunResponse({ image_uri: 'ftp://invalid-protocol/image.png' }),
+        });
+      });
+
+      const result = await service.fetchToken('addr123');
+
+      expect(result).not.toBeNull();
+      // sanitizeImageUrl('ftp://...') returns null → ?? undefined clears the field
+      expect(result!.image).toBeUndefined();
+    });
+
     test('falls back to pump.fun image when DexScreener image is missing', async () => {
       // DexScreener has no image (info section absent), pump.fun provides IPFS image
       const dexNoImage = makeDexScreenerResponse({ info: undefined });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(dexNoImage) });
+          return Promise.resolve({ status: 200, data: dexNoImage });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -146,11 +165,11 @@ describe('TokenMetadataService', () => {
     test('falls back to pump.fun marketCap when DexScreener marketCap is 0', async () => {
       // DexScreener returns 0 marketCap (falsy), pump.fun provides a real value
       const dexZeroMcap = makeDexScreenerResponse({ marketCap: 0, fdv: 0 });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(dexZeroMcap) });
+          return Promise.resolve({ status: 200, data: dexZeroMcap });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -168,11 +187,11 @@ describe('TokenMetadataService', () => {
           socials: [{ url: 'https://x.com/i/communities/1234567890', type: 'twitter' }],
         },
       });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(dexWithCommunityUrl) });
+          return Promise.resolve({ status: 200, data: dexWithCommunityUrl });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -190,13 +209,13 @@ describe('TokenMetadataService', () => {
           socials: [{ url: 'https://x.com/i/communities/1234567890', type: 'twitter' }],
         },
       });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(dexWithCommunityUrl) });
+          return Promise.resolve({ status: 200, data: dexWithCommunityUrl });
         }
         return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(makePumpFunResponse({ twitter: 'https://x.com/i/communities/9999' })),
+          status: 200,
+          data: makePumpFunResponse({ twitter: 'https://x.com/i/communities/9999' }),
         });
       });
 
@@ -209,11 +228,11 @@ describe('TokenMetadataService', () => {
 
     test('fills twitter from pump.fun when DexScreener has no socials', async () => {
       const dexWithoutSocials = makeDexScreenerResponse({ info: { imageUrl: 'https://img.test/a.png' } });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(dexWithoutSocials) });
+          return Promise.resolve({ status: 200, data: dexWithoutSocials });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(makePumpFunResponse()) });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -228,12 +247,12 @@ describe('TokenMetadataService', () => {
 
   describe('DexScreener fetch', () => {
     test('returns null on invalid schema', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
           // Return data that doesn't match the schema (missing required fields)
-          return Promise.resolve({ ok: true, json: () => Promise.resolve([{ invalid: true }]) });
+          return Promise.resolve({ status: 200, data: [{ invalid: true }] });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -249,11 +268,11 @@ describe('TokenMetadataService', () => {
           baseToken: { address: 'addr123', name: 'HighLiq', symbol: 'HI' },
         }),
       ];
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(pairs) });
+          return Promise.resolve({ status: 200, data: pairs });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -264,11 +283,11 @@ describe('TokenMetadataService', () => {
 
     test('falls back to fdv when marketCap is null', async () => {
       const response = makeDexScreenerResponse({ marketCap: null, fdv: 75000 });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(response) });
+          return Promise.resolve({ status: 200, data: response });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -278,11 +297,11 @@ describe('TokenMetadataService', () => {
 
     test('returns 0 marketCap when both marketCap and fdv are null', async () => {
       const response = makeDexScreenerResponse({ marketCap: null, fdv: null });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(response) });
+          return Promise.resolve({ status: 200, data: response });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -292,11 +311,11 @@ describe('TokenMetadataService', () => {
 
     test('handles missing info section gracefully', async () => {
       const response = makeDexScreenerResponse({ info: undefined });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(response) });
+          return Promise.resolve({ status: 200, data: response });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -307,11 +326,11 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns null on network error', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
           return Promise.reject(new Error('Network error'));
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -326,11 +345,11 @@ describe('TokenMetadataService', () => {
         socials: [],
       };
       const response = makeDexScreenerResponse({ info: customInfo });
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(response) });
+          return Promise.resolve({ status: 200, data: response });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -351,11 +370,11 @@ describe('TokenMetadataService', () => {
           baseToken: { address: 'addr123', name: 'LowLiq', symbol: 'LO' },
         }),
       ];
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(pairs) });
+          return Promise.resolve({ status: 200, data: pairs });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -365,13 +384,13 @@ describe('TokenMetadataService', () => {
     });
 
     test('handles non-Error exception (e.g. thrown string)', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
           // Simulate a non-Error exception (e.g. a thrown string or number).
           // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
           return Promise.reject('raw string error');
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -380,11 +399,11 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns null for empty pairs array', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+          return Promise.resolve({ status: 200, data: [] });
         }
-        return Promise.resolve({ ok: false });
+        return Promise.resolve({ status: 404, data: null });
       });
 
       const result = await service.fetchToken('addr123');
@@ -399,13 +418,13 @@ describe('TokenMetadataService', () => {
 
   describe('pump.fun fetch', () => {
     test('normalizes twitter handle from URL to clean x.com format', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
         return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(makePumpFunResponse({ twitter: 'https://twitter.com/mytoken' })),
+          status: 200,
+          data: makePumpFunResponse({ twitter: 'https://twitter.com/mytoken' }),
         });
       });
 
@@ -415,13 +434,13 @@ describe('TokenMetadataService', () => {
     });
 
     test('normalizes raw twitter handle into x.com URL', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
         return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(makePumpFunResponse({ twitter: 'just_a_handle' })),
+          status: 200,
+          data: makePumpFunResponse({ twitter: 'just_a_handle' }),
         });
       });
 
@@ -432,13 +451,13 @@ describe('TokenMetadataService', () => {
     });
 
     test('strips community URL during pump.fun normalization', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
         return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(makePumpFunResponse({ twitter: 'https://x.com/i/communities/1234567890' })),
+          status: 200,
+          data: makePumpFunResponse({ twitter: 'https://x.com/i/communities/1234567890' }),
         });
       });
 
@@ -449,13 +468,13 @@ describe('TokenMetadataService', () => {
     });
 
     test('handles empty twitter field', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
         return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(makePumpFunResponse({ twitter: '' })),
+          status: 200,
+          data: makePumpFunResponse({ twitter: '' }),
         });
       });
 
@@ -465,14 +484,11 @@ describe('TokenMetadataService', () => {
     });
 
     test('builds websites array from single website field', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(makePumpFunResponse()),
-        });
+        return Promise.resolve({ status: 200, data: makePumpFunResponse() });
       });
 
       const result = await service.fetchToken('addr123');
@@ -481,13 +497,13 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns empty websites array when no website', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
         return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(makePumpFunResponse({ website: undefined })),
+          status: 200,
+          data: makePumpFunResponse({ website: undefined }),
         });
       });
 
@@ -497,9 +513,9 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns null on network error', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
         return Promise.reject(new Error('pump.fun down'));
       });
@@ -510,11 +526,11 @@ describe('TokenMetadataService', () => {
     });
 
     test('returns null on invalid schema', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ bad: 'data' }) });
+        return Promise.resolve({ status: 200, data: { bad: 'data' } });
       });
 
       const result = await service.fetchToken('addr123');
@@ -523,9 +539,9 @@ describe('TokenMetadataService', () => {
     });
 
     test('handles non-Error exception (e.g. thrown string)', async () => {
-      fetchSpy.mockImplementation((url: string) => {
+      mockedAxios.get.mockImplementation((url: string) => {
         if (url.includes('dexscreener')) {
-          return Promise.resolve({ ok: false });
+          return Promise.resolve({ status: 404, data: null });
         }
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         return Promise.reject(42);
@@ -542,7 +558,6 @@ describe('TokenMetadataService', () => {
   // ============================
 
   describe('fetchFromIpfs()', () => {
-    const mockedAxios = jest.mocked(axios);
     const validMetadata = {
       name: 'NewToken',
       symbol: 'NEW',
@@ -550,10 +565,6 @@ describe('TokenMetadataService', () => {
       website: 'https://new.com',
       image: 'ipfs://QmImg',
     };
-
-    beforeEach(() => {
-      mockedAxios.get.mockReset();
-    });
 
     test('returns parsed metadata from IPFS gateway', async () => {
       mockedAxios.get.mockResolvedValueOnce({ data: validMetadata });
