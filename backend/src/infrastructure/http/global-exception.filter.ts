@@ -1,5 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 
 /**
  * Catches all unhandled exceptions for non-SSE routes. SSE routes use
@@ -18,18 +18,20 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
+    const request = ctx.getRequest<Request>();
     const response = ctx.getResponse<Response>();
+    const route = `${request.method} ${request.url}`;
 
     // Known NestJS errors (400, 404, etc.) → forward as-is.
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
-      this.logger.warn(`HTTP ${status}: ${exception.message}`);
+      this.logger.warn(`${route} → ${status}: ${exception.message}`);
       response.status(status).json({ error: exception.message });
       return;
     }
 
     // Unexpected errors → log full details, return generic 500.
-    this.logger.error('HTTP 500: Unexpected error', exception);
+    this.logger.error(`${route} → 500: Unexpected error`, exception);
     response.status(500).json({ error: 'Internal server error' });
   }
 }
