@@ -180,9 +180,9 @@ describe('V2 DTOs', () => {
       expect(dto.quickScanResult.status).toBe('not_scanned');
     });
 
-    it('returns null image when token has no image', () => {
+    it('returns null for missing optional token fields', () => {
       const data: TokenScanData = {
-        token: mockToken({ image: undefined }),
+        token: mockToken({ image: undefined, twitter: undefined, website: undefined, dexUrl: undefined }),
         fullScan: { status: 'not_verified' },
         quickScan: { status: 'not_scanned' },
       };
@@ -190,6 +190,9 @@ describe('V2 DTOs', () => {
       const dto = TokenScanResponseDto.fromDomain(data);
 
       expect(dto.image).toBeNull();
+      expect(dto.twitter).toBeNull();
+      expect(dto.website).toBeNull();
+      expect(dto.dexUrl).toBeNull();
     });
   });
 });
