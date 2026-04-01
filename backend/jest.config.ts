@@ -52,8 +52,8 @@ const config: Config = {
     '!src/claim/claim-verdict.schema.ts',
     '!src/verification/verification.schema.ts',
     '!src/sprinter/sprint.schema.ts',
-    '!src/monitor/monitored-token.schema.ts',
-    '!src/monitor/monitor-daily-stats.schema.ts',
+    '!src/monitor-infrastructure/monitored-token.schema.ts',
+    '!src/monitor-infrastructure/monitor-daily-stats.schema.ts',
     // --- External service lifecycle (DynamoDB, Valkey, Langfuse, browser) ---
     '!src/infrastructure/dynamodb/**',
     '!src/infrastructure/valkey/**',
@@ -111,13 +111,19 @@ const config: Config = {
     '!src/public-api/v2/v2.controller.ts',
     // Monitor module wiring, WebSocket lifecycle, infra services
     '!src/monitor/monitor.module.ts',
-    '!src/monitor/monitor.gateway.ts',
     '!src/monitor/pump-portal.service.ts',
+    // Monitor API module wiring, WebSocket lifecycle
+    '!src/monitor-api/monitor-api.module.ts',
+    '!src/monitor-api/monitor.gateway.ts',
+    // Monitor entry point + app module (NestJS bootstrap, no logic)
+    '!src/monitor-main.ts',
+    '!src/monitor-app.module.ts',
     // Monitor-persistence module wiring + barrel
-    '!src/monitor-persistence/monitor-persistence.module.ts',
-    '!src/monitor-persistence/index.ts',
+    '!src/monitor-infrastructure/monitor-infrastructure.module.ts',
+    '!src/monitor-infrastructure/index.ts',
     // Barrel re-exports
     '!src/monitor/index.ts',
+    '!src/monitor-api/index.ts',
   ],
   coverageDirectory: 'coverage',
 };

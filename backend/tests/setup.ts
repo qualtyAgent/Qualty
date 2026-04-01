@@ -17,3 +17,7 @@ Logger.overrideLogger(false);
 // per worker and adds noise. Setting DOTENV_CONFIG_QUIET before any import
 // of load-env.ts (or config.ts) prevents this.
 process.env.DOTENV_CONFIG_QUIET = 'true';
+
+// Set a test internal secret so MonitorService.onModuleInit() doesn't throw.
+// The real secret comes from .env / .env.local — tests need a non-empty value.
+process.env.MONITOR_INTERNAL_SECRET ??= 'test-secret';

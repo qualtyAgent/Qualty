@@ -12,4 +12,6 @@ export enum MonitoredTokenStatus {
   NoClaims = 'no_claims',
   /** Pipeline failed — claim extraction threw or all BullMQ retries exhausted. */
   Failed = 'failed',
+  /** HTTP call to the pipeline endpoint failed after all retries. */
+  TriggerFailed = 'trigger_failed',
 }

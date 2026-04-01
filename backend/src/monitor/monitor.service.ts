@@ -1,180 +1,167 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Subscription } from 'rxjs';
 
 import { CONFIG } from '../config';
+import { BoundedQueue } from '../infrastructure/bounded-queue';
 import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
-import { MonitorPersistenceService } from '../monitor-persistence';
+import { McapCacheService, MonitorPersistenceService, MonitorStatsService } from '../monitor-infrastructure';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
-import { MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
-import { MonitoredTokenStatus } from '../types/monitor-status';
+import { MONITOR_BROADCAST_CHANNEL, MonitorFeedToken, PumpPortalEvent } from '../types/monitor';
 import { ensureProtocol } from '../utils/url';
-import { VerificationPipelineService } from '../verification-pipeline/verification-pipeline.service';
 import { MonitorFilterService } from './monitor-filter.service';
-import { MonitorSnapshotService } from './monitor-snapshot.service';
-import { MonitorStateService } from './monitor-state.service';
+import { MonitorHttpClientService } from './monitor-http-client.service';
 import { PumpPortalService } from './pump-portal.service';
-import { SolPriceService } from './sol-price.service';
-import { TradeWatcherService } from './trade-watcher.service';
+import { SnapshotRuntime } from './runtimes/snapshot.runtime';
+import { SolPriceRuntime } from './runtimes/sol-price.runtime';
+import { TradeWatcherRuntime } from './runtimes/trade-watcher.runtime';
 
 /**
- * Orchestrates the monitor pipeline: PumpPortal events → IPFS metadata fetch →
- * filter → dedup → persist to DB → broadcast via Pub/Sub → trade watching.
+ * Orchestrates the monitor pipeline: PumpPortal events -> IPFS metadata fetch ->
+ * filter -> dedup -> persist to DB -> broadcast via Pub/Sub -> trade watching.
  *
- * Uses leader election — only the leader connects to PumpPortal and processes
- * the feed. All replicas serve WebSocket clients via Pub/Sub forwarding.
- *
- * Tokens are persisted to PostgreSQL (`tokens` + `monitor_token_status` tables)
- * instead of an in-memory ring buffer. The frontend reads from a REST endpoint.
+ * Runs as a standalone process — no leader election needed. Connects directly
+ * to PumpPortal and publishes events to Valkey Pub/Sub for the API backend
+ * to forward to WebSocket clients.
  *
  * **Event queue:** When more events arrive than can be processed concurrently,
  * they're queued (configurable via `MONITOR_MAX_QUEUE_SIZE`) instead of dropped.
  * Dropped events are tracked via the `monitor_events_dropped_total` Prometheus counter.
  */
 @Injectable()
-export class MonitorService implements OnModuleInit {
+export class MonitorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MonitorService.name);
   private readonly metrics = MetricsRecorder.getInstance();
+  private readonly queue = new BoundedQueue(CONFIG.monitor.maxInFlight, CONFIG.monitor.maxQueueSize);
 
   private tokenSubscription: Subscription | null = null;
-  private inFlightCount = 0;
-
-  /** Pending events waiting for a free slot. */
-  private readonly queue: PumpPortalEvent[] = [];
-
-  /** Throttle stats broadcasts to 1/sec max. */
   private statsBroadcastPending = false;
+  private statsBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = false;
+  private solPriceRuntime!: SolPriceRuntime;
+  private tradeWatcherRuntime!: TradeWatcherRuntime;
+  private snapshotRuntime!: SnapshotRuntime;
 
   constructor(
-    private readonly pumpPortal: PumpPortalService,
-    private readonly tokenMetadata: TokenMetadataService,
-    private readonly filterService: MonitorFilterService,
+    private readonly pumpPortalService: PumpPortalService,
+    private readonly tokenMetadataService: TokenMetadataService,
+    private readonly monitorFilterService: MonitorFilterService,
     private readonly valkey: ValkeyService,
-    private readonly solPrice: SolPriceService,
-    private readonly tradeWatcher: TradeWatcherService,
-    private readonly monitorState: MonitorStateService,
+    private readonly monitorStatsService: MonitorStatsService,
+    private readonly mcapCacheService: McapCacheService,
     private readonly tokenService: TokenService,
-    private readonly persistenceService: MonitorPersistenceService,
-    private readonly snapshot: MonitorSnapshotService,
-    private readonly pipeline: VerificationPipelineService,
+    private readonly monitorPersistenceService: MonitorPersistenceService,
+    private readonly monitorHttpClientService: MonitorHttpClientService,
   ) {}
 
   async onModuleInit(): Promise<void> {
     if (!CONFIG.monitor.enabled) {
-      this.logger.log('Monitor disabled (MONITOR_ENABLED=false)');
+      this.logger.log('Monitor disabled');
       return;
     }
 
-    // Register what happens when this replica becomes or loses leadership
-    this.monitorState.onBecomeLeader(() => void this.onBecomeLeader());
-    this.monitorState.onLoseLeadership(() => this.onLoseLeadership());
-
-    // Try to acquire the leader lock
-    const acquired = await this.monitorState.tryAcquireLeader();
-    if (!acquired) {
-      this.logger.log('Another replica is the leader — serving WebSocket clients only');
-    }
-  }
-
-  /** Called when this replica acquires the leader lock. */
-  private async onBecomeLeader(): Promise<void> {
-    this.logger.log('This replica is the monitor leader — starting pipeline');
-
-    this.tokenSubscription = this.pumpPortal.token$.subscribe((event) => this.handleEvent(event));
-
-    // Clear stale mcap cache from previous leader, then rebuild watchlist from DB
-    await this.monitorState.clearMcapCache();
-    await this.tradeWatcher.rebuildFromDb();
-
-    await this.solPrice.start();
-    this.tradeWatcher.start();
-    this.snapshot.start();
-    this.pumpPortal.connect();
-  }
-
-  /** Called when this replica loses the leader lock. Tears down all leader-owned work. */
-  private onLoseLeadership(): void {
-    this.logger.warn('Leadership lost — tearing down leader pipeline');
-
-    this.pumpPortal.disconnect();
-    this.solPrice.stop();
-    this.tradeWatcher.stop();
-    this.snapshot.stop();
-
-    if (this.tokenSubscription) {
-      this.tokenSubscription.unsubscribe();
-      this.tokenSubscription = null;
+    if (!CONFIG.monitor.internalSecret) {
+      throw new Error('MONITOR_INTERNAL_SECRET is required — the monitor cannot trigger pipelines without it');
     }
 
-    this.queue.length = 0;
-    this.inFlightCount = 0;
-    this.metrics.setMonitorQueueDepth(0);
+    this.solPriceRuntime = new SolPriceRuntime();
+    this.tradeWatcherRuntime = new TradeWatcherRuntime(
+      this.pumpPortalService,
+      this.solPriceRuntime,
+      this.monitorStatsService,
+      this.valkey,
+      this.mcapCacheService,
+      this.monitorPersistenceService,
+      this.monitorHttpClientService,
+    );
+    this.snapshotRuntime = new SnapshotRuntime(this.monitorStatsService, this.monitorPersistenceService);
+
+    await this.mcapCacheService.clearMcapCache();
+    await this.tradeWatcherRuntime.rebuildFromDb();
+    await this.solPriceRuntime.start();
+    this.tradeWatcherRuntime.start();
+    this.snapshotRuntime.start();
+
+    this.queue.onDrain = () => this.metrics.setMonitorQueueDepth(this.queue.size);
+    this.tokenSubscription = this.pumpPortalService.token$.subscribe((event) => this.handleEvent(event));
+    this.pumpPortalService.connect();
   }
 
-  /** Handles a raw PumpPortal event — queues if at capacity, drops if queue is full. */
+  async onModuleDestroy(): Promise<void> {
+    this.stopped = true;
+    this.tokenSubscription?.unsubscribe();
+    this.queue.clear();
+    if (this.statsBroadcastTimer) {
+      clearTimeout(this.statsBroadcastTimer);
+      this.statsBroadcastTimer = null;
+    }
+    this.pumpPortalService.disconnect();
+    this.solPriceRuntime?.stop();
+    this.tradeWatcherRuntime?.stop();
+    this.snapshotRuntime?.stop();
+  }
+
+  /**
+   * Accepts a raw PumpPortal token event, updates lightweight counters
+   * immediately, and enqueues the heavier async processing work.
+   *
+   * Events are processed through a bounded queue so bursts do not create
+   * unbounded concurrency. When the queue is full, the event is dropped and
+   * recorded in Prometheus instead of blocking the monitor.
+   */
   private handleEvent(event: PumpPortalEvent): void {
-    void this.monitorState.incrementStat('totalLaunched');
+    void this.monitorStatsService.incrementStat('totalLaunched');
     this.scheduleStatsBroadcast();
 
-    if (this.inFlightCount < CONFIG.monitor.maxInFlight) {
-      void this.processEvent(event);
-    } else if (this.queue.length < CONFIG.monitor.maxQueueSize) {
-      this.queue.push(event);
-      this.metrics.setMonitorQueueDepth(this.queue.length);
+    const accepted = this.queue.add(() => this.processEvent(event));
+    if (accepted) {
+      this.metrics.setMonitorQueueDepth(this.queue.size);
     } else {
       this.metrics.incMonitorEventDropped();
     }
   }
 
-  private drainQueue(): void {
-    if (this.queue.length === 0) return;
-    /* v8 ignore next -- defensive: unreachable since inFlightCount is decremented before drainQueue */
-    if (this.inFlightCount >= CONFIG.monitor.maxInFlight) return;
-
-    const next = this.queue.shift()!;
-    this.metrics.setMonitorQueueDepth(this.queue.length);
-    void this.processEvent(next);
-  }
-
+  /**
+   * Processes a single PumpPortal token event end to end.
+   *
+   * The event flow is:
+   * - skip events without an IPFS metadata URI
+   * - fetch and validate token metadata
+   * - apply the monitor filter to build a candidate feed token
+   * - enrich with market cap data when available
+   * - deduplicate by normalized website domain via Valkey
+   * - persist the token, broadcast it to API replicas, and start trade watching
+   *
+   * Any error is logged and swallowed so one bad event does not stall the queue.
+   */
   private async processEvent(event: PumpPortalEvent): Promise<void> {
-    this.inFlightCount++;
-
     try {
       if (!event.uri) return;
 
-      const metadata = await this.tokenMetadata.fetchFromIpfs(event.uri);
+      const metadata = await this.tokenMetadataService.fetchFromIpfs(event.uri);
       if (!metadata) return;
 
-      const token = this.filterService.tryBuild(event, metadata);
+      const token = this.monitorFilterService.tryBuild(event, metadata);
       if (!token) return;
 
-      // Enrich with initial market cap from the PumpPortal creation event
-      if (event.marketCapSol != null) {
+      if (event.marketCapSol !== null) {
         token.marketCapSol = event.marketCapSol;
-        const solUsd = this.solPrice.getPrice();
-        if (solUsd !== null) {
-          token.marketCapUsd = event.marketCapSol * solUsd;
-        }
+
+        const solUsd = this.solPriceRuntime.getPrice();
+        if (solUsd !== null) token.marketCapUsd = event.marketCapSol * solUsd;
       }
 
-      // Deduplicate by website domain (atomic set-if-not-exists)
-      const dedupKey = this.buildDedupKey(token.websiteUrl);
+      const dedupKey = buildDedupKey(token.websiteUrl);
       const isNew = await this.valkey.setNx(dedupKey, true, CONFIG.monitor.dedupTtlSeconds);
       if (!isNew) return;
 
-      // Count as utility detection
-      await this.monitorState.incrementStat('utilityDetected');
+      await this.monitorStatsService.incrementStat('utilityDetected');
       this.scheduleStatsBroadcast();
 
-      // Persist to DB — save token metadata + monitor status
       await this.persistToken(token);
-
-      // Broadcast to all replicas via Pub/Sub
-      await this.monitorState.publish({ type: 'token', data: { ...token, status: 'monitoring' } });
-
-      // Start watching trade activity for this token
-      this.tradeWatcher.watch(token);
+      await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, { type: 'token', data: { ...token, status: 'monitoring' } });
+      this.tradeWatcherRuntime.watch(token);
 
       this.logger.log(
         `[Monitor] Match: ${token.symbol} — ${token.websiteUrl} — @${token.twitterHandle ?? 'community'}`,
@@ -182,9 +169,6 @@ export class MonitorService implements OnModuleInit {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`[Monitor] Error processing ${event.mint}: ${message}`);
-    } finally {
-      this.inFlightCount--;
-      this.drainQueue();
     }
   }
 
@@ -200,7 +184,7 @@ export class MonitorService implements OnModuleInit {
       twitterHandle: token.twitterHandle,
     });
 
-    await this.persistenceService.createMonitoredToken(token.address);
+    await this.monitorPersistenceService.createMonitoredToken(token.address);
   }
 
   /** Broadcasts stats at most once per second. */
@@ -208,63 +192,41 @@ export class MonitorService implements OnModuleInit {
     if (this.statsBroadcastPending) return;
     this.statsBroadcastPending = true;
 
-    setTimeout(async () => {
+    this.statsBroadcastTimer = setTimeout(async () => {
+      this.statsBroadcastTimer = null;
       this.statsBroadcastPending = false;
-      const [allTime, today] = await Promise.all([this.monitorState.getStats(), this.monitorState.getTodayStats()]);
-      await this.monitorState.publish({ type: 'stats', data: { allTime, today } });
-    }, 1000).unref();
-  }
-
-  // ── Retry ──────────────────────────────────────────────────────────
-
-  /**
-   * Retries a failed token by re-running the full verification pipeline.
-   * @returns `true` if the retry was accepted, `false` if the token is not in `failed` status.
-   */
-  async retryFailedToken(address: string): Promise<boolean> {
-    const row = await this.persistenceService.findByAddress(address);
-    if (!row || row.status !== MonitoredTokenStatus.Failed) return false;
-
-    await this.persistenceService.updateStatus(address, MonitoredTokenStatus.InQueue);
-    await this.monitorState.publish({ type: 'status_change', address, status: 'in_queue' });
-
-    void this.runRetryPipeline(address);
-    return true;
-  }
-
-  private async runRetryPipeline(address: string): Promise<void> {
-    try {
-      const result = await this.pipeline.run(address, true);
-
-      const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
-      if (hasClaims) return;
-
-      await this.persistenceService.updateStatus(address, MonitoredTokenStatus.NoClaims);
-      await this.monitorState.publish({ type: 'status_change', address, status: 'no_claims' });
-      this.logger.log(`No claims extracted for ${address} on retry — marked as no_claims`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Retry pipeline failed for ${address}: ${message}`);
+      if (this.stopped) return;
 
       try {
-        await this.persistenceService.updateStatus(address, MonitoredTokenStatus.Failed);
-        await this.monitorState.publish({ type: 'status_change', address, status: 'failed' });
-      } catch (statusError) {
-        const statusMsg = statusError instanceof Error ? statusError.message : String(statusError);
-        this.logger.error(`Failed to update status for ${address}: ${statusMsg}`);
+        const [allTime, today] = await Promise.all([
+          this.monitorStatsService.getStats(),
+          this.monitorStatsService.getTodayStats(),
+        ]);
+        await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, { type: 'stats', data: { allTime, today } });
+      } catch {
+        // Best-effort — Valkey may be disconnecting during shutdown
       }
-    }
-  }
-
-  // ── Helpers ────────────────────────────────────────────────────────
-
-  private buildDedupKey(url: string): string {
-    try {
-      const parsed = new URL(ensureProtocol(url));
-      const domain = parsed.hostname.replace(/^www\./, '').toLowerCase();
-      return `monitor:seen:${domain}`;
-    } catch {
-      return `monitor:seen:${url.toLowerCase()}`;
-    }
+    }, 1000);
+    this.statsBroadcastTimer.unref();
   }
 }
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+/**
+ * Builds the Valkey dedup key used to suppress repeat detections for the same site.
+ *
+ * URLs are normalized to a hostname-based key (stripping protocol and `www.`)
+ * so variants like `https://www.example.com` and `http://example.com/path`
+ * collapse to the same dedup bucket. If URL parsing fails, we fall back to the
+ * lowercased raw string to keep dedup best-effort instead of throwing.
+ */
+const buildDedupKey = (url: string): string => {
+  try {
+    const parsed = new URL(ensureProtocol(url));
+    const domain = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    return `monitor:seen:${domain}`;
+  } catch {
+    return `monitor:seen:${url.toLowerCase()}`;
+  }
+};

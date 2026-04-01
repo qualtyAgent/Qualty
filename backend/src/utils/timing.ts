@@ -152,3 +152,7 @@ export const withTiming = async <T>(
     }
   }
 };
+
+/** Returns a promise that rejects after `ms` milliseconds. Used with `Promise.race` for deadline checks. */
+export const rejectAfter = (ms: number): Promise<never> =>
+  new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('timeout')), ms));

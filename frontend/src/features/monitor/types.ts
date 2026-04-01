@@ -5,7 +5,8 @@ export type MonitoredTokenStatus =
   | "verifying"
   | "verification_complete"
   | "no_claims"
-  | "failed";
+  | "failed"
+  | "trigger_failed";
 
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {

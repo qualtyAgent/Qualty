@@ -6,9 +6,11 @@ globs: "backend/**"
 
 NestJS with dependency injection. The backend uses a **feature module** architecture — each domain concept (token, claim, verification, queue, etc.) has its own top-level folder containing its module, services, schemas, converters, repositories, and controller. `AppModule` is a slim root that imports feature modules. The backend uses decorators (`experimentalDecorators` + `emitDecoratorMetadata` enabled in tsconfig).
 
-- `main.ts` — Nest bootstrap, CORS config, global prefix (`api`), URI versioning (`defaultVersion: '1'`), Swagger docs (scoped to `PublicApiModule` at `/docs/api`), global pipes and filters, WebSocket adapter (`WsAdapter` for native `ws` library).
-- `app.module.ts` — Slim root module that imports all feature modules. No loose providers or controllers beyond `HealthController`, `MetricsController`, `BrowserLifecycleService`, and `LangfuseLifecycleService`.
-- `config.ts` — Centralized typed config object (`CONFIG`). Imports `load-env.ts`, then reads all env vars once at module load time. Typed interfaces per section (`AppConfig`, `DbConfig`, `ValkeyConfig`, `QueueConfig`, etc.). Services import `CONFIG` instead of reading `process.env` directly. Also exports `requireEnv()` for vars that must be set.
+- `main.ts` — API backend bootstrap, CORS config, global prefix (`api`), URI versioning (`defaultVersion: '1'`), Swagger docs (scoped to `PublicApiModule` at `/docs/api`), global pipes and filters, WebSocket adapter (`WsAdapter` for native `ws` library).
+- `monitor-main.ts` — Monitor process bootstrap. Minimal NestJS app (no CORS, no Swagger, no WebSocket adapter). Listens on `CONFIG.app.monitorPort` (default 3002). Includes a 5-second force-exit safety net for graceful shutdown.
+- `app.module.ts` — API backend root module that imports all feature modules (including `MonitorApiModule` for the lightweight monitor API). No loose providers beyond `AppLifecycleService` and infrastructure controllers.
+- `monitor-app.module.ts` — Monitor process root module. Imports `PersistenceModule`, `ValkeyModule`, `MonitorModule`. Controllers: `MonitorHealthController`, `MetricsController`.
+- `config.ts` — Centralized typed config object (`CONFIG`). Imports `load-env.ts`, then reads all env vars once at module load time. Typed interfaces per section (`AppConfig`, `DbConfig`, `ValkeyConfig`, `QueueConfig`, `MonitorConfig`, etc.). Services import `CONFIG` instead of reading `process.env` directly. Also exports `requireEnv()` for vars that must be set.
 
 ## Feature Modules
 
@@ -16,7 +18,7 @@ Each top-level folder has a barrel `index.ts`:
 
 - `token/` — Token metadata fetching + persistence. `token.module.ts` provides `TokenRepository`, `TokenService`, `TokenMetadataService`, exports `TokenService` and `TokenMetadataService`. `token.service.ts` is the persistence layer: `findCached()`, `save()`, `getTwitterProfile()`, `updateTwitterProfile()`. `token-metadata.service.ts` handles DexScreener + pump.fun fetch logic (external API calls). `token.schema.ts` defines the `tokens` table. `token.converters.ts` has `toToken()` and `toTwitterProfile()`. `token.repository.ts` wraps Drizzle queries.
 - `claim/` — Claim extraction, verdicts, and best-verdict aggregation. `claim.module.ts` provides repositories + `ClaimService`, exports `ClaimService`. `claim.service.ts` handles claim lookup (`findByToken()`), verdict persistence (`saveVerdicts()`), best-verdict aggregation (`findBestVerdicts()`), and best-verdict enrichment (`enrichWithBestVerdicts()` — shared by pipeline and public API). `claim.schema.ts` defines claims (belong to Token, not Verification). `claim-verdict.schema.ts` tracks per-run verdicts. `claim.converters.ts` has `toExtractedClaim()` and `toClaimVerdict()`. Lane normalization (`normalizeLanes()`) is called in the repository before insert.
-- `verification/` — Verification run lifecycle + BullMQ processor. `verification.module.ts` imports `ClaimModule`, provides `VerificationRepository`, `VerificationService`, `VerificationProcessor`, exports `VerificationService`. `verification.service.ts` manages run lifecycle: `findLatest()`, `createRun()`, `saveResults()`, `verify()` (browser agent with queue support), and `getVerifiedVerdicts()` (shared lookup for "find latest non-failed → check complete → extract verdicts"). `verification.schema.ts` defines the `verifications` table. `verification.converters.ts` has `allClaimsVerified()` and `toVerificationResult()`. `verification.processor.ts` is the BullMQ worker for stage 3 jobs (lives here instead of `queue/` to avoid circular deps).
+- `verification/` — Verification run lifecycle + BullMQ processor. `verification.module.ts` imports `ClaimModule`, `MonitorInfrastructureModule`, `ValkeyModule`, `DiscordModule`, provides `VerificationRepository`, `VerificationService`, `VerificationProcessor`, exports `VerificationService`. `verification.service.ts` manages run lifecycle: `findLatest()`, `createRun()`, `saveResults()`, `verify()` (browser agent with queue support), and `getVerifiedVerdicts()` (shared lookup for "find latest non-failed → check complete → extract verdicts"). `verification.schema.ts` defines the `verifications` table. `verification.converters.ts` has `allClaimsVerified()` and `toVerificationResult()`. `verification.processor.ts` is the BullMQ worker for stage 3 jobs — also broadcasts monitor status changes via Valkey Pub/Sub and sends Discord notifications for monitor-triggered verifications.
 - `verification-pipeline/` — Pipeline orchestrator + HTTP controller + report image. `verification-pipeline.module.ts` imports `TokenModule`, `ClaimModule`, `VerificationModule`, `QueueModule`, `ThrottlerModule`. `verification-pipeline.service.ts` is the cache-aware orchestrator that checks DB at each stage, only runs what's missing, and enriches results with best historical verdicts. `verification.controller.ts` handles `POST /api/v1/verifications/:address` (SSE), `GET .../status`, `GET .../report-image`. `report-image.service.ts` generates server-side PNG report cards via `@resvg/resvg-js`.
 - `queue/` — BullMQ queue operations + controller + time estimator. `queue.module.ts` registers `BullModule.forRoot()` + `BullModule.registerQueue()`, imports `TokenModule`, provides `QueueService`, `QueueTimeEstimatorService`, `QueueController`, exports `BullModule` + `QueueService`. `queue.service.ts` handles enqueue (with deduplication), queue status, job status. `queue.controller.ts` handles `GET /api/v1/queue` and `GET .../jobs/:jobId`. `queue.types.ts` defines job data, progress, and response interfaces.
 - `llm/` — Provider-agnostic LLM service layer. `types.ts` defines the abstract `LlmService` class (doubles as a NestJS DI token), `TokenUsage`, `LlmStructuredCallOptions`, and `LlmStructuredResult` interfaces. `llm.module.ts` maps `LlmService` → `AnthropicLlmService` (swap `useClass` to switch providers). `anthropic/anthropic-llm.service.ts` implements structured output via `messages.parse()` + `zodOutputFormat()`, with SDK-level retry and timeout. `anthropic/pricing.ts` has a model pricing registry (`MODEL_PRICING`) and `computeCost()` for USD cost computation from raw API usage (handles cache write/read tokens). Barrel export via `index.ts`.
@@ -24,7 +26,14 @@ Each top-level folder has a barrel `index.ts`:
 - `sprinter/` — Fast website scanner (Qualty Sprinter). Crawls a token's website with Playwright to check for CA presence and Twitter/X link consistency. Results are cached in PostgreSQL (`sprint.schema.ts` with UUID PK). `sprinter.module.ts` imports `TokenModule` + `ValkeyModule`, provides `CrawlService`, `SprinterService`, `SprintRepository`. `sprinter.service.ts` orchestrates: resolve token → check cache → check Valkey in-flight lock → crawl → persist. `crawl.service.ts` manages the Playwright browser lifecycle and parallel tab crawling. `sprint.schema.ts` defines the `sprints` table (UUID PK doubles as log correlation ID). `sprint.converters.ts` has `toSprintResult()`. `sprint.repository.ts` wraps `findLatestByAddress()` and `save()`. Pure crawl helpers live in `sprinter/utils/` (`crawl-helpers.ts`, `normalize.ts`). `sprinter.controller.ts` handles `POST /api/v1/sprint/:address?force=true` (SSE).
 - `public-api/` — Versioned read-only public API for token data. `public-api.module.ts` imports `TokenModule`, `ClaimModule`, `VerificationModule`, `SprinterModule`, registers both versioned controllers. `public-api.service.ts` returns version-agnostic `TokenScanData` (domain objects) via `getTokenData()`. `public-api.types.ts` defines internal domain types (`TokenScanData`, `FullScanData`, `QuickScanData`). Versioned controllers and Swagger-decorated DTOs live in `v1/` and `v2/` subfolders — DTOs use `@ApiSchema` for Swagger naming, constructors, and `static fromDomain()` factory methods. V1 (`GET /api/v1/public/tokens/:address`) preserves backward compat with string-based `caStatus`/`socialsStatus`. V2 (`GET /api/v2/public/tokens/:address`) uses boolean `caMatch`/`socialsMatch`.
 
-- `monitor/` — Live pump.fun token feed. `monitor.module.ts` imports `ValkeyModule`, `TokenModule`, `VerificationPipelineModule`. `pump-portal.service.ts` connects to PumpPortal WebSocket, emits events via RxJS `token$`/`trade$` observables. `monitor-filter.service.ts` filters tokens (twitter + custom website). `monitor.service.ts` orchestrates the pipeline: IPFS fetch → filter → dedup (Valkey `setNx`) → persist → Pub/Sub broadcast. `trade-watcher.service.ts` watches trade activity, triggers verification when mcap crosses 45% of pump.fun migration threshold. `monitor-state.service.ts` manages leader election (Valkey `SET NX EX` + Lua heartbeat), Pub/Sub, mcap cache, and stats counters. `monitor.gateway.ts` serves WebSocket clients at `/api/v1/ws/monitor` — all replicas forward Pub/Sub events to local clients. `monitor.controller.ts` serves `GET /api/v1/monitor/tokens` (paginated) and `GET /api/v1/monitor/stats`. `monitor-snapshot.service.ts` snapshots daily stats to PostgreSQL at midnight UTC. `monitored-token.schema.ts` tracks lifecycle status (`monitoring` → `in_queue` → `verifying` → `verification_complete` / `no_claims`). `monitored-token.converters.ts` has `toFeedToken()`. `sol-price.service.ts` polls Binance for SOL/USD price (leader-only). `trade-event-parser.ts` parses PumpPortal trade events via Zod schema.
+- `monitor/` — Monitor process only. Connects to PumpPortal WebSocket, fetches IPFS metadata, filters for utility tokens, tracks market cap via trade events, triggers the API backend's verification pipeline via HTTP.
+  - **`MonitorModule`** — `monitor.module.ts` imports `ValkeyModule`, `TokenModule`, `MonitorInfrastructureModule`. `monitor.service.ts` orchestrates: PumpPortal events -> IPFS metadata fetch -> filter -> dedup (Valkey `setNx`) -> persist -> Pub/Sub broadcast -> trade watching. `pump-portal.service.ts` (PumpPortal WebSocket, RxJS `token$`/`trade$`), `monitor-filter.service.ts` (token filter — twitter + custom website), `monitor-http-client.service.ts` (axios + axios-retry HTTP client for the internal pipeline endpoint). `monitor-health.controller.ts` (monitor process only) — liveness + readiness (PumpPortal, DB, Valkey). Protected by `InternalGuard`.
+  - **Runtimes (`runtimes/`):** Created by `MonitorService.onModuleInit()`, destroyed on shutdown. `trade-watcher.runtime.ts` (in-memory watchlist, trade subscription, stale eviction, mcap threshold trigger), `sol-price.runtime.ts` (Binance SOL/USD polling), `snapshot.runtime.ts` (midnight UTC stats snapshot to PostgreSQL).
+- `monitor-api/` — API backend only. Lightweight monitor module with no PumpPortal connection, no runtimes.
+  - **`MonitorApiModule`** — `monitor-api.module.ts` imports `ValkeyModule`, `MonitorInfrastructureModule`, `VerificationPipelineModule`. `monitor-api.service.ts` handles retry logic (re-runs pipeline in-process). `monitor-pubsub.service.ts` (Valkey Pub/Sub subscriber + `publish`). `monitor.controller.ts` serves `GET /api/v1/monitor/tokens` (paginated with class-validator query DTO), `GET /api/v1/monitor/stats`, `POST /api/v1/monitor/tokens/:address/retry`. `monitor.gateway.ts` serves WebSocket clients at `/api/v1/ws/monitor` — subscribes to Valkey Pub/Sub and forwards to local clients. `monitor.dto.ts` (query + response DTOs).
+  - **Status lifecycle:** `monitoring` → `in_queue` → `verifying` → `verification_complete` / `no_claims` / `failed` / `trigger_failed`. Transitions validated by `MonitorPersistenceService.updateStatus()` against a `VALID_TRANSITIONS` map.
+- `monitor-infrastructure/` — Shared infrastructure module for the monitor subsystem. `MonitorInfrastructureModule` provides `MonitorPersistenceService` (facade over `MonitoredTokenRepository` + `MonitorDailyStatsRepository`), `MonitorStatsService` (Valkey stats counters), and `McapCacheService` (Valkey mcap hash + `withMcap`). Imported by both `MonitorModule` and `VerificationModule` to avoid circular deps. `monitored-token.schema.ts` defines the `monitored_tokens` table with `monitoredTokensStatusEnum`. `monitor-daily-stats.schema.ts` defines the `monitor_daily_stats` table. Transition validation logic lives in the service layer.
+- `discord/` — Discord webhook notifications. `DiscordWebhookService` sends rich embeds to a configured webhook URL after monitor-triggered verifications complete. `embed-builder.ts` constructs Discord embed payloads from verification results. Imported by `VerificationModule`.
 
 ## Non-Module Services
 
@@ -35,7 +44,8 @@ Each top-level folder has a barrel `index.ts`:
 
 ## Infrastructure
 
-- `infrastructure/controllers/` — `health.controller.ts` (health check), `metrics.controller.ts` (Prometheus metrics). Registered directly in `AppModule`.
+- `infrastructure/controllers/` — `health.controller.ts` (API backend health check), `metrics.controller.ts` (Prometheus metrics). Registered directly in `AppModule` and `MonitorAppModule` respectively.
+- `infrastructure/guards/` — `internal.guard.ts` (`InternalGuard`) — checks `X-Internal-Key` header against `CONFIG.monitor.internalSecret`. Used on internal-only endpoints (readiness checks, internal pipeline trigger). Fail-closed: rejects if secret is empty or mismatched.
 - `infrastructure/dynamodb/` — DynamoDB client lifecycle, generic table abstraction, `DynamoDBModule` with `forRoot()` / `forFeature()`.
 - `infrastructure/valkey/` — `ValkeyModule` provides `ValkeyService` for app-level cache operations. Separate from BullMQ's internal connections.
 - `infrastructure/persistence/` — `@Global()` Drizzle provider. `drizzle.provider.ts` (`DRIZZLE_DB` token + factory), `drizzle.inject.ts` (`@InjectDrizzle()` decorator), `schema.ts` (barrel re-export of all tables + relations), `persistence.module.ts`. `migrations/` has historical TypeORM migrations (already applied).
@@ -71,10 +81,10 @@ Each top-level folder has a barrel `index.ts`:
 
 ## Module Dependency Graph
 
-No circular deps — all arrows point one direction:
+No circular deps — all arrows point one direction. Two separate module trees for the two processes:
 
 ```
-AppModule
+AppModule (API backend — main.ts)
 ├── PersistenceModule (@Global Drizzle provider)
 ├── DynamoDBModule.forRoot()
 ├── LlmModule
@@ -82,13 +92,20 @@ AppModule
 ├── TokenModule
 ├── ClaimModule
 ├── QueueModule → TokenModule
-├── VerificationModule → ClaimModule
+├── MonitorInfrastructureModule
+├── DiscordModule
+├── VerificationModule → ClaimModule, MonitorInfrastructureModule, ValkeyModule, DiscordModule
 ├── ValkeyModule
 ├── SprinterModule → TokenModule, ValkeyModule
 ├── VerificationPipelineModule → TokenModule, ClaimModule, VerificationModule, QueueModule, ValkeyModule
 ├── PublicApiModule → TokenModule, ClaimModule, VerificationModule, SprinterModule
-├── MonitorModule → ValkeyModule, TokenModule, VerificationPipelineModule
+├── MonitorApiModule → ValkeyModule, MonitorInfrastructureModule, VerificationPipelineModule
 └── ThrottlerModule
+
+MonitorAppModule (monitor process — monitor-main.ts)
+├── PersistenceModule (@Global Drizzle provider)
+├── ValkeyModule
+└── MonitorModule → ValkeyModule, TokenModule, MonitorInfrastructureModule
 ```
 
 ## Logging

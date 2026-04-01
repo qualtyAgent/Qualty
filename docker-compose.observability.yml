@@ -3,7 +3,7 @@
 # ============================================
 # Included by docker-compose.prod.yml via the `include` directive.
 # All ports are bound to 127.0.0.1 — access via SSH tunnel only:
-#   ssh -L 3001:localhost:3001 -L 3100:localhost:3100 -L 9090:localhost:9090 user@your-vps
+#   ssh -L 9090:localhost:9090 -L 9091:localhost:9091 -L 9093:localhost:9093 user@your-vps
 #
 # Prometheus scrapes the backend's /api/v1/metrics endpoint and the
 # postgres-exporter. Loki aggregates container logs (shipped by Promtail).
@@ -41,7 +41,7 @@ services:
     container_name: qualty-grafana
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3001:3000"
+      - "127.0.0.1:9091:3000"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
@@ -59,7 +59,7 @@ services:
     restart: unless-stopped
     command: -config.file=/etc/loki/loki-config.yaml
     ports:
-      - "127.0.0.1:3100:3100"
+      - "127.0.0.1:9093:3100"
     volumes:
       - ./observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
       - loki_data:/loki

@@ -7,8 +7,9 @@ import { HealthController, MetricsController } from './infrastructure/controller
 import { DynamoDBModule } from './infrastructure/dynamodb';
 import { LangfuseModule } from './infrastructure/langfuse';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
+import { ValkeyModule } from './infrastructure/valkey/valkey.module';
 import { LlmModule } from './llm';
-import { MonitorModule } from './monitor';
+import { MonitorApiModule } from './monitor-api';
 import { PublicApiModule } from './public-api';
 import { QueueModule } from './queue/queue.module';
 import { SprinterModule } from './sprinter';
@@ -22,6 +23,7 @@ import { VerificationPipelineModule } from './verification-pipeline';
     DynamoDBModule.forRoot(),
     LangfuseModule.forRoot(),
     PersistenceModule,
+    ValkeyModule,
     QueueModule,
     LlmModule,
     TwitterAgentModule,
@@ -31,7 +33,7 @@ import { VerificationPipelineModule } from './verification-pipeline';
     VerificationPipelineModule,
     SprinterModule,
     PublicApiModule,
-    MonitorModule,
+    MonitorApiModule,
     // Global rate-limit defaults (60 req/min). Only enforced on endpoints
     // that explicitly apply ThrottlerGuard via @UseGuards(ThrottlerGuard).
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),

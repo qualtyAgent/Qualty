@@ -55,16 +55,16 @@ With `my-vps` configured, the project's tunnel scripts forward VPS-only UIs to y
 
 ```bash
 npm run tunnel           # All three: Langfuse + Grafana + Prometheus
-npm run tunnel:langfuse  # Langfuse only (localhost:3002)
-npm run tunnel:grafana   # Grafana + Prometheus (localhost:3001 + 9090)
+npm run tunnel:langfuse  # Langfuse only (localhost:9092)
+npm run tunnel:grafana   # Grafana + Prometheus (localhost:9091 + 9090)
 ```
 
 Open in your browser while the tunnel is running:
 
 | Service | URL | Credentials |
 |---|---|---|
-| Langfuse (LLM traces) | http://localhost:3002 | Your Langfuse account |
-| Grafana (metrics) | http://localhost:3001 | `admin` / check `.env` for `GRAFANA_ADMIN_PASSWORD` |
+| Langfuse (LLM traces) | http://localhost:9092 | Your Langfuse account |
+| Grafana (metrics) | http://localhost:9091 | `admin` / check `.env` for `GRAFANA_ADMIN_PASSWORD` |
 | Prometheus (raw metrics) | http://localhost:9090 | No auth |
 
 Hit **Ctrl+C** to close the tunnels.
@@ -73,6 +73,6 @@ Hit **Ctrl+C** to close the tunnels.
 
 **`Permission denied (publickey)`** — your key isn't on the VPS yet. Ask a team member to add it (step 2).
 
-**`port 3002 already in use`** — another tunnel or process is using that port. Kill it with `lsof -ti:3002 | xargs kill` and retry.
+**`port 9092 already in use`** — another tunnel or process is using that port. Kill it with `lsof -ti:9092 | xargs kill` and retry.
 
 **`ssh: Could not resolve hostname my-vps`** — the `~/.ssh/config` block is missing or malformed. Check step 3.

@@ -71,6 +71,7 @@ export class VerificationPipelineService {
       const domainCheckResult = token?.website ? runDomainCheck(token.website) : null;
 
       return {
+        skipped: true,
         tokenResult: token ?? undefined,
         domainCheckResult,
         twitterResult: null,

@@ -23,6 +23,7 @@ globs: "**/*.{ts,tsx}"
 
 ## Naming and Structure
 
+- **Variable names mirror class names** — a variable holding a `SomeService` instance should be named `someService`, a `TradeWatcherRuntime` should be `tradeWatcher` or `tradeWatcherRuntime`. Match the class name in camelCase unless there's a clear reason not to (e.g. multiple instances of the same type). Exception: `ValkeyService` is named `valkey` (infrastructure shorthand, used everywhere).
 - **Name by behavior, not by generic action** — prefer precise names like `useExtractAndEnqueue` over broad names like `useVerify`. Encode lifecycle in names and types (`extracting`, `queued`, `completed`). Use domain terms in type names (`QueueJobSummary`, `VerificationStatusResponse`).
 - **Prefer guard clauses over deep nesting** — fail fast on missing data (`if (!token) return ...`). Handle edge cases explicitly. Avoid deeply nested logic when guards can flatten the flow. Use judgement — don't convert every `if/else` into a guard. Guards are best for preconditions and early exits, not for control flow where both branches have equal weight.
 

@@ -14,7 +14,7 @@ React + Vite + Tailwind CSS v4 + TanStack Router (file-based routing) + TanStack
 - Surface colors: `surface-0` through `surface-3` for dark theme layering.
 - SiteTopNav mobile breakpoint is `md:` (768px) — desktop nav items, Dashboard CTA, and mobile hamburger toggle all switch at `md:`.
 - Base `Input` component uses `focus-visible:ring-0` — consumers control focus borders via `focus-visible:border-*` classes (e.g. `focus-visible:border-brand`).
-- Frontend form validation uses Zod schemas directly (no react-hook-form). Schemas live in feature folders (e.g. `features/waitlist/validation.ts`). The generic `validateField()` helper in `utils/validation.ts` validates individual field values against any Zod schema.
+- Frontend forms use **TanStack Form** (`@tanstack/react-form`) with Zod validation via `@tanstack/zod-form-adapter`. Zod schemas live in feature folders (e.g. `features/waitlist/validation.ts`). Form field components and helpers live alongside their forms (e.g. `features/waitlist/components/form-field.tsx`, `form-utils.ts`).
 
 ## Routing
 

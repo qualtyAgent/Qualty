@@ -37,6 +37,8 @@ export const requireEnv = (name: string): string => {
 
 export interface AppConfig {
   port: number;
+  /** Port for the standalone monitor process (default: 3002). */
+  monitorPort: number;
   /** Production frontend origin for CORS (e.g. `https://qualty.io`). Localhost is always allowed. */
   clientDomain: string | undefined;
 }
@@ -144,6 +146,10 @@ export interface BrowserConfig {
 export interface MonitorConfig {
   /** Whether the monitor feature is enabled (default: true). */
   enabled: boolean;
+  /** Base URL of the API backend — used by the monitor process to trigger pipelines via HTTP. */
+  apiBaseUrl: string;
+  /** Shared secret for the internal pipeline endpoint. Empty = reject all (fail closed). */
+  internalSecret: string;
   /** Number of recent tokens to keep in the ring buffer. */
   ringBufferSize: number;
   /** TTL in seconds for dedup keys (same website within this window is skipped). */
@@ -181,6 +187,7 @@ export interface Config {
 export const CONFIG: Config = {
   app: {
     port: parseInt(process.env.PORT, 3000),
+    monitorPort: parseInt(process.env.MONITOR_PORT, 3002),
     clientDomain: process.env.CLIENT_DOMAIN,
   },
 
@@ -228,7 +235,7 @@ export const CONFIG: Config = {
   langfuse: {
     secretKey: process.env.LANGFUSE_SECRET_KEY,
     publicKey: process.env.LANGFUSE_PUBLIC_KEY,
-    baseUrl: process.env.LANGFUSE_BASE_URL || 'http://localhost:3002',
+    baseUrl: process.env.LANGFUSE_BASE_URL || 'http://localhost:9092',
     sampleRate: parseClampedFloat(process.env.LANGFUSE_SAMPLE_RATE),
     environment: process.env.LANGFUSE_ENVIRONMENT || process.env.NODE_ENV || 'development',
     release: process.env.LANGFUSE_RELEASE || process.env.APP_RELEASE || process.env.npm_package_version || 'dev',
@@ -250,6 +257,8 @@ export const CONFIG: Config = {
 
   monitor: {
     enabled: process.env.MONITOR_ENABLED !== 'false',
+    apiBaseUrl: process.env.MONITOR_API_BASE_URL ?? 'http://localhost:3000',
+    internalSecret: process.env.MONITOR_INTERNAL_SECRET ?? '',
     ringBufferSize: parseInt(process.env.MONITOR_RING_BUFFER_SIZE, 100),
     dedupTtlSeconds: parseInt(process.env.MONITOR_DEDUP_TTL, 3600),
     maxInFlight: parseInt(process.env.MONITOR_MAX_IN_FLIGHT, 20),

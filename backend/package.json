@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "nest start --watch",
+    "monitor:dev": "nest start --watch --entryFile monitor-main",
     "dev:once": "nest start",
     "build": "nest build",
     "test": "jest",

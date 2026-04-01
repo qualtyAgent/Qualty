@@ -10,13 +10,13 @@ import { Module } from '@nestjs/common';
 import { ClaimModule } from '../claim';
 import { DiscordModule } from '../discord';
 import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
-import { MonitorPersistenceModule } from '../monitor-persistence';
+import { MonitorInfrastructureModule } from '../monitor-infrastructure';
 import { VerificationProcessor } from './verification.processor';
 import { VerificationRepository } from './verification.repository';
 import { VerificationService } from './verification.service';
 
 @Module({
-  imports: [ClaimModule, DiscordModule, MonitorPersistenceModule, ValkeyModule],
+  imports: [ClaimModule, DiscordModule, MonitorInfrastructureModule, ValkeyModule],
   providers: [VerificationRepository, VerificationService, VerificationProcessor],
   exports: [VerificationService],
 })

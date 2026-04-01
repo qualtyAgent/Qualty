@@ -5,11 +5,11 @@
 # Provides LLM agent trace visualization for debugging the browser agent.
 #
 # Port is bound to 127.0.0.1 — access via SSH tunnel only:
-#   ssh -L 3002:localhost:3002 user@your-vps
+#   ssh -L 9092:localhost:9092 user@your-vps
 #
 # Both local dev and prod backends push traces to this same Langfuse instance.
 # Prod backend: LANGFUSE_BASE_URL=http://langfuse-web:3000 (Docker network)
-# Local dev:    LANGFUSE_BASE_URL=http://localhost:3002     (via SSH tunnel)
+# Local dev:    LANGFUSE_BASE_URL=http://localhost:9092     (via SSH tunnel)
 #
 # Security-critical env vars (LANGFUSE_NEXTAUTH_SECRET, LANGFUSE_SALT,
 # LANGFUSE_ENCRYPTION_KEY) have no defaults and MUST be set in .env for prod.
@@ -17,7 +17,7 @@
 # since they're only accessible within the Docker network.
 #
 # Services:
-#   - langfuse-web: Main web UI + API (port 3002 → internal 3000)
+#   - langfuse-web: Main web UI + API (port 9092 → internal 3000)
 #   - langfuse-worker: Background job processor for async event ingestion
 #   - langfuse-postgres: Transactional database (separate from app DB)
 #   - langfuse-clickhouse: OLAP database for traces and observations
@@ -30,7 +30,7 @@ services:
     container_name: qualty-langfuse-web
     restart: unless-stopped
     ports:
-      - '127.0.0.1:3002:3000'
+      - '127.0.0.1:9092:3000'
     depends_on:
       langfuse-postgres:
         condition: service_healthy
@@ -69,7 +69,7 @@ services:
       AWS_REGION: us-east-1
       AWS_DEFAULT_REGION: us-east-1
       # --- Security (no defaults — must be set in .env for production) ---
-      NEXTAUTH_URL: ${LANGFUSE_NEXTAUTH_URL:-http://localhost:3002}
+      NEXTAUTH_URL: ${LANGFUSE_NEXTAUTH_URL:-http://localhost:9092}
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
       SALT: ${LANGFUSE_SALT}
       ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}

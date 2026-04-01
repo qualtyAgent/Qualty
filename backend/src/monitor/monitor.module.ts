@@ -1,43 +1,27 @@
 import { Module } from '@nestjs/common';
 
 import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
-import { MonitorPersistenceModule } from '../monitor-persistence';
+import { MonitorInfrastructureModule } from '../monitor-infrastructure';
 import { TokenModule } from '../token';
-import { VerificationPipelineModule } from '../verification-pipeline';
-import { MonitorController } from './monitor.controller';
-import { MonitorGateway } from './monitor.gateway';
 import { MonitorService } from './monitor.service';
 import { MonitorFilterService } from './monitor-filter.service';
-import { MonitorSnapshotService } from './monitor-snapshot.service';
-import { MonitorStateService } from './monitor-state.service';
+import { MonitorHttpClientService } from './monitor-http-client.service';
 import { PumpPortalService } from './pump-portal.service';
-import { SolPriceService } from './sol-price.service';
-import { TradeWatcherService } from './trade-watcher.service';
 
 /**
  * Feature module for the Qualty Monitor — live pump.fun utility token feed.
  *
- * Connects to PumpPortal WebSocket to receive newly launched tokens,
- * fetches IPFS metadata via {@link TokenMetadataService}, filters for utility
- * tokens, persists to DB, tracks market cap via trade events, and broadcasts
- * to frontend via WebSocket + REST.
+ * Runs as a standalone process. Connects to PumpPortal WebSocket, fetches IPFS
+ * metadata, filters for utility tokens, persists to DB, tracks market cap via
+ * trade events, and publishes to Valkey Pub/Sub for the API backend to forward
+ * to WebSocket clients.
  *
- * Uses leader election (Valkey) so only one replica processes the feed.
- * All replicas serve WebSocket clients via Pub/Sub forwarding.
+ * Mutable state (trade watchlist, SOL price cache, snapshot timer) lives in
+ * per-process runtime classes created by {@link MonitorService}.
  */
 @Module({
-  imports: [ValkeyModule, TokenModule, VerificationPipelineModule, MonitorPersistenceModule],
-  providers: [
-    MonitorStateService,
-    MonitorSnapshotService,
-    PumpPortalService,
-    MonitorFilterService,
-    SolPriceService,
-    TradeWatcherService,
-    MonitorService,
-    MonitorGateway,
-  ],
-  controllers: [MonitorController],
-  exports: [MonitorPersistenceModule],
+  imports: [ValkeyModule, TokenModule, MonitorInfrastructureModule],
+  providers: [PumpPortalService, MonitorFilterService, MonitorHttpClientService, MonitorService],
+  exports: [PumpPortalService],
 })
 export class MonitorModule {}
