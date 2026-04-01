@@ -1,4 +1,5 @@
 import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
+import { ExtractionStatus } from '../../src/types/token';
 import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import { toVerificationResult } from '../../src/verification/verification.converters';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
@@ -97,7 +98,7 @@ describe('VerificationPipelineService.run()', () => {
     expect(queueService.enqueueVerification).not.toHaveBeenCalled();
   });
 
-  test('exits early with token + domain check when no twitter is linked', async () => {
+  test('exits early with token + domain check when no twitter is linked and sets no_twitter status', async () => {
     const token = mockToken({ twitter: undefined });
     tokenMetadataService.fetchToken.mockResolvedValue(token);
 
@@ -111,6 +112,9 @@ describe('VerificationPipelineService.run()', () => {
     // Should not attempt claim extraction or queue enqueue
     expect(twitterAgentService.analyze).not.toHaveBeenCalled();
     expect(queueService.enqueueVerification).not.toHaveBeenCalled();
+
+    // Should persist the terminal extraction status
+    expect(tokenService.updateExtractionStatus).toHaveBeenCalledWith('no-twitter-addr', ExtractionStatus.NoTwitter);
   });
 
   // ============================
@@ -144,6 +148,7 @@ describe('VerificationPipelineService.run()', () => {
     expect(tokenService.save).toHaveBeenCalledWith(token);
     expect(tokenService.updateTwitterProfile).toHaveBeenCalledWith('fresh-addr', twitterResult.profile);
     expect(claimService.saveForToken).toHaveBeenCalled();
+    expect(tokenService.updateExtractionStatus).toHaveBeenCalledWith('fresh-addr', ExtractionStatus.Extracted);
     expect(verificationService.createRun).toHaveBeenCalled();
     expect(queueService.enqueueVerification).toHaveBeenCalled();
   });
@@ -324,7 +329,7 @@ describe('VerificationPipelineService.run()', () => {
   // Early exits
   // ============================
 
-  test('exits early when no claims are extracted', async () => {
+  test('exits early when no claims are extracted, saves profile and sets no_claims status', async () => {
     const token = mockToken();
 
     tokenMetadataService.fetchToken.mockResolvedValue(token);
@@ -339,6 +344,29 @@ describe('VerificationPipelineService.run()', () => {
 
     // No verification should be enqueued
     expect(queueService.enqueueVerification).not.toHaveBeenCalled();
+
+    // Twitter profile should be saved for cache reconstruction
+    expect(tokenService.updateTwitterProfile).toHaveBeenCalledWith('no-claims-addr', mockTwitterProfile());
+    // Extraction status should be set
+    expect(tokenService.updateExtractionStatus).toHaveBeenCalledWith('no-claims-addr', ExtractionStatus.NoClaims);
+  });
+
+  test('does not set extractionStatus when twitter agent fails (returns null)', async () => {
+    const token = mockToken();
+
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(null);
+
+    const result = await runPipeline('agent-fail-addr', false);
+
+    expect(result.twitterResult).toBeNull();
+    expect(result.verificationResult).toBeNull();
+
+    // Should NOT cache the failure — extractionStatus stays null for retry
+    expect(tokenService.updateExtractionStatus).not.toHaveBeenCalled();
+    expect(tokenService.updateTwitterProfile).not.toHaveBeenCalled();
   });
 
   test('skips browser verification when token has no website', async () => {
@@ -685,7 +713,7 @@ describe('VerificationPipelineService.getStatus()', () => {
     expect(result.tokenResult).toBeUndefined();
   });
 
-  test('returns "not_found" with token when token exists but no claims', async () => {
+  test('returns "not_found" with token when token exists but extractionStatus is null', async () => {
     tokenService.findCached.mockResolvedValue(mockToken());
 
     const result = await pipeline.getStatus('no-claims-addr');
@@ -814,5 +842,64 @@ describe('VerificationPipelineService.getStatus()', () => {
     const result = await pipeline.getStatus('no-twitter-addr');
 
     expect(result.twitterResult).toBeNull();
+  });
+
+  // ============================
+  // extractionStatus handling
+  // ============================
+
+  test('returns "no_claims" when extractionStatus is no_twitter', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken({ extractionStatus: ExtractionStatus.NoTwitter }));
+
+    const result = await pipeline.getStatus('no-twitter-status-addr');
+
+    expect(result.status).toBe('no_claims');
+    expect(result.tokenResult).not.toBeUndefined();
+    expect(result.twitterResult).toBeNull();
+  });
+
+  test('returns "no_claims" with twitter profile when extractionStatus is no_claims', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken({ extractionStatus: ExtractionStatus.NoClaims }));
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+
+    const result = await pipeline.getStatus('no-claims-status-addr');
+
+    expect(result.status).toBe('no_claims');
+    expect(result.twitterResult).not.toBeNull();
+    expect(result.twitterResult!.claims).toEqual([]);
+    expect(result.twitterResult!.profile.handle).toBe('testtoken');
+  });
+
+  test('drift tolerance: returns "not_found" when extractionStatus is no_claims but twitter profile missing', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken({ extractionStatus: ExtractionStatus.NoClaims }));
+    tokenService.getTwitterProfile.mockResolvedValue(null);
+
+    const result = await pipeline.getStatus('drift-no-profile-addr');
+
+    expect(result.status).toBe('not_found');
+  });
+
+  test('drift tolerance: proceeds with claims flow when claims exist but extractionStatus is null', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken({ extractionStatus: undefined }));
+    claimService.findByToken.mockResolvedValue([
+      { claim: 'Test', passCondition: 'Pass', platform: ClaimPlatform.Web, lanes: ['ui'] as ClaimLane[] },
+    ]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.findLatestNonFailed.mockResolvedValue(null);
+
+    const result = await pipeline.getStatus('drift-claims-exist-addr');
+
+    // Claims are canonical — should proceed to verification flow, not return not_found
+    expect(result.status).toBe('not_found'); // no verification yet, but claims + twitterResult present
+    expect(result.claims).toHaveLength(1);
+    expect(result.twitterResult).not.toBeNull();
+  });
+
+  test('drift tolerance: returns "not_found" when extractionStatus is extracted but no claims in DB', async () => {
+    tokenService.findCached.mockResolvedValue(mockToken({ extractionStatus: ExtractionStatus.Extracted }));
+
+    const result = await pipeline.getStatus('drift-extracted-no-claims-addr');
+
+    expect(result.status).toBe('not_found');
   });
 });

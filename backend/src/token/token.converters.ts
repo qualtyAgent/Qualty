@@ -1,4 +1,4 @@
-import { Token } from '../types/token';
+import { ExtractionStatus, Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
 import { tokens } from './token.schema';
 
@@ -22,6 +22,7 @@ export const toToken = (row: TokenRow): Token => ({
   websites: row.websites ?? [],
   twitter: row.twitterUrl ?? undefined,
   telegram: row.telegram ?? undefined,
+  extractionStatus: (row.extractionStatus as ExtractionStatus) ?? null,
 });
 
 /**

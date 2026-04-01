@@ -1,4 +1,5 @@
 import { TokenService } from '../../src/token/token.service';
+import { ExtractionStatus } from '../../src/types/token';
 import { createMockTokenRepository, mockToken, mockTokenRow, mockTwitterProfile } from '../mocks/factories';
 
 describe('TokenService', () => {
@@ -110,6 +111,20 @@ describe('TokenService', () => {
       await service.updateTwitterProfile('addr123', profile);
 
       expect(tokenRepository.updateTwitterProfile).toHaveBeenCalledWith('addr123', profile);
+    });
+  });
+
+  // ============================
+  // updateExtractionStatus()
+  // ============================
+
+  describe('updateExtractionStatus()', () => {
+    test('delegates to tokenRepository.updateExtractionStatus', async () => {
+      const { service, tokenRepository } = createService();
+
+      await service.updateExtractionStatus('addr123', ExtractionStatus.NoClaims);
+
+      expect(tokenRepository.updateExtractionStatus).toHaveBeenCalledWith('addr123', ExtractionStatus.NoClaims);
     });
   });
 });

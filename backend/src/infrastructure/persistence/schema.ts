@@ -9,7 +9,7 @@ import { relations } from 'drizzle-orm';
 
 // ── Tables ──────────────────────────────────────────────────────────
 
-export { tokens } from '../../token/token.schema';
+export { tokens, tokensExtractionStatusEnum } from '../../token/token.schema';
 export { claims, claimsPlatformEnum } from '../../claim/claim.schema';
 export { claimVerdicts, claimVerdictsReasonCodeEnum, claimVerdictsStatusEnum } from '../../claim/claim-verdict.schema';
 export { verifications } from '../../verification/verification.schema';

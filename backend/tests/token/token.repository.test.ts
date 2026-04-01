@@ -1,4 +1,5 @@
 import { TokenRepository } from '../../src/token/token.repository';
+import { ExtractionStatus } from '../../src/types/token';
 import { mockToken, mockTwitterProfile } from '../mocks/factories';
 
 /**
@@ -91,6 +92,16 @@ describe('TokenRepository.saveToken()', () => {
 
     const values = m.insertValues.mock.calls[0][0];
     expect(values.twitterUrl).toBeNull();
+  });
+
+  test('resets extractionStatus to null on upsert', async () => {
+    const m = createMockDb();
+    m.returning.mockResolvedValue([{}]);
+
+    await m.repo.saveToken(mockToken());
+
+    const updateSet = m.onConflictDoUpdate.mock.calls[0][0].set;
+    expect(updateSet.extractionStatus).toBeNull();
   });
 });
 
@@ -290,5 +301,21 @@ describe('TokenRepository.updateTwitterProfile()', () => {
     const setArg = m.updateSet.mock.calls[0][0];
     expect(setArg.twitterBio).toBeNull();
     expect(setArg.twitterFollowers).toBeNull();
+  });
+});
+
+// ====================================================================
+// updateExtractionStatus()
+// ====================================================================
+
+describe('TokenRepository.updateExtractionStatus()', () => {
+  test('calls update with extraction status and address', async () => {
+    const m = createMockDb();
+
+    await m.repo.updateExtractionStatus('addr123', ExtractionStatus.NoClaims);
+
+    const setArg = m.updateSet.mock.calls[0][0];
+    expect(setArg.extractionStatus).toBe('no_claims');
+    expect(setArg.updatedAt).toBeInstanceOf(Date);
   });
 });

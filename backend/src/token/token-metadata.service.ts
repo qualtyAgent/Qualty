@@ -51,6 +51,7 @@ const mergeTokenData = (dex: Token | null, pump: Token | null): Token | null => 
     // of profile URLs — treat those as missing so we fall through to pump.fun.
     twitter: (dex.twitter && extractTwitterHandle(dex.twitter) !== null ? dex.twitter : undefined) ?? pump.twitter,
     telegram: dex.telegram ?? pump.telegram,
+    extractionStatus: null,
   };
 };
 
@@ -134,6 +135,7 @@ export class TokenMetadataService {
         marketCap: pair.marketCap ?? pair.fdv ?? 0,
         liquidity: pair.liquidity.usd,
         dexUrl: pair.url,
+        extractionStatus: null,
       };
     } catch (err: unknown) {
       // Catch network errors, DNS failures, etc. and return null
@@ -187,6 +189,7 @@ export class TokenMetadataService {
         twitter,
         marketCap: data.usd_market_cap,
         liquidity: 0,
+        extractionStatus: null,
       };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);

@@ -1,5 +1,11 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, real, text, timestamp, varchar } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, varchar } from 'drizzle-orm/pg-core';
+
+export const tokensExtractionStatusEnum = pgEnum('tokens_extraction_status_enum', [
+  'no_twitter',
+  'no_claims',
+  'extracted',
+]);
 
 export const tokens = pgTable(
   'tokens',
@@ -21,6 +27,7 @@ export const tokens = pgTable(
     twitterFollowers: integer(),
 
     isFromMonitor: boolean().notNull().default(false),
+    extractionStatus: tokensExtractionStatusEnum(),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })

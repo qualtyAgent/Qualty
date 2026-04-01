@@ -48,6 +48,7 @@ export const VerificationDetailsPage: React.FC = () => {
   const verificationResult = useVerificationStore((s) => s.verificationResult);
   const isExtracting = useVerificationStore((s) => s.isExtracting);
   const isProcessing = useVerificationStore((s) => s.isProcessing);
+  const isNoClaims = useVerificationStore((s) => s.isNoClaims);
   const isQueued = useVerificationStore((s) => s.isQueued);
   const isCompleted = useVerificationStore((s) => s.isCompleted);
   const isJobFailed = useVerificationStore((s) => s.isJobFailed);
@@ -75,8 +76,17 @@ export const VerificationDetailsPage: React.FC = () => {
   });
 
   const alerts = useMemo(
-    () => buildVerificationAlerts({ statusLoading, statusData, showRemoteProcessingNotice, isExtracting, sseError }),
-    [statusLoading, statusData, showRemoteProcessingNotice, isExtracting, sseError],
+    () =>
+      buildVerificationAlerts({
+        statusLoading,
+        statusData,
+        showRemoteProcessingNotice,
+        isExtracting,
+        isNoClaims,
+        twitterResult,
+        sseError,
+      }),
+    [statusLoading, statusData, showRemoteProcessingNotice, isExtracting, isNoClaims, twitterResult, sseError],
   );
 
   // --- Build activity log updates for DashboardActivityPanel ---
@@ -205,7 +215,7 @@ export const VerificationDetailsPage: React.FC = () => {
                       </SectionPanel>
                     )}
 
-                    {!showProcessingResultsPlaceholder && !isJobFailed && !showFinalResults && (
+                    {!showProcessingResultsPlaceholder && !isJobFailed && !showFinalResults && !isNoClaims && (
                       <SectionPanel title="2. Verification Results" hasDivider className="h-full">
                         <div className="bg-surface-1 rounded-md border border-white/12 p-3">
                           <p className="text-xs text-white/65">No verification report yet.</p>

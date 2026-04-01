@@ -25,6 +25,7 @@ export interface DerivedLifecycleState {
   isExtracting: boolean;
   isQueued: boolean;
   isCompleted: boolean;
+  isNoClaims: boolean;
   isJobFailed: boolean;
   showRemoteProcessingNotice: boolean;
 }
@@ -56,6 +57,7 @@ export const deriveLifecycleState = ({
 
   const isProcessing = statusData?.status === "processing";
   const isExtracting = phase === "extracting";
+  const isNoClaims = statusData?.status === "no_claims";
   const isJobFailed = jobData?.status === "failed";
 
   // A failed job is no longer "queued", and a completed status means the job
@@ -77,6 +79,7 @@ export const deriveLifecycleState = ({
     verificationResult,
     isProcessing,
     isExtracting,
+    isNoClaims,
     isQueued,
     isCompleted,
     isJobFailed,

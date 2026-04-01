@@ -111,6 +111,27 @@ describe("deriveLifecycleState", () => {
     });
   });
 
+  describe("isNoClaims", () => {
+    test("true when statusData.status is no_claims", () => {
+      expect(derive({ statusData: mockVerificationStatusResponse({ status: "no_claims" }) }).isNoClaims).toBe(true);
+    });
+
+    test("false when statusData.status is not_found", () => {
+      expect(derive({ statusData: mockVerificationStatusResponse({ status: "not_found" }) }).isNoClaims).toBe(false);
+    });
+
+    test("false when statusData is undefined", () => {
+      expect(derive().isNoClaims).toBe(false);
+    });
+
+    test("no_claims does not set isCompleted, isQueued, or isProcessing", () => {
+      const result = derive({ statusData: mockVerificationStatusResponse({ status: "no_claims" }) });
+      expect(result.isCompleted).toBe(false);
+      expect(result.isQueued).toBe(false);
+      expect(result.isProcessing).toBe(false);
+    });
+  });
+
   describe("isJobFailed", () => {
     test("true when jobData.status is failed", () => {
       expect(derive({ jobData: mockQueueJobSummary({ status: "failed" }) }).isJobFailed).toBe(true);

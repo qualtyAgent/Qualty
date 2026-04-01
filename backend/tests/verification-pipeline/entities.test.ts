@@ -24,6 +24,7 @@ describe('toToken()', () => {
       websites: [{ url: 'https://testtoken.com', label: 'Website' }],
       twitter: 'https://x.com/testtoken',
       telegram: 'https://t.me/testtoken',
+      extractionStatus: null,
     });
   });
 

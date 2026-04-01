@@ -71,7 +71,7 @@ export interface VerificationPipelineResult {
 // ====================================================================
 
 /** Possible states for a token's verification lifecycle. */
-export type VerificationStatus = 'not_found' | 'processing' | 'queued' | 'completed';
+export type VerificationStatus = 'not_found' | 'processing' | 'no_claims' | 'queued' | 'completed';
 
 /** Response from `GET /api/v1/verifications/:address/status`. */
 export interface VerificationStatusResponse {

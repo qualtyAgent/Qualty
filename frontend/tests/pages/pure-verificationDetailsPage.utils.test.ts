@@ -6,7 +6,12 @@ import {
   deriveVerificationPanelFlags,
 } from "@/pages/verificationDetailsPage.utils";
 
-import { mockQueueJobSummary, mockVerificationResult, mockVerificationStatusResponse } from "../mocks/factories";
+import {
+  mockQueueJobSummary,
+  mockTwitterAnalysis,
+  mockVerificationResult,
+  mockVerificationStatusResponse,
+} from "../mocks/factories";
 
 // ====================================================================
 // deriveVerificationFormState
@@ -33,6 +38,13 @@ describe("deriveVerificationFormState", () => {
 
   test("completed → Already Verified, enabled", () => {
     expect(call({ isCompleted: true })).toEqual({ formDisabled: false, formButtonLabel: "Already Verified" });
+  });
+
+  test("no_claims (not completed, not verifying) → Verify Token, enabled", () => {
+    // isNoClaims is not an input to this function — the key assertion
+    // is that the button remains "Verify Token" (not "Already Verified")
+    // when the token is in no_claims state.
+    expect(call()).toEqual({ formDisabled: false, formButtonLabel: "Verify Token" });
   });
 });
 
@@ -97,6 +109,8 @@ describe("buildVerificationAlerts", () => {
     statusData: null as ReturnType<typeof mockVerificationStatusResponse> | null,
     showRemoteProcessingNotice: false,
     isExtracting: false,
+    isNoClaims: false,
+    twitterResult: null as ReturnType<typeof mockTwitterAnalysis> | null,
     sseError: null as string | null,
   };
   const call = (overrides: Partial<typeof defaults> = {}) => buildVerificationAlerts({ ...defaults, ...overrides });
@@ -132,6 +146,29 @@ describe("buildVerificationAlerts", () => {
     expect(alerts[0].iconType).toBe("spinner");
   });
 
+  test("no_claims alert with twitter handle when twitterResult exists", () => {
+    const alerts = call({
+      isNoClaims: true,
+      twitterResult: mockTwitterAnalysis({ profile: { handle: "tokendev", bio: "", followers: 0 }, claims: [] }),
+    });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].variant).toBe("neutral");
+    expect(alerts[0].title).toBe("No claims to verify");
+    expect(alerts[0].description).toContain("@tokendev");
+  });
+
+  test("no_claims alert for no twitter linked when twitterResult is null", () => {
+    const alerts = call({ isNoClaims: true, twitterResult: null });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].variant).toBe("neutral");
+    expect(alerts[0].title).toBe("No claims to verify");
+    expect(alerts[0].description).toContain("No X account linked");
+  });
+
+  test("no no_claims alert when isNoClaims is false", () => {
+    expect(call({ isNoClaims: false })).toEqual([]);
+  });
+
   test("error alert when sseError set", () => {
     const alerts = call({ sseError: "Connection lost" });
     expect(alerts).toHaveLength(1);
@@ -144,9 +181,10 @@ describe("buildVerificationAlerts", () => {
       statusLoading: true,
       showRemoteProcessingNotice: true,
       isExtracting: true,
+      isNoClaims: true,
       sseError: "Error",
     });
-    expect(alerts).toHaveLength(4);
+    expect(alerts).toHaveLength(5);
   });
 });
 

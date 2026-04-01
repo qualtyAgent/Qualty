@@ -8,6 +8,7 @@ import { QueueService } from '../queue/queue.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { TwitterAgentService } from '../twitter-agent';
+import { ExtractionStatus } from '../types/token';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
 import { SseContext } from '../utils/sse-context';
@@ -98,6 +99,7 @@ export class VerificationPipelineService {
    *
    * - `not_found` — no data exists, frontend should start SSE pipeline
    * - `processing` — stages 1+2 are currently running (another tab/request)
+   * - `no_claims` — extraction completed but found nothing to verify (no twitter or zero claims)
    * - `queued` — stages 1+2 done, stage 3 is in the BullMQ queue
    * - `completed` — all stages done, full results available
    */
@@ -117,10 +119,33 @@ export class VerificationPipelineService {
     // Domain check runs as a pure function (no caching needed)
     const domainCheckResult = token.website ? runDomainCheck(token.website) : null;
 
-    // 3. Look up claims — if none, stages 1+2 haven't completed claim extraction.
-    //    Token still gets included so the frontend can show the token card.
+    // 3. Look up claims — claims are canonical, so check them first.
+    //    If claims exist, proceed with the verification flow regardless of extractionStatus.
     const claims = await this.claimService.findByToken(address);
     if (claims.length === 0) {
+      // No claims in DB — use extractionStatus to distinguish
+      // "never completed" from "completed with nothing to verify".
+
+      if (token.extractionStatus === ExtractionStatus.NoTwitter) {
+        return { status: 'no_claims', tokenResult: token, domainCheckResult, twitterResult: null };
+      }
+
+      if (token.extractionStatus === ExtractionStatus.NoClaims) {
+        // Drift tolerance: if the twitter profile write failed, downgrade
+        // to not_found so the user can retry instead of seeing misleading copy.
+        const twitterProfile = await this.tokenService.getTwitterProfile(address);
+        if (!twitterProfile) return { status: 'not_found', tokenResult: token, domainCheckResult };
+
+        return {
+          status: 'no_claims',
+          tokenResult: token,
+          domainCheckResult,
+          twitterResult: { profile: twitterProfile, claims: [] },
+        };
+      }
+
+      // extractionStatus is null (never completed / failed) or 'extracted' (drift — status
+      // says extracted but no claims found). Either way, allow retry.
       return { status: 'not_found', tokenResult: token, domainCheckResult };
     }
 
@@ -210,6 +235,7 @@ export class VerificationPipelineService {
 
     // Early exit if no twitter linked — can't extract or verify claims
     if (!token.twitter) {
+      await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoTwitter);
       sse.sendLog('No X account linked, claim extraction skipped');
       return {
         tokenResult: token,
@@ -246,7 +272,22 @@ export class VerificationPipelineService {
       // Run fresh claim extraction via Twitter agent
       twitterResult = await this.twitterAgentService.analyze(token.twitter);
 
-      if (!twitterResult || twitterResult.claims.length === 0) {
+      // Agent failure (API down, bad handle, LLM error) — don't cache, allow retry
+      if (!twitterResult) {
+        sse.sendLog('No claims extracted');
+        return {
+          tokenResult: token,
+          domainCheckResult,
+          twitterResult: null,
+          verificationResult: null,
+          cacheStatus,
+        };
+      }
+
+      // Twitter analyzed but zero claims found — cache as terminal outcome
+      if (twitterResult.claims.length === 0) {
+        await this.tokenService.updateTwitterProfile(address, twitterResult.profile);
+        await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoClaims);
         sse.sendLog('No claims extracted');
         return {
           tokenResult: token,
@@ -260,6 +301,7 @@ export class VerificationPipelineService {
       // Persist twitter profile + claims on the token
       await this.tokenService.updateTwitterProfile(address, twitterResult.profile);
       await this.claimService.saveForToken(address, twitterResult.claims);
+      await this.tokenService.updateExtractionStatus(address, ExtractionStatus.Extracted);
       claims = twitterResult.claims;
 
       sse.sendLog(`${twitterResult.claims.length} ${twitterResult.claims.length === 1 ? 'claim' : 'claims'} extracted`);

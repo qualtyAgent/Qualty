@@ -59,6 +59,8 @@ export interface VerificationState {
   isProcessing: boolean;
   /** True during SSE extraction (stages 1+2). */
   isExtracting: boolean;
+  /** True when extraction completed with no verifiable claims (or no twitter linked). */
+  isNoClaims: boolean;
   /** True when stage 3 is queued or waiting. */
   isQueued: boolean;
   /** True when all stages finished and results are available. */
@@ -97,6 +99,7 @@ const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
 
   isProcessing: false,
   isExtracting: false,
+  isNoClaims: false,
   isQueued: false,
   isCompleted: false,
   isJobFailed: false,
