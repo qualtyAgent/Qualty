@@ -15,7 +15,7 @@
 // Ensure env vars are populated from .env / .env.local before we read anything.
 import './utils/load-env';
 
-import { parseClampedFloat, parseInt, readBoundedFloatEnv } from './utils/parsing';
+import { parseClampedFloat, parseInt, readBoundedFloatEnv, readPositiveIntEnv } from './utils/parsing';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -41,6 +41,12 @@ export interface AppConfig {
   monitorPort: number;
   /** Production frontend origin for CORS (e.g. `https://qualty.io`). Localhost is always allowed. */
   clientDomain: string | undefined;
+  /**
+   * Number of trusted reverse-proxy hops in front of Express (e.g. 2 for Cloudflare → Traefik).
+   * Controls Express's `trust proxy` setting — affects `req.ip`, `req.protocol`, and `req.hostname`.
+   * 0 = disabled (local dev, no proxies).
+   */
+  trustProxy: number;
 }
 
 export interface DbConfig {
@@ -189,6 +195,7 @@ export const CONFIG: Config = {
     port: parseInt(process.env.PORT, 3000),
     monitorPort: parseInt(process.env.MONITOR_PORT, 3002),
     clientDomain: process.env.CLIENT_DOMAIN,
+    trustProxy: readPositiveIntEnv('TRUST_PROXY', 0),
   },
 
   db: {
