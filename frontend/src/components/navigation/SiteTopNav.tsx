@@ -165,7 +165,10 @@ export const SiteTopNav: React.FC = () => {
                 </SheetClose>
 
                 <SheetClose asChild>
-                  <Link to="/monitor" className={cn(mobileNavLink, location.pathname === "/monitor" && "text-brand")}>
+                  <Link
+                    to="/monitor"
+                    className={cn(mobileNavLink, location.pathname.startsWith("/monitor") && "text-brand")}
+                  >
                     Monitor
                     <ChevronRight className="h-3.5 w-3.5 text-white/25" />
                   </Link>

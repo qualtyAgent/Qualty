@@ -82,17 +82,86 @@ describe('MonitorTokensQueryDto', () => {
     expect(dto.page).toBe(0);
     expect(dto.limit).toBe(20);
     expect(dto.status).toBeUndefined();
+    expect(dto.search).toBeUndefined();
+    expect(dto.sortBy).toBeUndefined();
+    expect(dto.sortOrder).toBeUndefined();
   });
 
   it('accepts explicit values', () => {
     const dto = new MonitorTokensQueryDto();
     dto.page = 3;
     dto.limit = 50;
-    dto.status = MonitoredTokenStatus.Monitoring;
+    dto.status = [MonitoredTokenStatus.Monitoring];
+    dto.search = 'bonk';
+    dto.sortBy = 'updatedAt';
+    dto.sortOrder = 'asc';
 
     expect(dto.page).toBe(3);
     expect(dto.limit).toBe(50);
-    expect(dto.status).toBe(MonitoredTokenStatus.Monitoring);
+    expect(dto.status).toEqual([MonitoredTokenStatus.Monitoring]);
+    expect(dto.search).toBe('bonk');
+    expect(dto.sortBy).toBe('updatedAt');
+    expect(dto.sortOrder).toBe('asc');
+  });
+
+  describe('status @Transform', () => {
+    /** Simulates the @Transform decorator logic for the status field. */
+    const transformStatus = (value: unknown): MonitoredTokenStatus[] | undefined => {
+      if (!value || typeof value !== 'string') return undefined;
+      const values = [
+        ...new Set(
+          value
+            .split(',')
+            .map((s: string) => s.trim())
+            .filter(Boolean),
+        ),
+      ];
+      return values.length > 0 ? (values as MonitoredTokenStatus[]) : undefined;
+    };
+
+    it('parses comma-separated statuses', () => {
+      expect(transformStatus('verification_complete,failed')).toEqual(['verification_complete', 'failed']);
+    });
+
+    it('trims whitespace around values', () => {
+      expect(transformStatus(' failed , verification_complete ')).toEqual(['failed', 'verification_complete']);
+    });
+
+    it('deduplicates values', () => {
+      expect(transformStatus('failed,failed')).toEqual(['failed']);
+    });
+
+    it('returns undefined for empty string', () => {
+      expect(transformStatus('')).toBeUndefined();
+    });
+
+    it('returns undefined for non-string values', () => {
+      expect(transformStatus(undefined)).toBeUndefined();
+      expect(transformStatus(null)).toBeUndefined();
+      expect(transformStatus(123)).toBeUndefined();
+    });
+  });
+
+  describe('search @Transform', () => {
+    /** Simulates the @Transform decorator logic for the search field. */
+    const transformSearch = (value: unknown): string | undefined => {
+      return typeof value === 'string' ? value.trim() || undefined : undefined;
+    };
+
+    it('trims and returns non-empty search', () => {
+      expect(transformSearch('bonk')).toBe('bonk');
+      expect(transformSearch(' bonk ')).toBe('bonk');
+    });
+
+    it('returns undefined for blank string', () => {
+      expect(transformSearch('  ')).toBeUndefined();
+      expect(transformSearch('')).toBeUndefined();
+    });
+
+    it('returns undefined for non-string values', () => {
+      expect(transformSearch(undefined)).toBeUndefined();
+      expect(transformSearch(null)).toBeUndefined();
+    });
   });
 });
 

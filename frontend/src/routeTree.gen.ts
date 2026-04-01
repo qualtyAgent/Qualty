@@ -10,21 +10,17 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WaitlistRouteImport } from './routes/waitlist'
-import { Route as MonitorRouteImport } from './routes/monitor'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as MonitorIndexRouteImport } from './routes/monitor/index'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
+import { Route as MonitorHistoryRouteImport } from './routes/monitor/history'
 import { Route as DashboardAddressRouteImport } from './routes/dashboard/$address'
 import { Route as DashboardQuickScanAddressRouteImport } from './routes/dashboard/quick-scan/$address'
 
 const WaitlistRoute = WaitlistRouteImport.update({
   id: '/waitlist',
   path: '/waitlist',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MonitorRoute = MonitorRouteImport.update({
-  id: '/monitor',
-  path: '/monitor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsRoute = DocsRouteImport.update({
@@ -37,9 +33,19 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MonitorIndexRoute = MonitorIndexRouteImport.update({
+  id: '/monitor/',
+  path: '/monitor/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardIndexRoute = DashboardIndexRouteImport.update({
   id: '/dashboard/',
   path: '/dashboard/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MonitorHistoryRoute = MonitorHistoryRouteImport.update({
+  id: '/monitor/history',
+  path: '/monitor/history',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardAddressRoute = DashboardAddressRouteImport.update({
@@ -57,29 +63,32 @@ const DashboardQuickScanAddressRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/monitor': typeof MonitorRoute
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
+  '/monitor/history': typeof MonitorHistoryRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/monitor/': typeof MonitorIndexRoute
   '/dashboard/quick-scan/$address': typeof DashboardQuickScanAddressRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/monitor': typeof MonitorRoute
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
+  '/monitor/history': typeof MonitorHistoryRoute
   '/dashboard': typeof DashboardIndexRoute
+  '/monitor': typeof MonitorIndexRoute
   '/dashboard/quick-scan/$address': typeof DashboardQuickScanAddressRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/monitor': typeof MonitorRoute
   '/waitlist': typeof WaitlistRoute
   '/dashboard/$address': typeof DashboardAddressRoute
+  '/monitor/history': typeof MonitorHistoryRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/monitor/': typeof MonitorIndexRoute
   '/dashboard/quick-scan/$address': typeof DashboardQuickScanAddressRoute
 }
 export interface FileRouteTypes {
@@ -87,38 +96,42 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/docs'
-    | '/monitor'
     | '/waitlist'
     | '/dashboard/$address'
+    | '/monitor/history'
     | '/dashboard/'
+    | '/monitor/'
     | '/dashboard/quick-scan/$address'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/docs'
-    | '/monitor'
     | '/waitlist'
     | '/dashboard/$address'
+    | '/monitor/history'
     | '/dashboard'
+    | '/monitor'
     | '/dashboard/quick-scan/$address'
   id:
     | '__root__'
     | '/'
     | '/docs'
-    | '/monitor'
     | '/waitlist'
     | '/dashboard/$address'
+    | '/monitor/history'
     | '/dashboard/'
+    | '/monitor/'
     | '/dashboard/quick-scan/$address'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DocsRoute: typeof DocsRoute
-  MonitorRoute: typeof MonitorRoute
   WaitlistRoute: typeof WaitlistRoute
   DashboardAddressRoute: typeof DashboardAddressRoute
+  MonitorHistoryRoute: typeof MonitorHistoryRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
+  MonitorIndexRoute: typeof MonitorIndexRoute
   DashboardQuickScanAddressRoute: typeof DashboardQuickScanAddressRoute
 }
 
@@ -129,13 +142,6 @@ declare module '@tanstack/react-router' {
       path: '/waitlist'
       fullPath: '/waitlist'
       preLoaderRoute: typeof WaitlistRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/monitor': {
-      id: '/monitor'
-      path: '/monitor'
-      fullPath: '/monitor'
-      preLoaderRoute: typeof MonitorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs': {
@@ -152,11 +158,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/monitor/': {
+      id: '/monitor/'
+      path: '/monitor'
+      fullPath: '/monitor/'
+      preLoaderRoute: typeof MonitorIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dashboard/': {
       id: '/dashboard/'
       path: '/dashboard'
       fullPath: '/dashboard/'
       preLoaderRoute: typeof DashboardIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/monitor/history': {
+      id: '/monitor/history'
+      path: '/monitor/history'
+      fullPath: '/monitor/history'
+      preLoaderRoute: typeof MonitorHistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboard/$address': {
@@ -179,10 +199,11 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DocsRoute: DocsRoute,
-  MonitorRoute: MonitorRoute,
   WaitlistRoute: WaitlistRoute,
   DashboardAddressRoute: DashboardAddressRoute,
+  MonitorHistoryRoute: MonitorHistoryRoute,
   DashboardIndexRoute: DashboardIndexRoute,
+  MonitorIndexRoute: MonitorIndexRoute,
   DashboardQuickScanAddressRoute: DashboardQuickScanAddressRoute,
 }
 export const routeTree = rootRouteImport

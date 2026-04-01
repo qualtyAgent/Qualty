@@ -14,9 +14,15 @@ export const fetchMonitoredTokensPaginated = async (
   page: number,
   limit: number,
   status?: string,
+  search?: string,
+  sortBy?: string,
+  sortOrder?: string,
 ): Promise<MonitoredTokensPaginatedResponse> => {
   const params: Record<string, string> = { page: String(page), limit: String(limit) };
   if (status && status !== "all") params.status = status;
+  if (search) params.search = search;
+  if (sortBy) params.sortBy = sortBy;
+  if (sortOrder) params.sortOrder = sortOrder;
 
   const { data } = await apiClient.get<MonitoredTokensPaginatedResponse>("/monitor/tokens", { params });
   return data;
