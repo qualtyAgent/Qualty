@@ -1,0 +1,12 @@
+# Cloudflare Origin Certificate — used by Traefik for origin TLS.
+# Cloudflare handles edge certificates automatically; this cert secures the
+# Cloudflare-to-origin connection when SSL mode is "Full (Strict)".
+tls:
+  certificates:
+    - certFile: /etc/traefik/certs/origin.pem
+      keyFile: /etc/traefik/certs/origin-key.pem
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/certs/origin.pem
+        keyFile: /etc/traefik/certs/origin-key.pem

@@ -45,6 +45,13 @@ async function bootstrap(): Promise<void> {
   app.useGlobalInterceptors(new HttpMetricsInterceptor());
   app.enableShutdownHooks();
 
+  // Enable proxy trust so Express reads real client IPs from X-Forwarded-For.
+  // Production: TRUST_PROXY=2 (Cloudflare → Traefik → Express). Without this,
+  // req.ip is always the last proxy's IP and rate limiting buckets everyone together.
+  if (CONFIG.app.trustProxy > 0) {
+    app.getHttpAdapter().getInstance().set('trust proxy', CONFIG.app.trustProxy);
+  }
+
   // Swagger docs — scoped to public API only
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Qualty Public API')

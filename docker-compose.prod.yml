@@ -40,15 +40,18 @@ services:
       - "--entrypoints.websecure.address=:443"
       - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
-      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
-      - "--certificatesresolvers.letsencrypt.acme.email=larpscanner@gmail.com"
-      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      # File provider for Cloudflare Origin CA certificate (replaces Let's Encrypt ACME)
+      - "--providers.file.filename=/etc/traefik/dynamic.yml"
+      # Trust Cloudflare's IP ranges so Traefik preserves the real client IP in
+      # X-Forwarded-For instead of overwriting it. IPv4 + IPv6 from cloudflare.com/ips.
+      - "--entrypoints.websecure.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - letsencrypt:/letsencrypt
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - /opt/traefik/certs:/etc/traefik/certs:ro
     # Expose qualty.io as a DNS alias on the Docker network so backend containers
     # can reach our own website via Traefik (avoids hairpin NAT timeout).
     networks:
@@ -150,6 +153,9 @@ services:
       - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
       - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
       - MONITOR_INTERNAL_SECRET=${MONITOR_INTERNAL_SECRET}
+      # Trust 2 proxy hops (Cloudflare → Traefik) so Express reads real client IPs
+      # from X-Forwarded-For. Without this, rate limiting buckets by proxy IP.
+      - TRUST_PROXY=2
     depends_on:
       db:
         condition: service_healthy
@@ -166,7 +172,7 @@ services:
       - "traefik.enable=true"
       - "traefik.http.routers.backend.rule=Host(`${DOMAIN}`) && (PathPrefix(`/api`) || PathPrefix(`/docs/api`))"
       - "traefik.http.routers.backend.entrypoints=websecure"
-      - "traefik.http.routers.backend.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.backend.tls=true"
       - "traefik.http.services.backend.loadbalancer.server.port=3000"
       # Backend is on two networks (default + browser-net). Without this label,
       # Traefik may pick browser-net for routing — which it can't reach since
@@ -178,7 +184,7 @@ services:
       # middleware rejects any IP that isn't localhost (returns 403).
       - "traefik.http.routers.backend-metrics.rule=Host(`${DOMAIN}`) && Path(`/api/v1/metrics`)"
       - "traefik.http.routers.backend-metrics.entrypoints=websecure"
-      - "traefik.http.routers.backend-metrics.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.backend-metrics.tls=true"
       - "traefik.http.routers.backend-metrics.priority=200"
       - "traefik.http.routers.backend-metrics.middlewares=metrics-block"
       - "traefik.http.routers.backend-metrics.service=backend"
@@ -246,7 +252,7 @@ services:
       - "traefik.enable=true"
       - "traefik.http.routers.frontend.rule=Host(`${DOMAIN}`)"
       - "traefik.http.routers.frontend.entrypoints=websecure"
-      - "traefik.http.routers.frontend.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.frontend.tls=true"
       - "traefik.http.services.frontend.loadbalancer.server.port=80"
       - "com.centurylinklabs.watchtower.enable=true"
 
@@ -271,4 +277,3 @@ services:
 volumes:
   pgdata:
   valkey-data:
-  letsencrypt:
