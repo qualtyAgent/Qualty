@@ -9,7 +9,7 @@ Drizzle ORM with PostgreSQL. `casing: 'snake_case'` in the Drizzle config conver
 ## Schema and Repositories
 
 Schema files (`*.schema.ts`) and repositories live in their feature modules (not in `infrastructure/persistence/`):
-- `token/token.schema.ts` — `tokens` table. `token.converters.ts` has `toToken()` and `toTwitterProfile()` conversion functions.
+- `token/token.schema.ts` — `tokens` table with `tokensExtractionStatusEnum`. `token.converters.ts` has `toToken()` and `toTwitterProfile()` conversion functions.
 - `claim/claim.schema.ts` — `claims` table with `claimsPlatformEnum`. `claim.converters.ts` has `toExtractedClaim()`. Lane normalization (`normalizeLanes()`) is called in the repository before insert (no lifecycle hooks).
 - `claim/claim-verdict.schema.ts` — `claim_verdicts` table with `claimVerdictsStatusEnum` and `claimVerdictsReasonCodeEnum`. `claim.converters.ts` has `toClaimVerdict()`.
 - `verification/verification.schema.ts` — `verifications` table with partial index. `verification.converters.ts` has `allClaimsVerified()` and `toVerificationResult()`.
@@ -32,7 +32,7 @@ Connection config in `infrastructure/persistence/`:
 ## Enums
 
 - When a column has a fixed set of known values, use `pgEnum()` from `drizzle-orm/pg-core`. Define the enum values in the schema file and reference the TypeScript enum from `types/`. This gives type safety end-to-end: DB rejects invalid values, and TypeScript catches misuse at compile time.
-- Existing examples: `claimsPlatformEnum` in `claim.schema.ts`, `claimVerdictsStatusEnum` and `claimVerdictsReasonCodeEnum` in `claim-verdict.schema.ts`, `monitoredTokensStatusEnum` in `monitored-token.schema.ts`.
+- Existing examples: `tokensExtractionStatusEnum` in `token.schema.ts`, `claimsPlatformEnum` in `claim.schema.ts`, `claimVerdictsStatusEnum` and `claimVerdictsReasonCodeEnum` in `claim-verdict.schema.ts`, `monitoredTokensStatusEnum` in `monitored-token.schema.ts`.
 - When adding values to an existing enum, remember the migration enum exception.
 
 ## Column Conventions

@@ -12,6 +12,7 @@ import { Injectable } from '@nestjs/common';
 import { ClaimService } from '../claim/claim.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
+import { ExtractionStatus } from '../types/token';
 import { VerificationService } from '../verification/verification.service';
 import { FullScanData, QuickScanData, TokenScanData } from './public-api.types';
 
@@ -27,14 +28,21 @@ export class PublicApiService {
   /**
    * Builds the full scan section from domain services.
    *
-   * Three states:
-   *   - No claims extracted → `not_verified`
+   * Five states:
+   *   - Token has no X/Twitter account → `no_twitter`
+   *   - Token scanned but no verifiable claims found → `no_claims`
+   *   - Extraction hasn't run yet → `not_verified`
    *   - Claims extracted but not all verified → `pending` with raw claims
    *   - All claims verified → `completed` with enriched verdicts
    */
-  private async buildFullScan(address: string): Promise<FullScanData> {
+  private async buildFullScan(address: string, extractionStatus: ExtractionStatus | null): Promise<FullScanData> {
     const extractedClaims = await this.claimService.findByToken(address);
-    if (extractedClaims.length === 0) return { status: 'not_verified' };
+
+    if (extractedClaims.length === 0) {
+      if (extractionStatus === ExtractionStatus.NoTwitter) return { status: 'no_twitter' };
+      if (extractionStatus === ExtractionStatus.NoClaims) return { status: 'no_claims' };
+      return { status: 'not_verified' };
+    }
 
     const verdicts = await this.verificationService.getVerifiedVerdicts(address);
     if (!verdicts) return { status: 'pending', claims: extractedClaims };
@@ -66,7 +74,10 @@ export class PublicApiService {
     const token = await this.tokenService.findCached(address);
     if (!token) return null;
 
-    const [fullScan, quickScan] = await Promise.all([this.buildFullScan(address), this.buildQuickScan(address)]);
+    const [fullScan, quickScan] = await Promise.all([
+      this.buildFullScan(address, token.extractionStatus),
+      this.buildQuickScan(address),
+    ]);
 
     return { token, fullScan, quickScan };
   }

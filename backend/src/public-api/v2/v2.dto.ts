@@ -38,23 +38,36 @@ export class ClaimVerdictDto {
  * Full scan verification section.
  * - `completed` — all claims verified by the browser agent
  * - `pending` — claims extracted but not all verified yet
+ * - `no_claims` — token was scanned but no verifiable claims were found
+ * - `no_twitter` — token has no linked X/Twitter account
  * - `not_verified` — no scan has been run for this token
  */
 @ApiSchema({ name: 'V2FullScanResult' })
 export class FullScanResultDto {
-  @ApiProperty({ description: 'Current state of the full scan', enum: ['completed', 'pending', 'not_verified'] })
-  status!: 'completed' | 'pending' | 'not_verified';
+  @ApiProperty({
+    description: 'Current state of the full scan',
+    enum: ['completed', 'pending', 'no_claims', 'no_twitter', 'not_verified'],
+  })
+  status!: 'completed' | 'pending' | 'no_claims' | 'no_twitter' | 'not_verified';
 
-  @ApiProperty({ description: 'Claim verdicts — empty when not_verified', type: [ClaimVerdictDto] })
+  @ApiProperty({
+    description: 'Claim verdicts — empty when not_verified, no_claims, or no_twitter',
+    type: [ClaimVerdictDto],
+  })
   claims!: ClaimVerdictDto[];
 
-  constructor(status: 'completed' | 'pending' | 'not_verified', claims: ClaimVerdictDto[]) {
+  constructor(
+    status: 'completed' | 'pending' | 'no_claims' | 'no_twitter' | 'not_verified',
+    claims: ClaimVerdictDto[],
+  ) {
     this.status = status;
     this.claims = claims;
   }
 
   static fromDomain(data: FullScanData): FullScanResultDto {
-    if (data.status === 'not_verified') return new FullScanResultDto('not_verified', []);
+    if (data.status === 'not_verified' || data.status === 'no_claims' || data.status === 'no_twitter') {
+      return new FullScanResultDto(data.status, []);
+    }
 
     if (data.status === 'pending') {
       return new FullScanResultDto(

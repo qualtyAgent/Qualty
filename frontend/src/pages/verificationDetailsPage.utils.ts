@@ -5,6 +5,7 @@
  * form state can be tested without React rendering or JSX.
  */
 import type { QueueJobSummary } from "../api/types/queue";
+import type { TwitterAnalysis } from "../api/types/twitter";
 import type { VerificationResult } from "../api/types/verification";
 import type { VerificationStatusResponse } from "../api/types/verification-pipeline";
 import type { StatusAlert } from "../features/verification/components/StatusAlerts";
@@ -77,12 +78,16 @@ export const buildVerificationAlerts = ({
   statusData,
   showRemoteProcessingNotice,
   isExtracting,
+  isNoClaims,
+  twitterResult,
   sseError,
 }: {
   statusLoading: boolean;
   statusData: VerificationStatusResponse | null | undefined;
   showRemoteProcessingNotice: boolean;
   isExtracting: boolean;
+  isNoClaims: boolean;
+  twitterResult: TwitterAnalysis | null;
   sseError: string | null;
 }): StatusAlert[] => {
   const alerts: StatusAlert[] = [];
@@ -113,6 +118,13 @@ export const buildVerificationAlerts = ({
       title: "Extracting token claims",
       description: "Gathering token metadata and social claims before verification is queued.",
     });
+  }
+
+  if (isNoClaims) {
+    const description = twitterResult
+      ? `No verifiable claims were found in @${twitterResult.profile.handle}'s posts.`
+      : "No X account linked — claim extraction skipped.";
+    alerts.push({ variant: "neutral", title: "No claims to verify", description });
   }
 
   if (sseError) {

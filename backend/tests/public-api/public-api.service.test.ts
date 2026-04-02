@@ -1,5 +1,6 @@
 import { PublicApiService } from '../../src/public-api/public-api.service';
 import { ClaimLane, ClaimPlatform } from '../../src/types/claim';
+import { ExtractionStatus } from '../../src/types/token';
 import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import {
   createMockClaimService,
@@ -120,6 +121,40 @@ describe('PublicApiService', () => {
     expect(result).toEqual({
       token: defaultToken,
       fullScan: { status: 'not_verified' },
+      quickScan: { status: 'not_scanned' },
+    });
+  });
+
+  // ── State 2b: Token with no_claims extraction status ─────────────
+
+  it('returns no_claims when extraction completed with no verifiable claims', async () => {
+    const noClaimsToken = mockToken({ address: ADDRESS, extractionStatus: ExtractionStatus.NoClaims });
+    tokenService.findCached.mockResolvedValue(noClaimsToken);
+    claimService.findByToken.mockResolvedValue([]);
+    sprinterService.findCached.mockResolvedValue(null);
+
+    const result = await service.getTokenData(ADDRESS);
+
+    expect(result).toEqual({
+      token: noClaimsToken,
+      fullScan: { status: 'no_claims' },
+      quickScan: { status: 'not_scanned' },
+    });
+  });
+
+  // ── State 2c: Token with no_twitter extraction status ───────────
+
+  it('returns no_twitter when token has no linked X/Twitter account', async () => {
+    const noTwitterToken = mockToken({ address: ADDRESS, extractionStatus: ExtractionStatus.NoTwitter });
+    tokenService.findCached.mockResolvedValue(noTwitterToken);
+    claimService.findByToken.mockResolvedValue([]);
+    sprinterService.findCached.mockResolvedValue(null);
+
+    const result = await service.getTokenData(ADDRESS);
+
+    expect(result).toEqual({
+      token: noTwitterToken,
+      fullScan: { status: 'no_twitter' },
       quickScan: { status: 'not_scanned' },
     });
   });

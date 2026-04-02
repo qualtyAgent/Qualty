@@ -11,9 +11,9 @@ export default {
   "backend/src/**/*.ts": "bash scripts/lint-backend.sh",
   "frontend/src/**/*.{ts,tsx}": "bash scripts/lint-frontend.sh",
   "frontend/**/*.json": (files) =>
-    `cd frontend && npx prettier --write ${files.join(" ")}`,
+    `cd frontend && npx prettier --write ${files.map((f) => `"${f}"`).join(" ")}`,
   "**/*.json": (files) => {
     const rest = files.filter((f) => !f.includes("/frontend/"));
-    return rest.length ? `prettier --write ${rest.join(" ")}` : "echo skipped";
+    return rest.length ? `prettier --write ${rest.map((f) => `"${f}"`).join(" ")}` : "echo skipped";
   },
 };

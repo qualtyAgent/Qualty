@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { MonitoredTokenData, Token } from '../types/token';
+import { ExtractionStatus, MonitoredTokenData, Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
 import { toToken, toTwitterProfile } from './token.converters';
 import { TokenRepository } from './token.repository';
@@ -39,6 +39,11 @@ export class TokenService {
    */
   async saveMonitoredToken(data: MonitoredTokenData): Promise<void> {
     await this.tokenRepository.saveMonitoredToken(data);
+  }
+
+  /** Updates the extraction status on a token after stage 2 completes. */
+  async updateExtractionStatus(address: string, status: ExtractionStatus): Promise<void> {
+    await this.tokenRepository.updateExtractionStatus(address, status);
   }
 
   /**

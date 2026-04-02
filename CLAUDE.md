@@ -203,10 +203,13 @@ Stage 3: Verification     → Browser agent (Playwright + Claude) → claims tab
 Cache lookup order:
 1. Full cache (token + claims + all claims verified) → return instantly
 2. Claims cached but not verified → skip to Stage 3
-3. Token cached but no claims → skip to Stage 2
-4. Nothing cached → full pipeline from scratch
+3. Token cached, extraction completed with no claims (`extractionStatus` = `no_twitter` or `no_claims`) → return `no_claims` status (terminal, no re-extraction on refresh)
+4. Token cached but extraction not completed → skip to Stage 2
+5. Nothing cached → full pipeline from scratch
 
-A `?force=true` query parameter bypasses the cache and runs everything from scratch.
+The `tokens.extractionStatus` column (`no_twitter`, `no_claims`, `extracted`, or null) tracks stage 2 outcomes. Claims are canonical — if claims exist in the DB, the pipeline proceeds regardless of `extractionStatus` (drift tolerance). Extraction failures leave the status as null so the next visit retries.
+
+A `?force=true` query parameter bypasses the cache and re-enqueues stage 3.
 
 Concurrent pipelines for the same token are prevented via a Valkey key (`pipeline:running:{address}`) with a 120s TTL — if a second request arrives while extraction is in progress, it returns cached token data instead of starting a duplicate run.
 

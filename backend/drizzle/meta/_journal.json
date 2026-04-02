@@ -29,6 +29,13 @@
       "when": 1774610541550,
       "tag": "0003_add-trigger-failed-monitor-status",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1775067827072,
+      "tag": "0004_add-extraction-status",
+      "breakpoints": true
     }
   ]
 }

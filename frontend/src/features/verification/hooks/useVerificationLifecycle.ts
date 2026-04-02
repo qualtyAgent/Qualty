@@ -148,6 +148,7 @@ export const useVerificationLifecycle = ({
     verificationResult,
     isProcessing,
     isExtracting,
+    isNoClaims,
     isQueued,
     isCompleted,
     isJobFailed,
@@ -210,6 +211,7 @@ export const useVerificationLifecycle = ({
 
       isProcessing,
       isExtracting,
+      isNoClaims,
       isQueued,
       isCompleted,
       isJobFailed,

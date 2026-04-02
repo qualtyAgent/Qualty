@@ -40,6 +40,7 @@ export const mockToken = (overrides: Partial<Token> = {}): Token => ({
   websites: [],
   website: 'https://testtoken.com',
   twitter: 'https://x.com/testtoken',
+  extractionStatus: null,
   ...overrides,
 });
 
@@ -135,6 +136,7 @@ export const mockTokenRow = (overrides: Partial<TokenRow> = {}): TokenRow => ({
   twitterBio: 'A test token bio',
   twitterFollowers: 5000,
   isFromMonitor: false,
+  extractionStatus: null,
   createdAt: new Date('2025-01-01'),
   updatedAt: new Date('2025-01-01'),
   ...overrides,
@@ -245,6 +247,7 @@ export const createMockTokenService = () =>
     save: jest.fn<Promise<void>, [Token]>(),
     getTwitterProfile: jest.fn<Promise<TwitterProfile | null>, [string]>(),
     updateTwitterProfile: jest.fn<Promise<void>, [string, TwitterProfile]>(),
+    updateExtractionStatus: jest.fn<Promise<void>, [string, string]>(),
   }) as unknown as jest.Mocked<TokenService>;
 
 /** Stub for VerificationService — all methods are jest.fn() with no default implementation. */
@@ -297,6 +300,7 @@ export const createMockTokenRepository = () =>
     saveToken: jest.fn(),
     saveMonitoredToken: jest.fn(),
     updateTwitterProfile: jest.fn(),
+    updateExtractionStatus: jest.fn(),
   }) as unknown as jest.Mocked<TokenRepository>;
 
 /** Stub for VerificationRepository — all methods are jest.fn() with no default. */

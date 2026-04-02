@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 
 import { InjectDrizzle } from '../infrastructure/persistence/drizzle.inject';
 import { DrizzleDB } from '../infrastructure/persistence/drizzle.provider';
-import { MonitoredTokenData, Token } from '../types/token';
+import { ExtractionStatus, MonitoredTokenData, Token } from '../types/token';
 import { TwitterProfile } from '../types/twitter';
 import { TokenRow } from './token.converters';
 import { tokens } from './token.schema';
@@ -43,7 +43,7 @@ export class TokenRepository {
       .values(values)
       .onConflictDoUpdate({
         target: tokens.address,
-        set: { ...values, updatedAt: new Date() },
+        set: { ...values, extractionStatus: null, updatedAt: new Date() },
       })
       .returning();
 
@@ -112,6 +112,14 @@ export class TokenRepository {
     });
 
     return row ?? null;
+  }
+
+  /** Updates the extraction status on an existing token row. */
+  async updateExtractionStatus(address: string, status: ExtractionStatus): Promise<void> {
+    await this.db
+      .update(tokens)
+      .set({ extractionStatus: status, updatedAt: new Date() })
+      .where(eq(tokens.address, address));
   }
 
   /**
