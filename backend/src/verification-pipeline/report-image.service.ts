@@ -31,16 +31,22 @@ const TOKEN_IMAGE_FETCH_TIMEOUT_MS = 4500;
 
 // Claim row geometry
 const STATUS_PILL_HEIGHT = 44;
-const STATUS_TEXT_NUDGE_Y = 0;
+/** Pushes status text down to optically center it — uppercase-only labels
+ *  peak above `dominant-baseline=middle` because they have no descenders. */
+const STATUS_TEXT_NUDGE_Y = 2;
 const CLAIM_TEXT_NUDGE_Y = 4;
-const CLAIM_FONT_BASE = 62;
-const CLAIM_FONT_MIN = 9;
+const CLAIM_FONT_BASE = 28;
+const CLAIM_FONT_MIN = 14;
 const CLAIM_FONT_WEIGHT = 200;
 const CLAIM_TRACKING_BASE = 2.8;
 const CLAIM_TRACKING_MIN = 0;
 const CLAIM_RIGHT_GAP = 22;
 const CLAIM_FONT_STEP = 0.5;
 const CLAIM_TRACKING_STEP = 0.1;
+/** Max wrapped lines per claim row. Rows have ~84px vertical budget. */
+const CLAIM_MAX_LINES = 2;
+/** Line-height multiplier for wrapped claim text. */
+const CLAIM_LINE_HEIGHT_EM = 1.15;
 
 // Token tile (square image or letter fallback) position
 const TOKEN_TILE_X = 86;
@@ -57,8 +63,9 @@ const CLAIM_X = 64;
 const FIRST_CLAIM_CENTER_Y = 454;
 const CLAIM_ROW_GAP = 84;
 
-/** Right edge X coordinate that status pills are aligned to. */
-const STATUS_RIGHT_EDGE = 495;
+/** Right edge X coordinate that status pills are aligned to. Stays clear of
+ *  the Q logo that starts around x=920 on the report_card.png background. */
+const STATUS_RIGHT_EDGE = 750;
 
 // Overflow note (e.g. "SHOWING 3 OF 5")
 const OVERFLOW_NOTE_X = 64;
@@ -135,6 +142,13 @@ interface ClaimTypography {
   letterSpacing: number;
 }
 
+/** Shared typography + pre-wrapped lines for every claim row. */
+interface ClaimLayout {
+  typography: ClaimTypography;
+  /** One entry per row, each is the wrapped lines for that row (1 to CLAIM_MAX_LINES). */
+  wrappedClaims: string[][];
+}
+
 /** Generated report image ready to be sent as an HTTP response. */
 export interface ReportImageOutput {
   /** PNG image as a Node.js Buffer. */
@@ -209,8 +223,10 @@ const toRows = (verification: VerificationResult): ExportRow[] => {
   if (verification.verdicts.length === 0) {
     return [{ claim: 'NO CLAIMS AVAILABLE', status: STATUS_STYLE.inconclusive }];
   }
-  return verification.verdicts.slice(0, MAX_ROWS).map((verdict, index) => ({
-    claim: `UTILITY ${index + 1}`,
+  return verification.verdicts.slice(0, MAX_ROWS).map((verdict) => ({
+    // Collapse whitespace so multi-line source claims wrap cleanly, and uppercase
+    // here (not in CSS) because resvg-js doesn't apply `text-transform: uppercase`.
+    claim: collapseWhitespace(verdict.claim).toUpperCase(),
     // STATUS_STYLE is Record<ClaimStatus, StatusStyle> — every status is always mapped
     status: STATUS_STYLE[verdict.status],
   }));
@@ -225,15 +241,74 @@ const statusPillWidth = (label: string): number => Math.max(170, label.length * 
  * is a reliable approximation without needing a Canvas/font metrics engine.
  */
 const measureClaimWidth = (claim: string, fontSize: number, letterSpacing: number): number => {
-  // claim is always non-empty (toRows produces 'UTILITY N' or 'NO CLAIMS AVAILABLE')
   return claim.length * fontSize * 0.62 + Math.max(0, claim.length - 1) * letterSpacing;
 };
 
 /**
- * Find the largest shared font size + letter spacing that fits all claims
- * within their available widths. Steps down from 62px to 9px until everything fits.
+ * Append an ellipsis to `line` and trim characters from the end until the
+ * resulting string fits within `width`. Used when a wrapped claim had to
+ * drop words beyond the line budget — the ellipsis signals the cut.
  */
-const fitSharedClaimTypography = (claims: string[], widths: number[]): ClaimTypography => {
+const appendEllipsisWithinWidth = (line: string, fontSize: number, letterSpacing: number, width: number): string => {
+  let trimmed = line;
+  while (trimmed.length > 0 && measureClaimWidth(`${trimmed}…`, fontSize, letterSpacing) > width) {
+    trimmed = trimmed.slice(0, -1).trimEnd();
+  }
+  return `${trimmed}…`;
+};
+
+/**
+ * Greedily wrap a claim into up to `maxLines` lines, each fitting within `width`.
+ *
+ * Returns `fit: true` when every word placed cleanly; `fit: false` when the
+ * algorithm had to drop overflowing words (the last retained line gets an
+ * ellipsis so the reader knows it was cut).
+ */
+const wrapToLines = (
+  claim: string,
+  fontSize: number,
+  letterSpacing: number,
+  width: number,
+  maxLines: number,
+): { lines: string[]; fit: boolean } => {
+  const words = claim.split(/\s+/).filter((w) => w.length > 0);
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const candidate = current === '' ? word : `${current} ${word}`;
+    if (measureClaimWidth(candidate, fontSize, letterSpacing) <= width) {
+      current = candidate;
+    } else {
+      if (current !== '') lines.push(current);
+      current = word;
+    }
+  }
+  if (current !== '') lines.push(current);
+
+  const allFitWidth = lines.every((l) => measureClaimWidth(l, fontSize, letterSpacing) <= width);
+  if (lines.length <= maxLines && allFitWidth) {
+    return { lines, fit: true };
+  }
+
+  // Overflow — truncate to maxLines and ellipsize the last retained line, whether
+  // it overflowed width itself or we dropped words after it.
+  const kept = lines.slice(0, maxLines);
+  const lastIdx = kept.length - 1;
+  kept[lastIdx] = appendEllipsisWithinWidth(kept[lastIdx], fontSize, letterSpacing, width);
+  return { lines: kept, fit: false };
+};
+
+/**
+ * Find the largest shared font size + letter spacing at which every claim wraps
+ * into at most `CLAIM_MAX_LINES` lines within its available width. Returns the
+ * typography plus the wrapped lines for each claim (so callers don't re-wrap).
+ *
+ * If no (fontSize, letterSpacing) pair in the search range produces a clean fit,
+ * returns the min-size layout with any overflow ellipsized — so the function
+ * always yields a valid layout.
+ */
+const fitSharedClaimTypography = (claims: string[], widths: number[]): ClaimLayout => {
   for (let fontSize = CLAIM_FONT_BASE; fontSize >= CLAIM_FONT_MIN; fontSize -= CLAIM_FONT_STEP) {
     const defaultTracking = Math.max(CLAIM_TRACKING_MIN, Math.min(CLAIM_TRACKING_BASE, fontSize * 0.08));
 
@@ -242,18 +317,26 @@ const fitSharedClaimTypography = (claims: string[], widths: number[]): ClaimTypo
       letterSpacing >= CLAIM_TRACKING_MIN;
       letterSpacing -= CLAIM_TRACKING_STEP
     ) {
-      const typography: ClaimTypography = {
-        fontSize: Number(fontSize.toFixed(2)),
-        letterSpacing: Number(letterSpacing.toFixed(2)),
-      };
-      const allFit = claims.every(
-        (claim, idx) => measureClaimWidth(claim, typography.fontSize, typography.letterSpacing) <= widths[idx],
-      );
-      if (allFit) return typography;
+      const fs = Number(fontSize.toFixed(2));
+      const ls = Number(letterSpacing.toFixed(2));
+      const wrapped = claims.map((claim, idx) => wrapToLines(claim, fs, ls, widths[idx], CLAIM_MAX_LINES));
+      if (wrapped.every((w) => w.fit)) {
+        return {
+          typography: { fontSize: fs, letterSpacing: ls },
+          wrappedClaims: wrapped.map((w) => w.lines),
+        };
+      }
     }
   }
 
-  return { fontSize: CLAIM_FONT_MIN, letterSpacing: CLAIM_TRACKING_MIN };
+  // Fallback: min typography with any overflow truncated.
+  const fs = CLAIM_FONT_MIN;
+  const ls = CLAIM_TRACKING_MIN;
+  const wrapped = claims.map((claim, idx) => wrapToLines(claim, fs, ls, widths[idx], CLAIM_MAX_LINES));
+  return {
+    typography: { fontSize: fs, letterSpacing: ls },
+    wrappedClaims: wrapped.map((w) => w.lines),
+  };
 };
 
 // ============================================================================
@@ -267,7 +350,6 @@ const buildSvgStyleBlock = (): string => `
       fill: rgba(255, 255, 255, 0.92);
       font-family: "JetBrains Mono", monospace;
       font-weight: ${CLAIM_FONT_WEIGHT};
-      text-transform: uppercase;
     }
     .status {
       font-family: "JetBrains Mono", monospace;
@@ -386,30 +468,41 @@ const buildTokenVisualSvg = (tokenImageDataUrl: string | null, tile: string): st
   `;
 };
 
-/** Single claim row: label text on the left + colored status pill on the right. */
+/** Single claim row: (wrapped) label text on the left + colored status pill on the right. */
 const buildClaimRowSvg = (
   row: ExportRow,
   rowCenterY: number,
   typography: ClaimTypography,
   pillX: number,
   pillWidth: number,
+  claimLines: string[],
 ): string => {
   const pillY = rowCenterY - STATUS_PILL_HEIGHT / 2;
   const pillCenterY = pillY + STATUS_PILL_HEIGHT / 2 + STATUS_TEXT_NUDGE_Y;
-  const claimTextY = rowCenterY + CLAIM_TEXT_NUDGE_Y;
   const statusLabel = row.status.label.toUpperCase();
+
+  // Center the multi-line block on rowCenterY: stack each line one line-height below
+  // the previous, starting at an offset that places the block's midpoint at rowCenterY.
+  const lineHeightPx = typography.fontSize * CLAIM_LINE_HEIGHT_EM;
+  const blockOffset = ((claimLines.length - 1) * lineHeightPx) / 2;
+  const firstLineY = rowCenterY + CLAIM_TEXT_NUDGE_Y - blockOffset;
+
+  const tspans = claimLines
+    .map((line, index) => {
+      const lineY = firstLineY + index * lineHeightPx;
+      return `<tspan x="${CLAIM_X}" y="${lineY}">${escapeXml(line)}</tspan>`;
+    })
+    .join('');
 
   return `
     <text
-      x="${CLAIM_X}"
-      y="${claimTextY}"
       dominant-baseline="middle"
       alignment-baseline="middle"
       class="claim"
       font-size="${typography.fontSize}"
       letter-spacing="${typography.letterSpacing}"
     >
-      ${escapeXml(row.claim)}
+      ${tspans}
     </text>
     <rect
       x="${pillX}"
@@ -695,17 +788,24 @@ export class ReportImageService {
     const sharedPillX = STATUS_RIGHT_EDGE - sharedPillWidth;
     const sharedClaimAvailableWidth = sharedPillX - CLAIM_RIGHT_GAP - CLAIM_X;
 
-    // Find the best shared font size that fits all claim labels
-    const typography = fitSharedClaimTypography(
+    // Find the best shared font size + per-row wrapped lines that fit all claim labels
+    const layout = fitSharedClaimTypography(
       rows.map((row) => row.claim),
       rows.map(() => sharedClaimAvailableWidth),
     );
 
-    // Build SVG markup for each claim row (text + status pill)
+    // Build SVG markup for each claim row (wrapped text + status pill)
     const claimRowsMarkup = rows
       .map((row, index) => {
         const rowCenterY = FIRST_CLAIM_CENTER_Y + index * CLAIM_ROW_GAP;
-        return buildClaimRowSvg(row, rowCenterY, typography, sharedPillX, sharedPillWidth);
+        return buildClaimRowSvg(
+          row,
+          rowCenterY,
+          layout.typography,
+          sharedPillX,
+          sharedPillWidth,
+          layout.wrappedClaims[index],
+        );
       })
       .join('');
 

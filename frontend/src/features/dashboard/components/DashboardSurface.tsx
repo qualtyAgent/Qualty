@@ -31,7 +31,7 @@ export const DashboardSurface: React.FC<DashboardSurfaceProps> = ({ inputPanel, 
         >
           Agent Dashboard
           <span className="ml-2 align-baseline font-mono text-[0.6em] font-normal tracking-widest text-white/30">
-            v0.5.1
+            v0.5.2
           </span>
         </h1>
       </header>
