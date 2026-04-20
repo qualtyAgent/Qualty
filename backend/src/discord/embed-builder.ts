@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import { SprintCheckResult, SprintResult } from '../types/sprinter';
 import { Token } from '../types/token';
 import { ClaimStatus, ClaimVerdict, VerificationResult } from '../types/verification';
 
@@ -134,6 +135,41 @@ const buildClaimBlock = (verdict: ClaimVerdict, index: number): string => {
   return lines.join('\n');
 };
 
+// ── Sprinter footer ──────────────────────────────────────────────────
+
+/** Formats a single sprinter check as a short labelled line for the footer. */
+const formatSprintCheck = (check: SprintCheckResult | undefined, label: string): string | null => {
+  if (!check) return null;
+
+  switch (check.status) {
+    case 'match':
+      return `${label}: ✅ Yes`;
+    case 'mismatch':
+      return `${label}: ⚠️ Mismatch`;
+    case 'not_found':
+      return `${label}: ❌ No`;
+  }
+};
+
+/**
+ * Builds a 2-line footer summarising the Qualty Sprinter website scan.
+ * Returns undefined when no sprint data is available so the footer is omitted.
+ */
+const buildSprintFooter = (sprint: SprintResult | null | undefined): { text: string } | undefined => {
+  if (!sprint || sprint.checks.length === 0) return undefined;
+
+  const ca = sprint.checks.find((c) => c.type === 'ca');
+  const twitter = sprint.checks.find((c) => c.type === 'social_twitter');
+
+  const lines = [formatSprintCheck(ca, 'Has CA'), formatSprintCheck(twitter, 'X match')].filter(
+    (line): line is string => line !== null,
+  );
+
+  if (lines.length === 0) return undefined;
+
+  return { text: lines.join('\n') };
+};
+
 // ── Fields section ──────────────────────────────────────────────────
 
 const buildFields = (token: Token): DiscordEmbedField[] => {
@@ -172,9 +208,14 @@ const buildFields = (token: Token): DiscordEmbedField[] => {
 
 /**
  * Builds a Discord embed for a completed verification.
- * Claims with verdicts in the description, token metadata as inline fields, summary in the footer.
+ * Claims with verdicts in the description, token metadata as inline fields,
+ * and a 2-line sprinter summary (Has CA / X match) in the footer when available.
  */
-export const buildVerificationEmbed = (token: Token, result: VerificationResult): DiscordEmbed => {
+export const buildVerificationEmbed = (
+  token: Token,
+  result: VerificationResult,
+  sprint?: SprintResult | null,
+): DiscordEmbed => {
   const parts: string[] = [];
 
   // Drainer banner
@@ -211,6 +252,7 @@ export const buildVerificationEmbed = (token: Token, result: VerificationResult)
     description,
     color: pickColor(result.verdicts, result.isDrainer),
     thumbnail: token.image ? { url: token.image } : undefined,
+    footer: buildSprintFooter(sprint),
     timestamp: isoTimestamp(),
     fields: buildFields(token),
   };
