@@ -5,6 +5,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ClaimService } from '../claim/claim.service';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { QueueService } from '../queue/queue.service';
+import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { TwitterAgentService } from '../twitter-agent';
@@ -46,6 +47,7 @@ export class VerificationPipelineService {
     private readonly verificationService: VerificationService,
     private readonly queueService: QueueService,
     private readonly valkey: ValkeyService,
+    private readonly sprinterService: SprinterService,
   ) {}
 
   /**
@@ -56,8 +58,14 @@ export class VerificationPipelineService {
    * @param address - Solana token contract address
    * @param force - When true, skips the "already verified" cache check and re-enqueues stage 3
    * @param notifyDiscord - When true, the processor sends a Discord webhook on completion
+   * @param triggerSprinter - When true, fires a Qualty Sprinter crawl in parallel with stage 3
    */
-  async run(address: string, force: boolean, notifyDiscord = false): Promise<VerificationPipelineResult> {
+  async run(
+    address: string,
+    force: boolean,
+    notifyDiscord = false,
+    triggerSprinter = false,
+  ): Promise<VerificationPipelineResult> {
     const pipelineKey = `${PIPELINE_RUNNING_PREFIX}${address}`;
 
     // Guard against concurrent pipelines for the same token. If another
@@ -86,7 +94,7 @@ export class VerificationPipelineService {
     await this.valkey.set(pipelineKey, true, PIPELINE_RUNNING_TTL_SECONDS);
 
     try {
-      return await this.runPipeline(address, force, notifyDiscord);
+      return await this.runPipeline(address, force, notifyDiscord, triggerSprinter);
     } finally {
       // Always clean up the tracking key when stages 1+2 finish (or error)
       await this.valkey.del(pipelineKey);
@@ -196,6 +204,7 @@ export class VerificationPipelineService {
     address: string,
     force: boolean,
     notifyDiscord: boolean,
+    triggerSprinter: boolean,
   ): Promise<VerificationPipelineResult> {
     // Grab the SSE context once — all sendLog calls in this method use it
     const sse = SseContext.getInstance();
@@ -232,6 +241,17 @@ export class VerificationPipelineService {
     // ============================
 
     const domainCheckResult = token.website ? runDomainCheck(token.website) : null;
+
+    // Optionally kick off a Qualty Sprinter scan in parallel (set by the monitor).
+    // Fire-and-forget so the browser-agent verification and the website crawl run
+    // concurrently. SprinterService handles its own Valkey lock + cache, so this
+    // is safe against duplicate invocations from the frontend.
+    if (triggerSprinter && token.website) {
+      void this.sprinterService.run(address, false).catch((err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        this.logger.error(`Background sprinter failed for ${address}: ${message}`);
+      });
+    }
 
     // Early exit if no twitter linked — can't extract or verify claims
     if (!token.twitter) {

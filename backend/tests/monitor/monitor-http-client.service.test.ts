@@ -67,34 +67,38 @@ describe('MonitorHttpClientService', () => {
       const result = { domainCheckResult: null, twitterResult: null, verificationResult: null, cacheStatus: 'fresh' };
       mockPost.mockResolvedValue({ data: { success: true, result } });
 
-      const response = await service.runPipeline('addr1', true, false);
+      const response = await service.runPipeline('addr1', true, false, false);
 
       expect(response).toEqual(result);
-      expect(mockPost).toHaveBeenCalledWith('/api/v1/verifications/addr1/internal?force=true&notifyDiscord=false');
+      expect(mockPost).toHaveBeenCalledWith(
+        '/api/v1/verifications/addr1/internal?force=true&notifyDiscord=false&triggerSprinter=false',
+      );
     });
 
-    it('passes force=false and notifyDiscord=true in URL', async () => {
+    it('passes force=false, notifyDiscord=true, triggerSprinter=true in URL', async () => {
       const { service, mockPost } = createMocks();
       mockPost.mockResolvedValue({ data: { success: true, result: {} } });
 
-      await service.runPipeline('addr2', false, true);
+      await service.runPipeline('addr2', false, true, true);
 
-      expect(mockPost).toHaveBeenCalledWith('/api/v1/verifications/addr2/internal?force=false&notifyDiscord=true');
+      expect(mockPost).toHaveBeenCalledWith(
+        '/api/v1/verifications/addr2/internal?force=false&notifyDiscord=true&triggerSprinter=true',
+      );
     });
 
     it('throws PipelineExecutionError when success is false with error message', async () => {
       const { service, mockPost } = createMocks();
       mockPost.mockResolvedValue({ data: { success: false, error: 'Token not found' } });
 
-      await expect(service.runPipeline('addr1', true, false)).rejects.toThrow(PipelineExecutionError);
-      await expect(service.runPipeline('addr1', true, false)).rejects.toThrow('Token not found');
+      await expect(service.runPipeline('addr1', true, false, false)).rejects.toThrow(PipelineExecutionError);
+      await expect(service.runPipeline('addr1', true, false, false)).rejects.toThrow('Token not found');
     });
 
     it('throws PipelineExecutionError with default message when no error field', async () => {
       const { service, mockPost } = createMocks();
       mockPost.mockResolvedValue({ data: { success: false } });
 
-      await expect(service.runPipeline('addr1', true, false)).rejects.toThrow(
+      await expect(service.runPipeline('addr1', true, false, false)).rejects.toThrow(
         'Pipeline returned success: false with no error message',
       );
     });
@@ -103,8 +107,8 @@ describe('MonitorHttpClientService', () => {
       const { service, mockPost } = createMocks();
       mockPost.mockRejectedValue(new Error('ECONNREFUSED'));
 
-      await expect(service.runPipeline('addr1', true, false)).rejects.toThrow(PipelineTriggerError);
-      await expect(service.runPipeline('addr1', true, false)).rejects.toThrow(
+      await expect(service.runPipeline('addr1', true, false, false)).rejects.toThrow(PipelineTriggerError);
+      await expect(service.runPipeline('addr1', true, false, false)).rejects.toThrow(
         'Failed to trigger pipeline for addr1: ECONNREFUSED',
       );
     });
@@ -114,7 +118,7 @@ describe('MonitorHttpClientService', () => {
       mockPost.mockResolvedValue({ data: { success: false, error: 'Pipeline logic error' } });
 
       try {
-        await service.runPipeline('addr1', true, false);
+        await service.runPipeline('addr1', true, false, false);
         fail('Expected an error');
       } catch (error) {
         expect(error).toBeInstanceOf(PipelineExecutionError);

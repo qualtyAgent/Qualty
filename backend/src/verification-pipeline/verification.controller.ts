@@ -40,7 +40,7 @@ export class VerificationController {
   ) {}
 
   /**
-   * `POST /api/v1/verifications/:address/internal?force=true&notifyDiscord=true`
+   * `POST /api/v1/verifications/:address/internal?force=true&notifyDiscord=true&triggerSprinter=true`
    *
    * Internal endpoint for the monitor process. Runs the pipeline and returns
    * a structured JSON response. Protected by `InternalGuard` (shared secret).
@@ -54,9 +54,15 @@ export class VerificationController {
     @Param() params: AddressParamDto,
     @Query('force') force: string | undefined,
     @Query('notifyDiscord') notifyDiscord: string | undefined,
+    @Query('triggerSprinter') triggerSprinter: string | undefined,
   ): Promise<InternalPipelineResponse> {
     try {
-      const result = await this.pipelineService.run(params.address, force === 'true', notifyDiscord === 'true');
+      const result = await this.pipelineService.run(
+        params.address,
+        force === 'true',
+        notifyDiscord === 'true',
+        triggerSprinter === 'true',
+      );
       return { success: true, result };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
