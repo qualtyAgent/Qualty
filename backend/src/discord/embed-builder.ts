@@ -135,39 +135,31 @@ const buildClaimBlock = (verdict: ClaimVerdict, index: number): string => {
   return lines.join('\n');
 };
 
-// ── Sprinter footer ──────────────────────────────────────────────────
+// ── Sprinter summary lines ───────────────────────────────────────────
 
-/** Formats a single sprinter check as a short labelled line for the footer. */
+/**
+ * Formats a single sprinter check as a bold "Label: ✅/❌" line.
+ * Only `match` is a ✅ — `mismatch` and `not_found` both mean the expected
+ * value isn't correctly present on the site.
+ */
 const formatSprintCheck = (check: SprintCheckResult | undefined, label: string): string | null => {
   if (!check) return null;
-
-  switch (check.status) {
-    case 'match':
-      return `${label}: ✅ Yes`;
-    case 'mismatch':
-      return `${label}: ⚠️ Mismatch`;
-    case 'not_found':
-      return `${label}: ❌ No`;
-  }
+  return `**${label}: ${check.status === 'match' ? '✅' : '❌'}**`;
 };
 
 /**
- * Builds a 2-line footer summarising the Qualty Sprinter website scan.
- * Returns undefined when no sprint data is available so the footer is omitted.
+ * Builds up to 2 bold description lines summarising the Qualty Sprinter scan.
+ * Returns an empty array when no sprint data is available so the section is omitted.
  */
-const buildSprintFooter = (sprint: SprintResult | null | undefined): { text: string } | undefined => {
-  if (!sprint || sprint.checks.length === 0) return undefined;
+const buildSprintLines = (sprint: SprintResult | null | undefined): string[] => {
+  if (!sprint || sprint.checks.length === 0) return [];
 
   const ca = sprint.checks.find((c) => c.type === 'ca');
   const twitter = sprint.checks.find((c) => c.type === 'social_twitter');
 
-  const lines = [formatSprintCheck(ca, 'Has CA'), formatSprintCheck(twitter, 'X match')].filter(
+  return [formatSprintCheck(ca, 'Has CA'), formatSprintCheck(twitter, 'Correct X found')].filter(
     (line): line is string => line !== null,
   );
-
-  if (lines.length === 0) return undefined;
-
-  return { text: lines.join('\n') };
 };
 
 // ── Fields section ──────────────────────────────────────────────────
@@ -209,7 +201,8 @@ const buildFields = (token: Token): DiscordEmbedField[] => {
 /**
  * Builds a Discord embed for a completed verification.
  * Claims with verdicts in the description, token metadata as inline fields,
- * and a 2-line sprinter summary (Has CA / X match) in the footer when available.
+ * and a 2-line Qualty Sprinter summary (Has CA / X match) appended to the
+ * description when sprint data is available.
  */
 export const buildVerificationEmbed = (
   token: Token,
@@ -240,6 +233,14 @@ export const buildVerificationEmbed = (
   // Verdict summary at the bottom of claims
   parts.push(` \`${buildSummary(result.verdicts)}\``);
 
+  // Sprinter results — rendered at body-size (bold) so they match the claim
+  // headers instead of being squashed into the tiny footer beside the date.
+  const sprintLines = buildSprintLines(sprint);
+  if (sprintLines.length > 0) {
+    parts.push('');
+    parts.push(...sprintLines);
+  }
+
   // Build description, respecting Discord's 4096 char limit
   let description = parts.join('\n').trimEnd();
   if (description.length > MAX_DESCRIPTION) {
@@ -252,7 +253,6 @@ export const buildVerificationEmbed = (
     description,
     color: pickColor(result.verdicts, result.isDrainer),
     thumbnail: token.image ? { url: token.image } : undefined,
-    footer: buildSprintFooter(sprint),
     timestamp: isoTimestamp(),
     fields: buildFields(token),
   };

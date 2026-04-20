@@ -328,48 +328,62 @@ describe('buildVerificationEmbed', () => {
   });
 });
 
-describe('buildVerificationEmbed — sprinter footer', () => {
-  it('omits footer when no sprint result is supplied', () => {
+describe('buildVerificationEmbed — sprinter summary', () => {
+  it('omits sprinter lines when no sprint result is supplied', () => {
     const embed = buildVerificationEmbed(mockToken(), mockVerificationResult());
-    expect(embed.footer).toBeUndefined();
+    expect(embed.description).not.toContain('Has CA');
+    expect(embed.description).not.toContain('Correct X found');
   });
 
-  it('omits footer when sprint result is explicitly null', () => {
+  it('omits sprinter lines when sprint result is explicitly null', () => {
     const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), null);
-    expect(embed.footer).toBeUndefined();
+    expect(embed.description).not.toContain('Has CA');
+    expect(embed.description).not.toContain('Correct X found');
   });
 
-  it('omits footer when sprint result has no checks', () => {
+  it('omits sprinter lines when sprint result has no checks', () => {
     const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), mockSprint([]));
-    expect(embed.footer).toBeUndefined();
+    expect(embed.description).not.toContain('Has CA');
   });
 
-  it('shows "Has CA: ✅ Yes" and "X match: ✅ Yes" when both checks match', () => {
+  it('renders both lines with ✅ at the bottom when both checks match', () => {
     const sprint = mockSprint([mockSprintCheck('ca', 'match'), mockSprintCheck('social_twitter', 'match')]);
     const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
 
-    expect(embed.footer).toEqual({ text: 'Has CA: ✅ Yes\nX match: ✅ Yes' });
+    expect(embed.description).toContain('**Has CA: ✅**');
+    expect(embed.description).toContain('**Correct X found: ✅**');
+    expect(embed.description.endsWith('**Correct X found: ✅**')).toBe(true);
   });
 
-  it('uses ❌ No when a check reports not_found', () => {
+  it('collapses not_found to ❌', () => {
     const sprint = mockSprint([mockSprintCheck('ca', 'not_found'), mockSprintCheck('social_twitter', 'not_found')]);
     const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
 
-    expect(embed.footer).toEqual({ text: 'Has CA: ❌ No\nX match: ❌ No' });
+    expect(embed.description).toContain('**Has CA: ❌**');
+    expect(embed.description).toContain('**Correct X found: ❌**');
   });
 
-  it('uses ⚠️ Mismatch when a check reports mismatch', () => {
+  it('collapses mismatch to ❌', () => {
     const sprint = mockSprint([mockSprintCheck('ca', 'mismatch'), mockSprintCheck('social_twitter', 'mismatch')]);
     const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
 
-    expect(embed.footer).toEqual({ text: 'Has CA: ⚠️ Mismatch\nX match: ⚠️ Mismatch' });
+    expect(embed.description).toContain('**Has CA: ❌**');
+    expect(embed.description).toContain('**Correct X found: ❌**');
   });
 
   it('renders only the available check when one is missing', () => {
     const sprint = mockSprint([mockSprintCheck('ca', 'match')]);
     const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
 
-    expect(embed.footer).toEqual({ text: 'Has CA: ✅ Yes' });
+    expect(embed.description).toContain('**Has CA: ✅**');
+    expect(embed.description).not.toContain('Correct X found');
+  });
+
+  it('does not set a footer (sprinter lines live in the description)', () => {
+    const sprint = mockSprint([mockSprintCheck('ca', 'match'), mockSprintCheck('social_twitter', 'match')]);
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
+
+    expect(embed.footer).toBeUndefined();
   });
 });
 
