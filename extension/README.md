@@ -7,9 +7,8 @@ cached scan results from the `GET /api/v2/public/tokens/:address` endpoint.
 
 - pump.fun
 - dexscreener.com
-- axiom.trade
+- axiom.trade (token detail pages only — the `/pulse` list view is skipped)
 - gmgn.ai
-- birdeye.so
 
 Each is handled by its own adapter under `src/content/adapters/`. The adapter
 extracts the mint from the URL or DOM and picks the element near which the
@@ -68,6 +67,8 @@ dashboard link to `https://qualty.io/dashboard`.
 - `src/background/service-worker.ts` — outbound fetch + cache.
 - `src/content/adapters/*.ts` — per-DEX address detection + anchor selector.
 - `src/content/overlay/QualtyBadge.tsx` — the pill icon + hover trigger.
-- `src/content/overlay/ScanCard.tsx` — the hover card matching the mockup.
+- `src/content/overlay/ScanCard.tsx` — hover card for completed/no-claims/no-twitter scans.
+- `src/content/overlay/NotVerifiedCard.tsx` — hover card when the token hasn't been scanned yet.
+- `src/content/overlay/InProgressCard.tsx` — hover card while a scan is still running.
 - `src/shared/types.ts` — duplicated v2 DTO shape (keep in sync with
   `backend/src/public-api/v2/v2.dto.ts`).

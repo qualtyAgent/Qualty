@@ -6,10 +6,14 @@ import { defineManifest } from "@crxjs/vite-plugin";
  * - `content_scripts.matches` lists the supported DEX origins. The same content script
  *   loads on every match; it picks a DEX-specific adapter based on `location.host`.
  * - `host_permissions` lets the background service worker fetch the Qualty public API
- *   without CORS (MV3 service workers bypass CORS for hosts listed here).
+ *   without CORS (MV3 service workers bypass CORS for hosts listed here). Production
+ *   ships `qualty.io` only; the dev server host is injected during `vite dev` so the
+ *   Chrome Web Store listing doesn't declare a permission users can't see a use for.
  * - `web_accessible_resources` exposes the compiled Tailwind stylesheet and the logo
  *   to the content script so they can be injected into the Shadow DOM.
  */
+const isDev = process.env.NODE_ENV !== "production";
+
 export default defineManifest({
   manifest_version: 3,
   name: "Qualty",
@@ -39,14 +43,12 @@ export default defineManifest({
         "https://*.axiom.trade/*",
         "https://gmgn.ai/*",
         "https://*.gmgn.ai/*",
-        "https://birdeye.so/*",
-        "https://*.birdeye.so/*",
       ],
       js: ["src/content/index.ts"],
       run_at: "document_idle",
     },
   ],
-  host_permissions: ["https://qualty.io/*", "http://localhost:3000/*"],
+  host_permissions: isDev ? ["https://qualty.io/*", "http://localhost:3000/*"] : ["https://qualty.io/*"],
   permissions: ["storage"],
   web_accessible_resources: [
     {

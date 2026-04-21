@@ -4,12 +4,13 @@ import type { DexAdapter, ResolvedAnchor } from "./types";
 /**
  * Adapter for gmgn.ai.
  *
- * URL shape: `https://gmgn.ai/sol/token/<mint>` — mint is the last path
- * segment under the `/sol/token/` prefix.
+ * URL shape: `https://gmgn.ai/sol/token/<mint>` — mint is the path segment
+ * under `/sol/token/`.
  *
- * Anchor: the token-header icon strip. GMGN's layout rebuilds a lot on route
- * change, so the adapter falls back to the header element when the socials
- * row isn't present yet and relies on `MutationObserver` to retry.
+ * Anchor: the token header's socials row. GMGN wraps the X/Twitter link
+ * in a `<div class="g-x-account ...">` container, which is a stable GMGN-specific
+ * class. The parent of that container is the horizontal row holding Twitter +
+ * Website + Telegram icons next to the token name.
  */
 export const gmgnAdapter: DexAdapter = {
   name: "gmgn.ai",
@@ -22,13 +23,10 @@ export const gmgnAdapter: DexAdapter = {
   },
 
   resolveAnchor: (doc): ResolvedAnchor | null => {
-    const socials = doc.querySelector<HTMLElement>(
-      "[data-testid='token-social-list'], [class*='token-social'], [class*='social-list']",
-    );
-    if (socials) return { element: socials, placement: "append-child" };
+    const xAccount = doc.querySelector<HTMLElement>(".g-x-account");
+    const socialsRow = xAccount?.parentElement;
+    if (socialsRow instanceof HTMLElement) return { element: socialsRow, placement: "append-child" };
 
-    const header = doc.querySelector<HTMLElement>("[class*='token-header'], header");
-    if (header) return { element: header, placement: "append-child" };
     return null;
   },
 };

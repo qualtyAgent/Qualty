@@ -4,33 +4,58 @@ import type { DexAdapter, ResolvedAnchor } from "./types";
 /**
  * Adapter for axiom.trade.
  *
- * URL shape: `/meme/<mint>` or `/t/<mint>` — the mint is the last path
- * segment. Anchor: the token-header icon row that sits to the right of the
- * token image and next to the copy-CA / share / star icons, matching the
- * mockup where the Qualty pill slots in beside the existing social icons.
+ * URL shape: `/meme/<pool>` or `/t/<pool>`, sometimes with a `?chain=sol`
+ * query string. Note that the path segment is the *pool* address (Meteora /
+ * Raydium), NOT the token mint — so URL-based detection is unreliable and we
+ * pull the mint from a DOM signal instead.
+ *
+ * Mint source: Axiom renders an external link pointing to
+ * `https://x.com/search?q=<mint>` in the socials row, where `<mint>` is the
+ * actual token mint. We parse the query string to get it.
+ *
+ * Anchor: the socials row sits directly under the ticker name, beside the
+ * website / search / X icons. That row holds the external-link `<a>` tags
+ * with `target="_blank"` — two parent levels up from any such anchor is
+ * the flex row we want to append the pill into (visually placing it just to
+ * the left of the market-cap text).
  */
+const mintFromXSearch = (doc: Document): string | null => {
+  const xSearch = doc.querySelector<HTMLAnchorElement>("a[href*='x.com/search?q='], a[href*='twitter.com/search?q=']");
+  if (!xSearch) return null;
+  try {
+    const query = new URL(xSearch.href).searchParams.get("q")?.trim();
+    return isValidMint(query) ? query : null;
+  } catch {
+    return null;
+  }
+};
+
 export const axiomAdapter: DexAdapter = {
   name: "axiom.trade",
   matches: (host) => host === "axiom.trade" || host.endsWith(".axiom.trade"),
 
   detectAddress: (url, doc) => {
-    const match = url.pathname.match(/^\/(?:meme|t|token)\/([^/?#]+)/);
-    if (match && isValidMint(match[1])) return match[1];
-    return findMintInDom(doc);
+    // Skip list views like `/pulse` — they render many tokens per page and
+    // we only support single-token detail views for now.
+    if (url.pathname.startsWith("/pulse")) return null;
+    return mintFromXSearch(doc) ?? findMintInDom(doc);
   },
 
   resolveAnchor: (doc): ResolvedAnchor | null => {
-    // Axiom's token page has a horizontal row of small icon buttons (copy, share,
-    // external links, socials). Selecting by `aria-label` on copy/share keeps
-    // us resilient to Tailwind-style class churn.
-    const copyBtn = doc.querySelector<HTMLElement>(
-      "button[aria-label*='copy' i], button[data-testid*='copy' i], button[title*='copy' i]",
-    );
-    const iconRow = copyBtn?.closest<HTMLElement>("div, nav, header");
-    if (iconRow) return { element: iconRow, placement: "append-child" };
+    const socialAnchors = Array.from(
+      doc.querySelectorAll<HTMLAnchorElement>("a[target='_blank'][rel*='noopener'][href^='http']"),
+    ).filter((a) => {
+      const rect = a.getBoundingClientRect();
+      return rect.height > 0 && rect.y > 0 && rect.y < 300;
+    });
 
-    const header = doc.querySelector<HTMLElement>("header, [class*='token-header']");
-    if (header) return { element: header, placement: "append-child" };
+    const firstSocial = socialAnchors[0];
+    // Chain: <a> → wrapper <div> → socials row (flex-row with multiple siblings).
+    const socialsRow = firstSocial?.parentElement?.parentElement;
+    if (socialsRow instanceof HTMLElement && socialsRow.children.length >= 2) {
+      return { element: socialsRow, placement: "append-child" };
+    }
+
     return null;
   },
 };

@@ -3,19 +3,34 @@ import type React from "react";
 import type { StatusBadgeVariant } from "./verdictMapping";
 
 /**
- * Solid-filled pill used throughout the Qualty overlay.
+ * Verdict pill used in ScanCard's Verification summary.
  *
- * Mockup uses saturated green/red/amber with high-contrast text — no translucent
- * bg like the main `qualty.io` app. Visual variants match the statuses returned
- * by the public API; mapping helpers live in `verdictMapping.ts`.
+ * Tinted fill + coloured ring (not saturated solid) so stacked pills feel calm
+ * rather than neon, and the checkmark/cross glyph inside stays the focal point.
  */
 
 const VARIANT_CLASSES: Record<StatusBadgeVariant, string> = {
-  verified: "bg-[color:var(--color-verified-bg)] text-[color:var(--color-verified-fg)]",
-  larp: "bg-[color:var(--color-larp-bg)] text-[color:var(--color-larp-fg)]",
-  broken: "bg-[color:var(--color-broken-bg)] text-[color:var(--color-broken-fg)]",
-  muted: "bg-[color:var(--color-muted-bg)] text-[color:var(--color-muted-fg)]",
-  pending: "bg-[color:var(--color-brand-muted)] text-[color:var(--color-brand)]",
+  verified: [
+    "bg-[color:var(--color-verified-bg)]",
+    "text-[color:var(--color-verified-fg)]",
+    "ring-1 ring-[color:var(--color-verified-ring)]",
+  ].join(" "),
+  larp: [
+    "bg-[color:var(--color-larp-bg)]",
+    "text-[color:var(--color-larp-fg)]",
+    "ring-1 ring-[color:var(--color-larp-ring)]",
+  ].join(" "),
+  broken: [
+    "bg-[color:var(--color-broken-bg)]",
+    "text-[color:var(--color-broken-fg)]",
+    "ring-1 ring-[color:var(--color-broken-ring)]",
+  ].join(" "),
+  muted: "bg-[color:var(--color-muted-bg)] text-[color:var(--color-muted-fg)] ring-1 ring-white/10",
+  pending: [
+    "bg-[color:var(--color-brand-muted)]",
+    "text-[color:var(--color-brand-soft)]",
+    "ring-1 ring-[color:var(--color-brand)]/30",
+  ].join(" "),
 };
 
 export interface StatusBadgeProps {
@@ -25,8 +40,8 @@ export interface StatusBadgeProps {
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ variant, children }) => (
   <span
-    className={`inline-flex items-center justify-center rounded-md px-3 py-1.5 text-xs font-semibold tracking-wide
-      whitespace-nowrap ${VARIANT_CLASSES[variant]}`}
+    className={`inline-flex min-w-[104px] items-center justify-center rounded-md px-2 py-[5px] text-[10.5px]
+      font-semibold tracking-[0.08em] whitespace-nowrap ${VARIANT_CLASSES[variant]}`}
   >
     {children}
   </span>

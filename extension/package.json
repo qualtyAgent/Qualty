@@ -6,6 +6,7 @@
   "description": "Qualty browser extension — injects scan results onto Solana DEX trading UIs",
   "scripts": {
     "dev": "vite",
+    "preview:card": "vite --config preview/vite.config.ts",
     "build": "tsc --noEmit && vite build",
     "zip": "vite build && cd dist && zip -r ../qualty-extension.zip .",
     "lint": "eslint . --ext .ts,.tsx",

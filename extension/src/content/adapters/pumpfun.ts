@@ -5,9 +5,10 @@ import type { DexAdapter, ResolvedAnchor } from "./types";
  * Adapter for pump.fun.
  *
  * URL shape: `https://pump.fun/coin/<mint>` — mint is the last path segment.
- * Anchor: the token-header icon/social row rendered above the trade panel.
- * When the row hasn't rendered yet, fall back to the page `<header>` so the
- * badge still appears; `MutationObserver` reruns this whenever the DOM changes.
+ * Anchor: the horizontal row containing the Share + "Copy mint address" buttons
+ * at the top of the coin page. Parent of that copy button is a
+ * `<div class="flex items-center flex-wrap gap-2">` — we rely on the button's
+ * stable `aria-label` and grab its parent.
  */
 export const pumpfunAdapter: DexAdapter = {
   name: "pump.fun",
@@ -20,15 +21,15 @@ export const pumpfunAdapter: DexAdapter = {
   },
 
   resolveAnchor: (doc): ResolvedAnchor | null => {
-    // The socials row sits inside the token header. Various recent pump.fun builds
-    // differ on class names, so key off attributes that are stable across revisions.
-    const iconRow = doc.querySelector<HTMLElement>(
-      "[data-testid='token-socials'], [data-testid='coin-header-socials']",
-    );
-    if (iconRow) return { element: iconRow, placement: "append-child" };
+    const copyBtn = doc.querySelector<HTMLElement>("button[aria-label='Copy mint address']");
+    const actionRow = copyBtn?.parentElement;
+    if (actionRow instanceof HTMLElement) return { element: actionRow, placement: "append-child" };
 
-    const header = doc.querySelector<HTMLElement>("main header, header");
-    if (header) return { element: header, placement: "append-child" };
+    // Share button fallback — same row, different button.
+    const shareBtn = doc.querySelector<HTMLElement>("button[aria-label='Share coin']");
+    const shareRow = shareBtn?.parentElement;
+    if (shareRow instanceof HTMLElement) return { element: shareRow, placement: "append-child" };
+
     return null;
   },
 };
