@@ -1,0 +1,38 @@
+/*
+ * Tailwind v4 entry point for the extension.
+ *
+ * The `@tailwindcss/vite` plugin compiles this into a single CSS file. The content
+ * script `overlay/mount.ts` fetches it via `chrome.runtime.getURL()` and injects it
+ * inside the Shadow DOM root — this is how we keep DEX pages' global CSS from
+ * bleeding into the overlay and vice-versa.
+ *
+ * Brand colors mirror `frontend/src/index.css` so the extension matches the
+ * marketing site at a glance.
+ */
+
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #9c48e2;
+  --color-brand-muted: rgba(156, 72, 226, 0.12);
+
+  --color-surface-0: #0a0a0f;
+  --color-surface-1: #14141c;
+  --color-surface-2: #1d1d28;
+  --color-surface-3: #262634;
+
+  --color-verified-bg: #0d3a27;
+  --color-verified-fg: #34d399;
+  --color-larp-bg: #3a0d0d;
+  --color-larp-fg: #f87171;
+  --color-broken-bg: #3a2a0d;
+  --color-broken-fg: #fbbf24;
+  --color-muted-bg: #1f1f28;
+  --color-muted-fg: rgba(255, 255, 255, 0.55);
+}
+
+html,
+body {
+  /* Scoped to the host element so the DEX page's body styles are unaffected. */
+  color-scheme: dark;
+}

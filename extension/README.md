@@ -1,0 +1,73 @@
+# Qualty Browser Extension (MVP)
+
+Injects a Qualty badge onto Solana DEX trading UIs. Hovering the badge shows
+cached scan results from the `GET /api/v2/public/tokens/:address` endpoint.
+
+## Supported DEXes (MVP)
+
+- pump.fun
+- dexscreener.com
+- axiom.trade
+- gmgn.ai
+- birdeye.so
+
+Each is handled by its own adapter under `src/content/adapters/`. The adapter
+extracts the mint from the URL or DOM and picks the element near which the
+badge should appear.
+
+## Architecture
+
+```
+[DEX page]
+    ↓ content script detects mint + anchor
+    ↓ chrome.runtime.sendMessage({type: "scan", address})
+[background service worker]
+    ↓ 30s in-memory + chrome.storage cache
+    ↓ fetch https://qualty.io/api/v2/public/tokens/:address
+    ↓ (MV3 bypasses CORS for hosts in host_permissions)
+[response rendered into shadow-DOM overlay]
+```
+
+The overlay lives inside an **open Shadow DOM** so the DEX page's global CSS
+can't bleed into the UI and vice versa. Tailwind styles are compiled once by
+Vite and fetched into the shadow root at mount time.
+
+## Development
+
+```bash
+npm install
+npm run dev      # emits dist/ and watches for changes
+```
+
+Then:
+
+1. Open `chrome://extensions` in Chrome (Edge/Brave also work).
+2. Enable **Developer mode**.
+3. Click **Load unpacked** and pick `extension/dist/`.
+4. Ensure the Qualty backend is running at `http://localhost:3000` (e.g.
+   `npm run server:dev` from the repo root), and that the v2 public API
+   returns data for the token you want to test.
+
+Content-script changes hot-reload automatically. Background-worker changes
+require clicking the reload icon on the extension's entry in
+`chrome://extensions`.
+
+## Production build
+
+```bash
+npm run build    # dist/ ready for Chrome Web Store upload
+npm run zip      # dist/ zipped into qualty-extension.zip
+```
+
+Production builds set `API_BASE_URL` to `https://qualty.io/api/v2` and the
+dashboard link to `https://qualty.io/dashboard`.
+
+## Files to know
+
+- `manifest.config.ts` — MV3 manifest (content script `matches`, `host_permissions`).
+- `src/background/service-worker.ts` — outbound fetch + cache.
+- `src/content/adapters/*.ts` — per-DEX address detection + anchor selector.
+- `src/content/overlay/QualtyBadge.tsx` — the pill icon + hover trigger.
+- `src/content/overlay/ScanCard.tsx` — the hover card matching the mockup.
+- `src/shared/types.ts` — duplicated v2 DTO shape (keep in sync with
+  `backend/src/public-api/v2/v2.dto.ts`).
