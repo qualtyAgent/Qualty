@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #9c48e2;
+  --color-brand-soft: #b574ee;
+  --color-brand-muted: rgba(156, 72, 226, 0.12);
+
+  --color-surface-0: #0b0b0d;
+  --color-surface-1: #141416;
+  --color-surface-2: #1c1c1f;
+  --color-surface-3: #26262a;
+
+  /* Verdict colors — tuned for dark surfaces. Slightly less saturated than
+     the app's hero palette so three pills in a row don't feel like a sign-board. */
+  --color-verified-bg: rgba(52, 211, 153, 0.12);
+  --color-verified-fg: #4ade80;
+  --color-verified-ring: rgba(74, 222, 128, 0.28);
+
+  --color-larp-bg: rgba(248, 113, 113, 0.12);
+  --color-larp-fg: #fb7185;
+  --color-larp-ring: rgba(248, 113, 113, 0.3);
+
+  --color-broken-bg: rgba(251, 191, 36, 0.12);
+  --color-broken-fg: #fbbf24;
+  --color-broken-ring: rgba(251, 191, 36, 0.3);
+
+  --color-muted-bg: rgba(255, 255, 255, 0.04);
+  --color-muted-fg: rgba(255, 255, 255, 0.55);
+
+  /* System font stack — SF Pro on macOS, Segoe UI on Windows, Roboto on Android.
+     All three are near-identical to Inter at UI sizes, so no bundled webfont. */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", "Inter", Roboto, "Helvetica Neue", system-ui,
+    sans-serif;
+}

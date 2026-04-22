@@ -10,11 +10,15 @@
 import { Injectable } from '@nestjs/common';
 
 import { ClaimService } from '../claim/claim.service';
+import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
 import { ExtractionStatus } from '../types/token';
 import { VerificationService } from '../verification/verification.service';
 import { FullScanData, QuickScanData, TokenScanData } from './public-api.types';
+
+/** Same Valkey key `VerificationPipelineService` sets while a scan is running. */
+const PIPELINE_RUNNING_PREFIX = 'pipeline:running:';
 
 @Injectable()
 export class PublicApiService {
@@ -23,14 +27,16 @@ export class PublicApiService {
     private readonly claimService: ClaimService,
     private readonly verificationService: VerificationService,
     private readonly sprinterService: SprinterService,
+    private readonly valkey: ValkeyService,
   ) {}
 
   /**
    * Builds the full scan section from domain services.
    *
-   * Five states:
+   * Six states:
    *   - Token has no X/Twitter account → `no_twitter`
    *   - Token scanned but no verifiable claims found → `no_claims`
+   *   - Stage 2 is actively running (pipeline lock held) → `extracting`
    *   - Extraction hasn't run yet → `not_verified`
    *   - Claims extracted but not all verified → `pending` with raw claims
    *   - All claims verified → `completed` with enriched verdicts
@@ -41,6 +47,7 @@ export class PublicApiService {
     if (extractedClaims.length === 0) {
       if (extractionStatus === ExtractionStatus.NoTwitter) return { status: 'no_twitter' };
       if (extractionStatus === ExtractionStatus.NoClaims) return { status: 'no_claims' };
+      if (await this.valkey.exists(`${PIPELINE_RUNNING_PREFIX}${address}`)) return { status: 'extracting' };
       return { status: 'not_verified' };
     }
 

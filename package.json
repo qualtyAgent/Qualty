@@ -41,6 +41,8 @@
     "deploy": "bash scripts/deploy.sh",
     "deploy:backend": "bash scripts/deploy-backend.sh",
     "deploy:frontend": "bash scripts/deploy-frontend.sh",
+    "extension:build": "cd extension && npm run build",
+    "extension:zip": "cd extension && npm run zip",
     "prepare": "husky"
   },
   "devDependencies": {

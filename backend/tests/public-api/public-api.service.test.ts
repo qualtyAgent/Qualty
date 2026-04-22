@@ -6,6 +6,7 @@ import {
   createMockClaimService,
   createMockSprinterService,
   createMockTokenService,
+  createMockValkeyService,
   createMockVerificationService,
   mockToken,
 } from '../mocks/factories';
@@ -87,12 +88,14 @@ describe('PublicApiService', () => {
     claimService = createMockClaimService();
     verificationService = createMockVerificationService();
     sprinterService = createMockSprinterService();
+    const valkeyService = createMockValkeyService();
 
     service = new PublicApiService(
       tokenService as any,
       claimService as any,
       verificationService as any,
       sprinterService as any,
+      valkeyService as any,
     );
   });
 
