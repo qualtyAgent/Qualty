@@ -876,7 +876,7 @@ const PrivacyContent: React.FC = () => {
         This policy describes what data Qualty collects from users of the website{" "}
         <span className="font-mono">qualty.io</span> and the Qualty browser extension for Chrome, how we use it, and
         what we don&apos;t touch. We wrote it to be readable — if anything here is unclear, email{" "}
-        <span className="font-semibold text-white">support@qualty.io</span>.
+        <span className="font-semibold text-white">contact@qualty.io</span>.
       </p>
 
       <div className="h-px w-full bg-white/14" />
@@ -1021,7 +1021,7 @@ const PrivacyContent: React.FC = () => {
       <p>
         Because we don&apos;t collect personal data tied to user identity, there&apos;s very little data associated with
         any individual user. If you believe we have data that relates to you — for example, an IP address you want us to
-        purge from our logs — email <span className="font-semibold text-white">support@qualty.io</span> and we&apos;ll
+        purge from our logs — email <span className="font-semibold text-white">contact@qualty.io</span> and we&apos;ll
         respond within a reasonable timeframe.
       </p>
 
@@ -1056,7 +1056,7 @@ const PrivacyContent: React.FC = () => {
       <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Contact</h2>
 
       <p>
-        Questions, concerns, or data requests: <span className="font-semibold text-white">support@qualty.io</span>.
+        Questions, concerns, or data requests: <span className="font-semibold text-white">contact@qualty.io</span>.
       </p>
     </div>
   );
