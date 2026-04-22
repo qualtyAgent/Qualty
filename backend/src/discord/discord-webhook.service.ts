@@ -4,6 +4,7 @@ import axiosRetry from 'axios-retry';
 
 import { CONFIG } from '../config';
 import { TokenService } from '../token';
+import { SprintResult } from '../types/sprinter';
 import { Token } from '../types/token';
 import { VerificationResult } from '../types/verification';
 import { buildVerificationEmbed, buildWebhookPayload } from './embed-builder';
@@ -31,8 +32,15 @@ export class DiscordWebhookService {
   /**
    * Sends a verification result to the configured Discord webhook.
    * Fire-and-forget — catches all errors internally and never throws.
+   *
+   * @param sprint - Optional Sprinter scan result. When present, the embed
+   *   footer includes a 2-line summary (Has CA / X match).
    */
-  async sendVerificationNotification(tokenAddress: string, result: VerificationResult): Promise<void> {
+  async sendVerificationNotification(
+    tokenAddress: string,
+    result: VerificationResult,
+    sprint?: SprintResult | null,
+  ): Promise<void> {
     if (!CONFIG.discord.webhookUrl) return;
 
     try {
@@ -42,7 +50,7 @@ export class DiscordWebhookService {
         return;
       }
 
-      await this.postEmbed(token, result);
+      await this.postEmbed(token, result, sprint);
       this.logger.log(`Discord notification sent for ${token.symbol} (${tokenAddress})`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -50,8 +58,8 @@ export class DiscordWebhookService {
     }
   }
 
-  private async postEmbed(token: Token, result: VerificationResult): Promise<void> {
-    const embed = buildVerificationEmbed(token, result);
+  private async postEmbed(token: Token, result: VerificationResult, sprint?: SprintResult | null): Promise<void> {
+    const embed = buildVerificationEmbed(token, result, sprint);
     const payload = buildWebhookPayload(embed);
     await this.client.post(CONFIG.discord.webhookUrl!, payload);
   }

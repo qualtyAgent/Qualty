@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import { SprintCheckResult, SprintResult } from '../types/sprinter';
 import { Token } from '../types/token';
 import { ClaimStatus, ClaimVerdict, VerificationResult } from '../types/verification';
 
@@ -134,6 +135,33 @@ const buildClaimBlock = (verdict: ClaimVerdict, index: number): string => {
   return lines.join('\n');
 };
 
+// ── Sprinter summary lines ───────────────────────────────────────────
+
+/**
+ * Formats a single sprinter check as a bold "Label: ✅/❌" line.
+ * Only `match` is a ✅ — `mismatch` and `not_found` both mean the expected
+ * value isn't correctly present on the site.
+ */
+const formatSprintCheck = (check: SprintCheckResult | undefined, label: string): string | null => {
+  if (!check) return null;
+  return `**${label}: ${check.status === 'match' ? '✅' : '❌'}**`;
+};
+
+/**
+ * Builds up to 2 bold description lines summarising the Qualty Sprinter scan.
+ * Returns an empty array when no sprint data is available so the section is omitted.
+ */
+const buildSprintLines = (sprint: SprintResult | null | undefined): string[] => {
+  if (!sprint || sprint.checks.length === 0) return [];
+
+  const ca = sprint.checks.find((c) => c.type === 'ca');
+  const twitter = sprint.checks.find((c) => c.type === 'social_twitter');
+
+  return [formatSprintCheck(ca, 'Has CA'), formatSprintCheck(twitter, 'Correct X found')].filter(
+    (line): line is string => line !== null,
+  );
+};
+
 // ── Fields section ──────────────────────────────────────────────────
 
 const buildFields = (token: Token): DiscordEmbedField[] => {
@@ -172,9 +200,15 @@ const buildFields = (token: Token): DiscordEmbedField[] => {
 
 /**
  * Builds a Discord embed for a completed verification.
- * Claims with verdicts in the description, token metadata as inline fields, summary in the footer.
+ * Claims with verdicts in the description, token metadata as inline fields,
+ * and a 2-line Qualty Sprinter summary (Has CA / X match) appended to the
+ * description when sprint data is available.
  */
-export const buildVerificationEmbed = (token: Token, result: VerificationResult): DiscordEmbed => {
+export const buildVerificationEmbed = (
+  token: Token,
+  result: VerificationResult,
+  sprint?: SprintResult | null,
+): DiscordEmbed => {
   const parts: string[] = [];
 
   // Drainer banner
@@ -198,6 +232,14 @@ export const buildVerificationEmbed = (token: Token, result: VerificationResult)
 
   // Verdict summary at the bottom of claims
   parts.push(` \`${buildSummary(result.verdicts)}\``);
+
+  // Sprinter results — rendered at body-size (bold) so they match the claim
+  // headers instead of being squashed into the tiny footer beside the date.
+  const sprintLines = buildSprintLines(sprint);
+  if (sprintLines.length > 0) {
+    parts.push('');
+    parts.push(...sprintLines);
+  }
 
   // Build description, respecting Discord's 4096 char limit
   let description = parts.join('\n').trimEnd();

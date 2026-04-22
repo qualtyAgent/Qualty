@@ -61,14 +61,19 @@ const createMocks = () => {
     sendVerificationNotification: jest.fn().mockResolvedValue(undefined),
   };
 
+  const sprinterService = {
+    findCached: jest.fn().mockResolvedValue(null),
+  };
+
   const processor = new VerificationProcessor(
     verificationService as any,
     persistenceService as any,
     valkey as any,
     discordWebhook as any,
+    sprinterService as any,
   );
 
-  return { processor, verificationService, persistenceService, valkey, mockPublish, discordWebhook };
+  return { processor, verificationService, persistenceService, valkey, mockPublish, discordWebhook, sprinterService };
 };
 
 describe('VerificationProcessor', () => {
@@ -156,10 +161,55 @@ describe('VerificationProcessor', () => {
 
       await processor.process(job as any);
 
-      expect(discordWebhook.sendVerificationNotification).toHaveBeenCalledWith('TokenMint123', {
-        verdicts: [{ claimId: 1, status: 'verified' }],
-        metadata: { totalTimeMs: 5000 },
-      });
+      expect(discordWebhook.sendVerificationNotification).toHaveBeenCalledWith(
+        'TokenMint123',
+        {
+          verdicts: [{ claimId: 1, status: 'verified' }],
+          metadata: { totalTimeMs: 5000 },
+        },
+        null,
+      );
+    });
+
+    it('forwards cached sprinter result to the Discord webhook when available', async () => {
+      const { processor, discordWebhook, sprinterService } = createMocks();
+      const sprint = {
+        checks: [
+          { type: 'ca', status: 'match', summary: 'CA found on homepage' },
+          { type: 'social_twitter', status: 'match', summary: 'Twitter handle matches' },
+        ],
+        pagesVisited: ['https://example.com'],
+        durationMs: 1500,
+        siteUnreachable: false,
+        domainCheckResult: null,
+      };
+      sprinterService.findCached.mockResolvedValue(sprint);
+
+      const job = createMockJob({ data: { ...createMockJob().data, notifyDiscord: true } });
+
+      await processor.process(job as any);
+
+      expect(sprinterService.findCached).toHaveBeenCalledWith('TokenMint123');
+      expect(discordWebhook.sendVerificationNotification).toHaveBeenCalledWith(
+        'TokenMint123',
+        expect.any(Object),
+        sprint,
+      );
+    });
+
+    it('swallows sprinter lookup errors and still sends Discord notification', async () => {
+      const { processor, discordWebhook, sprinterService } = createMocks();
+      sprinterService.findCached.mockRejectedValue(new Error('valkey down'));
+
+      const job = createMockJob({ data: { ...createMockJob().data, notifyDiscord: true } });
+
+      await processor.process(job as any);
+
+      expect(discordWebhook.sendVerificationNotification).toHaveBeenCalledWith(
+        'TokenMint123',
+        expect.any(Object),
+        null,
+      );
     });
 
     it('skips Discord notification for manual verification jobs', async () => {

@@ -1,7 +1,22 @@
 import { CONFIG } from '../../src/config';
 import { buildVerificationEmbed, buildWebhookPayload } from '../../src/discord/embed-builder';
+import { SprintCheckResult, SprintCheckStatus, SprintCheckType, SprintResult } from '../../src/types/sprinter';
 import { ClaimStatus } from '../../src/types/verification';
 import { mockClaimVerdict, mockToken, mockVerificationResult } from '../mocks/factories';
+
+const mockSprintCheck = (
+  type: SprintCheckType,
+  status: SprintCheckStatus,
+  summary = `${type} ${status}`,
+): SprintCheckResult => ({ type, status, summary });
+
+const mockSprint = (checks: SprintCheckResult[]): SprintResult => ({
+  domainCheckResult: null,
+  checks,
+  pagesVisited: ['https://example.com'],
+  durationMs: 1200,
+  siteUnreachable: false,
+});
 
 describe('buildVerificationEmbed', () => {
   it('builds a complete embed with claims in description and metadata in fields', () => {
@@ -310,6 +325,65 @@ describe('buildVerificationEmbed', () => {
     } finally {
       CONFIG.app.clientDomain = original;
     }
+  });
+});
+
+describe('buildVerificationEmbed — sprinter summary', () => {
+  it('omits sprinter lines when no sprint result is supplied', () => {
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult());
+    expect(embed.description).not.toContain('Has CA');
+    expect(embed.description).not.toContain('Correct X found');
+  });
+
+  it('omits sprinter lines when sprint result is explicitly null', () => {
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), null);
+    expect(embed.description).not.toContain('Has CA');
+    expect(embed.description).not.toContain('Correct X found');
+  });
+
+  it('omits sprinter lines when sprint result has no checks', () => {
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), mockSprint([]));
+    expect(embed.description).not.toContain('Has CA');
+  });
+
+  it('renders both lines with ✅ at the bottom when both checks match', () => {
+    const sprint = mockSprint([mockSprintCheck('ca', 'match'), mockSprintCheck('social_twitter', 'match')]);
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
+
+    expect(embed.description).toContain('**Has CA: ✅**');
+    expect(embed.description).toContain('**Correct X found: ✅**');
+    expect(embed.description.endsWith('**Correct X found: ✅**')).toBe(true);
+  });
+
+  it('collapses not_found to ❌', () => {
+    const sprint = mockSprint([mockSprintCheck('ca', 'not_found'), mockSprintCheck('social_twitter', 'not_found')]);
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
+
+    expect(embed.description).toContain('**Has CA: ❌**');
+    expect(embed.description).toContain('**Correct X found: ❌**');
+  });
+
+  it('collapses mismatch to ❌', () => {
+    const sprint = mockSprint([mockSprintCheck('ca', 'mismatch'), mockSprintCheck('social_twitter', 'mismatch')]);
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
+
+    expect(embed.description).toContain('**Has CA: ❌**');
+    expect(embed.description).toContain('**Correct X found: ❌**');
+  });
+
+  it('renders only the available check when one is missing', () => {
+    const sprint = mockSprint([mockSprintCheck('ca', 'match')]);
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
+
+    expect(embed.description).toContain('**Has CA: ✅**');
+    expect(embed.description).not.toContain('Correct X found');
+  });
+
+  it('does not set a footer (sprinter lines live in the description)', () => {
+    const sprint = mockSprint([mockSprintCheck('ca', 'match'), mockSprintCheck('social_twitter', 'match')]);
+    const embed = buildVerificationEmbed(mockToken(), mockVerificationResult(), sprint);
+
+    expect(embed.footer).toBeUndefined();
   });
 });
 

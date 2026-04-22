@@ -64,8 +64,15 @@ export class MonitorHttpClientService {
    * @throws {PipelineExecutionError} When the endpoint returns `{ success: false }`.
    * @throws {PipelineTriggerError} When the HTTP call fails after all retries.
    */
-  async runPipeline(address: string, force: boolean, notifyDiscord: boolean): Promise<VerificationPipelineResult> {
-    const url = `/api/v1/verifications/${address}/internal?force=${force}&notifyDiscord=${notifyDiscord}`;
+  async runPipeline(
+    address: string,
+    force: boolean,
+    notifyDiscord: boolean,
+    triggerSprinter: boolean,
+  ): Promise<VerificationPipelineResult> {
+    const url =
+      `/api/v1/verifications/${address}/internal` +
+      `?force=${force}&notifyDiscord=${notifyDiscord}&triggerSprinter=${triggerSprinter}`;
 
     try {
       const { data } = await this.client.post<PipelineRunResponse>(url);

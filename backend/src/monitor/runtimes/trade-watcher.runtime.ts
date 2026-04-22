@@ -225,7 +225,7 @@ export class TradeWatcherRuntime {
    */
   private async runPipeline(watched: WatchedToken): Promise<void> {
     try {
-      const result = await this.monitorHttpClientService.runPipeline(watched.mint, true, true);
+      const result = await this.monitorHttpClientService.runPipeline(watched.mint, true, true, true);
 
       // Pipeline was skipped because another run is already in progress — don't touch status
       if (result.skipped) return;

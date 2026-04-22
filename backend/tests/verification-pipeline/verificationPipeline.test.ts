@@ -5,6 +5,7 @@ import { toVerificationResult } from '../../src/verification/verification.conver
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import { ClaimService } from '../../src/claim/claim.service';
 import { QueueService } from '../../src/queue/queue.service';
+import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { TokenMetadataService } from '../../src/token/token-metadata.service';
 import { TokenService } from '../../src/token/token.service';
 import { VerificationPipelineService } from '../../src/verification-pipeline/verification-pipeline.service';
@@ -14,6 +15,7 @@ import { TwitterAgentService } from '../../src/twitter-agent';
 import {
   createMockClaimService,
   createMockQueueService,
+  createMockSprinterService,
   createMockTokenMetadataService,
   createMockTokenService,
   createMockTwitterAgentService,
@@ -46,6 +48,7 @@ describe('VerificationPipelineService.run()', () => {
   let verificationService: jest.Mocked<VerificationService>;
   let queueService: jest.Mocked<QueueService>;
   let valkeyService: jest.Mocked<ValkeyService>;
+  let sprinterService: jest.Mocked<SprinterService>;
   let pipeline: VerificationPipelineService;
   let sendLog: jest.Mock;
 
@@ -65,6 +68,7 @@ describe('VerificationPipelineService.run()', () => {
     verificationService = createMockVerificationService();
     queueService = createMockQueueService();
     valkeyService = createMockValkeyService();
+    sprinterService = createMockSprinterService();
 
     // Construct the service manually with mocked dependencies (no NestJS DI)
     pipeline = new VerificationPipelineService(
@@ -75,6 +79,7 @@ describe('VerificationPipelineService.run()', () => {
       verificationService,
       queueService,
       valkeyService,
+      sprinterService,
     );
 
     sendLog = jest.fn();
@@ -666,6 +671,77 @@ describe('VerificationPipelineService.run()', () => {
     const logs = sendLog.mock.calls.map((call: [string]) => call[0]);
     expect(logs).toContain('1 claim extracted');
   });
+
+  // ============================
+  // Monitor-triggered sprinter fan-out
+  // ============================
+
+  test('fires sprinter in parallel when triggerSprinter is true', async () => {
+    const token = mockToken();
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(mockTwitterResult());
+    verificationService.createRun.mockResolvedValue(mockVerificationWithVerdicts({ id: 1 }));
+
+    await SseContext.getInstance().run(sendLog, () => pipeline.run('monitor-addr', false, false, true));
+
+    expect(sprinterService.run).toHaveBeenCalledWith('monitor-addr', false);
+  });
+
+  test('does not fire sprinter when triggerSprinter is false', async () => {
+    const token = mockToken();
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(mockTwitterResult());
+    verificationService.createRun.mockResolvedValue(mockVerificationWithVerdicts({ id: 2 }));
+
+    await runPipeline('user-addr', false);
+
+    expect(sprinterService.run).not.toHaveBeenCalled();
+  });
+
+  test('does not fire sprinter when triggerSprinter is true but token has no website', async () => {
+    const token = mockToken({ website: undefined, twitter: 'handle' });
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(mockTwitterResult());
+
+    await SseContext.getInstance().run(sendLog, () => pipeline.run('no-site-addr', false, false, true));
+
+    expect(sprinterService.run).not.toHaveBeenCalled();
+  });
+
+  test('sprinter is decoupled from notifyDiscord (Discord notify alone does not trigger sprinter)', async () => {
+    const token = mockToken();
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(mockTwitterResult());
+    verificationService.createRun.mockResolvedValue(mockVerificationWithVerdicts({ id: 4 }));
+
+    await SseContext.getInstance().run(sendLog, () => pipeline.run('discord-only-addr', false, true, false));
+
+    expect(sprinterService.run).not.toHaveBeenCalled();
+  });
+
+  test('sprinter failure does not propagate — pipeline still returns normally', async () => {
+    const token = mockToken();
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(mockTwitterResult());
+    verificationService.createRun.mockResolvedValue(mockVerificationWithVerdicts({ id: 3 }));
+    sprinterService.run.mockRejectedValue(new Error('sprinter boom'));
+
+    // Must not throw despite sprinter failure
+    const result = await SseContext.getInstance().run(sendLog, () => pipeline.run('boom-addr', false, false, true));
+
+    expect(result.jobId).toBe('job-uuid-123');
+    expect(sprinterService.run).toHaveBeenCalled();
+  });
 });
 
 // ====================================================================
@@ -693,6 +769,7 @@ describe('VerificationPipelineService.getStatus()', () => {
       verificationService,
       createMockQueueService(),
       valkeyService,
+      createMockSprinterService(),
     );
   });
 

@@ -8,6 +8,7 @@ import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { MonitorPersistenceService } from '../monitor-infrastructure';
 import { VERIFICATION_QUEUE, VerificationJobData, VerificationJobProgress } from '../queue/queue.types';
+import { SprinterService } from '../sprinter/sprinter.service';
 import { MONITOR_BROADCAST_CHANNEL } from '../types/monitor';
 import { MonitoredTokenStatus } from '../types/monitor-status';
 import { formatDurationMs } from '../utils/format';
@@ -35,6 +36,7 @@ export class VerificationProcessor extends WorkerHost {
     private readonly monitorPersistenceService: MonitorPersistenceService,
     private readonly valkey: ValkeyService,
     private readonly discordWebhook: DiscordWebhookService,
+    private readonly sprinterService: SprinterService,
   ) {
     super();
   }
@@ -65,9 +67,13 @@ export class VerificationProcessor extends WorkerHost {
     // Update monitor status to complete
     await this.updateMonitorStatus(tokenAddress, MonitoredTokenStatus.VerificationComplete);
 
-    // Discord notification — only for monitor-originated jobs (best-effort)
+    // Discord notification — only for monitor-originated jobs (best-effort).
+    // Pull the cached Sprinter result (kicked off in parallel when the pipeline
+    // started) so the embed can show a 2-line "Has CA / X match" footer.
+    // findCached is read-only and returns null if the crawl hasn't landed yet.
     if (job.data.notifyDiscord) {
-      void this.discordWebhook.sendVerificationNotification(tokenAddress, result);
+      const sprint = await this.sprinterService.findCached(tokenAddress).catch(() => null);
+      void this.discordWebhook.sendVerificationNotification(tokenAddress, result, sprint);
     }
 
     // Final progress update marking all claims as done

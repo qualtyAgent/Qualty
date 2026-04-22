@@ -11,12 +11,13 @@ import { ClaimModule } from '../claim';
 import { DiscordModule } from '../discord';
 import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
 import { MonitorInfrastructureModule } from '../monitor-infrastructure';
+import { SprinterModule } from '../sprinter';
 import { VerificationProcessor } from './verification.processor';
 import { VerificationRepository } from './verification.repository';
 import { VerificationService } from './verification.service';
 
 @Module({
-  imports: [ClaimModule, DiscordModule, MonitorInfrastructureModule, ValkeyModule],
+  imports: [ClaimModule, DiscordModule, MonitorInfrastructureModule, ValkeyModule, SprinterModule],
   providers: [VerificationRepository, VerificationService, VerificationProcessor],
   exports: [VerificationService],
 })

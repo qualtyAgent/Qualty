@@ -380,7 +380,7 @@ export const createMockSprinterService = () =>
   ({
     getStatus: jest.fn(),
     findCached: jest.fn().mockResolvedValue(null),
-    run: jest.fn(),
+    run: jest.fn().mockResolvedValue(undefined),
   }) as unknown as jest.Mocked<SprinterService>;
 
 /**
