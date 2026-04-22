@@ -11,6 +11,7 @@
 import { Module } from '@nestjs/common';
 
 import { ClaimModule } from '../claim';
+import { ValkeyModule } from '../infrastructure/valkey/valkey.module';
 import { SprinterModule } from '../sprinter';
 import { TokenModule } from '../token';
 import { VerificationModule } from '../verification';
@@ -19,7 +20,7 @@ import { V1PublicApiController } from './v1/v1.controller';
 import { V2PublicApiController } from './v2/v2.controller';
 
 @Module({
-  imports: [TokenModule, ClaimModule, VerificationModule, SprinterModule],
+  imports: [TokenModule, ClaimModule, VerificationModule, SprinterModule, ValkeyModule],
   controllers: [V1PublicApiController, V2PublicApiController],
   providers: [PublicApiService],
 })

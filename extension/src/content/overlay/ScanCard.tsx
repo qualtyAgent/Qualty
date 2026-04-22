@@ -2,6 +2,12 @@ import type React from "react";
 
 import { DASHBOARD_BASE_URL } from "../../shared/config";
 import type { TokenScanResponse } from "../../shared/types";
+import {
+  CARD_DIVIDER_CLASSES as DIVIDER_CLASSES,
+  CARD_SECTION_HEADER_CLASSES as SECTION_HEADER_CLASSES,
+  CARD_SHELL_CLASSES,
+  CARD_SHELL_STYLE,
+} from "./card-shell";
 import { ArrowIcon, CheckIcon, CrossIcon } from "./icons";
 import { StatusBadge } from "./StatusBadge";
 import { type StatusBadgeVariant, verdictLabel, verdictVariant } from "./verdictMapping";
@@ -9,15 +15,6 @@ import { type StatusBadgeVariant, verdictLabel, verdictVariant } from "./verdict
 interface ScanCardProps {
   data: TokenScanResponse;
 }
-
-const CARD_SHELL_CLASSES =
-  "w-[360px] overflow-hidden rounded-2xl bg-[color:var(--color-surface-1)] text-white " +
-  "shadow-[0_24px_60px_-20px_rgba(0,0,0,0.7),0_2px_8px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.04)] " +
-  "ring-1 ring-white/[0.06]";
-
-const SECTION_HEADER_CLASSES = "text-[10.5px] font-semibold tracking-[0.22em] text-white/45 uppercase";
-
-const DIVIDER_CLASSES = "h-px bg-white/[0.06]";
 
 const VERDICT_ICON: Record<StatusBadgeVariant, React.ReactNode> = {
   verified: <CheckIcon className="h-[11px] w-[11px]" />,
@@ -112,7 +109,7 @@ export const ScanCard: React.FC<ScanCardProps> = ({ data }) => {
   const dashboardHref = `${DASHBOARD_BASE_URL}/${encodeURIComponent(data.address)}`;
 
   return (
-    <div className={CARD_SHELL_CLASSES}>
+    <div className={CARD_SHELL_CLASSES} style={CARD_SHELL_STYLE}>
       <div className="flex items-baseline gap-2 px-5 pt-5 pb-4">
         <h2 className="text-[22px] leading-none font-bold tracking-[-0.02em] text-white">{data.symbol}</h2>
         <span className="text-[13px] font-medium text-white/45">(${data.symbol})</span>

@@ -21,6 +21,7 @@ export default defineManifest({
   version: "0.1.0",
   action: {
     default_title: "Qualty",
+    default_popup: "src/popup/index.html",
   },
   icons: {
     "16": "icons/icon-16.png",
@@ -43,6 +44,8 @@ export default defineManifest({
         "https://*.axiom.trade/*",
         "https://gmgn.ai/*",
         "https://*.gmgn.ai/*",
+        "https://padre.gg/*",
+        "https://*.padre.gg/*",
       ],
       js: ["src/content/index.ts"],
       run_at: "document_idle",

@@ -12,14 +12,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 /**
- * Vite config for the MV3 browser extension.
+ * Vite build config for the MV3 browser extension.
  *
- * `@crxjs/vite-plugin` generates `manifest.json` from `manifest.config.ts`, wires up
- * HMR for content scripts, and emits a folder under `dist/` that Chrome can load via
- * "Load unpacked".
- *
- * Tailwind v4 is compiled into a single stylesheet that the content script pulls into
- * its Shadow DOM at mount time (so the DEX page's global CSS can't bleed in).
+ * `@crxjs/vite-plugin` generates `manifest.json` from `manifest.config.ts` and
+ * emits a folder under `dist/` that Chrome can load via "Load unpacked".
+ * Tailwind v4 is compiled into a single stylesheet that the content script
+ * pulls into its Shadow DOM at mount time (so the DEX page's global CSS can't
+ * bleed in).
  */
 export default defineConfig({
   plugins: [react(), tailwindcss(), crx({ manifest })],
@@ -29,9 +28,9 @@ export default defineConfig({
     },
   },
   build: {
-    // The extension is never shipped as a website — source maps help the reviewer at
-    // the Chrome Web Store and make debugging a loaded-unpacked build much easier.
-    sourcemap: true,
+    // No source maps in prod — they'd expose the full source tree inside the
+    // shipped CRX and add ~1 MB to the bundle for no user-facing benefit.
+    sourcemap: false,
     rollupOptions: {
       // The Tailwind stylesheet must be an emitted asset the content script can fetch
       // via `chrome.runtime.getURL()` at runtime. Listing it as an `input` forces
@@ -50,9 +49,5 @@ export default defineConfig({
         },
       },
     },
-  },
-  server: {
-    port: 5174,
-    strictPort: true,
   },
 });

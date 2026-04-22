@@ -14,6 +14,7 @@ import { ClaimVerdict } from '../types/verification';
 /** Full scan state — discriminated union on `status`. */
 export type FullScanData =
   | { status: 'not_verified' }
+  | { status: 'extracting' }
   | { status: 'no_claims' }
   | { status: 'no_twitter' }
   | { status: 'pending'; claims: ExtractedClaim[] }

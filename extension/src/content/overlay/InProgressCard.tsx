@@ -1,6 +1,12 @@
 import type React from "react";
 
 import { DASHBOARD_BASE_URL } from "../../shared/config";
+import {
+  CARD_DIVIDER_CLASSES as DIVIDER_CLASSES,
+  CARD_SECTION_HEADER_CLASSES as SECTION_HEADER_CLASSES,
+  CARD_SHELL_CLASSES,
+  CARD_SHELL_STYLE,
+} from "./card-shell";
 import { ArrowIcon, SpinnerIcon } from "./icons";
 
 interface InProgressCardProps {
@@ -9,15 +15,6 @@ interface InProgressCardProps {
   /** Token symbol if known. Omit to fall back to a shortened mint. */
   symbol?: string;
 }
-
-const CARD_SHELL_CLASSES =
-  "w-[360px] overflow-hidden rounded-2xl bg-[color:var(--color-surface-1)] text-white " +
-  "shadow-[0_24px_60px_-20px_rgba(0,0,0,0.7),0_2px_8px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.04)] " +
-  "ring-1 ring-white/[0.06]";
-
-const SECTION_HEADER_CLASSES = "text-[10.5px] font-semibold tracking-[0.22em] text-white/45 uppercase";
-
-const DIVIDER_CLASSES = "h-px bg-white/[0.06]";
 
 /**
  * Shown while Qualty's backend is actively analyzing a token. Layout mirrors
@@ -30,7 +27,7 @@ export const InProgressCard: React.FC<InProgressCardProps> = ({ address, symbol 
   const displayName = symbol ?? fallbackName;
 
   return (
-    <div className={CARD_SHELL_CLASSES}>
+    <div className={CARD_SHELL_CLASSES} style={CARD_SHELL_STYLE}>
       <div className="flex items-baseline gap-2 px-5 pt-5 pb-4">
         <h2 className="text-[22px] leading-none font-bold tracking-[-0.02em] text-white">{displayName}</h2>
         {symbol && <span className="text-[13px] font-medium text-white/45">(${symbol})</span>}

@@ -9,6 +9,7 @@ cached scan results from the `GET /api/v2/public/tokens/:address` endpoint.
 - dexscreener.com
 - axiom.trade (token detail pages only — the `/pulse` list view is skipped)
 - gmgn.ai
+- padre.gg
 
 Each is handled by its own adapter under `src/content/adapters/`. The adapter
 extracts the mint from the URL or DOM and picks the element near which the
@@ -35,7 +36,7 @@ Vite and fetched into the shadow root at mount time.
 
 ```bash
 npm install
-npm run dev      # emits dist/ and watches for changes
+npm run build    # emits dist/
 ```
 
 Then:
@@ -47,9 +48,8 @@ Then:
    `npm run server:dev` from the repo root), and that the v2 public API
    returns data for the token you want to test.
 
-Content-script changes hot-reload automatically. Background-worker changes
-require clicking the reload icon on the extension's entry in
-`chrome://extensions`.
+After any source change: `npm run build`, then click the reload icon on the
+extension's entry in `chrome://extensions` and reopen the DEX tab.
 
 ## Production build
 

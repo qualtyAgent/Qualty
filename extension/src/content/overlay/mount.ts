@@ -99,7 +99,9 @@ const createCardPortalHost = async (): Promise<HTMLElement> => {
     `font-family: ${FONT_FAMILY_STACK} !important`,
   ].join(";");
   document.body.appendChild(host);
-  const shadow = host.attachShadow({ mode: "open" });
+  // Closed shadow root: DEX page JS can't `host.shadowRoot.querySelector(...)`
+  // to introspect which token the user is viewing or read our rendered state.
+  const shadow = host.attachShadow({ mode: "closed" });
   await loadStylesheet(shadow);
   const container = document.createElement("div");
   container.style.pointerEvents = "auto";
@@ -108,6 +110,14 @@ const createCardPortalHost = async (): Promise<HTMLElement> => {
 };
 
 const attachHostToAnchor = (host: HTMLElement, anchor: ResolvedAnchor): void => {
+  // Defensive dedupe: if some other `#qualty-root` element is in the DOM
+  // (e.g. from an old SPA route, a Chrome extension hot-reload, or an SPA
+  // that re-rendered an ancestor and somehow preserved a detached copy),
+  // remove it so only this mount's host ever renders.
+  for (const stale of document.querySelectorAll(`#${PILL_HOST_ID}`)) {
+    if (stale !== host) stale.remove();
+  }
+
   if (host.parentElement === anchor.element && anchor.placement === "append-child") return;
 
   if (anchor.placement === "append-child") {
@@ -126,7 +136,9 @@ const attachHostToAnchor = (host: HTMLElement, anchor: ResolvedAnchor): void => 
 export const mountBadge = async (address: string, anchor: ResolvedAnchor): Promise<void> => {
   if (!state) {
     const pillHost = createPillHost();
-    const pillShadow = pillHost.attachShadow({ mode: "open" });
+    // Closed shadow root: DEX page JS can't `host.shadowRoot.querySelector(...)`
+    // to read our rendered state or simulate clicks on our pill.
+    const pillShadow = pillHost.attachShadow({ mode: "closed" });
     await loadStylesheet(pillShadow);
     const pillContainer = document.createElement("div");
     pillShadow.appendChild(pillContainer);

@@ -1,12 +1,5 @@
 @import "tailwindcss";
 
-/*
- * Scan the whole extension package for class names. Without this, running the
- * preview dev server (Vite root: preview/) would miss the overlay components
- * in src/ and ship an empty stylesheet.
- */
-@source "../..";
-
 @theme {
   --color-brand: #9c48e2;
   --color-brand-soft: #b574ee;

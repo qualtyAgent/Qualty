@@ -865,6 +865,203 @@ const QualityAssuranceContent: React.FC = () => {
   );
 };
 
+const PrivacyContent: React.FC = () => {
+  return (
+    <div className="mt-8 space-y-7 pb-12 text-[15px] leading-[1.72] text-white/84">
+      <p>
+        <span className="font-semibold text-white">Last updated:</span> 22 April 2026.
+      </p>
+
+      <p>
+        This policy describes what data Qualty collects from users of the website{" "}
+        <span className="font-mono">qualty.io</span> and the Qualty browser extension for Chrome, how we use it, and
+        what we don&apos;t touch. We wrote it to be readable — if anything here is unclear, email{" "}
+        <span className="font-semibold text-white">support@qualty.io</span>.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Who We Are</h2>
+
+      <p>
+        Qualty is a verification service for Solana tokens. The website runs at{" "}
+        <span className="font-mono">qualty.io</span>; the extension runs on the user&apos;s browser and displays scan
+        results inline on supported DEXes (pump.fun, DexScreener, Axiom, GMGN, Padre).
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">What We Collect</h2>
+
+      <p>We only collect what&apos;s strictly required to perform a verification and render its results.</p>
+
+      <ul className="list-disc space-y-3 pl-6 marker:text-white/65">
+        <li>
+          <span className="font-semibold text-white">Solana mint addresses.</span> When you submit a token on{" "}
+          <span className="font-mono">qualty.io</span>, or when the extension detects a token page on a supported DEX
+          and you hover the Qualty pill, that token&apos;s mint address is sent to our API so we can look up or run a
+          scan.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Publicly available data about the submitted token.</span>{" "}
+          Independently of your submission, the verification pipeline fetches public data about the token itself — its
+          DexScreener / pump.fun metadata, its linked X/Twitter profile and public tweets, and the content of its public
+          website. This data is about the <em>project</em>, not about you.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Standard HTTP server logs.</span> Our edge provider (Cloudflare)
+          and origin server record request metadata — IP address, user agent, request path, response status, timestamp —
+          as part of normal operational logging. These logs are retained for a short period and used only for abuse
+          protection, rate-limiting, and debugging.
+        </li>
+      </ul>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">
+        What We Don&apos;t Collect
+      </h2>
+
+      <p>To be explicit about the things we never touch:</p>
+
+      <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
+        <li>No wallet addresses, private keys, seed phrases, or signed messages from your wallet.</li>
+        <li>No account credentials, authentication tokens, or personal identity information.</li>
+        <li>
+          No browsing history outside the specific DEX token pages that trigger the extension&apos;s content script
+          (listed in the extension&apos;s <span className="font-mono">manifest.json</span>).
+        </li>
+        <li>No analytics, fingerprinting, or behavioral tracking in either the website or the extension.</li>
+        <li>No advertising or retargeting pixels. We don&apos;t run ad networks.</li>
+        <li>No data about other tabs, other pages, or unrelated sites you visit.</li>
+      </ul>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">How We Use It</h2>
+
+      <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
+        <li>Mint addresses are used to look up an existing scan or trigger a new one.</li>
+        <li>
+          Completed scans are stored in our database so the next user who asks about the same token gets an instant
+          answer. Scans are associated with the token, not with the user who requested them.
+        </li>
+        <li>
+          HTTP server logs are used for debugging, abuse protection (rate-limiting, blocking scrapers), and basic
+          traffic analysis. They are not linked to any user account.
+        </li>
+      </ul>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Where Data Lives</h2>
+
+      <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
+        <li>
+          <span className="font-semibold text-white">Our database (PostgreSQL).</span> Verification results (claims,
+          verdicts, evidence) are stored indefinitely, associated with the token&apos;s mint address.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Your browser.</span> The extension caches scans for 30 seconds in
+          <span className="font-mono"> chrome.storage.local</span> to avoid re-requesting the same result on every
+          hover. This cache is local to your browser and never leaves your device.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Edge + origin logs.</span> Standard HTTP access logs at Cloudflare
+          (edge) and on our VPS (origin). Retained short-term for operational purposes.
+        </li>
+      </ul>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Third Parties</h2>
+
+      <p>
+        We do not sell, rent, or share collected data with third parties for marketing purposes. The infrastructure
+        providers that process data on our behalf are:
+      </p>
+
+      <ul className="list-disc space-y-2 pl-6 marker:text-white/65">
+        <li>
+          <span className="font-semibold text-white">Cloudflare</span> — DNS and CDN. Processes request routing and edge
+          logs.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Hostinger</span> — VPS provider hosting the origin server.
+        </li>
+        <li>
+          <span className="font-semibold text-white">Anthropic</span> — provides the Claude models used by the claim
+          extraction and browser agent. Requests to Anthropic contain project website text and X/Twitter content (data
+          about the token&apos;s project, not about you).
+        </li>
+        <li>
+          <span className="font-semibold text-white">DexScreener, pump.fun, SocialData.tools</span> — public data
+          providers for token metadata and X/Twitter content about submitted tokens.
+        </li>
+      </ul>
+
+      <p>These vendors receive only what&apos;s necessary for their function, under their own privacy policies.</p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">
+        Cookies &amp; Local Storage
+      </h2>
+
+      <p>
+        The Qualty website does not use tracking cookies. The extension uses{" "}
+        <span className="font-mono">chrome.storage.local</span> only to cache scan responses for 30 seconds — see the
+        &quot;Where Data Lives&quot; section above. You can clear it at any time from Chrome&apos;s settings.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Your Rights</h2>
+
+      <p>
+        Because we don&apos;t collect personal data tied to user identity, there&apos;s very little data associated with
+        any individual user. If you believe we have data that relates to you — for example, an IP address you want us to
+        purge from our logs — email <span className="font-semibold text-white">support@qualty.io</span> and we&apos;ll
+        respond within a reasonable timeframe.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Security</h2>
+
+      <p>
+        All traffic between your browser and our services is encrypted with HTTPS (TLS). The extension uses
+        Chrome&apos;s Manifest V3 and does not execute remote code — everything it runs ships bundled in the extension
+        package and is auditable via the Chrome Web Store. Server-side, access to the database is restricted to the
+        application and operator.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Children</h2>
+
+      <p>Qualty is not directed at users under 13 and we do not knowingly collect data from them.</p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Changes to This Policy</h2>
+
+      <p>
+        We&apos;ll update this page if we materially change what we collect or how we use it. The &quot;Last
+        updated&quot; date at the top reflects the most recent revision.
+      </p>
+
+      <div className="h-px w-full bg-white/14" />
+
+      <h2 className="site-subheader-font text-[26px] leading-[1.2] font-semibold text-white">Contact</h2>
+
+      <p>
+        Questions, concerns, or data requests: <span className="font-semibold text-white">support@qualty.io</span>.
+      </p>
+    </div>
+  );
+};
+
 /** Maps page slugs to their React content components. */
 const DOC_CONTENT_COMPONENTS: Record<string, React.FC> = {
   verification: VerificationContent,
@@ -878,6 +1075,7 @@ const DOC_CONTENT_COMPONENTS: Record<string, React.FC> = {
   "qualty-monitor": QualtyMonitorContent,
   "qualty-suite": QualtySuiteContent,
   "quality-assurance": QualityAssuranceContent,
+  privacy: PrivacyContent,
 };
 
 /** Main content area — renders the section label, page title, and the matching content component. */

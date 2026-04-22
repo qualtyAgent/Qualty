@@ -16,7 +16,7 @@ export interface ClaimVerdict {
   evidence: string | null;
 }
 
-export type FullScanStatus = "completed" | "pending" | "no_claims" | "no_twitter" | "not_verified";
+export type FullScanStatus = "completed" | "pending" | "extracting" | "no_claims" | "no_twitter" | "not_verified";
 
 export interface FullScanResult {
   status: FullScanStatus;
@@ -51,6 +51,11 @@ export interface TokenScanResponse {
 export interface ScanMessage {
   type: "scan";
   address: string;
+  /** Bypass the background worker's 30s cache and fetch fresh from the API.
+   *  Used when the content script refreshes on hover — users hovering implies
+   *  they want the current status, so stale cache would mask state changes
+   *  (e.g. `not_verified` → `pending` after they kick off a scan). */
+  force?: boolean;
 }
 
 export type ScanResult =

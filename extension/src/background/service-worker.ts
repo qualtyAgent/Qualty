@@ -68,18 +68,20 @@ const fetchScan = async (address: string): Promise<ScanResult> => {
   return { ok: true, data };
 };
 
-const handleScan = async (address: string): Promise<ScanResult> => {
+const handleScan = async (address: string, force: boolean): Promise<ScanResult> => {
   if (!isValidMint(address)) {
     return { ok: false, status: 400, error: "Invalid mint address" };
   }
 
-  const hit = memoryCache.get(address);
-  if (hit && isFresh(hit)) return hit.result;
+  if (!force) {
+    const hit = memoryCache.get(address);
+    if (hit && isFresh(hit)) return hit.result;
 
-  const persisted = await loadFromStorage(address);
-  if (persisted) {
-    memoryCache.set(address, persisted);
-    return persisted.result;
+    const persisted = await loadFromStorage(address);
+    if (persisted) {
+      memoryCache.set(address, persisted);
+      return persisted.result;
+    }
   }
 
   const result = await fetchScan(address);
@@ -89,8 +91,11 @@ const handleScan = async (address: string): Promise<ScanResult> => {
   if (result.ok) {
     const entry: CacheEntry = { fetchedAt: Date.now(), result };
     memoryCache.set(address, entry);
-    // Storage writes are best-effort; failure to persist shouldn't drop the response.
-    saveToStorage(address, entry).catch(() => {});
+    // Storage writes are best-effort — failure to persist shouldn't drop the
+    // response, but we still log so quota / permission problems aren't silent.
+    saveToStorage(address, entry).catch((err: unknown) => {
+      console.warn("[Qualty] Failed to persist scan cache", err);
+    });
   }
 
   return result;
@@ -103,7 +108,7 @@ chrome.runtime.onMessage.addListener(
       return false;
     }
 
-    handleScan(message.address)
+    handleScan(message.address, message.force === true)
       .then(sendResponse)
       .catch((err: unknown) => {
         const errorMessage = err instanceof Error ? err.message : String(err);

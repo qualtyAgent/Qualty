@@ -22,6 +22,9 @@ export const DOC_NAV: DocsNavItem[] = [
   { id: "platform", title: "PLATFORM", slug: "platform", isHeader: true },
   { id: "qualty-beta", title: "Qualty Beta", slug: "qualty-beta" },
   { id: "qualty-token", title: "$QUALTY", slug: "qualty-token" },
+
+  { id: "legal", title: "LEGAL", slug: "legal", isHeader: true },
+  { id: "privacy", title: "Privacy Policy", slug: "privacy" },
 ];
 
 /** Slug-to-page-content map — drives which pages are "available" in the sidebar. */
@@ -107,6 +110,13 @@ export const DOC_PAGES: Record<string, DocsPageContent> = {
     id: "quality-assurance",
     title: "Quality Assurance",
     description: "",
+    body: "",
+    sections: [],
+  },
+  privacy: {
+    id: "privacy",
+    title: "Privacy Policy",
+    description: "What data Qualty collects, how we use it, and what we don't touch.",
     body: "",
     sections: [],
   },
