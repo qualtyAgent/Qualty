@@ -962,9 +962,10 @@ const PrivacyContent: React.FC = () => {
           verdicts, evidence) are stored indefinitely, associated with the token&apos;s mint address.
         </li>
         <li>
-          <span className="font-semibold text-white">Your browser.</span> The extension caches scans for 30 seconds in
-          <span className="font-mono"> chrome.storage.local</span> to avoid re-requesting the same result on every
-          hover. This cache is local to your browser and never leaves your device.
+          <span className="font-semibold text-white">Your browser.</span> The extension stores nothing locally — it does
+          not request the <span className="font-mono">storage</span> permission, writes no cookies, no
+          <span className="font-mono"> chrome.storage</span>, and no local-storage data. Every hover triggers a fresh
+          lookup against our API with no client-side persistence.
         </li>
         <li>
           <span className="font-semibold text-white">Edge + origin logs.</span> Standard HTTP access logs at Cloudflare
@@ -1009,9 +1010,10 @@ const PrivacyContent: React.FC = () => {
       </h2>
 
       <p>
-        The Qualty website does not use tracking cookies. The extension uses{" "}
-        <span className="font-mono">chrome.storage.local</span> only to cache scan responses for 30 seconds — see the
-        &quot;Where Data Lives&quot; section above. You can clear it at any time from Chrome&apos;s settings.
+        The Qualty website does not use tracking cookies. The extension requests no{" "}
+        <span className="font-mono">storage</span> permission and persists nothing in your browser — no cookies, no
+        <span className="font-mono"> chrome.storage</span>, no IndexedDB, no local-storage entries. There is nothing to
+        clear.
       </p>
 
       <div className="h-px w-full bg-white/14" />
