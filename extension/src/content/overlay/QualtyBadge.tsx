@@ -99,7 +99,7 @@ export const QualtyBadge: React.FC<QualtyBadgeProps> = ({ address, iconUrl, card
     // fetch flies in — prevents a jarring "Loading..." flicker on re-hover.
     setState((prev) => (prev.kind === "idle" ? { kind: "loading" } : prev));
     try {
-      const result = await fetchScan(targetAddress, { force: true });
+      const result = await fetchScan(targetAddress);
       if (currentAddressRef.current !== targetAddress) return;
       setState(toLoadState(result));
     } catch (err: unknown) {

@@ -52,10 +52,10 @@ export default defineManifest({
     },
   ],
   host_permissions: isDev ? ["https://qualty.io/*", "http://localhost:3000/*"] : ["https://qualty.io/*"],
-  permissions: ["storage"],
+  permissions: [],
   web_accessible_resources: [
     {
-      resources: ["assets/*", "icons/*"],
+      resources: ["assets/*", "icons/*", "images/*"],
       matches: ["<all_urls>"],
     },
   ],

@@ -4,17 +4,23 @@ import type { DexAdapter, ResolvedAnchor } from "./types";
 /**
  * Adapter for padre.gg (trading terminal at `trade.padre.gg`).
  *
- * URL shape: `/trade/solana/<pool>` — the path segment is a pool address, not
- * the token mint, so URL-based detection is unreliable. Padre's token header
- * lives inside `[data-testid="token-info"]` and links out to Solscan, X, pump.fun,
- * and DexScreener — we pull the mint from the Solscan link (most specific to
- * Solana tokens; non-Solana tokens won't expose a Solscan URL and we'll bail).
+ * URL shape: `/trade/<chain>/<pool>` — the path segment is a pool address, not
+ * the token mint, so URL-based mint detection is unreliable. Padre's token
+ * header lives inside `[data-testid="token-info"]` and links out to Solscan, X,
+ * pump.fun, and DexScreener — we pull the mint from the Solscan link.
+ *
+ * The URL path IS used as a gate: we only activate on `/trade/<chain>/<id>`
+ * so the pill can't leak onto explore / pulse / home / trending list pages
+ * whose DOMs might happen to contain Solscan or X-search links too.
  *
  * Anchor: padre wraps the age indicator ("1mo" / "2d" etc.) in the Solscan
  * anchor, which sits directly inside the flex socials row under the token
  * name. The link's direct parent is the row we want.
  */
 const SOLSCAN_TOKEN_RE = /solscan\.io\/token\/([1-9A-HJ-NP-Za-km-z]{32,44})/;
+
+/** Exactly matches `/trade/<chain>/<poolOrMint>` — nothing else qualifies. */
+const TOKEN_PATH_RE = /^\/trade\/[^/]+\/[^/?#]+\/?$/;
 
 const findSolscanLink = (doc: Document): HTMLAnchorElement | null =>
   doc.querySelector<HTMLAnchorElement>("a[href*='solscan.io/token/']");
@@ -39,7 +45,13 @@ export const padreAdapter: DexAdapter = {
   name: "padre.gg",
   matches: (host) => host === "padre.gg" || host.endsWith(".padre.gg"),
 
-  detectAddress: (_url, doc) => mintFromSolscan(doc) ?? mintFromXSearch(doc) ?? findMintInDom(doc),
+  detectAddress: (url, doc) => {
+    // Whitelist: only run on token trade pages. Padre's explore / pulse / home
+    // routes happen to embed Solscan/X links too, so without this gate the
+    // pill would mount on list views.
+    if (!TOKEN_PATH_RE.test(url.pathname)) return null;
+    return mintFromSolscan(doc) ?? mintFromXSearch(doc) ?? findMintInDom(doc);
+  },
 
   resolveAnchor: (doc): ResolvedAnchor | null => {
     // Padre splits the token header into two rows:

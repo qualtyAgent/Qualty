@@ -16,6 +16,7 @@ import type { DexAdapter, ResolvedAnchor } from "./types";
  * socials row underneath.
  */
 const SOLSCAN_TOKEN_RE = /solscan\.io\/token\/([1-9A-HJ-NP-Za-km-z]{32,44})/;
+const TOKEN_PATH_RE = /^\/solana\/[^/?#]+\/?$/;
 
 const findMintFromLinks = (doc: Document): string | null => {
   const solscan = doc.querySelector<HTMLAnchorElement>("a[href*='solscan.io/token/']");
@@ -36,7 +37,10 @@ export const dexscreenerAdapter: DexAdapter = {
   matches: (host) => host === "dexscreener.com" || host.endsWith(".dexscreener.com"),
 
   detectAddress: (url, doc) => {
-    if (!url.pathname.startsWith("/solana/")) return null;
+    // Only run on `/solana/<pair>` — exactly one path segment after the
+    // chain. Keeps the pill off the homepage, watchlist, new-pairs feed,
+    // gainers, losers, etc., even if they're served under the same host.
+    if (!TOKEN_PATH_RE.test(url.pathname)) return null;
     return findMintFromLinks(doc) ?? findMintInDom(doc);
   },
 

@@ -1,7 +1,7 @@
 # Qualty Browser Extension (MVP)
 
-Injects a Qualty badge onto Solana DEX trading UIs. Hovering the badge shows
-cached scan results from the `GET /api/v2/public/tokens/:address` endpoint.
+Injects a Qualty badge onto Solana DEX trading UIs. Hovering the badge fetches
+fresh scan results from the `GET /api/v2/public/tokens/:address` endpoint.
 
 ## Supported DEXes (MVP)
 
@@ -19,14 +19,18 @@ badge should appear.
 
 ```
 [DEX page]
-    ↓ content script detects mint + anchor
+    ↓ content script detects mint + anchor (on hover)
     ↓ chrome.runtime.sendMessage({type: "scan", address})
-[background service worker]
-    ↓ 30s in-memory + chrome.storage cache
+[background service worker — stateless proxy]
     ↓ fetch https://qualty.io/api/v2/public/tokens/:address
     ↓ (MV3 bypasses CORS for hosts in host_permissions)
 [response rendered into shadow-DOM overlay]
 ```
+
+The service worker is intentionally cacheless — every hover triggers a fresh
+fetch so transitions like `not_verified → extracting → pending → completed`
+reflect immediately without waiting for a TTL to expire. No `storage`
+permission is requested and nothing is persisted client-side.
 
 The overlay lives inside an **open Shadow DOM** so the DEX page's global CSS
 can't bleed into the UI and vice versa. Tailwind styles are compiled once by
@@ -64,7 +68,7 @@ dashboard link to `https://qualty.io/dashboard`.
 ## Files to know
 
 - `manifest.config.ts` — MV3 manifest (content script `matches`, `host_permissions`).
-- `src/background/service-worker.ts` — outbound fetch + cache.
+- `src/background/service-worker.ts` — stateless outbound-fetch proxy.
 - `src/content/adapters/*.ts` — per-DEX address detection + anchor selector.
 - `src/content/overlay/QualtyBadge.tsx` — the pill icon + hover trigger.
 - `src/content/overlay/ScanCard.tsx` — hover card for completed/no-claims/no-twitter scans.

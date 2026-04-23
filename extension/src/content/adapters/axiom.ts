@@ -30,14 +30,17 @@ const mintFromXSearch = (doc: Document): string | null => {
   }
 };
 
+/** Exactly matches `/meme/<id>`, `/t/<id>`, or `/token/<id>` — nothing else.
+ *  Keeps the pill off `/pulse`, `/discover`, `/portfolio`, etc., regardless of
+ *  whether those pages happen to embed x.com/search links in the DOM. */
+const TOKEN_PATH_RE = /^\/(?:meme|t|token)\/[^/?#]+\/?$/;
+
 export const axiomAdapter: DexAdapter = {
   name: "axiom.trade",
   matches: (host) => host === "axiom.trade" || host.endsWith(".axiom.trade"),
 
   detectAddress: (url, doc) => {
-    // Skip list views like `/pulse` — they render many tokens per page and
-    // we only support single-token detail views for now.
-    if (url.pathname.startsWith("/pulse")) return null;
+    if (!TOKEN_PATH_RE.test(url.pathname)) return null;
     return mintFromXSearch(doc) ?? findMintInDom(doc);
   },
 

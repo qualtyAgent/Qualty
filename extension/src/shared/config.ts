@@ -17,6 +17,3 @@ export const API_BASE_URL = import.meta.env.MODE === "production" ? PROD_API : D
 /** Where the extension sends users when they click "See full verification". */
 export const DASHBOARD_BASE_URL =
   import.meta.env.MODE === "production" ? "https://qualty.io/dashboard" : "http://localhost:5173/dashboard";
-
-/** Cache TTL in milliseconds for a single address's scan result. */
-export const SCAN_CACHE_TTL_MS = 30_000;

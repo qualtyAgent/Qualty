@@ -1,52 +1,22 @@
 /**
- * MV3 service worker — the extension's only outbound fetcher + cache.
+ * MV3 service worker — stateless proxy to the Qualty public API.
  *
  * Flow:
  *   content script → `chrome.runtime.sendMessage({ type: "scan", address })`
- *   this worker    → in-memory cache (30s) → fallback to chrome.storage.local
- *                  → fallback to `fetch(API_BASE_URL/public/tokens/:address)`
+ *   this worker    → validate mint → fetch `qualty.io/api/v2/public/tokens/:address`
  *                  → sendResponse back to the content script
  *
- * Service workers in MV3 are killed aggressively (~30s idle), so the in-memory
- * Map is a best-effort fast path. The persisted `chrome.storage.local` copy is
- * what actually survives worker restarts.
+ * No caching: every hover triggers a fresh fetch so the user always sees the
+ * current scan status. State transitions (not_verified → extracting → pending
+ * → completed) reflect on the next hover without any client-side storage.
  *
  * CORS: extension service workers bypass CORS for origins listed in
  * `manifest.config.ts` `host_permissions`, so no backend change is needed.
  */
 
-import { API_BASE_URL, SCAN_CACHE_TTL_MS } from "../shared/config";
+import { API_BASE_URL } from "../shared/config";
 import { isValidMint } from "../shared/solana";
 import type { ScanMessage, ScanResult, TokenScanResponse } from "../shared/types";
-
-interface CacheEntry {
-  fetchedAt: number;
-  result: ScanResult;
-}
-
-const memoryCache = new Map<string, CacheEntry>();
-const STORAGE_PREFIX = "scan:";
-
-const cacheKey = (address: string): string => `${STORAGE_PREFIX}${address}`;
-
-const isFresh = (entry: CacheEntry): boolean => Date.now() - entry.fetchedAt < SCAN_CACHE_TTL_MS;
-
-/** Load a cached entry from `chrome.storage.local`, if one exists and hasn't expired. */
-const loadFromStorage = async (address: string): Promise<CacheEntry | null> => {
-  const key = cacheKey(address);
-  const record = await chrome.storage.local.get(key);
-  const entry = record[key] as CacheEntry | undefined;
-  if (!entry) return null;
-  if (!isFresh(entry)) {
-    await chrome.storage.local.remove(key);
-    return null;
-  }
-  return entry;
-};
-
-const saveToStorage = async (address: string, entry: CacheEntry): Promise<void> => {
-  await chrome.storage.local.set({ [cacheKey(address)]: entry });
-};
 
 const fetchScan = async (address: string): Promise<ScanResult> => {
   const url = `${API_BASE_URL}/public/tokens/${encodeURIComponent(address)}`;
@@ -68,47 +38,18 @@ const fetchScan = async (address: string): Promise<ScanResult> => {
   return { ok: true, data };
 };
 
-const handleScan = async (address: string, force: boolean): Promise<ScanResult> => {
-  if (!isValidMint(address)) {
-    return { ok: false, status: 400, error: "Invalid mint address" };
-  }
-
-  if (!force) {
-    const hit = memoryCache.get(address);
-    if (hit && isFresh(hit)) return hit.result;
-
-    const persisted = await loadFromStorage(address);
-    if (persisted) {
-      memoryCache.set(address, persisted);
-      return persisted.result;
-    }
-  }
-
-  const result = await fetchScan(address);
-
-  // Only cache successful and "not scanned" responses. Network/5xx errors shouldn't
-  // poison the cache for 30 seconds — users should retry immediately on recovery.
-  if (result.ok) {
-    const entry: CacheEntry = { fetchedAt: Date.now(), result };
-    memoryCache.set(address, entry);
-    // Storage writes are best-effort — failure to persist shouldn't drop the
-    // response, but we still log so quota / permission problems aren't silent.
-    saveToStorage(address, entry).catch((err: unknown) => {
-      console.warn("[Qualty] Failed to persist scan cache", err);
-    });
-  }
-
-  return result;
-};
-
 chrome.runtime.onMessage.addListener(
   (message: ScanMessage, _sender, sendResponse: (response: ScanResult) => void): boolean => {
     if (message?.type !== "scan") {
       sendResponse({ ok: false, status: 400, error: "Unknown message type" });
       return false;
     }
+    if (!isValidMint(message.address)) {
+      sendResponse({ ok: false, status: 400, error: "Invalid mint address" });
+      return false;
+    }
 
-    handleScan(message.address, message.force === true)
+    fetchScan(message.address)
       .then(sendResponse)
       .catch((err: unknown) => {
         const errorMessage = err instanceof Error ? err.message : String(err);
