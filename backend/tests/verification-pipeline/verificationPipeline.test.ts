@@ -689,6 +689,27 @@ describe('VerificationPipelineService.run()', () => {
     expect(sprinterService.run).toHaveBeenCalledWith('monitor-addr', false);
   });
 
+  test('forwards force=true to the sprinter so forced monitor rescans bypass the crawl cache', async () => {
+    const token = mockToken();
+    tokenService.findCached.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([
+      {
+        claim: 'Token swap',
+        passCondition: 'Pass if swap returns a quote',
+        platform: ClaimPlatform.Web,
+        lanes: ['ui'] as ClaimLane[],
+      },
+    ]);
+    tokenService.getTwitterProfile.mockResolvedValue(mockTwitterProfile());
+    verificationService.createRun.mockResolvedValue(mockVerificationWithVerdicts({ id: 11 }));
+
+    await SseContext.getInstance().run(sendLog, () => pipeline.run('forced-monitor-addr', true, true, true));
+
+    // force=true on the pipeline must propagate into sprinter.run so the
+    // Sprinter cache is bypassed and Discord shows a fresh crawl, not stale data.
+    expect(sprinterService.run).toHaveBeenCalledWith('forced-monitor-addr', true);
+  });
+
   test('does not fire sprinter when triggerSprinter is false', async () => {
     const token = mockToken();
     tokenMetadataService.fetchToken.mockResolvedValue(token);
@@ -743,22 +764,20 @@ describe('VerificationPipelineService.run()', () => {
     expect(sprinterService.run).toHaveBeenCalled();
   });
 
-  test('sprinter failure with a non-Error rejection value still logs without crashing', async () => {
+  test('sprinter failure with a non-Error rejection value is stringified and swallowed', async () => {
     const token = mockToken();
     tokenMetadataService.fetchToken.mockResolvedValue(token);
     claimService.findByToken.mockResolvedValue([]);
     verificationService.findLatest.mockResolvedValue(null);
     twitterAgentService.analyze.mockResolvedValue(mockTwitterResult());
     verificationService.createRun.mockResolvedValue(mockVerificationWithVerdicts({ id: 5 }));
-    // Reject with a plain string (not an Error). Exercises the `String(err)`
-    // branch of the message-extraction ternary in the fire-and-forget catch.
-    sprinterService.run.mockRejectedValue('plain-string-rejection');
+    // Reject with a non-Error so the `String(err)` fallback in the `.catch` is
+    // exercised (covers the ternary's else branch).
+    sprinterService.run.mockRejectedValue('plain-string-failure');
 
     const result = await SseContext.getInstance().run(sendLog, () =>
-      pipeline.run('non-error-addr', false, false, true),
+      pipeline.run('non-error-boom-addr', false, false, true),
     );
-    // Let the microtask queue drain so the .catch handler actually runs.
-    await Promise.resolve();
 
     expect(result.jobId).toBe('job-uuid-123');
     expect(sprinterService.run).toHaveBeenCalled();

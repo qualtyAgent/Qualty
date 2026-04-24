@@ -246,8 +246,23 @@ export class VerificationPipelineService {
     // Fire-and-forget so the browser-agent verification and the website crawl run
     // concurrently. SprinterService handles its own Valkey lock + cache, so this
     // is safe against duplicate invocations from the frontend.
+    //
+    // Pass `force` through so a forced pipeline run (monitor re-verification)
+    // also bypasses the Sprinter cache — otherwise fresh browser-agent verdicts
+    // would be paired with a stale crawl in the Discord embed.
+    //
+    // TODO(architecture): this fire-and-forget plus the best-effort
+    // `findCached` lookup in VerificationProcessor is a coordination smell —
+    // two independent async tasks (crawl + browser verify) produce data that
+    // gets joined for a single Discord embed, but nothing awaits both. Today
+    // it works because browser verify (minutes) is reliably slower than the
+    // crawl (seconds); on the rare inversion the Discord embed ships without
+    // the Sprinter summary. Cleaner refactor: move the sprinter trigger into
+    // the BullMQ processor and run it alongside `verify()` with `Promise.all`,
+    // so the processor owns both promises and the Discord step has
+    // deterministic inputs. Keeps standalone sprinter/verify paths unchanged.
     if (triggerSprinter && token.website) {
-      void this.sprinterService.run(address, false).catch((err) => {
+      void this.sprinterService.run(address, force).catch((err) => {
         const message = err instanceof Error ? err.message : String(err);
         this.logger.error(`Background sprinter failed for ${address}: ${message}`);
       });

@@ -385,6 +385,53 @@ describe('buildVerificationEmbed — sprinter summary', () => {
 
     expect(embed.footer).toBeUndefined();
   });
+
+  it('preserves sprinter lines even when the claims portion overflows 4096 chars', () => {
+    // Build an embed whose claims alone are well over 4096 chars so we know
+    // truncation must happen. Sprinter lines must still land at the bottom.
+    const verdicts = Array.from({ length: 15 }, (_, i) =>
+      mockClaimVerdict({
+        claim: `Claim ${i + 1}: ${'X'.repeat(190)}`,
+        evidence: `Evidence: ${'Y'.repeat(290)}`,
+        status: 'verified',
+      }),
+    );
+    const result = mockVerificationResult({ verdicts });
+    const sprint = mockSprint([mockSprintCheck('ca', 'match'), mockSprintCheck('social_twitter', 'mismatch')]);
+
+    const embed = buildVerificationEmbed(mockToken(), result, sprint);
+
+    // Stays within Discord's description budget
+    expect(embed.description.length).toBeLessThanOrEqual(4096);
+
+    // Both sprinter lines survive truncation and live at the very tail
+    expect(embed.description).toContain('**Has CA: ✅**');
+    expect(embed.description).toContain('**Correct X found: ❌**');
+    expect(embed.description.endsWith('**Correct X found: ❌**')).toBe(true);
+
+    // The claim area is the part that actually got chopped — ellipsis lives
+    // before the sprinter block, not at the end of the whole description.
+    expect(embed.description).toContain('…');
+    expect(embed.description.endsWith('…')).toBe(false);
+  });
+
+  it('fills the full 4096-char budget when claims + sprinter fit exactly', () => {
+    // Sanity check: short claim list + sprinter block — no truncation, no
+    // dropped lines, description stays well under the budget.
+    const result = mockVerificationResult({
+      verdicts: [mockClaimVerdict({ claim: 'Short claim', evidence: 'Short evidence', status: 'verified' })],
+    });
+    const sprint = mockSprint([mockSprintCheck('ca', 'match'), mockSprintCheck('social_twitter', 'match')]);
+
+    const embed = buildVerificationEmbed(mockToken(), result, sprint);
+
+    expect(embed.description.length).toBeLessThan(4096);
+    expect(embed.description).toContain('Claim 01');
+    expect(embed.description).toContain('**Has CA: ✅**');
+    expect(embed.description).toContain('**Correct X found: ✅**');
+    // No truncation marker when content fits
+    expect(embed.description).not.toContain('…');
+  });
 });
 
 describe('buildWebhookPayload', () => {

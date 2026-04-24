@@ -69,8 +69,13 @@ export class VerificationProcessor extends WorkerHost {
 
     // Discord notification — only for monitor-originated jobs (best-effort).
     // Pull the cached Sprinter result (kicked off in parallel when the pipeline
-    // started) so the embed can show a 2-line "Has CA / X match" footer.
-    // findCached is read-only and returns null if the crawl hasn't landed yet.
+    // started) so the embed can show a 2-line "Has CA / Correct X found" summary.
+    //
+    // Best-effort contract: browser verification is expected to take longer than
+    // the website crawl (minutes vs. seconds), so by the time we get here the
+    // Sprinter row is almost always persisted. In the rare inversion where the
+    // crawl is still running, findCached returns null and the embed goes out
+    // without the summary rather than blocking a worker slot waiting for it.
     if (job.data.notifyDiscord) {
       const sprint = await this.sprinterService.findCached(tokenAddress).catch(() => null);
       void this.discordWebhook.sendVerificationNotification(tokenAddress, result, sprint);

@@ -209,6 +209,13 @@ export const buildVerificationEmbed = (
   result: VerificationResult,
   sprint?: SprintResult | null,
 ): DiscordEmbed => {
+  // Build the Sprinter block first so we can reserve room for it inside the
+  // 4096-char description budget. If we truncated the whole description from
+  // the tail, the Sprinter lines — which live at the bottom — would be the
+  // first thing cut off on long alerts.
+  const sprintLines = buildSprintLines(sprint);
+  const sprintBlock = sprintLines.length > 0 ? `\n\n${sprintLines.join('\n')}` : '';
+
   const parts: string[] = [];
 
   // Drainer banner
@@ -233,19 +240,16 @@ export const buildVerificationEmbed = (
   // Verdict summary at the bottom of claims
   parts.push(` \`${buildSummary(result.verdicts)}\``);
 
-  // Sprinter results — rendered at body-size (bold) so they match the claim
-  // headers instead of being squashed into the tiny footer beside the date.
-  const sprintLines = buildSprintLines(sprint);
-  if (sprintLines.length > 0) {
-    parts.push('');
-    parts.push(...sprintLines);
+  // Truncate only the claims portion; the Sprinter block is appended verbatim
+  // so Has CA / Correct X found always survives. `…` is U+2026, a single JS
+  // character, so `length - 1 + '…'` lands exactly at the budget.
+  let mainDescription = parts.join('\n').trimEnd();
+  const maxMainLength = MAX_DESCRIPTION - sprintBlock.length;
+  if (mainDescription.length > maxMainLength) {
+    mainDescription = `${mainDescription.slice(0, maxMainLength - 1)}…`;
   }
 
-  // Build description, respecting Discord's 4096 char limit
-  let description = parts.join('\n').trimEnd();
-  if (description.length > MAX_DESCRIPTION) {
-    description = `${description.slice(0, MAX_DESCRIPTION - 4)}…`;
-  }
+  const description = `${mainDescription}${sprintBlock}`;
 
   return {
     title: `${token.symbol} | ${token.name}`,
