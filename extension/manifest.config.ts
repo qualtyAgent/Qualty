@@ -12,9 +12,12 @@ import { defineManifest } from "@crxjs/vite-plugin";
  *   without CORS (MV3 service workers bypass CORS for hosts listed here). Production
  *   ships `qualty.io` only; the dev server host is injected during `vite dev` so the
  *   Chrome Web Store listing doesn't declare a permission users can't see a use for.
- * - `web_accessible_resources` is locked to the same DEX routes as the content
- *   script, so arbitrary pages cannot probe for the extension by fetching bundled
- *   asset URLs, eliminating the simplest install-fingerprinting vector.
+ * - `web_accessible_resources` is locked to the DEX apex origins. Chrome's
+ *   MV3 validator only accepts origin-level match patterns here (path-scoped
+ *   patterns like `/coin/*` are rejected at manifest-load with "Invalid match
+ *   pattern"), so this layer is broader than the content-script gate. It
+ *   still stops arbitrary third-party sites from probing for the extension's
+ *   bundled asset URLs, which is the intended fingerprinting defense.
  */
 const isDev = process.env.NODE_ENV !== "production";
 /**
@@ -39,6 +42,26 @@ const SUPPORTED_ROUTES = [
   "https://axiom.trade/token/*",
   "https://gmgn.ai/sol/token/*",
   "https://trade.padre.gg/trade/*",
+];
+
+/**
+ * Origin-level patterns for `web_accessible_resources.matches`.
+ *
+ * Chrome's MV3 manifest validator rejects path-scoped patterns (e.g.
+ * `https://pump.fun/coin/*`) in `web_accessible_resources.matches` with
+ * "Invalid match pattern" at load time — even though `content_scripts.matches`
+ * accepts them. The web-accessible layer is only a fingerprinting guard
+ * (preventing arbitrary pages from probing for our bundled CSS/icons to
+ * detect an installed extension), not a runtime-scope control — so widening
+ * to origin level is a compromise on mild fingerprinting defense, not on the
+ * security surface that content-script gating already enforces.
+ */
+const SUPPORTED_ORIGINS = [
+  "https://pump.fun/*",
+  "https://dexscreener.com/*",
+  "https://axiom.trade/*",
+  "https://gmgn.ai/*",
+  "https://trade.padre.gg/*",
 ];
 
 export default defineManifest({
@@ -71,7 +94,7 @@ export default defineManifest({
   web_accessible_resources: [
     {
       resources: ["assets/*", "icons/*", "images/*"],
-      matches: SUPPORTED_ROUTES,
+      matches: SUPPORTED_ORIGINS,
     },
   ],
 });
