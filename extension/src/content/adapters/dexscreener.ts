@@ -34,7 +34,7 @@ const findMintFromLinks = (doc: Document): string | null => {
 
 export const dexscreenerAdapter: DexAdapter = {
   name: "dexscreener",
-  matches: (host) => host === "dexscreener.com" || host.endsWith(".dexscreener.com"),
+  matches: (host) => host === "dexscreener.com",
 
   detectAddress: (url, doc) => {
     // Only run on `/solana/<pair>` — exactly one path segment after the

@@ -928,10 +928,24 @@ const PrivacyContent: React.FC = () => {
         <li>No wallet addresses, private keys, seed phrases, or signed messages from your wallet.</li>
         <li>No account credentials, authentication tokens, or personal identity information.</li>
         <li>
-          No browsing history outside the specific DEX token pages that trigger the extension&apos;s content script
-          (listed in the extension&apos;s <span className="font-mono">manifest.json</span>).
+          No browsing history outside the exact token-detail routes the extension is scoped to in its{" "}
+          <span className="font-mono">manifest.json</span>: <span className="font-mono">pump.fun/coin/*</span>,{" "}
+          <span className="font-mono">dexscreener.com/solana/*</span>,{" "}
+          <span className="font-mono">axiom.trade/{"{meme,t,token}"}/*</span>,{" "}
+          <span className="font-mono">gmgn.ai/sol/token/*</span>, and{" "}
+          <span className="font-mono">trade.padre.gg/trade/*</span>. The content script is <em>injected</em> only on
+          those routes - never on those sites&apos; homepages, feeds, profile pages, or other subdomains, and never on
+          any other website. If, after landing on a supported token page, you navigate within the same site&apos;s
+          single-page app to a non-token route, the script remains resident in that tab but performs no UI work and
+          sends no data to our servers until you return to a supported token-detail route.
         </li>
-        <li>No analytics, fingerprinting, or behavioral tracking in either the website or the extension.</li>
+        <li>
+          No analytics, fingerprinting, or behavioral tracking in either the website or the extension. The
+          extension&apos;s icons and compiled stylesheet are web-accessible only on the exact token-detail routes listed
+          above. The extension&apos;s JavaScript chunks are web-accessible across any path of those five supported DEX
+          origins (a constraint of the bundler that generates the extension) - so pages on other websites cannot probe
+          for the extension via its asset URLs, though any page on the supported DEX origins themselves still can.
+        </li>
         <li>No advertising or retargeting pixels. We don&apos;t run ad networks.</li>
         <li>No data about other tabs, other pages, or unrelated sites you visit.</li>
       </ul>

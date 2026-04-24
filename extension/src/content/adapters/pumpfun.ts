@@ -17,7 +17,7 @@ const TOKEN_PATH_RE = /^\/coin\/([^/?#]+)\/?$/;
 
 export const pumpfunAdapter: DexAdapter = {
   name: "pump.fun",
-  matches: (host) => host === "pump.fun" || host.endsWith(".pump.fun"),
+  matches: (host) => host === "pump.fun",
 
   detectAddress: (url) => {
     const match = url.pathname.match(TOKEN_PATH_RE);

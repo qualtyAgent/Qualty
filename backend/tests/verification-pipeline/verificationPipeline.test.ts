@@ -742,6 +742,27 @@ describe('VerificationPipelineService.run()', () => {
     expect(result.jobId).toBe('job-uuid-123');
     expect(sprinterService.run).toHaveBeenCalled();
   });
+
+  test('sprinter failure with a non-Error rejection value still logs without crashing', async () => {
+    const token = mockToken();
+    tokenMetadataService.fetchToken.mockResolvedValue(token);
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(mockTwitterResult());
+    verificationService.createRun.mockResolvedValue(mockVerificationWithVerdicts({ id: 5 }));
+    // Reject with a plain string (not an Error). Exercises the `String(err)`
+    // branch of the message-extraction ternary in the fire-and-forget catch.
+    sprinterService.run.mockRejectedValue('plain-string-rejection');
+
+    const result = await SseContext.getInstance().run(sendLog, () =>
+      pipeline.run('non-error-addr', false, false, true),
+    );
+    // Let the microtask queue drain so the .catch handler actually runs.
+    await Promise.resolve();
+
+    expect(result.jobId).toBe('job-uuid-123');
+    expect(sprinterService.run).toHaveBeenCalled();
+  });
 });
 
 // ====================================================================
