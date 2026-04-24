@@ -9,6 +9,6 @@
 # 2. prettier --write — format the code
 # 3. eslint (no --fix) — catch remaining errors and block the commit
 cd "$(dirname "$0")/../backend"
-eslint --fix "$@"
-prettier --write "$@"
-eslint "$@"
+npx eslint --fix "$@"
+npx prettier --write "$@"
+npx eslint "$@"

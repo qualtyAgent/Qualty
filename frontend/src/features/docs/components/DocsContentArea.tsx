@@ -869,7 +869,7 @@ const PrivacyContent: React.FC = () => {
   return (
     <div className="mt-8 space-y-7 pb-12 text-[15px] leading-[1.72] text-white/84">
       <p>
-        <span className="font-semibold text-white">Last updated:</span> 22 April 2026.
+        <span className="font-semibold text-white">Last updated:</span> 24 April 2026.
       </p>
 
       <p>
