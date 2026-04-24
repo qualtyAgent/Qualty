@@ -17,7 +17,16 @@ const config: Config = {
         },
       },
     ],
+    // uuid@14 ships as pure ESM; bullmq imports it transitively, so swc
+    // needs to transpile its .js entry for Jest's CJS loader.
+    '^.+\\.js$': [
+      '@swc/jest',
+      {
+        jsc: { parser: { syntax: 'ecmascript' }, target: 'es2022' },
+      },
+    ],
   },
+  transformIgnorePatterns: ['node_modules/(?!(uuid)/)'],
 
   coverageProvider: 'v8',
   // Mock langfuse — the real package uses dynamic import() in langfuse-core,

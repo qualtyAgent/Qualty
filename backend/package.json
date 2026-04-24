@@ -86,6 +86,9 @@
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.0"
+    },
+    "bullmq": {
+      "uuid": "^14.0.0"
     }
   }
 }
