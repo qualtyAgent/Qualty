@@ -32,9 +32,11 @@ fetch so transitions like `not_verified → extracting → pending → completed
 reflect immediately without waiting for a TTL to expire. No `storage`
 permission is requested and nothing is persisted client-side.
 
-The overlay lives inside an **open Shadow DOM** so the DEX page's global CSS
-can't bleed into the UI and vice versa. Tailwind styles are compiled once by
-Vite and fetched into the shadow root at mount time.
+The overlay lives inside a **closed Shadow DOM** so the DEX page's global CSS
+can't bleed into the UI, our styles can't leak back out, and the DEX page's JS
+can't reach in via `host.shadowRoot` to introspect our rendered state or
+simulate clicks on the pill. Tailwind styles are compiled once by Vite and
+fetched into each shadow root at mount time.
 
 ## Development
 

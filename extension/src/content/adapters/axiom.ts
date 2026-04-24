@@ -37,7 +37,7 @@ const TOKEN_PATH_RE = /^\/(?:meme|t|token)\/[^/?#]+\/?$/;
 
 export const axiomAdapter: DexAdapter = {
   name: "axiom.trade",
-  matches: (host) => host === "axiom.trade" || host.endsWith(".axiom.trade"),
+  matches: (host) => host === "axiom.trade",
 
   detectAddress: (url, doc) => {
     if (!TOKEN_PATH_RE.test(url.pathname)) return null;

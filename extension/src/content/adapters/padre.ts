@@ -43,7 +43,7 @@ const mintFromXSearch = (doc: Document): string | null => {
 
 export const padreAdapter: DexAdapter = {
   name: "padre.gg",
-  matches: (host) => host === "padre.gg" || host.endsWith(".padre.gg"),
+  matches: (host) => host === "trade.padre.gg",
 
   detectAddress: (url, doc) => {
     // Whitelist: only run on token trade pages. Padre's explore / pulse / home

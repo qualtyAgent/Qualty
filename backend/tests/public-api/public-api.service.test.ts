@@ -30,6 +30,7 @@ describe('PublicApiService', () => {
   let claimService: ReturnType<typeof createMockClaimService>;
   let verificationService: ReturnType<typeof createMockVerificationService>;
   let sprinterService: ReturnType<typeof createMockSprinterService>;
+  let valkeyService: ReturnType<typeof createMockValkeyService>;
 
   // Shared test data
   const ADDRESS = 'So1anaAddr3ss';
@@ -88,7 +89,7 @@ describe('PublicApiService', () => {
     claimService = createMockClaimService();
     verificationService = createMockVerificationService();
     sprinterService = createMockSprinterService();
-    const valkeyService = createMockValkeyService();
+    valkeyService = createMockValkeyService();
 
     service = new PublicApiService(
       tokenService as any,
@@ -160,6 +161,27 @@ describe('PublicApiService', () => {
       fullScan: { status: 'no_twitter' },
       quickScan: { status: 'not_scanned' },
     });
+  });
+
+  // ── State 2d: Token + pipeline lock held (stage 2 running) ───────
+
+  it('returns extracting when the pipeline:running lock is held for the token', async () => {
+    tokenService.findCached.mockResolvedValue(defaultToken);
+    claimService.findByToken.mockResolvedValue([]);
+    sprinterService.findCached.mockResolvedValue(null);
+    // Mimics VerificationPipelineService holding `pipeline:running:<address>`
+    // while stage 1+2 are still streaming. Extraction hasn't persisted any
+    // claims yet, and the extractionStatus column is still null.
+    valkeyService.exists.mockResolvedValue(true);
+
+    const result = await service.getTokenData(ADDRESS);
+
+    expect(result).toEqual({
+      token: defaultToken,
+      fullScan: { status: 'extracting' },
+      quickScan: { status: 'not_scanned' },
+    });
+    expect(valkeyService.exists).toHaveBeenCalledWith(`pipeline:running:${ADDRESS}`);
   });
 
   // ── State 3: Token + sprint only ─────────────────────────────────

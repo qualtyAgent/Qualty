@@ -19,8 +19,9 @@ import { QualtyBadge } from "./QualtyBadge";
  *    dexscreener, etc.) can't trap the `position: fixed` card underneath their
  *    panels. React portals the card from `QualtyBadge` into this host.
  *
- * Both hosts attach open Shadow DOMs with the compiled Tailwind stylesheet so
- * the DEX page's CSS is isolated from our components and vice-versa.
+ * Both hosts attach closed Shadow DOMs with the compiled Tailwind stylesheet so
+ * the DEX page's CSS (and its JS) can't reach into our components, and our
+ * components can't leak styles back out onto the page.
  */
 
 const PILL_HOST_ID = "qualty-root";
@@ -41,13 +42,27 @@ const FONT_FAMILY_STACK = [
 interface MountState {
   pillHost: HTMLElement;
   pillRoot: Root;
-  /** DOM node React portals the hover card into. */
+  /** Shadow-DOM host element appended to <body>. */
+  cardHost: HTMLElement;
+  /** DOM node React portals the hover card into (inside cardHost's shadow root). */
   cardContainer: HTMLElement;
   currentAddress: string | null;
   iconUrl: string;
 }
 
 let state: MountState | null = null;
+/**
+ * In-flight init, shared by any concurrent `mountBadge` callers. Without this,
+ * two observer ticks arriving during the `await loadStylesheet(...)` pauses
+ * would both see `state === null`, both create hosts, and the second overwrite
+ * the first, leaking an orphan pill + card-portal pair on the page.
+ */
+let initPromise: Promise<unknown> | null = null;
+/**
+ * Set by `unmountBadge` to signal that any in-flight init should throw away
+ * whatever it just built instead of assigning it to `state`.
+ */
+let teardownRequested = false;
 
 const loadStylesheet = async (shadow: ShadowRoot): Promise<void> => {
   const url = chrome.runtime.getURL(`assets/${STYLESHEET_PATH}`);
@@ -81,7 +96,7 @@ const createPillHost = (): HTMLElement => {
   return host;
 };
 
-const createCardPortalHost = async (): Promise<HTMLElement> => {
+const createCardPortalHost = async (): Promise<{ host: HTMLElement; container: HTMLElement }> => {
   const host = document.createElement("div");
   host.id = CARD_HOST_ID;
   // The portal host sits directly under `<body>` so no DEX ancestor's
@@ -99,23 +114,57 @@ const createCardPortalHost = async (): Promise<HTMLElement> => {
     `font-family: ${FONT_FAMILY_STACK} !important`,
   ].join(";");
   document.body.appendChild(host);
-  // Closed shadow root: DEX page JS can't `host.shadowRoot.querySelector(...)`
-  // to introspect which token the user is viewing or read our rendered state.
-  const shadow = host.attachShadow({ mode: "closed" });
-  await loadStylesheet(shadow);
-  const container = document.createElement("div");
-  container.style.pointerEvents = "auto";
-  shadow.appendChild(container);
-  return container;
+  try {
+    // Closed shadow root: DEX page JS can't `host.shadowRoot.querySelector(...)`
+    // to introspect which token the user is viewing or read our rendered state.
+    const shadow = host.attachShadow({ mode: "closed" });
+    await loadStylesheet(shadow);
+    const container = document.createElement("div");
+    container.style.pointerEvents = "auto";
+    shadow.appendChild(container);
+    return { host, container };
+  } catch (err) {
+    host.remove();
+    throw err;
+  }
+};
+
+const initMountState = async (): Promise<MountState> => {
+  const pillHost = createPillHost();
+  try {
+    // Closed shadow root: DEX page JS can't `host.shadowRoot.querySelector(...)`
+    // to read our rendered state or simulate clicks on our pill.
+    const pillShadow = pillHost.attachShadow({ mode: "closed" });
+    await loadStylesheet(pillShadow);
+    const pillContainer = document.createElement("div");
+    pillShadow.appendChild(pillContainer);
+
+    const { host: cardHost, container: cardContainer } = await createCardPortalHost();
+    const iconUrl = chrome.runtime.getURL("icons/icon-48.png");
+    const pillRoot = createRoot(pillContainer);
+    return { pillHost, pillRoot, cardHost, cardContainer, currentAddress: null, iconUrl };
+  } catch (err) {
+    pillHost.remove();
+    throw err;
+  }
+};
+
+const destroyMountState = (s: MountState): void => {
+  s.pillRoot.unmount();
+  s.pillHost.remove();
+  s.cardHost.remove();
 };
 
 const attachHostToAnchor = (host: HTMLElement, anchor: ResolvedAnchor): void => {
-  // Defensive dedupe: if some other `#qualty-root` element is in the DOM
-  // (e.g. from an old SPA route, a Chrome extension hot-reload, or an SPA
-  // that re-rendered an ancestor and somehow preserved a detached copy),
-  // remove it so only this mount's host ever renders.
+  // Defensive dedupe: remove any stray pill or card-portal hosts that aren't
+  // part of the current mount (extension hot-reload, SPA ancestor re-render
+  // that preserved a detached copy, orphans from a past init race, etc.).
   for (const stale of document.querySelectorAll(`#${PILL_HOST_ID}`)) {
     if (stale !== host) stale.remove();
+  }
+  const activeCardHost = state?.cardHost ?? null;
+  for (const stale of document.querySelectorAll(`#${CARD_HOST_ID}`)) {
+    if (stale !== activeCardHost) stale.remove();
   }
 
   if (host.parentElement === anchor.element && anchor.placement === "append-child") return;
@@ -134,20 +183,36 @@ const attachHostToAnchor = (host: HTMLElement, anchor: ResolvedAnchor): void => 
 };
 
 export const mountBadge = async (address: string, anchor: ResolvedAnchor): Promise<void> => {
-  if (!state) {
-    const pillHost = createPillHost();
-    // Closed shadow root: DEX page JS can't `host.shadowRoot.querySelector(...)`
-    // to read our rendered state or simulate clicks on our pill.
-    const pillShadow = pillHost.attachShadow({ mode: "closed" });
-    await loadStylesheet(pillShadow);
-    const pillContainer = document.createElement("div");
-    pillShadow.appendChild(pillContainer);
-
-    const cardContainer = await createCardPortalHost();
-    const iconUrl = chrome.runtime.getURL("icons/icon-48.png");
-    const pillRoot = createRoot(pillContainer);
-    state = { pillHost, pillRoot, cardContainer, currentAddress: null, iconUrl };
+  // Up to two attempts. The second handles the sequence:
+  //   token-page mount → nav-away unmount (sets teardownRequested) →
+  //   nav-back mount awaits the in-flight init, whose .then was already
+  //   scheduled and will discard state. After the first await lands with
+  //   state still null, the second iteration starts a fresh init with
+  //   teardownRequested reset, guaranteeing the badge gets installed even
+  //   if no further observer tick arrives on a now-stable page.
+  for (let attempt = 0; attempt < 2 && !state; attempt++) {
+    teardownRequested = false;
+    if (!initPromise) {
+      initPromise = initMountState()
+        .then((newState) => {
+          if (teardownRequested) {
+            // `unmountBadge` was called while init was in flight; discard the
+            // newly built state instead of installing it.
+            destroyMountState(newState);
+          } else {
+            state = newState;
+          }
+          return null;
+        })
+        .finally(() => {
+          initPromise = null;
+        });
+    }
+    await initPromise;
   }
+  // Still null only if the caller (unmountBadge) fired after our last
+  // `teardownRequested = false` reset, in which case bailing is correct.
+  if (!state) return;
 
   attachHostToAnchor(state.pillHost, anchor);
 
@@ -164,10 +229,9 @@ export const mountBadge = async (address: string, anchor: ResolvedAnchor): Promi
 };
 
 export const unmountBadge = (): void => {
+  // Signal to any in-flight init that its result should be thrown away.
+  teardownRequested = true;
   if (!state) return;
-  state.pillRoot.unmount();
-  state.pillHost.remove();
-  // Also tear down the portal host so we don't leak nodes on the DEX page.
-  document.getElementById(CARD_HOST_ID)?.remove();
+  destroyMountState(state);
   state = null;
 };

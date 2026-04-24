@@ -26,8 +26,9 @@ const isExtensionContextValid = (): boolean => Boolean(chrome.runtime?.id);
 
 const adapter = pickAdapter(location.host);
 if (!adapter) {
-  // The manifest's `matches` pattern is a coarse filter; a subdomain we don't
-  // specifically support (e.g. dev.dexscreener.com) may slip through. Bail quietly.
+  // Shouldn't happen in practice: the manifest's `matches` now lists the
+  // exact apex hosts the adapters accept. This branch exists only as a
+  // defensive bail-out if the two ever drift.
   console.debug("[Qualty] No adapter for host", location.host);
 } else {
   let unsubscribe: (() => void) | null = null;

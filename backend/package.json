@@ -22,8 +22,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.74.0",
-    "@aws-sdk/client-dynamodb": "^3.996.0",
-    "@aws-sdk/lib-dynamodb": "^3.996.0",
+    "@aws-sdk/client-dynamodb": "^3.1036.0",
+    "@aws-sdk/lib-dynamodb": "^3.1036.0",
     "@nestjs/bullmq": "^11.0.4",
     "@nestjs/common": "^11.1.13",
     "@nestjs/config": "^4.0.3",
@@ -82,5 +82,13 @@
     "prettier-plugin-sh": "^0.18.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    },
+    "bullmq": {
+      "uuid": "^14.0.0"
+    }
   }
 }
