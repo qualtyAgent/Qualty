@@ -20,14 +20,15 @@ Dashboards and alert rules are on the `observability/dashboards-alerts` branch â
 1. Start backend + db in local dev:
 
 ```bash
-docker compose up -d db
+doppler run -- docker compose up -d db
 npm run server:dev
 ```
 
-2. Start observability services:
+2. Start observability services. `DOCKER_GID` is machine-specific and lives outside Doppler; pass it inline (macOS shown; Linux uses `stat -c '%g'`):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d prometheus grafana postgres-exporter
+DOCKER_GID=$(stat -f '%g' /var/run/docker.sock) doppler run -- \
+  docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d prometheus grafana postgres-exporter
 ```
 
 3. Open:
@@ -35,10 +36,7 @@ docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d p
 - Prometheus: http://localhost:9090
 - Grafana: http://localhost:9091
 
-4. Login to Grafana:
-
-- Username: `admin` (or `GRAFANA_ADMIN_USER`)
-- Password: `admin` (or `GRAFANA_ADMIN_PASSWORD`)
+4. Login to Grafana with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from Doppler `dev` config (default `admin`/`admin` if unset).
 
 ## Why each metric group matters
 

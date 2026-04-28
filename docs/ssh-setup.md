@@ -64,7 +64,7 @@ Open in your browser while the tunnel is running:
 | Service | URL | Credentials |
 |---|---|---|
 | Langfuse (LLM traces) | http://localhost:9092 | Your Langfuse account |
-| Grafana (metrics) | http://localhost:9091 | `admin` / check `.env` for `GRAFANA_ADMIN_PASSWORD` |
+| Grafana (metrics) | http://localhost:9091 | `admin` / `GRAFANA_ADMIN_PASSWORD` from Doppler `prd` config |
 | Prometheus (raw metrics) | http://localhost:9090 | No auth |
 
 Hit **Ctrl+C** to close the tunnels.

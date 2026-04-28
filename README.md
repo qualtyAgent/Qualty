@@ -42,28 +42,16 @@ npm install  # root (concurrently for dev script)
 
 ### Environment Variables
 
-Create a `.env` file in `backend/`:
+Secrets are managed in [Doppler](https://doppler.com). Install the CLI following the [official instructions for your OS](https://docs.doppler.com/docs/cli), then:
 
-```env
-# Required for X/Twitter analysis (skip to run without)
-SOCIALDATA_API_KEY=your_socialdata_api_key
-ANTHROPIC_API_KEY=your_anthropic_api_key
-
-# Postgres (DB name becomes {prefix}-dev locally, {prefix}-prod in production)
-DB_HOST=localhost
-DB_PORT=5432
-DB_USER_NAME=postgres
-DB_USER_PASSWORD=postgres
-DB_NAME_PREFIX=qualty
-RUN_DB_MIGRATIONS=true
+```bash
+doppler login
+doppler setup    # select project: qualty, config: dev
 ```
 
-Optional: create `backend/.env.local` for machine-specific overrides.
+Ask a team member to invite you to the Doppler project — keys for SocialData, Anthropic, AWS, etc. are already configured there. The npm scripts pick up secrets automatically; you don't need to think about it after setup.
 
-- Without `SOCIALDATA_API_KEY` — X/Twitter analysis is skipped, you still get token data + domain check
-- Without `ANTHROPIC_API_KEY` — claim extraction is skipped
-
-Get your API keys:
+Get your own API keys (if setting up a fresh project):
 - SocialData: [socialdata.tools](https://socialdata.tools)
 - Anthropic: [console.anthropic.com](https://console.anthropic.com)
 
@@ -72,11 +60,11 @@ See [CLAUDE.md](CLAUDE.md) for the full list of environment variables (AWS/Dynam
 ## Development
 
 ```bash
-docker compose up -d              # start local Postgres
-npm run server:dev                # start backend (terminal 1)
-npm run client:dev                # start frontend (terminal 2)
+doppler run -- docker compose up -d  # start local Postgres + Valkey + browser
+npm run server:dev                   # start backend (terminal 1)
+npm run client:dev                   # start frontend (terminal 2)
 # ... do your work ...
-docker compose down               # stop DB when done
+docker compose down                  # stop containers when done
 ```
 
 - **Vite** on `http://localhost:5173` — React frontend with hot reload
@@ -85,7 +73,7 @@ docker compose down               # stop DB when done
 Other useful commands:
 
 ```bash
-npm run dev          # start backend + frontend together (single terminal)
+npm run dev          # start backend + frontend + monitor together (single terminal)
 npm run build        # build both
 npm run lint         # lint both
 npm run format       # format both with Prettier

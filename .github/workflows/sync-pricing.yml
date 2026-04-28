@@ -1,0 +1,51 @@
+# Weekly sync of MODEL_PRICING in backend/src/llm/anthropic/pricing.ts
+# from Langfuse's default-model-prices.json on GitHub.
+#
+# Runs every Monday at 12:00 UTC. Also triggerable manually:
+#   gh workflow run sync-pricing.yml
+# or via the Actions tab > "Sync pricing" > "Run workflow".
+#
+# Opens a PR only if upstream prices differ from what's checked in.
+# No PR opened, no notification - the run shows green and that's it.
+
+name: Sync pricing
+
+on:
+  schedule:
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+# Grant write access so peter-evans/create-pull-request can push a branch
+# and open a PR. Default GITHUB_TOKEN has only contents:read.
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Regenerate MODEL_PRICING
+        run: node scripts/regen-pricing.mjs
+
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/sync-pricing
+          commit-message: "chore(pricing): sync MODEL_PRICING from Langfuse"
+          title: "chore(pricing): sync MODEL_PRICING from Langfuse"
+          body: |
+            Auto-generated PR from `.github/workflows/sync-pricing.yml`.
+
+            `scripts/regen-pricing.mjs` pulled the latest pricing from
+            [Langfuse's default-model-prices.json](https://github.com/langfuse/langfuse/blob/main/worker/src/constants/default-model-prices.json)
+            and the values in `backend/src/llm/anthropic/pricing.ts` no longer match.
+
+            Compare the diff against the official source of truth before merging:
+            https://platform.claude.com/docs/en/about-claude/pricing
+          delete-branch: true

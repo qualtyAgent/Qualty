@@ -113,10 +113,11 @@ ESLint and Prettier are configured per service. Frontend uses React plugins + br
 
 ## Environment Variables
 
-Put environment variables in `backend/.env` for local development.
-`backend/.env.local` can be used for local overrides (loaded with `override: true` by `utils/load-env.ts`).
+Secrets are managed in [Doppler](https://doppler.com) — one project (`qualty`) with `dev` and `prd` configs. The npm scripts (`server:dev`, `monitor:dev`, `server:start`) wrap themselves with `doppler run --` automatically; only `docker compose` commands still need an explicit `doppler run --` prefix locally.
 
-**Production (Docker):** env vars are set in the root `.env` file (read by `docker-compose.prod.yml` for Compose interpolation and `env_file` injection). The root `.env` is SCP'd to the VPS during deployment. Variables like `MONITOR_INTERNAL_SECRET` must be in the root `.env`, not `backend/.env`.
+`utils/load-env.ts` still loads `.env` / `.env.local` files as a fallback if Doppler isn't running, but the canonical source of truth is Doppler. The `dev` config has local-friendly values (e.g. `DB_HOST=localhost`, `DB_USER_NAME=postgres`).
+
+**Production (Docker):** the VPS runs `./scripts/sync-env.sh` to download the `prd` config into `.env`. `docker-compose.prod.yml` reads that `.env` for Compose interpolation and `env_file` injection. To update secrets in prod: change them in the Doppler dashboard, SSH to the VPS, run `./scripts/sync-env.sh`, then `docker compose -f docker-compose.prod.yml up -d`.
 
 **API keys:**
 - `SOCIALDATA_API_KEY` — SocialData.tools API key for X/Twitter data
@@ -181,7 +182,7 @@ Put environment variables in `backend/.env` for local development.
 - `MONITOR_INTERNAL_SECRET` — **required** — shared secret for the internal pipeline endpoint (`X-Internal-Key` header). Must be non-empty in all environments. Set in the root `.env`.
 
 **Docker (VPS only):**
-- `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Set once: `echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env`
+- `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Get the value with `stat -c '%g' /var/run/docker.sock` and set it in the Doppler `prd` config, then re-run `./scripts/sync-env.sh`.
 
 ## Architecture
 
@@ -230,7 +231,7 @@ The frontend `sseRequest<T>()` helper (in `api/sse.ts`) parses these events, for
 The monitor publishes events to Valkey Pub/Sub; API backend replicas subscribe and forward to their local WebSocket clients. The two processes share the same PostgreSQL database and Valkey instance.
 
 **Dev setup:** Frontend (5173) calls backend (3000) directly via `VITE_API_BASE_URL`. All three processes run via `concurrently` (`npm run dev`). Local services (Postgres, Valkey) run via `docker-compose.yml`.
-**Prod setup:** All services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Frontend deploy sources `frontend/.env.production` for build args (`VITE_API_BASE_URL`, `VITE_GOOGLE_SHEETS_WEBHOOK_URL`). Backend env vars are set in the root `.env` file (read by `docker-compose.prod.yml` for Compose interpolation and `env_file` injection). The root `.env` is SCP'd to the VPS during deployment. `backend/.env.local` is local-only and not deployed — used for local Langfuse keys that differ from prod.
+**Prod setup:** All services are Dockerized and deployed to a VPS via `docker-compose.prod.yml`. Watchtower auto-pulls new images from GHCR. Deploy scripts (`scripts/deploy.sh`, `deploy-backend.sh`, `deploy-frontend.sh`) build images locally and push to GHCR. Frontend deploy sources `frontend/.env.production` for build args (`VITE_API_BASE_URL`, `VITE_GOOGLE_SHEETS_WEBHOOK_URL`). Backend env vars are managed in Doppler's `prd` config; the VPS runs `./scripts/sync-env.sh` to materialize them as a `.env` file that `docker-compose.prod.yml` reads. Local-dev-only Langfuse keys live in Doppler's `dev` config, not in any committed file.
 
 ## Key Details
 
