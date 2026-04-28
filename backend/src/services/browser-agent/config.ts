@@ -103,6 +103,11 @@ export const OPUS_CACHE_READ_COST = MODEL_PRICING[OPUS_MODEL].cacheReadCostPerMi
 // Builds usageDetails + costDetails from an Anthropic response usage object.
 // Uses the newer Langfuse fields that support arbitrary token types (the old
 // `usage: { input, output }` field is deprecated and ignores cache tokens).
+//
+// We send `total` in costDetails explicitly because Langfuse 3.155.x fails
+// to auto-derive it whenever cache cost keys are present, leaving total_cost
+// as NULL and showing $0 on the dashboard. With `total` set, Langfuse uses
+// our value directly and skips its broken derivation.
 export const langfuseUsage = (
   model: string,
   usage:
@@ -120,6 +125,10 @@ export const langfuseUsage = (
   const cacheWrite = usage?.cache_creation_input_tokens ?? 0;
   const pricing = MODEL_PRICING[model];
   const toUsd = (tokens: number, ratePerMillion: number) => (tokens / 1_000_000) * ratePerMillion;
+  const inputCost = toUsd(input, pricing.inputCostPerMillion);
+  const outputCost = toUsd(output, pricing.outputCostPerMillion);
+  const cacheReadCost = toUsd(cacheRead, pricing.cacheReadCostPerMillion);
+  const cacheWriteCost = toUsd(cacheWrite, pricing.cacheWrite5mCostPerMillion);
   return {
     usageDetails: {
       input,
@@ -128,10 +137,11 @@ export const langfuseUsage = (
       ...(cacheWrite > 0 ? { cache_creation_input_tokens: cacheWrite } : {}),
     },
     costDetails: {
-      input: toUsd(input, pricing.inputCostPerMillion),
-      output: toUsd(output, pricing.outputCostPerMillion),
-      ...(cacheRead > 0 ? { cache_read_input_tokens: toUsd(cacheRead, pricing.cacheReadCostPerMillion) } : {}),
-      ...(cacheWrite > 0 ? { cache_creation_input_tokens: toUsd(cacheWrite, pricing.cacheWrite5mCostPerMillion) } : {}),
+      input: inputCost,
+      output: outputCost,
+      ...(cacheRead > 0 ? { cache_read_input_tokens: cacheReadCost } : {}),
+      ...(cacheWrite > 0 ? { cache_creation_input_tokens: cacheWriteCost } : {}),
+      total: inputCost + outputCost + cacheReadCost + cacheWriteCost,
     },
   };
 };

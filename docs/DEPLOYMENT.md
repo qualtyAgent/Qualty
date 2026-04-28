@@ -4,7 +4,7 @@
 
 ```bash
 # Start infrastructure (Postgres + Valkey + browser)
-docker compose up -d
+doppler run -- docker compose up -d
 
 # SSH tunnel to VPS Langfuse (required before starting backend)
 npm run tunnel:langfuse           # Langfuse only
@@ -19,6 +19,8 @@ npm run client:dev                # Frontend only
 docker compose down               # Stop containers
 docker compose down -v            # Stop + delete database volume (full DB reset)
 ```
+
+The npm scripts (`server:dev`, `monitor:dev`, `server:start`) pull secrets from Doppler `dev` automatically — no need to prefix anything. `docker compose up -d` does need `doppler run --` so Compose can interpolate `${VAR}` from the shell.
 
 ## How It Works
 
@@ -47,7 +49,8 @@ npm run deploy                        Watchtower polls GHCR
 ### VPS
 
 - Docker Engine installed
-- `docker-compose.prod.yml` and `.env` in the project directory (`/home/qualty/larpscan`)
+- Doppler CLI installed and a `prd` service token configured (see `docs/vps-setup.md`)
+- `docker-compose.prod.yml` in the project directory (`/home/qualty/larpscan`); `.env` is generated from Doppler via `./scripts/sync-env.sh`
 - GHCR credentials in `~/.docker/config.json` (Watchtower reads this to pull private images)
 - All services running: `docker compose -f docker-compose.prod.yml up -d`
 
@@ -62,6 +65,24 @@ npm run deploy:frontend   # Build and push frontend only
 ```
 
 Watchtower picks up new images within 30 seconds automatically.
+
+## Deploy Scenarios — When Do I Need to Sync Env?
+
+| Scenario | Code deploy | Env sync on VPS |
+|---|---|---|
+| Code-only changes | `npm run deploy` | not needed |
+| Existing secret value rotated in Doppler | not needed | yes |
+| New env var added to Doppler + code | `npm run deploy` | yes |
+
+**"Env sync on VPS"** means SSH'ing in and running:
+
+```bash
+ssh my-vps "cd ~/larpscan && ./scripts/sync-env.sh && docker compose -f docker-compose.prod.yml up -d"
+```
+
+`sync-env.sh` regenerates `.env` from Doppler `prd`. The follow-up `docker compose up -d` recreates containers with the fresh env (Watchtower won't do this — it only reacts to image changes, not env changes).
+
+The "new env var" row is the easy-to-forget one: deploying the code without running `sync-env.sh` will leave the container missing the variable, even after Watchtower restart.
 
 ## Verifying a Deployment
 
@@ -122,19 +143,26 @@ echo "YOUR_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdi
 
 This saves credentials to `~/.docker/config.json`, which Watchtower uses to authenticate pulls.
 
-### 3. Upload Config Files
+### 3. Sync secrets from Doppler
 
-The repo is cloned on the VPS — run `git pull` to get the latest compose files and config. Copy `.env` from your local machine (see `docs/vps-setup.md` for the `scp` command). Make sure it includes all the env vars from `.env.example` (wallet auth, Langfuse, Grafana).
+The repo is cloned on the VPS — run `git pull` to get the latest compose files and config. Then generate `.env` from Doppler:
+
+```bash
+cd /home/qualty/larpscan
+./scripts/sync-env.sh
+```
+
+See `docs/vps-setup.md` for the Doppler service token setup if you haven't done it yet.
 
 ### 4. Set Docker GID
 
-Prometheus needs read access to the Docker socket for auto-discovery (`docker_sd_configs`). The socket's group ID varies across machines, so it's read from `.env`:
+Prometheus needs read access to the Docker socket for auto-discovery (`docker_sd_configs`). The socket's group ID is machine-specific, so it's stored in the Doppler `prd` config. To get the value for this VPS:
 
 ```bash
-echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> .env
+stat -c '%g' /var/run/docker.sock
 ```
 
-This only needs to be done once per VPS. If `DOCKER_GID` is missing, `docker compose up` will fail with a clear error message.
+Set the result as `DOCKER_GID` in the Doppler dashboard (project `qualty`, config `prd`), then re-run `./scripts/sync-env.sh`. If `DOCKER_GID` is missing, `docker compose up` will fail with a clear error message.
 
 ### 5. Start Everything
 
@@ -173,7 +201,7 @@ Docker Compose files are modular using the `include` directive (v2.20+):
 - `docker-compose.observability.yml` — Prometheus + Grafana + Loki + Alloy + postgres-exporter
 - `docker-compose.langfuse.yml` — Langfuse v3 stack (6 services)
 
-All included services share the same Docker network and `.env` file automatically.
+All included services share the same Docker network. The `.env` file (generated from Doppler via `./scripts/sync-env.sh`) is read by all three compose files for shell interpolation and `env_file` injection.
 
 - Everything is served from `qualty.io` (single domain)
 - Traefik routes `qualty.io/api/v1/*` → backend:3000 (PathPrefix match, higher priority)
@@ -194,7 +222,7 @@ ssh -L 9090:localhost:9090 -L 9091:localhost:9091 -L 9092:localhost:9092 -L 9093
 ```
 
 Then open locally:
-- **Grafana:** http://localhost:9091 (login with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`)
+- **Grafana:** http://localhost:9091 (login with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` — values are in the Doppler `prd` config)
 - **Langfuse:** http://localhost:9092 (create account on first login, then generate API keys in Settings → API Keys)
 - **Prometheus:** http://localhost:9090
 - **Loki API:** http://localhost:9093 (direct API access; usually queried via Grafana instead)
@@ -204,7 +232,7 @@ Then open locally:
 Both local dev and production backends push traces to the **same Langfuse instance** on the VPS. This gives you a single global trace store:
 
 - **Production backend:** Uses `LANGFUSE_BASE_URL=http://langfuse-web:3000` (Docker internal network)
-- **Local dev backend:** Set `LANGFUSE_BASE_URL=http://localhost:9092` in `backend/.env.local`, then open the SSH tunnel above
+- **Local dev backend:** `LANGFUSE_BASE_URL=http://localhost:9092` is set in the Doppler `dev` config, then open the SSH tunnel above
 
 Prometheus only scrapes the production backend (pull-based, Docker network only). Local dev metrics don't go to Prometheus — that's fine since dashboards show production data.
 

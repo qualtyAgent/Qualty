@@ -2,9 +2,10 @@ node_modules/
 dist/
 coverage/
 .env
-.env.local
+.env.*
 .DS_Store
 .claude/worktrees/
+.claude/scheduled_tasks.lock
 tmp/
 DEV_TOOLS.md
 backend/audit/results/

@@ -7,8 +7,11 @@
  * Other providers (OpenAI, etc.) would have their own pricing module
  * with different rate structures and cache models.
  *
- * Pricing source (verified March 2026):
- * https://platform.claude.com/docs/en/about-claude/pricing
+ * The {@link MODEL_PRICING} block is auto-synced weekly from Langfuse's
+ * `default-model-prices.json` by `scripts/regen-pricing.mjs` (run via the
+ * `Sync pricing` GitHub workflow). Don't edit the values inside the markers
+ * by hand - they'll be overwritten on next sync. To add or remove a model,
+ * edit the `MODELS` allowlist in `scripts/regen-pricing.mjs`.
  *
  * Cache pricing multipliers (applied to base input cost):
  * - 5-minute cache writes: 1.25× (default TTL)
@@ -50,10 +53,10 @@ const TOKENS_PER_UNIT = 1_000_000;
 /**
  * Pricing lookup keyed by the model ID string passed to the Anthropic API.
  *
- * Add new entries here when Anthropic releases new models or changes pricing.
  * `computeCost()` throws for unknown model IDs so missing entries are
  * caught at development time, not silently under-charged.
  */
+// MODEL_PRICING:start (auto-generated - do not edit by hand)
 export const MODEL_PRICING: Record<string, AnthropicModelPricing> = {
   'claude-opus-4-6': {
     inputCostPerMillion: 5,
@@ -77,6 +80,7 @@ export const MODEL_PRICING: Record<string, AnthropicModelPricing> = {
     cacheReadCostPerMillion: 0.3,
   },
 };
+// MODEL_PRICING:end
 
 // ── Cost computation ─────────────────────────────────────────────────
 

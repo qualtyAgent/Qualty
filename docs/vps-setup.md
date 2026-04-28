@@ -41,13 +41,39 @@ Test it:
 ssh -i ~/.ssh/id_vps_strdf qualty@***REMOVED***
 ```
 
-## 5. Copy environment variables
+## 5. Set up Doppler
 
-Copy the `.env` file from your local machine to the VPS project root:
+Secrets are managed in Doppler. The VPS authenticates with a service token (non-interactive, doesn't count against the 3-user free-tier limit).
+
+### Install the Doppler CLI
 
 ```bash
-scp -i ~/.ssh/id_vps_strdf ./.env qualty@***REMOVED***:~/larpscan/.env
+sudo apt-get install apt-transport-https ca-certificates curl gnupg -y
+curl -sLf --retry 3 --tlsv1.2 --proto "=https" \
+  'https://packages.doppler.com/public/cli/gpg.DE2A7741A397C129.key' | \
+  sudo gpg --dearmor -o /usr/share/keyrings/doppler-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/doppler-archive-keyring.gpg] https://packages.doppler.com/public/cli/deb/debian any-version main" | \
+  sudo tee /etc/apt/sources.list.d/doppler-cli.list
+sudo apt-get update && sudo apt-get install -y doppler
 ```
+
+### Create and configure a service token
+
+1. In the Doppler dashboard, go to project `qualty` -> config `prd` -> Access -> Generate Service Token. Name it `vps-production`.
+2. On the VPS, scope the token to the project directory:
+
+```bash
+doppler configure set token dp.st.prd.XXXX --scope ~/larpscan
+```
+
+### Generate `.env` from Doppler
+
+```bash
+cd ~/larpscan
+./scripts/sync-env.sh
+```
+
+This script downloads all `prd` secrets and writes them to `.env` atomically. Re-run it whenever a secret changes in Doppler.
 
 ## 6. Run with Docker Compose
 
