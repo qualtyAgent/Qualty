@@ -16,7 +16,14 @@ export interface ClaimVerdict {
   evidence: string | null;
 }
 
-export type FullScanStatus = "completed" | "pending" | "extracting" | "no_claims" | "no_twitter" | "not_verified";
+export type FullScanStatus =
+  | "completed"
+  | "pending"
+  | "extracting"
+  | "no_claims"
+  | "no_twitter"
+  | "not_verified"
+  | "service_error";
 
 export interface FullScanResult {
   status: FullScanStatus;

@@ -11,5 +11,10 @@
 
 export { TwitterAgentModule } from './twitter-agent.module';
 export { TwitterAgentService } from './twitter-agent.service';
-export { SocialDataService, SocialDataUnavailableError } from './social-data.service';
+export {
+  SocialDataService,
+  SocialDataUnavailableError,
+  SOCIALDATA_OUTAGE_KEY,
+  SOCIALDATA_OUTAGE_TTL_SECONDS,
+} from './social-data.service';
 export type { SocialDataTwitterProfile, SocialDataTweet } from './types';

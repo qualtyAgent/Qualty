@@ -36,6 +36,19 @@ export class SocialDataUnavailableError extends Error {
   }
 }
 
+/**
+ * Valkey key set whenever the pipeline catches a {@link SocialDataUnavailableError}.
+ * Read by the public API to surface `service_error` to non-SSE consumers (e.g. the
+ * browser extension) without persisting the failure on the token row.
+ *
+ * TTL is short and refreshed on every 402 — when credits are refilled and 402s stop,
+ * the key naturally expires within {@link SOCIALDATA_OUTAGE_TTL_SECONDS}.
+ */
+export const SOCIALDATA_OUTAGE_KEY = 'socialdata:outage-active';
+
+/** Seconds the outage indicator stays active after the most recent 402. */
+export const SOCIALDATA_OUTAGE_TTL_SECONDS = 300;
+
 @Injectable()
 export class SocialDataService {
   private readonly logger = new Logger(SocialDataService.name);

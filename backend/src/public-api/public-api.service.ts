@@ -13,6 +13,7 @@ import { ClaimService } from '../claim/claim.service';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
+import { SOCIALDATA_OUTAGE_KEY } from '../twitter-agent';
 import { ExtractionStatus } from '../types/token';
 import { VerificationService } from '../verification/verification.service';
 import { FullScanData, QuickScanData, TokenScanData } from './public-api.types';
@@ -33,9 +34,12 @@ export class PublicApiService {
   /**
    * Builds the full scan section from domain services.
    *
-   * Six states:
+   * Seven states:
    *   - Token has no X/Twitter account → `no_twitter`
    *   - Token scanned but no verifiable claims found → `no_claims`
+   *   - SocialData outage detected within the last 5min and token has no cached
+   *     claims → `service_error` (so the extension and other public-API consumers
+   *     don't mistake the transient outage for a real "no claims" verdict)
    *   - Stage 2 is actively running (pipeline lock held) → `extracting`
    *   - Extraction hasn't run yet → `not_verified`
    *   - Claims extracted but not all verified → `pending` with raw claims
@@ -47,6 +51,7 @@ export class PublicApiService {
     if (extractedClaims.length === 0) {
       if (extractionStatus === ExtractionStatus.NoTwitter) return { status: 'no_twitter' };
       if (extractionStatus === ExtractionStatus.NoClaims) return { status: 'no_claims' };
+      if (await this.valkey.exists(SOCIALDATA_OUTAGE_KEY)) return { status: 'service_error' };
       if (await this.valkey.exists(`${PIPELINE_RUNNING_PREFIX}${address}`)) return { status: 'extracting' };
       return { status: 'not_verified' };
     }

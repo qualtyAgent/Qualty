@@ -169,10 +169,8 @@ describe('PublicApiService', () => {
     tokenService.findCached.mockResolvedValue(defaultToken);
     claimService.findByToken.mockResolvedValue([]);
     sprinterService.findCached.mockResolvedValue(null);
-    // Mimics VerificationPipelineService holding `pipeline:running:<address>`
-    // while stage 1+2 are still streaming. Extraction hasn't persisted any
-    // claims yet, and the extractionStatus column is still null.
-    valkeyService.exists.mockResolvedValue(true);
+    // Outage indicator is NOT set; only the per-token pipeline lock is.
+    valkeyService.exists.mockImplementation((key: string) => Promise.resolve(key === `pipeline:running:${ADDRESS}`));
 
     const result = await service.getTokenData(ADDRESS);
 
@@ -182,6 +180,40 @@ describe('PublicApiService', () => {
       quickScan: { status: 'not_scanned' },
     });
     expect(valkeyService.exists).toHaveBeenCalledWith(`pipeline:running:${ADDRESS}`);
+  });
+
+  it('returns service_error when the SocialData outage indicator is set and there are no cached claims', async () => {
+    tokenService.findCached.mockResolvedValue(defaultToken);
+    claimService.findByToken.mockResolvedValue([]);
+    sprinterService.findCached.mockResolvedValue(null);
+    // Outage indicator set; per-token pipeline lock NOT set.
+    valkeyService.exists.mockImplementation((key: string) => Promise.resolve(key === 'socialdata:outage-active'));
+
+    const result = await service.getTokenData(ADDRESS);
+
+    expect(result).toEqual({
+      token: defaultToken,
+      fullScan: { status: 'service_error' },
+      quickScan: { status: 'not_scanned' },
+    });
+    expect(valkeyService.exists).toHaveBeenCalledWith('socialdata:outage-active');
+  });
+
+  it('does NOT override cached results with service_error during an outage', async () => {
+    // If a token already has cached claims, an active outage shouldn't hide them —
+    // their cached verdicts are still valid; only fresh scans need the service_error.
+    tokenService.findCached.mockResolvedValue(defaultToken);
+    const claim = { id: 1, claim: 'Test', passCondition: 'p', platform: 'web' as const, lanes: [] as never[] };
+    claimService.findByToken.mockResolvedValue([claim] as any);
+    verificationService.getVerifiedVerdicts.mockResolvedValue(null);
+    claimService.enrichWithBestVerdicts.mockResolvedValue([]);
+    sprinterService.findCached.mockResolvedValue(null);
+    // Outage indicator set
+    valkeyService.exists.mockImplementation((key: string) => Promise.resolve(key === 'socialdata:outage-active'));
+
+    const result = await service.getTokenData(ADDRESS);
+
+    expect(result?.fullScan.status).toBe('pending');
   });
 
   // ── State 3: Token + sprint only ─────────────────────────────────

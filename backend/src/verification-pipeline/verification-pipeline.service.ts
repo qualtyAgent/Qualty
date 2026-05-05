@@ -9,7 +9,12 @@ import { QueueService } from '../queue/queue.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
-import { SocialDataUnavailableError, TwitterAgentService } from '../twitter-agent';
+import {
+  SOCIALDATA_OUTAGE_KEY,
+  SOCIALDATA_OUTAGE_TTL_SECONDS,
+  SocialDataUnavailableError,
+  TwitterAgentService,
+} from '../twitter-agent';
 import { ExtractionStatus } from '../types/token';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
@@ -326,6 +331,7 @@ export class VerificationPipelineService {
       } catch (err) {
         if (err instanceof SocialDataUnavailableError) {
           sse.sendLog('Service issue — claim extraction temporarily unavailable');
+          void this.markServiceOutage();
           void this.alertServiceOutage();
           return {
             tokenResult: token,
@@ -466,6 +472,21 @@ export class VerificationPipelineService {
       verificationResult: null,
       cacheStatus,
     };
+  }
+
+  /**
+   * Refreshes the short-lived outage indicator the public API reads to surface
+   * `service_error` to non-SSE consumers (e.g. the browser extension). Refreshed
+   * on every 402 — when credits are refilled and 402s stop, the key naturally
+   * expires within {@link SOCIALDATA_OUTAGE_TTL_SECONDS}. Best-effort.
+   */
+  private async markServiceOutage(): Promise<void> {
+    try {
+      await this.valkey.set(SOCIALDATA_OUTAGE_KEY, '1', SOCIALDATA_OUTAGE_TTL_SECONDS);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Failed to set SocialData outage indicator: ${message}`);
+    }
   }
 
   /**

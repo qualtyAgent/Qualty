@@ -43,23 +43,24 @@ export class ClaimVerdictDto {
  * - `no_claims` — token was scanned but no verifiable claims were found
  * - `no_twitter` — token has no linked X/Twitter account
  * - `not_verified` — no scan has been run for this token
+ * - `service_error` — Qualty is currently experiencing issues; retry shortly
  */
 @ApiSchema({ name: 'V1FullScanResult' })
 export class FullScanResultDto {
   @ApiProperty({
     description: 'Current state of the full scan',
-    enum: ['completed', 'pending', 'extracting', 'no_claims', 'no_twitter', 'not_verified'],
+    enum: ['completed', 'pending', 'extracting', 'no_claims', 'no_twitter', 'not_verified', 'service_error'],
   })
-  status!: 'completed' | 'pending' | 'extracting' | 'no_claims' | 'no_twitter' | 'not_verified';
+  status!: 'completed' | 'pending' | 'extracting' | 'no_claims' | 'no_twitter' | 'not_verified' | 'service_error';
 
   @ApiProperty({
-    description: 'Claim verdicts — empty when not_verified, extracting, no_claims, or no_twitter',
+    description: 'Claim verdicts — empty when not_verified, extracting, no_claims, no_twitter, or service_error',
     type: [ClaimVerdictDto],
   })
   claims!: ClaimVerdictDto[];
 
   constructor(
-    status: 'completed' | 'pending' | 'extracting' | 'no_claims' | 'no_twitter' | 'not_verified',
+    status: 'completed' | 'pending' | 'extracting' | 'no_claims' | 'no_twitter' | 'not_verified' | 'service_error',
     claims: ClaimVerdictDto[],
   ) {
     this.status = status;
@@ -71,7 +72,8 @@ export class FullScanResultDto {
       data.status === 'not_verified' ||
       data.status === 'extracting' ||
       data.status === 'no_claims' ||
-      data.status === 'no_twitter'
+      data.status === 'no_twitter' ||
+      data.status === 'service_error'
     ) {
       return new FullScanResultDto(data.status, []);
     }

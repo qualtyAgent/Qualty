@@ -175,7 +175,7 @@ Secrets are managed in [Doppler](https://doppler.com) — one project (`qualty`)
 
 **Discord:**
 - `DISCORD_WEBHOOK_URL` (optional) — Discord webhook URL for verification notifications. When set, the backend sends a rich embed to this webhook after each monitor-triggered verification completes.
-- `DISCORD_ALERT_WEBHOOK_URL` (optional) — Separate Discord webhook URL for dev-facing service alerts (e.g. SocialData credit exhaustion). When set, the backend posts a minimal red-bordered embed at most once per hour per alert type — alerts are deduped via the Valkey key `alert:socialdata-down` (3600s TTL). Leave unset in dev to silently skip alerts.
+- `DISCORD_ALERT_WEBHOOK_URL` (optional) — Separate Discord webhook URL for dev-facing service alerts (e.g. SocialData credit exhaustion). When set, the backend posts a minimal red-bordered embed at most once per hour per alert type — alerts are deduped via the Valkey key `alert:socialdata-down` (3600s TTL). Leave unset in dev to silently skip alerts. While an outage is active, the pipeline also refreshes a separate Valkey key `socialdata:outage-active` (300s TTL) which the public API reads to surface `service_error` to non-SSE consumers like the browser extension.
 
 **Monitor process:**
 - `MONITOR_PORT` (default: `3002`) — Port for the standalone monitor process

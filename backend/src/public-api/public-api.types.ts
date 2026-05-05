@@ -17,6 +17,10 @@ export type FullScanData =
   | { status: 'extracting' }
   | { status: 'no_claims' }
   | { status: 'no_twitter' }
+  /** A SocialData outage was detected within the last 5min. The token has no cached
+   * results yet, so we surface the service issue instead of a misleading no-claims
+   * verdict. Recovers automatically once the upstream is healthy. */
+  | { status: 'service_error' }
   | { status: 'pending'; claims: ExtractedClaim[] }
   | { status: 'completed'; verdicts: ClaimVerdict[] };
 

@@ -396,6 +396,22 @@ describe('VerificationPipelineService.run()', () => {
     expect(queueService.enqueueVerification).not.toHaveBeenCalled();
   });
 
+  test('refreshes the SocialData outage indicator (read by the public API) on every 402', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    await runPipeline('addr1', false);
+    await runPipeline('addr2', false);
+
+    // Both runs must refresh the indicator (TTL 300s) — this is the signal the
+    // public API reads to surface service_error to non-SSE consumers (extension).
+    const outageSets = valkeyService.set.mock.calls.filter(([key]) => key === 'socialdata:outage-active');
+    expect(outageSets).toHaveLength(2);
+    expect(outageSets[0]).toEqual(['socialdata:outage-active', '1', 300]);
+  });
+
   test('fires Discord alert exactly once via Valkey setNx dedup on service_error', async () => {
     tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
     claimService.findByToken.mockResolvedValue([]);
