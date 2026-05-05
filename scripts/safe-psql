@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# safe-psql — wrapper that runs `psql service=<alias>` against an allowlisted
+# service entry from ~/.pg_service.conf. Hides DB credentials from any caller's
+# environment (AI tools, scripts, shell history) and rejects any flag/positional
+# that could redirect the connection.
+#
+# Usage:
+#   safe-psql <service-alias> [psql-args ...]
+#
+# First-time install (per-machine):
+#   npm run setup:safe-psql
+#
+# (The setup script symlinks this file to ~/.local/bin/safe-psql and populates
+# the [larpscan-prod] section of ~/.pg_service.conf from Doppler.)
+#
+# Flags grounded against `psql --help` (PG 17). Short flag clustering supported.
+set -euo pipefail
+
+SERVICES=(
+  larpscan-prod
+)
+
+# 1. Sanitize libpq env so PGHOST=evil etc. cannot redirect.
+unset \
+  PGHOST PGHOSTADDR PGPORT PGUSER PGDATABASE PGPASSWORD \
+  PGPASSFILE PGSERVICE PGSERVICEFILE PGOPTIONS PGAPPNAME \
+  PGCONNECT_TIMEOUT PGTARGETSESSIONATTRS PGCHANNELBINDING \
+  PGSSLMODE PGREQUIRESSL PGREQUIREPEER
+
+usage() {
+  echo "usage: safe-psql <service> [psql args...]" >&2
+  echo "allowed services: ${SERVICES[*]}" >&2
+  exit 1
+}
+
+[[ $# -ge 1 ]] || usage
+
+service=$1
+shift
+
+# 2. Validate service against allowlist.
+allowed=0
+for s in "${SERVICES[@]}"; do
+  [[ "$s" == "$service" ]] && allowed=1 && break
+done
+if [[ $allowed -eq 0 ]]; then
+  echo "safe-psql: service '$service' is not in allowlist (${SERVICES[*]})" >&2
+  exit 2
+fi
+
+reject() {
+  echo "safe-psql: rejected '$1' — connection is fixed to service=$service" >&2
+  exit 2
+}
+
+# 3. Walk args. Skip flag values; reject anything that could redirect.
+expect_value=""
+for arg in "$@"; do
+  if [[ -n "$expect_value" ]]; then
+    expect_value=""
+    continue
+  fi
+
+  case "$arg" in
+    -h|-h?*|--host|--host=*) reject "$arg" ;;
+    -p|-p?*|--port|--port=*) reject "$arg" ;;
+    -U|-U?*|--username|--username=*) reject "$arg" ;;
+    -d|-d?*|--dbname|--dbname=*) reject "$arg" ;;
+    postgres://*|postgresql://*) reject "$arg" ;;
+    -c|--command|\
+    -f|--file|\
+    -F|--field-separator|\
+    -L|--log-file|\
+    -o|--output|\
+    -P|--pset|\
+    -R|--record-separator|\
+    -T|--table-attr|\
+    -v|--variable|--set)
+      expect_value=1 ;;
+    -[a-zA-Z]*[cfFLoPRTv])
+      expect_value=1 ;;
+    --*) ;;
+    -*) ;;
+    [a-zA-Z]*=*) reject "$arg" ;;
+    *) reject "$arg" ;;
+  esac
+done
+
+exec psql "service=$service" "$@"

@@ -184,6 +184,33 @@ Secrets are managed in [Doppler](https://doppler.com) — one project (`qualty`)
 **Docker (VPS only):**
 - `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Get the value with `stat -c '%g' /var/run/docker.sock` and set it in the Doppler `prd` config, then re-run `./scripts/sync-env.sh`.
 
+## Prod DB access (read-only)
+
+For querying the prod DB (`qualty-prod` on `my-vps`), use the `safe-psql` wrapper rather than raw `psql`. It connects as the `ai_readonly` Postgres role (SELECT-only) and reads credentials from `~/.pg_service.conf` so the password never lands in shell history, scripts, or AI context.
+
+**First-time setup (per machine):**
+```bash
+npm run setup:safe-psql
+```
+This symlinks `scripts/safe-psql` to `~/.local/bin/safe-psql` and pulls `AI_READONLY_DB_PASSWORD` from Doppler (`qualty` / `prd`) into `~/.pg_service.conf`. Idempotent — safe to re-run.
+
+Prerequisites:
+- Doppler CLI installed and authenticated (`doppler login`).
+- `my-vps` SSH alias configured per `docs/ssh-setup.md`.
+
+**Daily use:**
+```bash
+npm run tunnel:db                                    # start the SSH tunnel (localhost:5435 → my-vps:5432)
+safe-psql larpscan-prod -c "SELECT count(*) FROM tokens;"
+safe-psql larpscan-prod -tAc "SELECT id FROM tokens LIMIT 10;"
+safe-psql larpscan-prod -f ./query.sql
+npm run tunnel:db -- stop                            # tear it down when done
+```
+
+**Read-only by design.** The `ai_readonly` role has only `SELECT` on `public` (plus `CONNECT` + `USAGE`). `INSERT`/`UPDATE`/`DELETE`/`CREATE`/`DROP` all fail with `permission denied` at the server. The wrapper additionally rejects any flag that would redirect the connection (`-h`, `-d`, `postgres://...`, conninfo strings, positional DBNAME).
+
+**For AI agents (Claude Code etc.):** if `safe-psql` errors with `could not connect` / `connection refused`, the SSH tunnel is down. **Do not attempt to start it.** Stop, tell the user, ask them to run `npm run tunnel:db` themselves, and wait for confirmation before retrying the query.
+
 ## Architecture
 
 Qualty is a Solana token larp detector. Users paste a Solana token contract address, the server fetches metadata from DexScreener (with pump.fun fallback), checks whether the linked website is a real domain or junk, analyzes the X/Twitter account with Claude Sonnet to extract claims, and verifies those claims with a browser agent.

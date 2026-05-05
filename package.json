@@ -38,6 +38,8 @@
     "tunnel": "bash scripts/tunnel.sh all",
     "tunnel:langfuse": "bash scripts/tunnel.sh langfuse",
     "tunnel:grafana": "bash scripts/tunnel.sh grafana",
+    "tunnel:db": "bash scripts/db-tunnel.sh",
+    "setup:safe-psql": "bash scripts/setup-safe-psql.sh",
     "deploy": "bash scripts/deploy.sh",
     "deploy:backend": "bash scripts/deploy-backend.sh",
     "deploy:frontend": "bash scripts/deploy-frontend.sh",
