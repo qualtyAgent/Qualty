@@ -9,6 +9,9 @@ const STATUS_CONFIG: Record<MonitoredTokenStatus, { label: string; variant: Stat
   no_claims: { label: "No Claims", variant: "muted" },
   failed: { label: "Failed", variant: "danger" },
   trigger_failed: { label: "Failed", variant: "danger" },
+  // Transient upstream-service issue (e.g. SocialData credit exhaustion) — copy is
+  // deliberately generic so it doesn't dox the upstream to non-dev viewers.
+  service_error: { label: "Service Issue", variant: "warning" },
 };
 
 interface TokenStatusBadgeProps {

@@ -79,6 +79,7 @@ export const buildVerificationAlerts = ({
   showRemoteProcessingNotice,
   isExtracting,
   isNoClaims,
+  isServiceError,
   twitterResult,
   sseError,
 }: {
@@ -87,10 +88,22 @@ export const buildVerificationAlerts = ({
   showRemoteProcessingNotice: boolean;
   isExtracting: boolean;
   isNoClaims: boolean;
+  isServiceError: boolean;
   twitterResult: TwitterAnalysis | null;
   sseError: string | null;
 }): StatusAlert[] => {
   const alerts: StatusAlert[] = [];
+
+  // Service-error short-circuits all other alerts — when an upstream is down
+  // we don't want to also show "no claims" or processing banners on top of it.
+  if (isServiceError) {
+    alerts.push({
+      variant: "error",
+      title: "Qualty is experiencing issues",
+      description: "Our developers have been notified. Please try again in a few minutes.",
+    });
+    return alerts;
+  }
 
   // Loading alert only when there's no data yet (first load)
   if (statusLoading && !statusData) {

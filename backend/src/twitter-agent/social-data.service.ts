@@ -17,8 +17,24 @@ import axios, { AxiosInstance } from 'axios';
 import axiosRetry from 'axios-retry';
 
 import { CONFIG } from '../config';
+import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { SseContext } from '../utils/sse-context';
 import { SocialDataPage, SocialDataRawTwitterProfileSchema, SocialDataTweet, SocialDataTwitterProfile } from './types';
+
+/**
+ * Thrown by {@link SocialDataService.fetchProfile} when SocialData responds
+ * with HTTP 402 (Payment Required) — i.e. our prepaid balance is exhausted.
+ *
+ * The pipeline catches this specifically to surface a generic "service issue"
+ * to users and to fire a rate-limited dev alert, instead of silently
+ * bucketing the affected token as `no_claims`.
+ */
+export class SocialDataUnavailableError extends Error {
+  constructor(public readonly statusCode = 402) {
+    super('SocialData upstream unavailable');
+    this.name = 'SocialDataUnavailableError';
+  }
+}
 
 @Injectable()
 export class SocialDataService {
@@ -53,6 +69,10 @@ export class SocialDataService {
    * or `null` if the profile can't be fetched (account doesn't exist,
    * suspended, Zod validation fails, etc.).
    *
+   * Throws {@link SocialDataUnavailableError} when SocialData returns
+   * HTTP 402 (credits exhausted) so the pipeline can surface a service
+   * outage instead of falsely reporting "no claims".
+   *
    * @param handle - Twitter handle (without `@`).
    */
   async fetchProfile(handle: string): Promise<SocialDataTwitterProfile | null> {
@@ -76,6 +96,11 @@ export class SocialDataService {
         createdAt: user.created_at,
       };
     } catch (err: any) {
+      if (axios.isAxiosError(err) && err.response?.status === 402) {
+        MetricsRecorder.getInstance().incSocialDataUnavailable();
+        this.logger.error(`SocialData credits exhausted (HTTP 402) on profile fetch for @${handle}`);
+        throw new SocialDataUnavailableError();
+      }
       this.logger.error(`Profile fetch failed for @${handle}: ${err.message}`);
       return null;
     }
@@ -88,6 +113,12 @@ export class SocialDataService {
    * The search endpoint uses date-range chunking for speed.
    * The timeline endpoint catches tweets that search misses
    * (common with newer or partially-indexed accounts).
+   *
+   * Throws {@link SocialDataUnavailableError} when any underlying fetch
+   * encounters HTTP 402 — credits can run out between profile fetch and
+   * tweet fetch, so the whole call chain has to surface the failure rather
+   * than silently returning fewer tweets and being mis-classified as
+   * "no claims".
    *
    * @param handle  - Twitter handle to search for.
    * @param profile - Profile returned by {@link fetchProfile}.
@@ -155,6 +186,11 @@ export class SocialDataService {
         if (!data.next_cursor) break;
         cursor = data.next_cursor;
       } catch (err: any) {
+        if (axios.isAxiosError(err) && err.response?.status === 402) {
+          MetricsRecorder.getInstance().incSocialDataUnavailable();
+          this.logger.error(`SocialData credits exhausted (HTTP 402) on search chunk ${sinceDate}→${untilDate}`);
+          throw new SocialDataUnavailableError();
+        }
         this.logger.error(`Search chunk ${sinceDate}→${untilDate} page ${page} failed: ${err.message}`);
         break;
       }
@@ -211,9 +247,11 @@ export class SocialDataService {
 
     chunks.forEach((c, i) => this.logger.log(`Chunk ${i + 1}: ${c.since} → ${c.until}`));
 
-    // Fire all chunks in parallel. fetchSearchChunk catches errors internally
-    // and always resolves (returns whatever tweets it collected before failure),
-    // so Promise.all is safe here — no chunk will ever reject.
+    // Fire all chunks in parallel. fetchSearchChunk catches transient errors
+    // internally and resolves with whatever tweets it collected — so most
+    // failures don't reject. The single exception is HTTP 402 (credits
+    // exhausted), which throws SocialDataUnavailableError so the whole
+    // pipeline can short-circuit to a service_error response.
     const results = await Promise.all(chunks.map((c) => this.fetchSearchChunk(handle, c.since, c.until)));
 
     // Log results for each chunk (server-only debug info)
@@ -266,6 +304,11 @@ export class SocialDataService {
         if (!data.next_cursor) break;
         cursor = data.next_cursor;
       } catch (err: any) {
+        if (axios.isAxiosError(err) && err.response?.status === 402) {
+          MetricsRecorder.getInstance().incSocialDataUnavailable();
+          this.logger.error(`SocialData credits exhausted (HTTP 402) on timeline fallback for user ${userId}`);
+          throw new SocialDataUnavailableError();
+        }
         this.logger.error(`Fallback page ${page} failed for ${userId}: ${err.message}`);
         break;
       }

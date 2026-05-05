@@ -105,6 +105,44 @@ describe('MonitorApiService', () => {
       expect(monitorPubSubService.publish).toHaveBeenCalledTimes(1);
     });
 
+    it('returns true and triggers pipeline for ServiceError status (retry after upstream recovers)', async () => {
+      const { service, persistenceService, verificationPipelineService } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({
+        address: 'addr1',
+        status: MonitoredTokenStatus.ServiceError,
+      });
+      verificationPipelineService.run.mockResolvedValue(basePipelineResult);
+
+      const result = await service.retryFailedToken('addr1');
+
+      expect(result).toBe(true);
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
+    });
+
+    it('sets ServiceError when pipeline retry surfaces another upstream outage', async () => {
+      const { service, persistenceService, monitorPubSubService, verificationPipelineService } = createMocks();
+      persistenceService.findByAddress.mockResolvedValue({
+        address: 'addr1',
+        status: MonitoredTokenStatus.ServiceError,
+      });
+      verificationPipelineService.run.mockResolvedValue({
+        ...basePipelineResult,
+        twitterResult: null,
+        status: 'service_error',
+      });
+
+      await service.retryFailedToken('addr1');
+      // Wait for the fire-and-forget pipeline to complete
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.ServiceError);
+      expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('addr1', MonitoredTokenStatus.NoClaims);
+      const serviceErrorPublish = monitorPubSubService.publish.mock.calls.find(
+        ([msg]: [Record<string, unknown>]) => msg.status === 'service_error',
+      );
+      expect(serviceErrorPublish).toBeDefined();
+    });
+
     it('returns false when updateStatus returns false', async () => {
       const { service, persistenceService } = createMocks();
       persistenceService.findByAddress.mockResolvedValue({

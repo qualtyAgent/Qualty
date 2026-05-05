@@ -6,7 +6,27 @@ export type MonitoredTokenStatus =
   | "verification_complete"
   | "no_claims"
   | "failed"
-  | "trigger_failed";
+  | "trigger_failed"
+  | "service_error";
+
+/** Set of all known monitor statuses — used to drop unknown values from WebSocket pushes. */
+export const KNOWN_MONITOR_STATUSES: ReadonlySet<MonitoredTokenStatus> = new Set([
+  "monitoring",
+  "in_queue",
+  "verifying",
+  "verification_complete",
+  "no_claims",
+  "failed",
+  "trigger_failed",
+  "service_error",
+]);
+
+/**
+ * Returns `true` for statuses where the operator can re-run the verification pipeline.
+ * Mirrors the backend's `MonitorApiService.retryFailedToken` accept-list — keep them in sync.
+ */
+export const isRetryableStatus = (status: MonitoredTokenStatus): boolean =>
+  status === "failed" || status === "trigger_failed" || status === "service_error";
 
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {

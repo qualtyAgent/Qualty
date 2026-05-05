@@ -135,6 +135,11 @@ export class MetricsRecorder {
   /** Number of times the oldest token was evicted to make room in the watchlist. */
   private monitorWatchlistOverflowEvictions: client.Counter;
 
+  // ---- Twitter agent / SocialData metrics ----
+
+  /** SocialData HTTP 402 (credit exhaustion) responses observed by the twitter agent. */
+  private socialDataUnavailable: client.Counter;
+
   // ---- HTTP metrics ----
 
   /** Total HTTP requests by method, route, and status code. */
@@ -275,6 +280,12 @@ export class MetricsRecorder {
       registers: [registry],
     });
 
+    this.socialDataUnavailable = new client.Counter({
+      name: 'verify_socialdata_unavailable_total',
+      help: 'SocialData HTTP 402 (credit exhaustion) responses observed during the verification pipeline',
+      registers: [registry],
+    });
+
     // ---- HTTP metrics ----
 
     this.httpRequests = new client.Counter({
@@ -406,6 +417,15 @@ export class MetricsRecorder {
   /** Record a watchlist overflow eviction (oldest token evicted to make room). */
   incMonitorWatchlistOverflowEviction(): void {
     this.monitorWatchlistOverflowEvictions.inc();
+  }
+
+  // ============================================
+  // Twitter agent / SocialData recording methods
+  // ============================================
+
+  /** Record a SocialData HTTP 402 response (credits exhausted). */
+  incSocialDataUnavailable(): void {
+    this.socialDataUnavailable.inc();
   }
 
   // ============================================

@@ -220,8 +220,12 @@ export class TradeWatcherRuntime {
 
   /**
    * Runs the verification pipeline via HTTP and updates monitor status based on the result.
-   * If the pipeline returns no claims (community URL, empty account, LLM found nothing),
-   * sets status to `no_claims` instead of leaving it stuck at `in_queue`.
+   *
+   * Three terminal outcomes are handled here:
+   * - Claims extracted → return early; the BullMQ processor will own the rest of the lifecycle.
+   * - No claims found → mark `no_claims`.
+   * - Upstream service unavailable (e.g. SocialData 402) → mark `service_error` so the badge
+   *   reflects the transient outage instead of being mis-bucketed as `no_claims`.
    */
   private async runPipeline(watched: WatchedToken): Promise<void> {
     try {
@@ -229,6 +233,26 @@ export class TradeWatcherRuntime {
 
       // Pipeline was skipped because another run is already in progress — don't touch status
       if (result.skipped) return;
+
+      // Upstream outage detected — mark service_error so the monitor badge stays distinct
+      // from a real "no claims" verdict and an operator can retry once credits are refilled.
+      if (result.status === 'service_error') {
+        const updated = await this.monitorPersistenceService.updateStatus(
+          watched.mint,
+          MonitoredTokenStatus.ServiceError,
+        );
+        if (updated) {
+          await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
+            type: 'status_change',
+            address: watched.mint,
+            status: 'service_error',
+          });
+          this.logger.warn(
+            `Service issue during pipeline for ${watched.feedToken.symbol} (${watched.mint}) — marked as service_error`,
+          );
+        }
+        return;
+      }
 
       // Check if claims were extracted — if not, mark as no_claims
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;

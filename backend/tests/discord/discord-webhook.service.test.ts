@@ -18,16 +18,20 @@ describe('DiscordWebhookService', () => {
   const mockTokenService = createMockTokenService();
   let service: DiscordWebhookService;
   let originalWebhookUrl: string | undefined;
+  let originalAlertWebhookUrl: string | undefined;
 
   beforeEach(() => {
     jest.clearAllMocks();
     originalWebhookUrl = CONFIG.discord.webhookUrl;
+    originalAlertWebhookUrl = CONFIG.discord.alertWebhookUrl;
     CONFIG.discord.webhookUrl = 'https://discord.com/api/webhooks/test/token';
+    CONFIG.discord.alertWebhookUrl = 'https://discord.com/api/webhooks/alerts/token';
     service = new DiscordWebhookService(mockTokenService as any);
   });
 
   afterEach(() => {
     CONFIG.discord.webhookUrl = originalWebhookUrl;
+    CONFIG.discord.alertWebhookUrl = originalAlertWebhookUrl;
   });
 
   describe('sendVerificationNotification', () => {
@@ -96,6 +100,43 @@ describe('DiscordWebhookService', () => {
       await expect(
         service.sendVerificationNotification('So1anaAddr3ss', mockVerificationResult()),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('sendServiceAlert', () => {
+    it('posts a minimal red embed to the alert webhook when configured', async () => {
+      await service.sendServiceAlert('SocialData outage detected', 'Refill credits to recover.');
+
+      expect(mockPost).toHaveBeenCalledWith(
+        'https://discord.com/api/webhooks/alerts/token',
+        expect.objectContaining({
+          embeds: expect.arrayContaining([
+            expect.objectContaining({
+              title: 'SocialData outage detected',
+              description: 'Refill credits to recover.',
+              color: 0xef4444,
+              fields: [],
+              timestamp: expect.any(String),
+            }),
+          ]),
+        }),
+      );
+      // Token-fetching webhook should be untouched
+      expect(mockTokenService.findCached).not.toHaveBeenCalled();
+    });
+
+    it('skips silently when DISCORD_ALERT_WEBHOOK_URL is not configured', async () => {
+      CONFIG.discord.alertWebhookUrl = undefined;
+
+      await service.sendServiceAlert('SocialData outage detected', 'whatever');
+
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it('catches HTTP errors without throwing', async () => {
+      mockPost.mockRejectedValueOnce(new Error('Discord 500'));
+
+      await expect(service.sendServiceAlert('Outage', 'desc')).resolves.toBeUndefined();
     });
   });
 

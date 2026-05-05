@@ -4,6 +4,7 @@ import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import { toVerificationResult } from '../../src/verification/verification.converters';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import { ClaimService } from '../../src/claim/claim.service';
+import { DiscordWebhookService } from '../../src/discord';
 import { QueueService } from '../../src/queue/queue.service';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { TokenMetadataService } from '../../src/token/token-metadata.service';
@@ -11,9 +12,10 @@ import { TokenService } from '../../src/token/token.service';
 import { VerificationPipelineService } from '../../src/verification-pipeline/verification-pipeline.service';
 import { VerificationService } from '../../src/verification/verification.service';
 import { SseContext } from '../../src/utils/sse-context';
-import { TwitterAgentService } from '../../src/twitter-agent';
+import { SocialDataUnavailableError, TwitterAgentService } from '../../src/twitter-agent';
 import {
   createMockClaimService,
+  createMockDiscordWebhookService,
   createMockQueueService,
   createMockSprinterService,
   createMockTokenMetadataService,
@@ -33,6 +35,7 @@ const createMockValkeyService = () =>
     set: jest.fn<Promise<void>, [string, unknown, number?]>().mockResolvedValue(undefined),
     del: jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined),
     exists: jest.fn<Promise<boolean>, [string]>().mockResolvedValue(false),
+    setNx: jest.fn<Promise<boolean>, [string, unknown, number]>().mockResolvedValue(true),
   }) as unknown as jest.Mocked<ValkeyService>;
 
 // ====================================================================
@@ -49,6 +52,7 @@ describe('VerificationPipelineService.run()', () => {
   let queueService: jest.Mocked<QueueService>;
   let valkeyService: jest.Mocked<ValkeyService>;
   let sprinterService: jest.Mocked<SprinterService>;
+  let discordWebhookService: jest.Mocked<DiscordWebhookService>;
   let pipeline: VerificationPipelineService;
   let sendLog: jest.Mock;
 
@@ -69,6 +73,7 @@ describe('VerificationPipelineService.run()', () => {
     queueService = createMockQueueService();
     valkeyService = createMockValkeyService();
     sprinterService = createMockSprinterService();
+    discordWebhookService = createMockDiscordWebhookService() as jest.Mocked<DiscordWebhookService>;
 
     // Construct the service manually with mocked dependencies (no NestJS DI)
     pipeline = new VerificationPipelineService(
@@ -80,6 +85,7 @@ describe('VerificationPipelineService.run()', () => {
       queueService,
       valkeyService,
       sprinterService,
+      discordWebhookService,
     );
 
     sendLog = jest.fn();
@@ -372,6 +378,48 @@ describe('VerificationPipelineService.run()', () => {
     // Should NOT cache the failure — extractionStatus stays null for retry
     expect(tokenService.updateExtractionStatus).not.toHaveBeenCalled();
     expect(tokenService.updateTwitterProfile).not.toHaveBeenCalled();
+  });
+
+  test('returns status:service_error when SocialData throws SocialDataUnavailableError', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    const result = await runPipeline('socialdata-down-addr', false);
+
+    expect(result.status).toBe('service_error');
+    expect(result.twitterResult).toBeNull();
+    expect(result.verificationResult).toBeNull();
+    expect(tokenService.updateExtractionStatus).not.toHaveBeenCalled();
+    expect(tokenService.updateTwitterProfile).not.toHaveBeenCalled();
+    expect(queueService.enqueueVerification).not.toHaveBeenCalled();
+  });
+
+  test('fires Discord alert exactly once via Valkey setNx dedup on service_error', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+    // First call sets the dedup key (true); second call sees it set (false)
+    valkeyService.setNx.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await runPipeline('addr-1', false);
+    await runPipeline('addr-2', false);
+
+    expect(valkeyService.setNx).toHaveBeenCalledTimes(2);
+    expect(valkeyService.setNx).toHaveBeenCalledWith('alert:socialdata-down', '1', 3600);
+    expect(discordWebhookService.sendServiceAlert).toHaveBeenCalledTimes(1);
+  });
+
+  test('rethrows non-SocialDataUnavailableError errors from twitter agent', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new Error('unexpected boom'));
+
+    await expect(runPipeline('boom-addr', false)).rejects.toThrow('unexpected boom');
+    expect(discordWebhookService.sendServiceAlert).not.toHaveBeenCalled();
   });
 
   test('skips browser verification when token has no website', async () => {
@@ -810,6 +858,7 @@ describe('VerificationPipelineService.getStatus()', () => {
       createMockQueueService(),
       valkeyService,
       createMockSprinterService(),
+      createMockDiscordWebhookService() as jest.Mocked<DiscordWebhookService>,
     );
   });
 

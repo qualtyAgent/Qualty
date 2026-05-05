@@ -99,6 +99,46 @@ describe('MonitorPersistenceService', () => {
       expect(tokenRepo.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
     });
 
+    it('allows InQueue → ServiceError (upstream outage during stage 2)', async () => {
+      const { service, tokenRepo } = createMocks();
+      tokenRepo.findStatus.mockResolvedValue(MonitoredTokenStatus.InQueue);
+
+      const result = await service.updateStatus('addr1', MonitoredTokenStatus.ServiceError);
+
+      expect(result).toBe(true);
+      expect(tokenRepo.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.ServiceError);
+    });
+
+    it('allows retry from ServiceError to InQueue', async () => {
+      const { service, tokenRepo } = createMocks();
+      tokenRepo.findStatus.mockResolvedValue(MonitoredTokenStatus.ServiceError);
+
+      const result = await service.updateStatus('addr1', MonitoredTokenStatus.InQueue);
+
+      expect(result).toBe(true);
+      expect(tokenRepo.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
+    });
+
+    it.each([
+      // Regression guard: ServiceError must NEVER transition directly to NoClaims —
+      // that's the exact bug this PR fixes (mis-bucketing outages as "no claims").
+      [MonitoredTokenStatus.ServiceError, MonitoredTokenStatus.NoClaims],
+      [MonitoredTokenStatus.ServiceError, MonitoredTokenStatus.Verifying],
+      [MonitoredTokenStatus.ServiceError, MonitoredTokenStatus.ServiceError],
+      [MonitoredTokenStatus.ServiceError, MonitoredTokenStatus.VerificationComplete],
+      // ServiceError can only originate from InQueue (stage 2 detects the 402).
+      [MonitoredTokenStatus.Verifying, MonitoredTokenStatus.ServiceError],
+      [MonitoredTokenStatus.Monitoring, MonitoredTokenStatus.ServiceError],
+    ])('rejects %s → %s', async (from, to) => {
+      const { service, tokenRepo } = createMocks();
+      tokenRepo.findStatus.mockResolvedValue(from);
+
+      const result = await service.updateStatus('addr1', to);
+
+      expect(result).toBe(false);
+      expect(tokenRepo.updateStatus).not.toHaveBeenCalled();
+    });
+
     it.each([
       [MonitoredTokenStatus.Monitoring, MonitoredTokenStatus.InQueue],
       [MonitoredTokenStatus.Monitoring, MonitoredTokenStatus.Failed],

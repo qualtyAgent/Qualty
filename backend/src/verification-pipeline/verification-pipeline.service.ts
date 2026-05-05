@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { ClaimService } from '../claim/claim.service';
+import { DiscordWebhookService } from '../discord';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
 import { QueueService } from '../queue/queue.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
-import { TwitterAgentService } from '../twitter-agent';
+import { SocialDataUnavailableError, TwitterAgentService } from '../twitter-agent';
 import { ExtractionStatus } from '../types/token';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
@@ -21,6 +22,12 @@ const PIPELINE_RUNNING_PREFIX = 'pipeline:running:';
 
 /** TTL for the pipeline tracking key (5 minutes safety net). */
 const PIPELINE_RUNNING_TTL_SECONDS = 300;
+
+/** Valkey key for deduping the SocialData outage Discord alert. */
+const SOCIALDATA_ALERT_KEY = 'alert:socialdata-down';
+
+/** TTL for the SocialData outage alert dedup key (1 hour). */
+const SOCIALDATA_ALERT_TTL_SECONDS = 3600;
 
 /**
  * Cache-aware scan orchestrator.
@@ -48,6 +55,7 @@ export class VerificationPipelineService {
     private readonly queueService: QueueService,
     private readonly valkey: ValkeyService,
     private readonly sprinterService: SprinterService,
+    private readonly discordWebhook: DiscordWebhookService,
   ) {}
 
   /**
@@ -104,6 +112,14 @@ export class VerificationPipelineService {
   /**
    * Returns the current verification lifecycle state for a token.
    * The frontend polls this to decide what to render on `/verify/:address`:
+   *
+   * Note: this endpoint never returns `'service_error'`. The pipeline does
+   * not persist that state — when SocialData is unavailable, no extraction
+   * status is written, so a refresh during/after an outage will see
+   * `'not_found'` and naturally trigger a fresh SSE run that retries the
+   * upstream. The `'service_error'` signal is delivered through the SSE
+   * result only.
+   *
    *
    * - `not_found` — no data exists, frontend should start SSE pipeline
    * - `processing` — stages 1+2 are currently running (another tab/request)
@@ -305,7 +321,23 @@ export class VerificationPipelineService {
       }
     } else {
       // Run fresh claim extraction via Twitter agent
-      twitterResult = await this.twitterAgentService.analyze(token.twitter);
+      try {
+        twitterResult = await this.twitterAgentService.analyze(token.twitter);
+      } catch (err) {
+        if (err instanceof SocialDataUnavailableError) {
+          sse.sendLog('Service issue — claim extraction temporarily unavailable');
+          void this.alertServiceOutage();
+          return {
+            tokenResult: token,
+            domainCheckResult,
+            twitterResult: null,
+            verificationResult: null,
+            cacheStatus,
+            status: 'service_error',
+          };
+        }
+        throw err;
+      }
 
       // Agent failure (API down, bad handle, LLM error) — don't cache, allow retry
       if (!twitterResult) {
@@ -434,5 +466,25 @@ export class VerificationPipelineService {
       verificationResult: null,
       cacheStatus,
     };
+  }
+
+  /**
+   * Fires a rate-limited Discord alert when SocialData credits are exhausted.
+   * Dedup key has a 1h TTL — at most one alert per hour across the fleet of
+   * API backend replicas (Valkey is shared). Fire-and-forget; alert failures
+   * are logged but never propagate.
+   */
+  private async alertServiceOutage(): Promise<void> {
+    try {
+      const fired = await this.valkey.setNx(SOCIALDATA_ALERT_KEY, '1', SOCIALDATA_ALERT_TTL_SECONDS);
+      if (!fired) return;
+      await this.discordWebhook.sendServiceAlert(
+        'SocialData outage detected',
+        'Verification pipeline returning service_error to users. Refill credits to recover.',
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Failed to fire SocialData outage alert: ${message}`);
+    }
   }
 }

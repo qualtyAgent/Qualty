@@ -359,6 +359,23 @@ describe('TradeWatcherRuntime', () => {
       expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
     });
 
+    it('sets service_error (NOT no_claims) when pipeline returns status:service_error', async () => {
+      const { runtime, monitorHttpClientService, persistenceService, valkey, tradeSubject } = createMocks();
+      monitorHttpClientService.runPipeline.mockResolvedValue({ twitterResult: null, status: 'service_error' });
+      runtime.start();
+      runtime.watch(mockToken());
+
+      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.ServiceError);
+      expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
+      const statusPublishes = valkey.publish.mock.calls.filter(
+        ([, msg]: [string, Record<string, unknown>]) => msg.type === 'status_change' && msg.status === 'service_error',
+      );
+      expect(statusPublishes).toHaveLength(1);
+    });
+
     it('skips no_claims when pipeline returns claims', async () => {
       const { runtime, monitorHttpClientService, persistenceService, valkey, tradeSubject } = createMocks();
       monitorHttpClientService.runPipeline.mockResolvedValue({ twitterResult: { claims: [{ claim: 'test' }] } });

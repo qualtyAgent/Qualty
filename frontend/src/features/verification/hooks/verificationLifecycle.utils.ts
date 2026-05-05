@@ -26,6 +26,7 @@ export interface DerivedLifecycleState {
   isQueued: boolean;
   isCompleted: boolean;
   isNoClaims: boolean;
+  isServiceError: boolean;
   isJobFailed: boolean;
   showRemoteProcessingNotice: boolean;
 }
@@ -57,7 +58,15 @@ export const deriveLifecycleState = ({
 
   const isProcessing = statusData?.status === "processing";
   const isExtracting = phase === "extracting";
-  const isNoClaims = statusData?.status === "no_claims";
+  // The SSE result is the only live signal today — the polling status
+  // endpoint never returns service_error because the backend deliberately
+  // doesn't persist the failure (lets the next request retry the upstream).
+  // The `statusData` branch below is dead today but kept so this stays
+  // forward-compatible with persistence if it lands later.
+  const isServiceError = sseResult?.status === "service_error" || statusData?.status === "service_error";
+  // Suppress the no-claims message when service_error is in play — the two
+  // would otherwise both render and the service-error alert is the truth.
+  const isNoClaims = !isServiceError && statusData?.status === "no_claims";
   const isJobFailed = jobData?.status === "failed";
 
   // A failed job is no longer "queued", and a completed status means the job
@@ -80,6 +89,7 @@ export const deriveLifecycleState = ({
     isProcessing,
     isExtracting,
     isNoClaims,
+    isServiceError,
     isQueued,
     isCompleted,
     isJobFailed,

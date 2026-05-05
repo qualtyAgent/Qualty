@@ -1,3 +1,4 @@
+import { SocialDataUnavailableError } from '../../src/twitter-agent/social-data.service';
 import { TwitterAgentService } from '../../src/twitter-agent/twitter-agent.service';
 import { createMockLlmService, createMockSocialDataService } from '../mocks/factories';
 
@@ -138,6 +139,15 @@ describe('TwitterAgentService', () => {
 
       expect(result).toBeNull();
       expect(socialDataService.fetchProfile).toHaveBeenCalledWith('testtoken');
+    });
+
+    test('propagates SocialDataUnavailableError from profile fetch (does not swallow)', async () => {
+      socialDataService.fetchProfile.mockRejectedValue(new SocialDataUnavailableError());
+
+      await expect(service.analyze('https://x.com/testtoken')).rejects.toBeInstanceOf(SocialDataUnavailableError);
+      // Tweet fetching and LLM should never run when profile fetch errors out
+      expect(socialDataService.fetchAllTweets).not.toHaveBeenCalled();
+      expect(llmService.callStructured).not.toHaveBeenCalled();
     });
 
     test('returns null when no content (no tweets + no bio)', async () => {
