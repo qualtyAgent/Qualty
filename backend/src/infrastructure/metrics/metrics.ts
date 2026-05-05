@@ -135,6 +135,9 @@ export class MetricsRecorder {
   /** Number of times the oldest token was evicted to make room in the watchlist. */
   private monitorWatchlistOverflowEvictions: client.Counter;
 
+  /** Seconds since the last event was received from the PumpPortal WebSocket. */
+  private monitorPumpPortalIdleSeconds: client.Gauge;
+
   // ---- HTTP metrics ----
 
   /** Total HTTP requests by method, route, and status code. */
@@ -275,6 +278,12 @@ export class MetricsRecorder {
       registers: [registry],
     });
 
+    this.monitorPumpPortalIdleSeconds = new client.Gauge({
+      name: 'monitor_pump_portal_seconds_since_last_event',
+      help: 'Seconds since the last event was received from the PumpPortal WebSocket',
+      registers: [registry],
+    });
+
     // ---- HTTP metrics ----
 
     this.httpRequests = new client.Counter({
@@ -406,6 +415,11 @@ export class MetricsRecorder {
   /** Record a watchlist overflow eviction (oldest token evicted to make room). */
   incMonitorWatchlistOverflowEviction(): void {
     this.monitorWatchlistOverflowEvictions.inc();
+  }
+
+  /** Set the seconds elapsed since the last PumpPortal WS event (0 means just received). */
+  setPumpPortalSecondsSinceLastEvent(seconds: number): void {
+    this.monitorPumpPortalIdleSeconds.set(seconds);
   }
 
   // ============================================

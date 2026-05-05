@@ -2,6 +2,8 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
 import WebSocket from 'ws';
 
+import { CONFIG } from '../config';
+import { MetricsRecorder } from '../infrastructure/metrics/metrics';
 import { PumpPortalEvent } from '../types/monitor';
 
 /** PumpPortal's public WebSocket API — the only endpoint, no reason to make it configurable. */
@@ -26,6 +28,18 @@ export class PumpPortalService implements OnModuleDestroy {
   private shuttingDown = false;
   private reconnectDelay = 1000;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Wall-clock ms of the last "useful" timestamp the watchdog measures idle
+   * time against — the open handshake or any received event, whichever is
+   * later. `0` means no connection has been established yet, in which case
+   * the watchdog skips the check. Anchoring on the open timestamp (not the
+   * first event) is what lets the watchdog catch the silent-connected
+   * failure mode where the upstream accepts our subscriptions but never
+   * pushes any data.
+   */
+  private lastEventAt = 0;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
 
   private readonly tokenSubject = new Subject<PumpPortalEvent>();
   private readonly tradeSubject = new Subject<Record<string, unknown>>();
@@ -68,6 +82,9 @@ export class PumpPortalService implements OnModuleDestroy {
       const data = JSON.parse(raw.toString()) as Record<string, unknown>;
       if (!data.mint || typeof data.mint !== 'string') return;
 
+      this.lastEventAt = Date.now();
+      MetricsRecorder.getInstance().setPumpPortalSecondsSinceLastEvent(0);
+
       if (data.uri && typeof data.uri === 'string') {
         const rawMcap = data.marketCapSol ?? data.market_cap_sol;
         const mcap = typeof rawMcap === 'number' && Number.isFinite(rawMcap) ? rawMcap : null;
@@ -87,16 +104,17 @@ export class PumpPortalService implements OnModuleDestroy {
     }
   }
 
-  /** Schedules a reconnection attempt with exponential backoff (1s → 30s cap). */
+  /** Schedules a reconnection attempt with exponential backoff (1s → 30s base cap, ±20% jitter). */
   private scheduleReconnect(): void {
     if (this.shuttingDown) return;
 
-    this.logger.log(`Reconnecting to PumpPortal in ${this.reconnectDelay / 1000}s...`);
+    const jitteredDelay = Math.round(this.reconnectDelay * (0.8 + Math.random() * 0.4));
+    this.logger.log(`Reconnecting to PumpPortal in ${(jitteredDelay / 1000).toFixed(1)}s...`);
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, this.reconnectDelay);
+    }, jitteredDelay);
     this.reconnectTimer.unref();
 
     this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30_000);
@@ -108,12 +126,26 @@ export class PumpPortalService implements OnModuleDestroy {
   connect(): void {
     if (this.shuttingDown) return;
 
+    // Detach handlers + force-terminate any prior socket so its 'close' event
+    // can't fire on the new connection. The watchdog can call terminate() while
+    // the reconnect path runs, so the previous socket may still be alive here.
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.terminate();
+      this.ws = null;
+    }
+
     this.logger.log(`Connecting to PumpPortal at ${PUMP_PORTAL_WS_URL}`);
     this.ws = new WebSocket(PUMP_PORTAL_WS_URL);
 
     this.ws.on('open', () => {
       this.logger.log('Connected to PumpPortal — subscribing to new token events');
       this.reconnectDelay = 1000;
+      // Anchor the watchdog on the open timestamp so a silent-connected
+      // upstream (handshake accepted, zero events sent) is force-reconnected
+      // after the threshold expires.
+      this.lastEventAt = Date.now();
+      this.startWatchdog();
       this.ws?.send(JSON.stringify({ method: 'subscribeNewToken' }));
 
       // Re-subscribe to trade events for all actively watched tokens
@@ -136,6 +168,38 @@ export class PumpPortalService implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Idempotently starts the staleness watchdog. Force-terminates the socket
+   * (triggering the existing reconnect path) if no events have arrived for
+   * `pumpPortalStaleThresholdMs` while the connection is OPEN.
+   */
+  private startWatchdog(): void {
+    if (this.watchdogTimer || this.shuttingDown) return;
+    this.watchdogTimer = setInterval(() => this.checkStale(), CONFIG.monitor.pumpPortalWatchdogIntervalMs);
+    this.watchdogTimer.unref();
+  }
+
+  /** Stops the staleness watchdog. Idempotent. */
+  private stopWatchdog(): void {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
+  private checkStale(): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    if (this.lastEventAt === 0) return;
+    const idleMs = Date.now() - this.lastEventAt;
+    MetricsRecorder.getInstance().setPumpPortalSecondsSinceLastEvent(idleMs / 1000);
+    if (idleMs > CONFIG.monitor.pumpPortalStaleThresholdMs) {
+      this.logger.warn(
+        `No PumpPortal events for ${Math.round(idleMs / 1000)}s — terminating socket to force reconnect`,
+      );
+      this.ws.terminate();
+    }
+  }
+
   /** Returns the current WebSocket connection status for health checks. */
   getConnectionStatus(): 'connected' | 'reconnecting' | 'disconnected' {
     if (this.ws?.readyState === WebSocket.OPEN) return 'connected';
@@ -152,6 +216,8 @@ export class PumpPortalService implements OnModuleDestroy {
       this.reconnectTimer = null;
     }
 
+    this.stopWatchdog();
+
     if (this.ws) {
       this.ws.removeAllListeners();
       this.ws.close();
@@ -160,6 +226,7 @@ export class PumpPortalService implements OnModuleDestroy {
 
     this.activeTradeSubscriptions.clear();
     this.reconnectDelay = 1000;
+    this.lastEventAt = 0;
     this.logger.log('Disconnected from PumpPortal');
   }
 
