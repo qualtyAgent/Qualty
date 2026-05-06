@@ -4,6 +4,7 @@ import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import { toVerificationResult } from '../../src/verification/verification.converters';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import { ClaimService } from '../../src/claim/claim.service';
+import { MonitorPersistenceService } from '../../src/monitor-infrastructure';
 import { QueueService } from '../../src/queue/queue.service';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { TokenMetadataService } from '../../src/token/token-metadata.service';
@@ -14,6 +15,7 @@ import { SseContext } from '../../src/utils/sse-context';
 import { TwitterAgentService } from '../../src/twitter-agent';
 import {
   createMockClaimService,
+  createMockMonitorPersistenceService,
   createMockQueueService,
   createMockSprinterService,
   createMockTokenMetadataService,
@@ -36,12 +38,6 @@ const createMockValkeyService = () =>
     publish: jest.fn<Promise<void>, [string, unknown]>().mockResolvedValue(undefined),
   }) as unknown as jest.Mocked<ValkeyService>;
 
-/** Same shape as monitor-persistence — only updateStatus is exercised by the pipeline. */
-const createMockMonitorPersistenceService = () =>
-  ({
-    updateStatus: jest.fn<Promise<boolean>, [string, string]>().mockResolvedValue(false),
-  }) as any;
-
 // ====================================================================
 // Tests
 // ====================================================================
@@ -56,7 +52,7 @@ describe('VerificationPipelineService.run()', () => {
   let queueService: jest.Mocked<QueueService>;
   let valkeyService: jest.Mocked<ValkeyService>;
   let sprinterService: jest.Mocked<SprinterService>;
-  let monitorPersistenceService: ReturnType<typeof createMockMonitorPersistenceService>;
+  let monitorPersistenceService: jest.Mocked<MonitorPersistenceService>;
   let pipeline: VerificationPipelineService;
   let sendLog: jest.Mock;
 

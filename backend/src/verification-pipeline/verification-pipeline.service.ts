@@ -323,26 +323,26 @@ export class VerificationPipelineService {
         };
       }
 
-      // Twitter analyzed but zero claims found — cache as terminal outcome
+      // Twitter analyzed but zero claims found — cache as terminal outcome.
+      // Write order is deliberate: monitored_tokens.status FIRST, tokens.extraction_status
+      // SECOND. These aren't transactional (separate writes / no shared transaction), so
+      // any partial failure must leave the system in a state the next scan can self-heal.
+      // Writing the monitor shadow first means the worst-case partial failure is
+      // (extraction_status=null + monitor=no_claims). The next pipeline run sees
+      // claims=[] + extraction_status=null and re-runs the analyzer, which retries both
+      // writes. The reverse order would leave (extraction_status=no_claims + monitor=in_queue)
+      // — exactly the original Bug B desync, just rarer.
       if (twitterResult.claims.length === 0) {
         await this.tokenService.updateTwitterProfile(address, twitterResult.profile);
-        await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoClaims);
-        // Keep the monitored_tokens shadow in sync atomically with the canonical
-        // tokens.extraction_status write. This used to live in the trade-watcher,
-        // which derived it from the HTTP response — which dropped the update
-        // whenever the monitor's axios call timed out and retried into the
-        // pipeline-running lock (returning {skipped: true} to the trade-watcher).
-        // Owning the write here means the original pipeline always updates the
-        // shadow regardless of what the HTTP client saw. updateStatus silently
-        // no-ops when there's no monitored_tokens row (manual scans).
         const updated = await this.monitorPersistenceService.updateStatus(address, MonitoredTokenStatus.NoClaims);
         if (updated) {
           await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
             type: 'status_change',
             address,
-            status: 'no_claims',
+            status: MonitoredTokenStatus.NoClaims,
           });
         }
+        await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoClaims);
         sse.sendLog('No claims extracted');
         return {
           tokenResult: token,

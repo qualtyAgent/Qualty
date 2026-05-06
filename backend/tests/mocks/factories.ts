@@ -1,5 +1,6 @@
 import { ClaimRepository } from '../../src/claim/claim.repository';
 import { ClaimVerdictRepository } from '../../src/claim/claim-verdict.repository';
+import { MonitorPersistenceService } from '../../src/monitor-infrastructure';
 import { TokenRepository } from '../../src/token/token.repository';
 import { VerificationRepository } from '../../src/verification/verification.repository';
 import { ClaimService } from '../../src/claim/claim.service';
@@ -394,6 +395,12 @@ export const createMockValkeyService = () =>
     del: jest.fn().mockResolvedValue(undefined),
     exists: jest.fn().mockResolvedValue(false),
   }) as unknown as jest.Mocked<ValkeyService>;
+
+/** Stub for MonitorPersistenceService — only updateStatus is exercised by callers we mock today. */
+export const createMockMonitorPersistenceService = () =>
+  ({
+    updateStatus: jest.fn().mockResolvedValue(false),
+  }) as unknown as jest.Mocked<MonitorPersistenceService>;
 
 // ====================================================================
 // Email session factories
