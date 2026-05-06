@@ -262,6 +262,35 @@ describe('MonitorService', () => {
       await service.onModuleDestroy();
     });
 
+    it('seeds the mcap cache with the initial value so REST hydration matches the WS broadcast', async () => {
+      const { service, tokenSubject, mcapCache } = createMocks();
+      await service.onModuleInit();
+      // Constructor called clearMcapCache once; only count seed writes from this test.
+      mcapCache.setMcap.mockClear();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Address comes from the filter mock (Mint1) — same value the WS broadcast carries.
+      expect(mcapCache.setMcap).toHaveBeenCalledTimes(1);
+      expect(mcapCache.setMcap).toHaveBeenCalledWith('Mint1', 100, 14000);
+
+      await service.onModuleDestroy();
+    });
+
+    it('does not seed the cache when PumpPortal sends no marketCapSol', async () => {
+      const { service, tokenSubject, mcapCache } = createMocks();
+      await service.onModuleInit();
+      mcapCache.setMcap.mockClear();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(mcapCache.setMcap).not.toHaveBeenCalled();
+
+      await service.onModuleDestroy();
+    });
+
     it('handles Error exceptions gracefully', async () => {
       const { service, tokenSubject, tokenMetadata, valkey } = createMocks();
       tokenMetadata.fetchFromIpfs.mockRejectedValue(new Error('IPFS down'));
