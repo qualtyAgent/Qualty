@@ -11,6 +11,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 
 import { ClaimModule } from '../claim';
 import { ValkeyModule } from '../infrastructure/valkey';
+import { MonitorInfrastructureModule } from '../monitor-infrastructure';
 import { QueueModule } from '../queue/queue.module';
 import { SprinterModule } from '../sprinter';
 import { TokenModule } from '../token';
@@ -30,6 +31,7 @@ import { VerificationPipelineService } from './verification-pipeline.service';
     ValkeyModule,
     TwitterAgentModule,
     SprinterModule,
+    MonitorInfrastructureModule,
   ],
   controllers: [VerificationController],
   providers: [VerificationPipelineService, ReportImageService],

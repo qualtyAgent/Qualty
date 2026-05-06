@@ -321,70 +321,34 @@ describe('TradeWatcherRuntime', () => {
       // Should not crash
     });
 
-    it('skips status update when pipeline was skipped (concurrent run)', async () => {
-      const { runtime, monitorHttpClientService, persistenceService, valkey, tradeSubject } = createMocks();
-      monitorHttpClientService.runPipeline.mockResolvedValue({ skipped: true, twitterResult: null });
-      runtime.start();
-      runtime.watch(mockToken());
+    it('does not write monitored_tokens.status from the pipeline response (pipeline owns the write)', async () => {
+      // The trade-watcher used to derive monitored_tokens.status from the HTTP
+      // response (e.g. write NoClaims when claims.length === 0). That's now
+      // owned by the pipeline service itself, so the trade-watcher should
+      // never call updateStatus for NoClaims regardless of what the response
+      // looks like — including the {skipped:true} case that used to silently
+      // drop the update during axios-retry/timeout races.
+      const cases: Array<{ name: string; result: Record<string, unknown> }> = [
+        { name: 'skipped', result: { skipped: true, twitterResult: null } },
+        { name: 'no twitter', result: { twitterResult: null } },
+        { name: 'has claims', result: { twitterResult: { claims: [{ claim: 'test' }] } } },
+      ];
 
-      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
-      await jest.advanceTimersByTimeAsync(0);
+      for (const { result } of cases) {
+        const { runtime, monitorHttpClientService, persistenceService, tradeSubject } = createMocks();
+        monitorHttpClientService.runPipeline.mockResolvedValue(result);
+        runtime.start();
+        runtime.watch(mockToken());
 
-      expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
-      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.InQueue);
-      const statusPublishes = valkey.publish.mock.calls.filter(
-        ([, msg]: [string, Record<string, unknown>]) => msg.type === 'status_change',
-      );
-      expect(statusPublishes).toEqual([
-        [
-          'monitor:broadcast',
-          {
-            type: 'status_change',
-            address: 'TokenMint1',
-            status: 'in_queue',
-          },
-        ],
-      ]);
-    });
+        tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
+        await jest.advanceTimersByTimeAsync(0);
 
-    it('sets no_claims when twitterResult is null (no Twitter linked)', async () => {
-      const { runtime, monitorHttpClientService, persistenceService, tradeSubject } = createMocks();
-      monitorHttpClientService.runPipeline.mockResolvedValue({ twitterResult: null });
-      runtime.start();
-      runtime.watch(mockToken());
+        // Only the threshold-cross InQueue write fires — never NoClaims.
+        expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.InQueue);
+        expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
 
-      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
-      await jest.advanceTimersByTimeAsync(0);
-
-      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
-    });
-
-    it('skips no_claims when pipeline returns claims', async () => {
-      const { runtime, monitorHttpClientService, persistenceService, valkey, tradeSubject } = createMocks();
-      monitorHttpClientService.runPipeline.mockResolvedValue({ twitterResult: { claims: [{ claim: 'test' }] } });
-      runtime.start();
-      runtime.watch(mockToken());
-
-      tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
-      await jest.advanceTimersByTimeAsync(0);
-
-      expect(persistenceService.updateStatus).not.toHaveBeenCalledWith(
-        'TokenMint1',
-        expect.objectContaining({ status: 'no_claims' }),
-      );
-      const statusPublishes = valkey.publish.mock.calls.filter(
-        ([, msg]: [string, Record<string, unknown>]) => msg.type === 'status_change',
-      );
-      expect(statusPublishes).toEqual([
-        [
-          'monitor:broadcast',
-          {
-            type: 'status_change',
-            address: 'TokenMint1',
-            status: 'in_queue',
-          },
-        ],
-      ]);
+        runtime.stop();
+      }
     });
   });
 

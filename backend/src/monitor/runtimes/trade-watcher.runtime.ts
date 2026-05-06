@@ -219,30 +219,28 @@ export class TradeWatcherRuntime {
   }
 
   /**
-   * Runs the verification pipeline via HTTP and updates monitor status based on the result.
-   * If the pipeline returns no claims (community URL, empty account, LLM found nothing),
-   * sets status to `no_claims` instead of leaving it stuck at `in_queue`.
+   * Triggers the verification pipeline via HTTP. Status transitions out of `in_queue`
+   * are owned by the pipeline service itself — the no-claims branch writes
+   * `monitored_tokens.status = 'no_claims'` atomically with `tokens.extraction_status`,
+   * and the BullMQ processor moves the row through `verifying` → `verification_complete`
+   * for the has-claims branch. This runtime only writes status on HTTP-level failures
+   * (`TriggerFailed`/`Failed`), where the pipeline never got to run.
+   *
+   * Owning the no-claims write inside the pipeline (rather than deriving it from
+   * the HTTP response here) avoids a desync that used to happen when the monitor's
+   * axios timeout fired, axios-retry hit the still-held pipeline-running lock, and
+   * the trade-watcher saw `{skipped: true}` instead of the original pipeline result —
+   * leaving the monitor row stuck at `in_queue` while the canonical extraction did
+   * complete server-side.
    */
   private async runPipeline(watched: WatchedToken): Promise<void> {
     try {
-      const result = await this.monitorHttpClientService.runPipeline(watched.mint, true, true, true);
-
-      // Pipeline was skipped because another run is already in progress — don't touch status
-      if (result.skipped) return;
-
-      // Check if claims were extracted — if not, mark as no_claims
-      const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
-      if (hasClaims) return;
-
-      const updated = await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
-      if (updated) {
-        await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
-          type: 'status_change',
-          address: watched.mint,
-          status: 'no_claims',
-        });
-        this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
-      }
+      await this.monitorHttpClientService.runPipeline(watched.mint, true, true, true);
+      // No status update on the happy path — the pipeline service writes the
+      // monitor row itself (no-claims branch) or hands off to the BullMQ
+      // processor (has-claims branch). Whether our HTTP response was the
+      // original pipeline's result or a retry's `{skipped: true}` doesn't
+      // matter: the original pipeline run always wrote the status.
     } catch (error) {
       // PipelineTriggerError = HTTP call failed (network, timeout, 5xx after retries)
       // Other errors = pipeline returned success:false with error details

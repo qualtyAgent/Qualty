@@ -4,11 +4,14 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { ClaimService } from '../claim/claim.service';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
+import { MonitorPersistenceService } from '../monitor-infrastructure';
 import { QueueService } from '../queue/queue.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
 import { TokenMetadataService } from '../token/token-metadata.service';
 import { TwitterAgentService } from '../twitter-agent';
+import { MONITOR_BROADCAST_CHANNEL } from '../types/monitor';
+import { MonitoredTokenStatus } from '../types/monitor-status';
 import { ExtractionStatus } from '../types/token';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
@@ -48,6 +51,7 @@ export class VerificationPipelineService {
     private readonly queueService: QueueService,
     private readonly valkey: ValkeyService,
     private readonly sprinterService: SprinterService,
+    private readonly monitorPersistenceService: MonitorPersistenceService,
   ) {}
 
   /**
@@ -323,6 +327,22 @@ export class VerificationPipelineService {
       if (twitterResult.claims.length === 0) {
         await this.tokenService.updateTwitterProfile(address, twitterResult.profile);
         await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoClaims);
+        // Keep the monitored_tokens shadow in sync atomically with the canonical
+        // tokens.extraction_status write. This used to live in the trade-watcher,
+        // which derived it from the HTTP response — which dropped the update
+        // whenever the monitor's axios call timed out and retried into the
+        // pipeline-running lock (returning {skipped: true} to the trade-watcher).
+        // Owning the write here means the original pipeline always updates the
+        // shadow regardless of what the HTTP client saw. updateStatus silently
+        // no-ops when there's no monitored_tokens row (manual scans).
+        const updated = await this.monitorPersistenceService.updateStatus(address, MonitoredTokenStatus.NoClaims);
+        if (updated) {
+          await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
+            type: 'status_change',
+            address,
+            status: 'no_claims',
+          });
+        }
         sse.sendLog('No claims extracted');
         return {
           tokenResult: token,

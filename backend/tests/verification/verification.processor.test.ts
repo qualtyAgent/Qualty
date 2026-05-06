@@ -290,5 +290,30 @@ describe('VerificationProcessor', () => {
       expect(mockMetrics.incJobFailure).toHaveBeenCalledWith(true);
       expect(verificationService.markFailed).toHaveBeenCalledWith(42);
     });
+
+    it('treats "stalled more than allowable limit" as terminal even when attemptsMade < attempts', async () => {
+      // BullMQ moves a job to terminal-failed via the stalled-recovery limit
+      // without bumping attemptsMade, so the old `>= attempts` check missed it
+      // and the monitor row stayed at `verifying` forever. Ensure both
+      // markFailed and updateMonitorStatus(Failed) fire on this path.
+      const { processor, persistenceService, mockPublish, verificationService } = createMocks();
+      const job = createMockJob({ attemptsMade: 1, opts: { attempts: 3 } });
+
+      processor.onFailed(job as any, new Error('job stalled more than allowable limit'));
+
+      expect(mockMetrics.incJobFailure).toHaveBeenCalledWith(true);
+      expect(verificationService.markFailed).toHaveBeenCalledWith(42);
+
+      // updateMonitorStatus is fire-and-forget — flush microtasks
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint123', MonitoredTokenStatus.Failed);
+      expect(mockPublish).toHaveBeenCalledWith(MONITOR_BROADCAST_CHANNEL, {
+        type: 'status_change',
+        address: 'TokenMint123',
+        status: MonitoredTokenStatus.Failed,
+      });
+    });
   });
 });

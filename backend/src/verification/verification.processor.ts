@@ -96,9 +96,16 @@ export class VerificationProcessor extends WorkerHost {
   @OnWorkerEvent('failed')
   onFailed(job: Job<VerificationJobData>, error: Error): void {
     const progress = job.progress as VerificationJobProgress | undefined;
-    const isFinalAttempt = job.attemptsMade >= (job.opts.attempts ?? 1);
+    // BullMQ moves a job to terminal-failed via two paths: exhausted normal
+    // retries (attemptsMade hits attempts), and exhausted stalled-recovery
+    // (`stalled more than allowable limit`). The latter doesn't bump
+    // attemptsMade, so testing against attempts alone misses it — and the
+    // monitor row stays stuck at `verifying` indefinitely. Treat both as
+    // terminal so markFailed + updateMonitorStatus run for either path.
+    const isStalledTerminal = error.message.includes('stalled more than allowable limit');
+    const isFinalAttempt = isStalledTerminal || job.attemptsMade >= (job.opts.attempts ?? 1);
 
-    // Track every failure in Prometheus (final=true means all retries exhausted)
+    // Track every failure in Prometheus (final=true means BullMQ won't retry)
     MetricsRecorder.getInstance().incJobFailure(isFinalAttempt);
 
     // On final failure, mark the verification row in Postgres so the pipeline
