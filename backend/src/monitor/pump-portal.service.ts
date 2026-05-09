@@ -23,6 +23,7 @@ const PUMP_PORTAL_WS_URL = 'wss://pumpportal.fun/api/data';
 @Injectable()
 export class PumpPortalService implements OnModuleDestroy {
   private readonly logger = new Logger(PumpPortalService.name);
+  private readonly metrics = MetricsRecorder.getInstance();
 
   private ws: WebSocket | null = null;
   private shuttingDown = false;
@@ -83,7 +84,7 @@ export class PumpPortalService implements OnModuleDestroy {
       if (!data.mint || typeof data.mint !== 'string') return;
 
       this.lastEventAt = Date.now();
-      MetricsRecorder.getInstance().setPumpPortalSecondsSinceLastEvent(0);
+      this.metrics.setPumpPortalSecondsSinceLastEvent(0);
 
       if (data.uri && typeof data.uri === 'string') {
         const rawMcap = data.marketCapSol ?? data.market_cap_sol;
@@ -104,17 +105,20 @@ export class PumpPortalService implements OnModuleDestroy {
     }
   }
 
-  /** Schedules a reconnection attempt with exponential backoff (1s → 30s base cap, ±20% jitter). */
+  /** Schedules a reconnection attempt with exponential backoff (1s → 30s cap). */
   private scheduleReconnect(): void {
     if (this.shuttingDown) return;
 
-    const jitteredDelay = Math.round(this.reconnectDelay * (0.8 + Math.random() * 0.4));
-    this.logger.log(`Reconnecting to PumpPortal in ${(jitteredDelay / 1000).toFixed(1)}s...`);
+    // No jitter: the monitor is a single-instance process, so there's no
+    // herd of replicas to thin. Add +/-20% jitter back if the monitor ever
+    // scales to multiple replicas, to avoid synchronized retry storms after
+    // an upstream outage.
+    this.logger.log(`Reconnecting to PumpPortal in ${this.reconnectDelay / 1000}s...`);
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, jitteredDelay);
+    }, this.reconnectDelay);
     this.reconnectTimer.unref();
 
     this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30_000);
@@ -126,9 +130,12 @@ export class PumpPortalService implements OnModuleDestroy {
   connect(): void {
     if (this.shuttingDown) return;
 
-    // Detach handlers + force-terminate any prior socket so its 'close' event
-    // can't fire on the new connection. The watchdog can call terminate() while
-    // the reconnect path runs, so the previous socket may still be alive here.
+    // Defensive cleanup. Today's call sites (boot + reconnect timer set
+    // from 'close') only reach here after the prior socket has already
+    // emitted 'close', so this is normally a no-op. Kept as a guardrail
+    // in case a future call path runs against a still-live socket --
+    // listeners must be removed before terminate() so a synchronous
+    // close emission can't re-fire the close handler.
     if (this.ws) {
       this.ws.removeAllListeners();
       this.ws.terminate();
@@ -188,13 +195,25 @@ export class PumpPortalService implements OnModuleDestroy {
   }
 
   private checkStale(): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    // No connection opened yet, nothing to report or terminate. Unreachable through any public path today (watchdog
+    // only starts after 'open' sets lastEventAt), but kept as a guard against future invariant changes that would
+    // otherwise let the gauge publish garbage `Date.now() - 0` values.
+    /* v8 ignore next -- @preserve */
     if (this.lastEventAt === 0) return;
+
+    // Update the gauge unconditionally so Prometheus sees idle time grow
+    // during reconnect attempts, not just while the socket is OPEN. This is
+    // the window where the metric matters most.
     const idleMs = Date.now() - this.lastEventAt;
-    MetricsRecorder.getInstance().setPumpPortalSecondsSinceLastEvent(idleMs / 1000);
+    this.metrics.setPumpPortalSecondsSinceLastEvent(idleMs / 1000);
+
+    // Only force-terminate when the socket is OPEN. If we're already
+    // reconnecting, terminate() is at best a no-op.
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+
     if (idleMs > CONFIG.monitor.pumpPortalStaleThresholdMs) {
       this.logger.warn(
-        `No PumpPortal events for ${Math.round(idleMs / 1000)}s — terminating socket to force reconnect`,
+        `No PumpPortal events for ${Math.floor(idleMs / 1000)}s — terminating socket to force reconnect`,
       );
       this.ws.terminate();
     }
@@ -205,6 +224,18 @@ export class PumpPortalService implements OnModuleDestroy {
     if (this.ws?.readyState === WebSocket.OPEN) return 'connected';
     if (this.reconnectTimer) return 'reconnecting';
     return 'disconnected';
+  }
+
+  /**
+   * Seconds since the last received event, anchored on the socket open
+   * timestamp until the first event arrives. Returns null if no connection
+   * has ever been opened. Keeps climbing during reconnect, so callers can
+   * distinguish "TCP open" from "events flowing".
+   */
+  getIdleSeconds(): number | null {
+    if (this.lastEventAt === 0) return null;
+
+    return Math.round((Date.now() - this.lastEventAt) / 1000);
   }
 
   /**
