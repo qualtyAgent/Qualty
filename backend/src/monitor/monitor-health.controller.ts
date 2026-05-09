@@ -10,6 +10,8 @@ import { PumpPortalService } from './pump-portal.service';
 
 interface ReadinessResult {
   pumpPortal: 'connected' | 'reconnecting' | 'disconnected';
+  /** Seconds since the last PumpPortal event; null if no connection has ever opened. */
+  pumpPortalIdleSeconds: number | null;
   db: 'ok' | 'error';
   valkey: 'ok' | 'error';
 }
@@ -35,7 +37,12 @@ export class MonitorHealthController {
     return { status: 'ok', uptime: Math.floor(process.uptime()) };
   }
 
-  /** Readiness check — verifies PumpPortal, DB, and Valkey connectivity. */
+  /**
+   * Readiness check — verifies PumpPortal, DB, and Valkey connectivity.
+   * Returns raw signals only and always responds 200; consumers re-derive
+   * readiness themselves. Structured response with HTTP-status semantics
+   * is tracked in #71.
+   */
   @UseGuards(InternalGuard)
   @Get('readiness')
   async readiness(): Promise<ReadinessResult> {
@@ -50,6 +57,7 @@ export class MonitorHealthController {
 
     return {
       pumpPortal: this.pumpPortalService.getConnectionStatus(),
+      pumpPortalIdleSeconds: this.pumpPortalService.getIdleSeconds(),
       db: dbStatus,
       valkey: valkeyStatus,
     };

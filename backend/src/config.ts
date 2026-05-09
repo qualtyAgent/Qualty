@@ -168,6 +168,10 @@ export interface MonitorConfig {
   watchlistMaxSize: number;
   /** Minutes with no trades before a token is considered stale. */
   watchlistStaleTtlMinutes: number;
+  /** Force-reconnect threshold for PumpPortal idle channel (default: 180_000 ms). */
+  pumpPortalStaleThresholdMs: number;
+  /** How often the PumpPortal staleness watchdog ticks (default: 60_000 ms). */
+  pumpPortalWatchdogIntervalMs: number;
 }
 
 export interface DiscordConfig {
@@ -277,6 +281,8 @@ export const CONFIG: Config = {
     maxQueueSize: parseInt(process.env.MONITOR_MAX_QUEUE_SIZE, 200),
     watchlistMaxSize: parseInt(process.env.MONITOR_WATCHLIST_MAX_SIZE, 50),
     watchlistStaleTtlMinutes: parseInt(process.env.MONITOR_WATCHLIST_STALE_TTL, 10),
+    pumpPortalStaleThresholdMs: readPositiveIntEnv('PUMP_PORTAL_STALE_THRESHOLD_MS', 180_000),
+    pumpPortalWatchdogIntervalMs: readPositiveIntEnv('PUMP_PORTAL_WATCHDOG_INTERVAL_MS', 60_000),
   },
 
   discord: {
