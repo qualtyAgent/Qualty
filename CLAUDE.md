@@ -180,6 +180,8 @@ Secrets are managed in [Doppler](https://doppler.com) — one project (`qualty`)
 - `MONITOR_PORT` (default: `3002`) — Port for the standalone monitor process
 - `MONITOR_API_BASE_URL` (default: `http://localhost:3000`) — Base URL of the API backend. The monitor calls this to trigger the verification pipeline via HTTP. In Docker: `http://backend:3000`.
 - `MONITOR_INTERNAL_SECRET` — **required** — shared secret for the internal pipeline endpoint (`X-Internal-Key` header). Must be non-empty in all environments. Set in the root `.env`.
+- `PUMP_PORTAL_STALE_THRESHOLD_MS` (default: `180000`) — Force-reconnect the PumpPortal WebSocket when no events arrive for this many ms. Guards against the "silent connected" failure mode where the upstream stops pushing without dropping the TCP socket. Worst-case detection latency is `STALE_THRESHOLD + WATCHDOG_INTERVAL` (≈ 4 minutes with defaults), so transient sub-minute outages stay invisible — the fix targets multi-hour silent stalls, not flaky reconnects.
+- `PUMP_PORTAL_WATCHDOG_INTERVAL_MS` (default: `60000`) — How often the staleness watchdog ticks.
 
 **Docker (VPS only):**
 - `DOCKER_GID` — **required on VPS** — GID of the Docker socket's group. Prometheus needs this to read the socket for auto-discovery. Get the value with `stat -c '%g' /var/run/docker.sock` and set it in the Doppler `prd` config, then re-run `./scripts/sync-env.sh`.

@@ -113,6 +113,28 @@ export const mockVerificationResult = (overrides: Partial<VerificationResult> = 
 });
 
 // ====================================================================
+// PumpPortal payload factories — build raw WebSocket payloads.
+// ====================================================================
+
+/** Builds a raw new-token event payload as PumpPortal would send it. */
+export const mockPumpPortalTokenPayload = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  mint: 'Mint1',
+  uri: 'ipfs://QmTokenMetadata',
+  name: 'TestToken',
+  symbol: 'TST',
+  marketCapSol: 12.5,
+  ...overrides,
+});
+
+/** Builds a raw trade event payload as PumpPortal would send it. */
+export const mockPumpPortalTradePayload = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  mint: 'Mint1',
+  txType: 'buy',
+  solAmount: 0.5,
+  ...overrides,
+});
+
+// ====================================================================
 // Row factories — build plain Drizzle row objects for testing.
 // ====================================================================
 
