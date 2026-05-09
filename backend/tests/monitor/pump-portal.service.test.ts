@@ -18,8 +18,8 @@ interface MockWebSocketAPI extends EventEmitter {
 const mockWebSocketInstances: MockWebSocketAPI[] = [];
 
 jest.mock('ws', () => {
-  // Reusing the top-level `EventEmitter` import — by the time this factory is
-  // *invoked* (on the first `import` of 'ws'), the top-level import has bound.
+  // Closure over the top-level `EventEmitter` is safe: this factory runs
+  // lazily on the first `import 'ws'`, after top-level imports resolve.
   class MockWebSocket extends EventEmitter {
     static readonly CONNECTING = 0;
     static readonly OPEN = 1;
@@ -28,6 +28,8 @@ jest.mock('ws', () => {
 
     readyState = MockWebSocket.CONNECTING;
     send = jest.fn();
+    // Real ws.terminate() emits 'close' on the next microtask; we emit synchronously for test simplicity. Production
+    // code is robust to both timings (it doesn't depend on terminate() having returned before the close handler runs).
     terminate = jest.fn(function (this: MockWebSocketAPI) {
       this.readyState = MockWebSocket.CLOSED;
       this.emit('close');
@@ -136,7 +138,7 @@ describe('PumpPortalService', () => {
       expect(ws.terminate).toHaveBeenCalled();
     });
 
-    it('does not check while the socket is not OPEN', () => {
+    it('does not terminate while the socket is not OPEN', () => {
       const ws = connectAndOpen();
       ws.fakeMessage(mockPumpPortalTokenPayload());
       ws.readyState = WS_CLOSED;
@@ -144,6 +146,33 @@ describe('PumpPortalService', () => {
       jest.advanceTimersByTime(CONFIG.monitor.pumpPortalStaleThresholdMs * 2);
 
       expect(ws.terminate).not.toHaveBeenCalled();
+    });
+
+    it('keeps updating the idle gauge while the socket is not OPEN', () => {
+      const ws = connectAndOpen();
+      ws.fakeMessage(mockPumpPortalTokenPayload());
+      ws.readyState = WS_CLOSED;
+      setSecondsSpy.mockClear();
+
+      jest.advanceTimersByTime(CONFIG.monitor.pumpPortalWatchdogIntervalMs);
+
+      expect(setSecondsSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('getIdleSeconds', () => {
+    it('returns null before any connection has been opened', () => {
+      expect(service.getIdleSeconds()).toBeNull();
+    });
+
+    it('returns elapsed seconds since open and keeps climbing during reconnect', () => {
+      const ws = connectAndOpen();
+      jest.advanceTimersByTime(45_000);
+      expect(service.getIdleSeconds()).toBe(45);
+
+      ws.readyState = WS_CLOSED;
+      jest.advanceTimersByTime(15_000);
+      expect(service.getIdleSeconds()).toBe(60);
     });
   });
 
@@ -155,6 +184,7 @@ describe('PumpPortalService', () => {
       service.disconnect();
 
       expect(clearIntervalSpy).toHaveBeenCalled();
+      clearIntervalSpy.mockRestore();
     });
 
     it('only schedules a single watchdog interval across reconnects', () => {
@@ -228,7 +258,7 @@ describe('PumpPortalService', () => {
       });
     });
 
-    it('sends unsubscribeTokenTrade and removes the mint from the active set', () => {
+    it('sends unsubscribeTokenTrade when the socket is OPEN', () => {
       const ws = connectAndOpen();
       service.subscribeTrades(['Mint1', 'Mint2']);
       ws.send.mockClear();
@@ -251,7 +281,7 @@ describe('PumpPortalService', () => {
       expect(ws.send).not.toHaveBeenCalled();
     });
 
-    it('updates the active set even when the socket is not OPEN during unsubscribe', () => {
+    it('does not send unsubscribeTokenTrade when the socket is not OPEN', () => {
       const ws = connectAndOpen();
       service.subscribeTrades(['Mint1']);
       ws.readyState = WS_CLOSED;
@@ -261,9 +291,40 @@ describe('PumpPortalService', () => {
 
       expect(ws.send).not.toHaveBeenCalled();
     });
+
+    it('removes a mint from the active set so it is not re-subscribed on reconnect', () => {
+      const first = connectAndOpen();
+      service.subscribeTrades(['Mint1', 'Mint2']);
+
+      first.readyState = WS_CLOSED;
+      service.unsubscribeTrades(['Mint1']);
+
+      first.emit('close');
+      jest.advanceTimersByTime(2_000);
+      const second = mockWebSocketInstances[mockWebSocketInstances.length - 1];
+      second.fakeOpen();
+
+      const sentPayloads = second.send.mock.calls.map((c) => JSON.parse(c[0] as string));
+      expect(sentPayloads).toContainEqual({ method: 'subscribeTokenTrade', keys: ['Mint2'] });
+      expect(sentPayloads).not.toContainEqual(expect.objectContaining({ keys: expect.arrayContaining(['Mint1']) }));
+    });
   });
 
   describe('handleMessage details', () => {
+    it('preserves marketCapSol when it is exactly 0 (newly-launched tokens)', () => {
+      // Guards against an accidental `??` -> `||` refactor: `||` would treat
+      // 0 as falsy and fall through to the snake_case fallback, silently
+      // losing the value.
+      const ws = connectAndOpen();
+      const events: Array<{ marketCapSol: number | null }> = [];
+      service.token$.subscribe((e) => events.push(e));
+
+      ws.fakeMessage({ mint: 'Mint1', uri: 'ipfs://x', marketCapSol: 0 });
+
+      expect(events).toHaveLength(1);
+      expect(events[0].marketCapSol).toBe(0);
+    });
+
     it('accepts the snake_case market_cap_sol field as a fallback', () => {
       const ws = connectAndOpen();
       const events: Array<{ marketCapSol: number | null }> = [];

@@ -3,6 +3,7 @@ import { MonitorHealthController } from '../../src/monitor/monitor-health.contro
 const createMocks = () => {
   const pumpPortalService = {
     getConnectionStatus: jest.fn().mockReturnValue('connected' as const),
+    getIdleSeconds: jest.fn().mockReturnValue(0),
   };
 
   const db = {
@@ -41,6 +42,7 @@ describe('MonitorHealthController', () => {
 
       expect(result).toEqual({
         pumpPortal: 'connected',
+        pumpPortalIdleSeconds: 0,
         db: 'ok',
         valkey: 'ok',
       });
