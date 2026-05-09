@@ -54,12 +54,18 @@ export class PumpPortalService implements OnModuleDestroy {
   /** Mints currently subscribed to trade events — re-subscribed on reconnect. */
   private readonly activeTradeSubscriptions = new Set<string>();
 
-  /** Subscribes to trade events for the given mint addresses. */
+  /**
+   * Subscribes to trade events for the given mint addresses. Mints are added
+   * to the active set unconditionally; if the socket isn't OPEN yet, they
+   * stay queued and are sent on the next 'open' via the re-subscription
+   * block. Symmetric with `unsubscribeTrades`, which mutates the set
+   * regardless of socket state.
+   */
   subscribeTrades(mints: string[]): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     if (mints.length === 0) return;
-
     for (const mint of mints) this.activeTradeSubscriptions.add(mint);
+
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ method: 'subscribeTokenTrade', keys: mints }));
     this.logger.debug(`Subscribed to trades for ${mints.length} token(s)`);
   }

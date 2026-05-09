@@ -244,18 +244,29 @@ describe('PumpPortalService', () => {
   });
 
   describe('trade subscriptions', () => {
-    it('sends subscribeTokenTrade only when the socket is OPEN', () => {
-      service.subscribeTrades(['Mint1']);
-
+    it('sends subscribeTokenTrade when called while the socket is OPEN', () => {
       const ws = connectAndOpen();
       ws.send.mockClear();
 
-      service.subscribeTrades(['Mint2']);
+      service.subscribeTrades(['Mint1']);
 
       expect(JSON.parse(ws.send.mock.calls[0][0] as string)).toEqual({
         method: 'subscribeTokenTrade',
-        keys: ['Mint2'],
+        keys: ['Mint1'],
       });
+    });
+
+    it('queues subscriptions made before connect and sends them on the next open', () => {
+      // Regression guard for the silent-drop bug: rebuildFromDb() in
+      // MonitorService.onModuleInit calls subscribeTrades while ws is null.
+      // Those mints must be queued in activeTradeSubscriptions so the next
+      // 'open' re-subscription block sends them.
+      service.subscribeTrades(['Mint1', 'Mint2']);
+
+      const ws = connectAndOpen();
+
+      const sentPayloads = ws.send.mock.calls.map((c) => JSON.parse(c[0] as string));
+      expect(sentPayloads).toContainEqual({ method: 'subscribeTokenTrade', keys: ['Mint1', 'Mint2'] });
     });
 
     it('sends unsubscribeTokenTrade when the socket is OPEN', () => {
