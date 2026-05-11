@@ -45,6 +45,12 @@
     "deploy:frontend": "bash scripts/deploy-frontend.sh",
     "extension:build": "cd extension && npm run build",
     "extension:zip": "cd extension && npm run zip",
+    "analysis:install": "cd analysis && npm install",
+    "analysis:backfill": "cd analysis && npm run backfill",
+    "analysis:refresh": "cd analysis && npm run refresh",
+    "analysis:recompute": "cd analysis && npm run recompute",
+    "analysis:render": "cd analysis && npm run render",
+    "analysis": "cd analysis && npm run all",
     "prepare": "husky"
   },
   "devDependencies": {

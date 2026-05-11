@@ -1,0 +1,29 @@
+{
+  "name": "larpscan-analysis",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-only mcap backfill + post-verification ATH analysis for verified tokens",
+  "scripts": {
+    "backfill": "tsx src/backfill.ts",
+    "refresh": "tsx src/refresh-derived.ts",
+    "recompute": "tsx src/recompute-duration.ts",
+    "render": "tsx src/render.ts",
+    "all": "npm run backfill && npm run render",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "axios": "^1.15.0",
+    "axios-retry": "^4.5.0",
+    "better-sqlite3": "^12.9.0",
+    "ini": "^6.0.0",
+    "pg": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/ini": "^4.1.1",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
