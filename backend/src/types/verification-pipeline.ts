@@ -63,6 +63,12 @@ export interface VerificationPipelineResult {
   cacheStatus: CacheStatus;
   /** Top-level error message, e.g. `"Token not found"`. */
   error?: string;
+  /**
+   * Set to `'service_error'` when the pipeline aborted because an upstream
+   * dependency was unavailable (e.g. SocialData credit exhaustion). The
+   * frontend renders a generic "service issue" alert in this case.
+   */
+  status?: 'service_error';
 }
 
 // ====================================================================
@@ -71,7 +77,7 @@ export interface VerificationPipelineResult {
 // ====================================================================
 
 /** Possible states for a token's verification lifecycle. */
-export type VerificationStatus = 'not_found' | 'processing' | 'no_claims' | 'queued' | 'completed';
+export type VerificationStatus = 'not_found' | 'processing' | 'no_claims' | 'queued' | 'completed' | 'service_error';
 
 /** Response from `GET /api/v1/verifications/:address/status`. */
 export interface VerificationStatusResponse {

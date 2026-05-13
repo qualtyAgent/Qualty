@@ -22,15 +22,20 @@ export class MonitorApiService {
   ) {}
 
   /**
-   * Retries a token in `failed` or `trigger_failed` status by re-running the
-   * full verification pipeline in-process.
+   * Retries a token in `failed`, `trigger_failed`, or `service_error` status by re-running
+   * the full verification pipeline in-process. `service_error` is included so an operator
+   * can re-run a token whose previous attempt hit a transient upstream outage (e.g.
+   * SocialData credit exhaustion) once the upstream is healthy again.
    * @returns `true` if the retry was accepted, `false` if the token is not in a retryable status.
    */
   async retryFailedToken(address: string): Promise<boolean> {
     const row = await this.monitorPersistenceService.findByAddress(address);
-    if (!row || (row.status !== MonitoredTokenStatus.Failed && row.status !== MonitoredTokenStatus.TriggerFailed)) {
-      return false;
-    }
+    const retryable =
+      row &&
+      (row.status === MonitoredTokenStatus.Failed ||
+        row.status === MonitoredTokenStatus.TriggerFailed ||
+        row.status === MonitoredTokenStatus.ServiceError);
+    if (!retryable) return false;
 
     const updated = await this.monitorPersistenceService.updateStatus(address, MonitoredTokenStatus.InQueue);
     if (!updated) return false;
@@ -47,6 +52,7 @@ export class MonitorApiService {
    * This method only handles the terminal outcomes that the synchronous pipeline
    * knows immediately:
    * - `skipped` — another run is already in progress, so leave status alone
+   * - `service_error` - upstream outage, mark the token as `service_error`
    * - no claims extracted — mark the token as `no_claims`
    * - thrown error — mark the token as `failed`
    *
@@ -60,6 +66,16 @@ export class MonitorApiService {
 
       // Pipeline was skipped because another run is already in progress — don't touch status
       if (result.skipped) return;
+
+      // Upstream outage - surface as service_error so the badge stays distinct from no_claims.
+      if (result.status === 'service_error') {
+        const updated = await this.monitorPersistenceService.updateStatus(address, MonitoredTokenStatus.ServiceError);
+        if (updated) {
+          await this.monitorPubSubService.publish({ type: 'status_change', address, status: 'service_error' });
+          this.logger.warn(`Service issue during retry for ${address} - marked as service_error`);
+        }
+        return;
+      }
 
       const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
       if (hasClaims) return;

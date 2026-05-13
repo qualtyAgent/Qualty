@@ -138,6 +138,11 @@ export class MetricsRecorder {
   /** Seconds since the last event was received from the PumpPortal WebSocket. */
   private monitorPumpPortalIdleSeconds: client.Gauge;
 
+  // ---- Twitter agent / SocialData metrics ----
+
+  /** SocialData unavailable responses (402, post-retry 5xx, or post-retry network failure). */
+  private socialDataUnavailable: client.Counter;
+
   // ---- HTTP metrics ----
 
   /** Total HTTP requests by method, route, and status code. */
@@ -284,6 +289,12 @@ export class MetricsRecorder {
       registers: [registry],
     });
 
+    this.socialDataUnavailable = new client.Counter({
+      name: 'verify_socialdata_unavailable_total',
+      help: 'SocialData unavailable responses (402, post-retry 5xx, or post-retry network failure)',
+      registers: [registry],
+    });
+
     // ---- HTTP metrics ----
 
     this.httpRequests = new client.Counter({
@@ -420,6 +431,15 @@ export class MetricsRecorder {
   /** Set the seconds elapsed since the last PumpPortal WS event (0 means just received). */
   setPumpPortalSecondsSinceLastEvent(seconds: number): void {
     this.monitorPumpPortalIdleSeconds.set(seconds);
+  }
+
+  // ============================================
+  // Twitter agent / SocialData recording methods
+  // ============================================
+
+  /** Record an unavailable SocialData response (402, post-retry 5xx, or post-retry network failure). */
+  incSocialDataUnavailable(): void {
+    this.socialDataUnavailable.inc();
   }
 
   // ============================================

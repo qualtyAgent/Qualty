@@ -6,7 +6,39 @@ export type MonitoredTokenStatus =
   | "verification_complete"
   | "no_claims"
   | "failed"
-  | "trigger_failed";
+  | "trigger_failed"
+  | "service_error";
+
+/**
+ * Set of all known monitor statuses, used to drop unknown values from WebSocket
+ * `status_change` pushes in {@link useMonitorFeed}.
+ *
+ * Note: this guard is NOT applied to the REST `GET /api/v1/monitor/tokens` path.
+ * If a future backend deploy adds a new status before the frontend is updated,
+ * a stale client doing an initial REST fetch will receive rows with the unknown
+ * status. `TokenStatusBadge` falls back to the "Monitoring" config in that case
+ * (see its `STATUS_CONFIG[status] ?? STATUS_CONFIG.monitoring` line), so the
+ * row renders with a misleading badge but does not crash. Worth tightening if
+ * we ever add a status whose meaning materially changes how the row should be
+ * treated (e.g. archived/hidden).
+ */
+export const KNOWN_MONITOR_STATUSES: ReadonlySet<MonitoredTokenStatus> = new Set([
+  "monitoring",
+  "in_queue",
+  "verifying",
+  "verification_complete",
+  "no_claims",
+  "failed",
+  "trigger_failed",
+  "service_error",
+]);
+
+/**
+ * Returns `true` for statuses where the operator can re-run the verification pipeline.
+ * Mirrors the backend's `MonitorApiService.retryFailedToken` accept-list - keep them in sync.
+ */
+export const isRetryableStatus = (status: MonitoredTokenStatus): boolean =>
+  status === "failed" || status === "trigger_failed" || status === "service_error";
 
 /** A single token entry in the Qualty Monitor live feed. */
 export interface MonitorFeedToken {

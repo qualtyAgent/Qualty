@@ -61,6 +61,8 @@ export interface VerificationState {
   isExtracting: boolean;
   /** True when extraction completed with no verifiable claims (or no twitter linked). */
   isNoClaims: boolean;
+  /** True when the pipeline aborted because an upstream service was unavailable. */
+  isServiceError: boolean;
   /** True when stage 3 is queued or waiting. */
   isQueued: boolean;
   /** True when all stages finished and results are available. */
@@ -100,6 +102,7 @@ const INITIAL_STATE: Omit<VerificationState, "sync" | "reset"> = {
   isProcessing: false,
   isExtracting: false,
   isNoClaims: false,
+  isServiceError: false,
   isQueued: false,
   isCompleted: false,
   isJobFailed: false,

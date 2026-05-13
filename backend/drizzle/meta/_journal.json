@@ -36,6 +36,13 @@
       "when": 1775067827072,
       "tag": "0004_add-extraction-status",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1777996588231,
+      "tag": "0005_add-service-error-monitor-status",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,7 @@ export const monitoredTokensStatusEnum = pgEnum('monitored_tokens_status_enum', 
   MonitoredTokenStatus.NoClaims,
   MonitoredTokenStatus.Failed,
   MonitoredTokenStatus.TriggerFailed,
+  MonitoredTokenStatus.ServiceError,
 ]);
 
 export const monitoredTokens = pgTable(

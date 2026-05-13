@@ -3,7 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { API_BASE_URL } from "../../../constants/api";
 import { fetchMonitoredTokensPaginated, fetchMonitorStats } from "../api";
-import type { MonitorFeedToken, MonitorStats, MonitorStatsPayload, MonitorWsMessage } from "../types";
+import {
+  KNOWN_MONITOR_STATUSES,
+  type MonitorFeedToken,
+  type MonitorStats,
+  type MonitorStatsPayload,
+  type MonitorWsMessage,
+} from "../types";
 
 /**
  * Derives the WebSocket URL from the HTTP API base URL.
@@ -18,7 +24,7 @@ const MAX_BACKOFF_MS = 30_000;
 const EMPTY_STATS: MonitorStats = { totalLaunched: 0, utilityDetected: 0, verifiedCount: 0, droppedCount: 0 };
 
 /** Statuses that indicate a token has finished processing and should leave the live feed. */
-const TERMINAL_STATUSES = new Set(["verification_complete", "no_claims", "failed", "trigger_failed"]);
+const TERMINAL_STATUSES = new Set(["verification_complete", "no_claims", "failed", "trigger_failed", "service_error"]);
 
 /** Return type of {@link useMonitorFeed}. */
 export interface MonitorFeedResult {
@@ -90,6 +96,10 @@ export const useMonitorFeed = (): MonitorFeedResult => {
         if (message.type === "token") {
           setTokens((prev) => (prev.some((t) => t.address === message.data.address) ? prev : [message.data, ...prev]));
         } else if (message.type === "status_change") {
+          // Drop status values the FE doesn't recognise - keeps the badge from
+          // silently mis-rendering if the backend ever publishes something
+          // outside the union (e.g. an unreleased status hits a stale client).
+          if (!KNOWN_MONITOR_STATUSES.has(message.status)) return;
           if (TERMINAL_STATUSES.has(message.status)) {
             setTokens((prev) => prev.filter((t) => t.address !== message.address));
           } else {

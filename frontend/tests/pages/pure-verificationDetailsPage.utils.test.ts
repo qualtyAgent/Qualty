@@ -110,6 +110,7 @@ describe("buildVerificationAlerts", () => {
     showRemoteProcessingNotice: false,
     isExtracting: false,
     isNoClaims: false,
+    isServiceError: false,
     twitterResult: null as ReturnType<typeof mockTwitterAnalysis> | null,
     sseError: null as string | null,
   };
@@ -174,6 +175,23 @@ describe("buildVerificationAlerts", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0].variant).toBe("error");
     expect(alerts[0].description).toBe("Connection lost");
+  });
+
+  test("service_error short-circuits all other alerts and renders the generic copy", () => {
+    const alerts = call({
+      isServiceError: true,
+      // These would normally produce alerts but should be suppressed:
+      statusLoading: true,
+      isExtracting: true,
+      isNoClaims: true,
+      sseError: "should not appear",
+    });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].variant).toBe("error");
+    expect(alerts[0].title).toBe("Qualty is experiencing issues");
+    expect(alerts[0].description).toContain("developers have been notified");
+    // Crucially, the copy must not name the upstream
+    expect(alerts[0].description).not.toMatch(/socialdata|twitter|x\.com/i);
   });
 
   test("multiple alerts can coexist", () => {

@@ -11,17 +11,21 @@ import {
   MonitoredTokensPaginated,
 } from './monitored-token.repository';
 
-const { Monitoring, InQueue, Verifying, VerificationComplete, NoClaims, Failed, TriggerFailed } = MonitoredTokenStatus;
+const { Monitoring, InQueue, Verifying, VerificationComplete, NoClaims, Failed, TriggerFailed, ServiceError } =
+  MonitoredTokenStatus;
 
 /** Valid status transitions — each key maps to the statuses it can transition to. */
 const VALID_TRANSITIONS: Record<MonitoredTokenStatus, MonitoredTokenStatus[]> = {
   [Monitoring]: [InQueue, Failed],
-  [InQueue]: [Verifying, NoClaims, Failed, TriggerFailed],
+  // ServiceError happens only here - it's emitted by stage 2 (claim extraction),
+  // which runs while the row is InQueue and before stage 3 ever flips it to Verifying.
+  [InQueue]: [Verifying, NoClaims, Failed, TriggerFailed, ServiceError],
   [Verifying]: [VerificationComplete, Failed],
   [VerificationComplete]: [],
   [NoClaims]: [InQueue],
   [Failed]: [InQueue],
   [TriggerFailed]: [InQueue, Verifying, VerificationComplete, NoClaims, Failed],
+  [ServiceError]: [InQueue],
 };
 
 /** Facade over both monitored-token and daily-stats repositories. */

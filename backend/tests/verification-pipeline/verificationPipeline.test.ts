@@ -4,6 +4,7 @@ import { STICKY_VERIFIED_TOKEN_ADDRESS } from '../../src/types/verification';
 import { toVerificationResult } from '../../src/verification/verification.converters';
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import { ClaimService } from '../../src/claim/claim.service';
+import { DiscordWebhookService } from '../../src/discord';
 import { QueueService } from '../../src/queue/queue.service';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { TokenMetadataService } from '../../src/token/token-metadata.service';
@@ -11,9 +12,10 @@ import { TokenService } from '../../src/token/token.service';
 import { VerificationPipelineService } from '../../src/verification-pipeline/verification-pipeline.service';
 import { VerificationService } from '../../src/verification/verification.service';
 import { SseContext } from '../../src/utils/sse-context';
-import { TwitterAgentService } from '../../src/twitter-agent';
+import { SocialDataUnavailableError, TwitterAgentService } from '../../src/twitter-agent';
 import {
   createMockClaimService,
+  createMockDiscordWebhookService,
   createMockQueueService,
   createMockSprinterService,
   createMockTokenMetadataService,
@@ -33,6 +35,7 @@ const createMockValkeyService = () =>
     set: jest.fn<Promise<void>, [string, unknown, number?]>().mockResolvedValue(undefined),
     del: jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined),
     exists: jest.fn<Promise<boolean>, [string]>().mockResolvedValue(false),
+    setNx: jest.fn<Promise<boolean>, [string, unknown, number]>().mockResolvedValue(true),
   }) as unknown as jest.Mocked<ValkeyService>;
 
 // ====================================================================
@@ -49,6 +52,7 @@ describe('VerificationPipelineService.run()', () => {
   let queueService: jest.Mocked<QueueService>;
   let valkeyService: jest.Mocked<ValkeyService>;
   let sprinterService: jest.Mocked<SprinterService>;
+  let discordWebhookService: jest.Mocked<DiscordWebhookService>;
   let pipeline: VerificationPipelineService;
   let sendLog: jest.Mock;
 
@@ -69,6 +73,7 @@ describe('VerificationPipelineService.run()', () => {
     queueService = createMockQueueService();
     valkeyService = createMockValkeyService();
     sprinterService = createMockSprinterService();
+    discordWebhookService = createMockDiscordWebhookService() as jest.Mocked<DiscordWebhookService>;
 
     // Construct the service manually with mocked dependencies (no NestJS DI)
     pipeline = new VerificationPipelineService(
@@ -80,6 +85,7 @@ describe('VerificationPipelineService.run()', () => {
       queueService,
       valkeyService,
       sprinterService,
+      discordWebhookService,
     );
 
     sendLog = jest.fn();
@@ -372,6 +378,195 @@ describe('VerificationPipelineService.run()', () => {
     // Should NOT cache the failure — extractionStatus stays null for retry
     expect(tokenService.updateExtractionStatus).not.toHaveBeenCalled();
     expect(tokenService.updateTwitterProfile).not.toHaveBeenCalled();
+  });
+
+  test('returns status:service_error when SocialData throws SocialDataUnavailableError', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    const result = await runPipeline('socialdata-down-addr', false);
+
+    expect(result.status).toBe('service_error');
+    expect(result.twitterResult).toBeNull();
+    expect(result.verificationResult).toBeNull();
+    expect(tokenService.updateExtractionStatus).not.toHaveBeenCalled();
+    expect(tokenService.updateTwitterProfile).not.toHaveBeenCalled();
+    expect(queueService.enqueueVerification).not.toHaveBeenCalled();
+  });
+
+  test('refreshes the SocialData outage indicator (read by the public API) on every 402', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    await runPipeline('addr1', false);
+    await runPipeline('addr2', false);
+
+    // Both runs must refresh the indicator (TTL 300s) - this is the signal the
+    // public API reads to surface service_error to non-SSE consumers (extension).
+    const outageSets = valkeyService.set.mock.calls.filter(([key]) => key === 'socialdata:outage-active');
+    expect(outageSets).toHaveLength(2);
+    expect(outageSets[0]).toEqual(['socialdata:outage-active', '1', 300]);
+  });
+
+  test('fires Discord alert only on a fresh incident (continuation within outage window is skipped)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    // Simulate realistic Valkey state: the first 402 sees no outage indicator,
+    // sets it, and fires the alert. The second 402 sees the indicator set by
+    // the first run (continuation) and skips both setNx and the alert.
+    let outageActive = false;
+    valkeyService.exists.mockImplementation((key: string) =>
+      Promise.resolve(key === 'socialdata:outage-active' && outageActive),
+    );
+    valkeyService.set.mockImplementation((key: string) => {
+      if (key === 'socialdata:outage-active') outageActive = true;
+      return Promise.resolve(undefined);
+    });
+
+    await runPipeline('addr-1', false);
+    await runPipeline('addr-2', false);
+
+    // Only the first run reaches setNx (second short-circuits at wasActive=true).
+    expect(valkeyService.setNx).toHaveBeenCalledTimes(1);
+    expect(valkeyService.setNx).toHaveBeenCalledWith('alert:socialdata-down', '1', 300);
+    expect(discordWebhookService.sendServiceAlert).toHaveBeenCalledTimes(1);
+  });
+
+  test('a second fresh incident (after the indicator decays) fires a new alert', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    let outageActive = false;
+    valkeyService.exists.mockImplementation((key: string) =>
+      Promise.resolve(key === 'socialdata:outage-active' && outageActive),
+    );
+    valkeyService.set.mockImplementation((key: string) => {
+      if (key === 'socialdata:outage-active') outageActive = true;
+      return Promise.resolve(undefined);
+    });
+
+    await runPipeline('addr-1', false);
+    // Indicator decays between incidents
+    outageActive = false;
+    await runPipeline('addr-2', false);
+
+    // Each fresh incident gets its own alert.
+    expect(discordWebhookService.sendServiceAlert).toHaveBeenCalledTimes(2);
+  });
+
+  test('handles cross-replica race: peer set the indicator after our short-circuit check', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    // First `exists` call (pipeline short-circuit) sees indicator unset, so the pipeline continues.
+    // By the time `recordServiceOutage` reads the indicator, a peer replica has set it - so wasActive=true
+    // and we skip alerting to avoid a duplicate notification. This exercises the `if (wasActive) return` branch.
+    let socialdataExistsCallCount = 0;
+    valkeyService.exists.mockImplementation((key: string) => {
+      if (key !== 'socialdata:outage-active') return Promise.resolve(false);
+      socialdataExistsCallCount++;
+      return Promise.resolve(socialdataExistsCallCount > 1);
+    });
+
+    const result = await runPipeline('addr', false);
+
+    expect(result.status).toBe('service_error');
+    // wasActive=true short-circuits before setNx and the Discord call.
+    expect(valkeyService.setNx).not.toHaveBeenCalled();
+    expect(discordWebhookService.sendServiceAlert).not.toHaveBeenCalled();
+  });
+
+  test('catch handles non-Error throws (e.g. a raw string thrown from Valkey)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    // Throwing a non-Error from inside `recordServiceOutage` exercises the `String(err)` branch of the catch.
+    valkeyService.set.mockImplementation((key: string) => {
+      if (key === 'socialdata:outage-active') throw 'valkey-string-error';
+      return Promise.resolve(undefined);
+    });
+
+    const result = await runPipeline('addr', false);
+
+    expect(result.status).toBe('service_error');
+    expect(discordWebhookService.sendServiceAlert).not.toHaveBeenCalled();
+  });
+
+  test('swallows Valkey errors during recordServiceOutage and still returns service_error', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    // Surface a Valkey failure inside recordServiceOutage. The catch only protects the body of
+    // recordServiceOutage, not the short-circuit at the top of stage 2, so we throw on `set`
+    // (called by recordServiceOutage only) rather than `exists` (also called by the short-circuit).
+    valkeyService.set.mockImplementation((key: string) => {
+      if (key === 'socialdata:outage-active') throw new Error('valkey down');
+      return Promise.resolve(undefined);
+    });
+
+    const result = await runPipeline('addr', false);
+
+    expect(result.status).toBe('service_error');
+    // Alert path short-circuits because the indicator check threw before reaching setNx/sendServiceAlert.
+    expect(discordWebhookService.sendServiceAlert).not.toHaveBeenCalled();
+  });
+
+  test('cross-replica race: setNx losing replica does not fire alert even on a fresh incident', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+
+    valkeyService.exists.mockResolvedValue(false);
+    valkeyService.setNx.mockResolvedValue(false);
+
+    await runPipeline('addr', false);
+
+    expect(valkeyService.setNx).toHaveBeenCalledWith('alert:socialdata-down', '1', 300);
+    expect(discordWebhookService.sendServiceAlert).not.toHaveBeenCalled();
+  });
+
+  test('short-circuits to service_error when outage indicator is set (no upstream call)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    // Indicator is live from a prior 402; pipeline-running lock is NOT held.
+    valkeyService.exists.mockImplementation((key: string) => Promise.resolve(key === 'socialdata:outage-active'));
+
+    const result = await runPipeline('addr', false);
+
+    expect(result.status).toBe('service_error');
+    expect(twitterAgentService.analyze).not.toHaveBeenCalled();
+    expect(discordWebhookService.sendServiceAlert).not.toHaveBeenCalled();
+    // Indicator must NOT be refreshed on short-circuit; let TTL decay so the
+    // upstream gets probed again at expiry.
+    const outageRefreshes = valkeyService.set.mock.calls.filter(([key]) => key === 'socialdata:outage-active');
+    expect(outageRefreshes).toHaveLength(0);
+  });
+
+  test('rethrows non-SocialDataUnavailableError errors from twitter agent', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new Error('unexpected boom'));
+
+    await expect(runPipeline('boom-addr', false)).rejects.toThrow('unexpected boom');
+    expect(discordWebhookService.sendServiceAlert).not.toHaveBeenCalled();
   });
 
   test('skips browser verification when token has no website', async () => {
@@ -810,6 +1005,7 @@ describe('VerificationPipelineService.getStatus()', () => {
       createMockQueueService(),
       valkeyService,
       createMockSprinterService(),
+      createMockDiscordWebhookService() as jest.Mocked<DiscordWebhookService>,
     );
   });
 

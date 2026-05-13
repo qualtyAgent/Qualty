@@ -339,6 +339,27 @@ describe("useMonitorFeed", () => {
     expect(result.current.tokens[1].status).toBe("monitoring");
   });
 
+  test("status_change with unknown status is dropped (forward-compat guard for stale clients)", async () => {
+    const tokens = [mockMonitorFeedToken({ address: "addr1", status: "monitoring" })];
+    fetchMonitoredTokensPaginatedMock.mockResolvedValue(mockMonitorTokensResponse({ items: tokens, total: 1 }));
+
+    const { result } = await renderFeed();
+
+    await vi.waitFor(() => {
+      expect(result.current.tokens).toHaveLength(1);
+    });
+
+    const ws = MockWebSocket.latest();
+    ws.onopen!();
+    // Simulate a backend that has shipped a new status the FE doesn't yet recognise.
+    ws.send({ type: "status_change", address: "addr1", status: "future_status_we_dont_know" });
+
+    // Wait a tick and confirm the row is unchanged (not silently mis-rendered or removed).
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(result.current.tokens).toHaveLength(1);
+    expect(result.current.tokens[0].status).toBe("monitoring");
+  });
+
   test("status_change with terminal status removes token from list", async () => {
     const tokens = [
       mockMonitorFeedToken({ address: "addr1", status: "verifying" }),

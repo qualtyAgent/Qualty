@@ -49,6 +49,7 @@ export const VerificationDetailsPage: React.FC = () => {
   const isExtracting = useVerificationStore((s) => s.isExtracting);
   const isProcessing = useVerificationStore((s) => s.isProcessing);
   const isNoClaims = useVerificationStore((s) => s.isNoClaims);
+  const isServiceError = useVerificationStore((s) => s.isServiceError);
   const isQueued = useVerificationStore((s) => s.isQueued);
   const isCompleted = useVerificationStore((s) => s.isCompleted);
   const isJobFailed = useVerificationStore((s) => s.isJobFailed);
@@ -83,10 +84,20 @@ export const VerificationDetailsPage: React.FC = () => {
         showRemoteProcessingNotice,
         isExtracting,
         isNoClaims,
+        isServiceError,
         twitterResult,
         sseError,
       }),
-    [statusLoading, statusData, showRemoteProcessingNotice, isExtracting, isNoClaims, twitterResult, sseError],
+    [
+      statusLoading,
+      statusData,
+      showRemoteProcessingNotice,
+      isExtracting,
+      isNoClaims,
+      isServiceError,
+      twitterResult,
+      sseError,
+    ],
   );
 
   // --- Build activity log updates for DashboardActivityPanel ---
@@ -215,13 +226,17 @@ export const VerificationDetailsPage: React.FC = () => {
                       </SectionPanel>
                     )}
 
-                    {!showProcessingResultsPlaceholder && !isJobFailed && !showFinalResults && !isNoClaims && (
-                      <SectionPanel title="2. Verification Results" hasDivider className="h-full">
-                        <div className="bg-surface-1 rounded-md border border-white/12 p-3">
-                          <p className="text-xs text-white/65">No verification report yet.</p>
-                        </div>
-                      </SectionPanel>
-                    )}
+                    {!showProcessingResultsPlaceholder &&
+                      !isJobFailed &&
+                      !showFinalResults &&
+                      !isNoClaims &&
+                      !isServiceError && (
+                        <SectionPanel title="2. Verification Results" hasDivider className="h-full">
+                          <div className="bg-surface-1 rounded-md border border-white/12 p-3">
+                            <p className="text-xs text-white/65">No verification report yet.</p>
+                          </div>
+                        </SectionPanel>
+                      )}
 
                     {showFinalResults && verificationResult && (
                       <VerificationResultsPanel

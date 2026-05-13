@@ -11,9 +11,9 @@ export const resolveHistoryStatuses = (
     case "complete":
       return includeNoClaims ? ["verification_complete", "no_claims"] : ["verification_complete"];
     case "failed":
-      return ["failed", "trigger_failed"];
+      return ["failed", "trigger_failed", "service_error"];
     case "all":
     default:
-      return ["verification_complete", "no_claims", "failed", "trigger_failed"];
+      return ["verification_complete", "no_claims", "failed", "trigger_failed", "service_error"];
   }
 };
