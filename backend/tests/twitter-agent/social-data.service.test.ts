@@ -29,7 +29,7 @@ jest.mock('../../src/utils/sse-context', () => ({
 
 // Mock axios + axios-retry. We replace `axios.create()` to return a
 // mock instance whose `.get()` we can control per test. `isAxiosError` is
-// used by `fetchProfile`'s 402 detection — the mock recognises errors flagged
+// used by `fetchProfile`'s 402 detection - the mock recognises errors flagged
 // with the conventional `isAxiosError` boolean used by real axios errors.
 const mockGet = jest.fn();
 jest.mock('axios', () => {
@@ -140,6 +140,46 @@ describe('SocialDataService', () => {
       });
 
       const profile = await service.fetchProfile('@notfound');
+
+      expect(profile).toBeNull();
+    });
+
+    test('throws SocialDataUnavailableError on HTTP 503 (post-retry upstream sick)', async () => {
+      const incSpy = jest.spyOn(MetricsRecorder.prototype, 'incSocialDataUnavailable').mockImplementation();
+      try {
+        mockGet.mockRejectedValue({
+          isAxiosError: true,
+          message: 'Request failed with status code 503',
+          response: { status: 503 },
+        });
+
+        await expect(service.fetchProfile('@anyone')).rejects.toBeInstanceOf(SocialDataUnavailableError);
+        expect(incSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        incSpy.mockRestore();
+      }
+    });
+
+    test('throws SocialDataUnavailableError on network failure (ECONNRESET)', async () => {
+      const incSpy = jest.spyOn(MetricsRecorder.prototype, 'incSocialDataUnavailable').mockImplementation();
+      try {
+        mockGet.mockRejectedValue({
+          isAxiosError: true,
+          message: 'connect ECONNRESET',
+          code: 'ECONNRESET',
+        });
+
+        await expect(service.fetchProfile('@anyone')).rejects.toBeInstanceOf(SocialDataUnavailableError);
+        expect(incSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        incSpy.mockRestore();
+      }
+    });
+
+    test('returns null on non-axios errors (e.g. unexpected sync throw)', async () => {
+      mockGet.mockRejectedValue(new Error('something else'));
+
+      const profile = await service.fetchProfile('@anyone');
 
       expect(profile).toBeNull();
     });

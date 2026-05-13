@@ -120,7 +120,7 @@ describe('MonitorPersistenceService', () => {
     });
 
     it.each([
-      // Regression guard: ServiceError must NEVER transition directly to NoClaims —
+      // Regression guard: ServiceError must NEVER transition directly to NoClaims -
       // that's the exact bug this PR fixes (mis-bucketing outages as "no claims").
       [MonitoredTokenStatus.ServiceError, MonitoredTokenStatus.NoClaims],
       [MonitoredTokenStatus.ServiceError, MonitoredTokenStatus.Verifying],

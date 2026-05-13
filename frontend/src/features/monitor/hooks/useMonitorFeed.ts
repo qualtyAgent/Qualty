@@ -96,7 +96,7 @@ export const useMonitorFeed = (): MonitorFeedResult => {
         if (message.type === "token") {
           setTokens((prev) => (prev.some((t) => t.address === message.data.address) ? prev : [message.data, ...prev]));
         } else if (message.type === "status_change") {
-          // Drop status values the FE doesn't recognise — keeps the badge from
+          // Drop status values the FE doesn't recognise - keeps the badge from
           // silently mis-rendering if the backend ever publishes something
           // outside the union (e.g. an unreleased status hits a stale client).
           if (!KNOWN_MONITOR_STATUSES.has(message.status)) return;

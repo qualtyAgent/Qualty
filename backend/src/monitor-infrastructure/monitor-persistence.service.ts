@@ -17,7 +17,7 @@ const { Monitoring, InQueue, Verifying, VerificationComplete, NoClaims, Failed, 
 /** Valid status transitions — each key maps to the statuses it can transition to. */
 const VALID_TRANSITIONS: Record<MonitoredTokenStatus, MonitoredTokenStatus[]> = {
   [Monitoring]: [InQueue, Failed],
-  // ServiceError happens only here — it's emitted by stage 2 (claim extraction),
+  // ServiceError happens only here - it's emitted by stage 2 (claim extraction),
   // which runs while the row is InQueue and before stage 3 ever flips it to Verifying.
   [InQueue]: [Verifying, NoClaims, Failed, TriggerFailed, ServiceError],
   [Verifying]: [VerificationComplete, Failed],

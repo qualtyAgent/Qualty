@@ -28,11 +28,8 @@ const PIPELINE_RUNNING_PREFIX = 'pipeline:running:';
 /** TTL for the pipeline tracking key (5 minutes safety net). */
 const PIPELINE_RUNNING_TTL_SECONDS = 300;
 
-/** Valkey key for deduping the SocialData outage Discord alert. */
+/** Valkey key for deduping the SocialData outage Discord alert across replicas. */
 const SOCIALDATA_ALERT_KEY = 'alert:socialdata-down';
-
-/** TTL for the SocialData outage alert dedup key (1 hour). */
-const SOCIALDATA_ALERT_TTL_SECONDS = 3600;
 
 /**
  * Cache-aware scan orchestrator.
@@ -119,7 +116,7 @@ export class VerificationPipelineService {
    * The frontend polls this to decide what to render on `/verify/:address`:
    *
    * Note: this endpoint never returns `'service_error'`. The pipeline does
-   * not persist that state — when SocialData is unavailable, no extraction
+   * not persist that state - when SocialData is unavailable, no extraction
    * status is written, so a refresh during/after an outage will see
    * `'not_found'` and naturally trigger a fresh SSE run that retries the
    * upstream. The `'service_error'` signal is delivered through the SSE
@@ -325,14 +322,31 @@ export class VerificationPipelineService {
         };
       }
     } else {
+      // Circuit-break on a known outage. The 5-min indicator is set/refreshed
+      // by the catch below; while it's live, skip the upstream call entirely
+      // to avoid hammering an upstream we already know is down. The natural
+      // TTL decay lets the next request after expiry probe the upstream again.
+      if (await this.valkey.exists(SOCIALDATA_OUTAGE_KEY)) {
+        sse.sendLog('Service issue, claim extraction temporarily unavailable');
+        return {
+          tokenResult: token,
+          domainCheckResult,
+          twitterResult: null,
+          verificationResult: null,
+          cacheStatus,
+          status: 'service_error',
+        };
+      }
+
       // Run fresh claim extraction via Twitter agent
       try {
         twitterResult = await this.twitterAgentService.analyze(token.twitter);
       } catch (err) {
         if (err instanceof SocialDataUnavailableError) {
-          sse.sendLog('Service issue — claim extraction temporarily unavailable');
-          void this.markServiceOutage();
-          void this.alertServiceOutage();
+          sse.sendLog('Service issue, claim extraction temporarily unavailable');
+          // Await so the outage indicator + Discord alert have landed before we return service_error to the SSE
+          // consumer. `recordServiceOutage` swallows all errors internally so this can't throw.
+          await this.recordServiceOutage();
           return {
             tokenResult: token,
             domainCheckResult,
@@ -475,37 +489,41 @@ export class VerificationPipelineService {
   }
 
   /**
-   * Refreshes the short-lived outage indicator the public API reads to surface
-   * `service_error` to non-SSE consumers (e.g. the browser extension). Refreshed
-   * on every 402 — when credits are refilled and 402s stop, the key naturally
-   * expires within {@link SOCIALDATA_OUTAGE_TTL_SECONDS}. Best-effort.
+   * Records a SocialData outage: refreshes the public-API outage indicator
+   * and, only if this is a *fresh* incident (not a continuation of an
+   * already-active outage), fires a Discord alert.
+   *
+   * "Fresh" means the outage indicator was not set when we entered this
+   * method. While the indicator is live (5-min sliding window refreshed on
+   * every observed outage), we consider 402s/5xx/network failures to be
+   * the same ongoing incident and do not re-alert. Once the indicator
+   * decays (SocialData recovered for at least 5 minutes), the next outage
+   * counts as a new incident and fires a new alert.
+   *
+   * Cross-replica safety: even on a fresh incident, we use `setNx` on the
+   * alert key so only one replica fires the Discord webhook if multiple
+   * pipelines hit the upstream simultaneously. The alert key's TTL matches
+   * the outage indicator so it can't outlive the incident it dedups.
    */
-  private async markServiceOutage(): Promise<void> {
+  private async recordServiceOutage(): Promise<void> {
     try {
-      await this.valkey.set(SOCIALDATA_OUTAGE_KEY, '1', SOCIALDATA_OUTAGE_TTL_SECONDS);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.logger.error(`Failed to set SocialData outage indicator: ${message}`);
-    }
-  }
+      const wasActive = await this.valkey.exists(SOCIALDATA_OUTAGE_KEY);
 
-  /**
-   * Fires a rate-limited Discord alert when SocialData credits are exhausted.
-   * Dedup key has a 1h TTL — at most one alert per hour across the fleet of
-   * API backend replicas (Valkey is shared). Fire-and-forget; alert failures
-   * are logged but never propagate.
-   */
-  private async alertServiceOutage(): Promise<void> {
-    try {
-      const fired = await this.valkey.setNx(SOCIALDATA_ALERT_KEY, '1', SOCIALDATA_ALERT_TTL_SECONDS);
+      await this.valkey.set(SOCIALDATA_OUTAGE_KEY, '1', SOCIALDATA_OUTAGE_TTL_SECONDS);
+
+      if (wasActive) return;
+
+      const fired = await this.valkey.setNx(SOCIALDATA_ALERT_KEY, '1', SOCIALDATA_OUTAGE_TTL_SECONDS);
       if (!fired) return;
+
       await this.discordWebhook.sendServiceAlert(
         'SocialData outage detected',
-        'Verification pipeline returning service_error to users. Refill credits to recover.',
+        'Verification pipeline returning service_error to users. ' +
+          'Check upstream health (credits, status page, network).',
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      this.logger.error(`Failed to fire SocialData outage alert: ${message}`);
+      this.logger.error(`Failed to record SocialData outage: ${message}`);
     }
   }
 }

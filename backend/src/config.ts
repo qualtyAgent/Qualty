@@ -175,11 +175,11 @@ export interface MonitorConfig {
 }
 
 export interface DiscordConfig {
-  /** Discord webhook URL for verification completion embeds — if not set, notifications are disabled. */
+  /** Discord webhook URL for verification completion embeds - if not set, notifications are disabled. */
   webhookUrl: string | undefined;
   /**
    * Separate webhook URL for dev-facing service alerts (e.g. SocialData outage).
-   * If not set, alerts are silently skipped — useful for dev / staging.
+   * If not set, alerts are silently skipped - useful for dev / staging.
    */
   alertWebhookUrl: string | undefined;
 }

@@ -1,7 +1,7 @@
 {
   // Use the workspace's TypeScript instead of VS Code's bundled version.
   // Both packages share the same version, so pointing at backend's copy
-  // is fine — frontend picks it up too. Required because tsconfigs use
+  // is fine - frontend picks it up too. Required because tsconfigs use
   // `lib: ["ES2024"]` which older bundled TS versions don't recognise.
   "typescript.tsdk": "backend/node_modules/typescript/lib",
   "typescript.enablePromptUseWorkspaceTsdk": true,

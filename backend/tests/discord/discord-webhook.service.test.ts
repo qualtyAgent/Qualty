@@ -123,6 +123,11 @@ describe('DiscordWebhookService', () => {
       );
       // Token-fetching webhook should be untouched
       expect(mockTokenService.findCached).not.toHaveBeenCalled();
+
+      // Regression guard: Discord rejects embeds with empty-string `url` fields,
+      // so `buildServiceAlertEmbed` deliberately omits the property entirely.
+      const sentEmbed = mockPost.mock.calls[0][1].embeds[0];
+      expect(sentEmbed).not.toHaveProperty('url');
     });
 
     it('skips silently when DISCORD_ALERT_WEBHOOK_URL is not configured', async () => {
@@ -135,6 +140,12 @@ describe('DiscordWebhookService', () => {
 
     it('catches HTTP errors without throwing', async () => {
       mockPost.mockRejectedValueOnce(new Error('Discord 500'));
+
+      await expect(service.sendServiceAlert('Outage', 'desc')).resolves.toBeUndefined();
+    });
+
+    it('catches non-Error thrown values without throwing (e.g. a raw string)', async () => {
+      mockPost.mockRejectedValueOnce('socket hang up');
 
       await expect(service.sendServiceAlert('Outage', 'desc')).resolves.toBeUndefined();
     });

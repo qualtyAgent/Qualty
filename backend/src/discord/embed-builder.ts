@@ -13,7 +13,7 @@ interface DiscordEmbedField {
 /** Discord embed object sent via webhook. */
 export interface DiscordEmbed {
   title: string;
-  /** Optional clickable title link — omit for alerts where there's no useful target. */
+  /** Optional clickable title link - omit for alerts where there's no useful target. */
   url?: string;
   description: string;
   color: number;
@@ -272,12 +272,16 @@ export const buildWebhookPayload = (embed: DiscordEmbed): DiscordWebhookPayload 
 
 /**
  * Builds a minimal red-bordered embed for dev-facing service alerts.
- * No token fields — just the alert title, description, and timestamp.
- * `url` is omitted because Discord rejects empty-string URLs.
+ * No token fields, just the alert title, description, and timestamp.
+ * `url` is omitted because Discord rejects empty-string URLs. Description
+ * is truncated to `MAX_DESCRIPTION` because Discord rejects embeds whose
+ * description exceeds 4096 chars; current callers stay well under the
+ * limit but the guard protects future callers that interpolate (e.g.) an
+ * error message into the description.
  */
 export const buildServiceAlertEmbed = (title: string, description: string): DiscordEmbed => ({
   title,
-  description,
+  description: truncate(description, MAX_DESCRIPTION),
   color: COLOR_RED,
   timestamp: isoTimestamp(),
   fields: [],

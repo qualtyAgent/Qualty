@@ -406,8 +406,9 @@ export const createMockSprinterService = () =>
   }) as unknown as jest.Mocked<SprinterService>;
 
 /**
- * Stub for ValkeyService — in-memory key-value operations.
- * `exists` defaults to false (no key present).
+ * Stub for ValkeyService, in-memory key-value operations.
+ * `exists` defaults to false (no key present); `setNx` defaults to true
+ * (key didn't exist and was set, i.e. the "winning" branch).
  */
 export const createMockValkeyService = () =>
   ({
@@ -415,6 +416,8 @@ export const createMockValkeyService = () =>
     set: jest.fn().mockResolvedValue(undefined),
     del: jest.fn().mockResolvedValue(undefined),
     exists: jest.fn().mockResolvedValue(false),
+    setNx: jest.fn().mockResolvedValue(true),
+    publish: jest.fn().mockResolvedValue(undefined),
   }) as unknown as jest.Mocked<ValkeyService>;
 
 // ====================================================================

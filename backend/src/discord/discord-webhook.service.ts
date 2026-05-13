@@ -66,7 +66,7 @@ export class DiscordWebhookService {
 
   /**
    * Sends a dev-facing service alert (e.g. SocialData outage) to the alert
-   * webhook. Fire-and-forget — catches all errors internally and never throws.
+   * webhook. Fire-and-forget - catches all errors internally and never throws.
    * Silently skips if `DISCORD_ALERT_WEBHOOK_URL` is not configured.
    */
   async sendServiceAlert(title: string, description: string): Promise<void> {

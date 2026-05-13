@@ -52,7 +52,7 @@ export class MonitorApiService {
    * This method only handles the terminal outcomes that the synchronous pipeline
    * knows immediately:
    * - `skipped` — another run is already in progress, so leave status alone
-   * - `service_error` — upstream outage, mark the token as `service_error`
+   * - `service_error` - upstream outage, mark the token as `service_error`
    * - no claims extracted — mark the token as `no_claims`
    * - thrown error — mark the token as `failed`
    *
@@ -67,12 +67,12 @@ export class MonitorApiService {
       // Pipeline was skipped because another run is already in progress — don't touch status
       if (result.skipped) return;
 
-      // Upstream outage — surface as service_error so the badge stays distinct from no_claims.
+      // Upstream outage - surface as service_error so the badge stays distinct from no_claims.
       if (result.status === 'service_error') {
         const updated = await this.monitorPersistenceService.updateStatus(address, MonitoredTokenStatus.ServiceError);
         if (updated) {
           await this.monitorPubSubService.publish({ type: 'status_change', address, status: 'service_error' });
-          this.logger.warn(`Service issue during retry for ${address} — marked as service_error`);
+          this.logger.warn(`Service issue during retry for ${address} - marked as service_error`);
         }
         return;
       }

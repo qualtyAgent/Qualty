@@ -200,7 +200,7 @@ describe('PublicApiService', () => {
   });
 
   it('does NOT override cached results with service_error during an outage', async () => {
-    // If a token already has cached claims, an active outage shouldn't hide them —
+    // If a token already has cached claims, an active outage shouldn't hide them -
     // their cached verdicts are still valid; only fresh scans need the service_error.
     tokenService.findCached.mockResolvedValue(defaultToken);
     const claim = { id: 1, claim: 'Test', passCondition: 'p', platform: 'web' as const, lanes: [] as never[] };

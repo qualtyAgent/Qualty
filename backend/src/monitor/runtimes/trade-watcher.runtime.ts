@@ -234,7 +234,7 @@ export class TradeWatcherRuntime {
       // Pipeline was skipped because another run is already in progress — don't touch status
       if (result.skipped) return;
 
-      // Upstream outage detected — mark service_error so the monitor badge stays distinct
+      // Upstream outage detected - mark service_error so the monitor badge stays distinct
       // from a real "no claims" verdict and an operator can retry once credits are refilled.
       if (result.status === 'service_error') {
         const updated = await this.monitorPersistenceService.updateStatus(
@@ -248,7 +248,7 @@ export class TradeWatcherRuntime {
             status: 'service_error',
           });
           this.logger.warn(
-            `Service issue during pipeline for ${watched.feedToken.symbol} (${watched.mint}) — marked as service_error`,
+            `Service issue during pipeline for ${watched.feedToken.symbol} (${watched.mint}) - marked as service_error`,
           );
         }
         return;

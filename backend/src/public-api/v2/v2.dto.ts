@@ -42,7 +42,7 @@ export class ClaimVerdictDto {
  * - `no_claims` — token was scanned but no verifiable claims were found
  * - `no_twitter` — token has no linked X/Twitter account
  * - `not_verified` — no scan has been run for this token
- * - `service_error` — Qualty is currently experiencing issues; retry shortly
+ * - `service_error` - Qualty is currently experiencing issues; retry shortly
  */
 @ApiSchema({ name: 'V2FullScanResult' })
 export class FullScanResultDto {
@@ -53,7 +53,7 @@ export class FullScanResultDto {
   status!: 'completed' | 'pending' | 'extracting' | 'no_claims' | 'no_twitter' | 'not_verified' | 'service_error';
 
   @ApiProperty({
-    description: 'Claim verdicts — empty when not_verified, extracting, no_claims, no_twitter, or service_error',
+    description: 'Claim verdicts - empty when not_verified, extracting, no_claims, no_twitter, or service_error',
     type: [ClaimVerdictDto],
   })
   claims!: ClaimVerdictDto[];

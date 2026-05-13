@@ -140,7 +140,7 @@ export class MetricsRecorder {
 
   // ---- Twitter agent / SocialData metrics ----
 
-  /** SocialData HTTP 402 (credit exhaustion) responses observed by the twitter agent. */
+  /** SocialData unavailable responses (402, post-retry 5xx, or post-retry network failure). */
   private socialDataUnavailable: client.Counter;
 
   // ---- HTTP metrics ----
@@ -291,7 +291,7 @@ export class MetricsRecorder {
 
     this.socialDataUnavailable = new client.Counter({
       name: 'verify_socialdata_unavailable_total',
-      help: 'SocialData HTTP 402 (credit exhaustion) responses observed during the verification pipeline',
+      help: 'SocialData unavailable responses (402, post-retry 5xx, or post-retry network failure)',
       registers: [registry],
     });
 
@@ -437,7 +437,7 @@ export class MetricsRecorder {
   // Twitter agent / SocialData recording methods
   // ============================================
 
-  /** Record a SocialData HTTP 402 response (credits exhausted). */
+  /** Record an unavailable SocialData response (402, post-retry 5xx, or post-retry network failure). */
   incSocialDataUnavailable(): void {
     this.socialDataUnavailable.inc();
   }

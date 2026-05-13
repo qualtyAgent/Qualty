@@ -132,8 +132,10 @@ describe('MonitorApiService', () => {
       });
 
       await service.retryFailedToken('addr1');
-      // Wait for the fire-and-forget pipeline to complete
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      // Flush microtasks so the fire-and-forget `runRetryPipeline` completes
+      // before assertions. setImmediate runs after the current microtask
+      // drain, by which point the awaited pipeline-result chain has settled.
+      await new Promise((resolve) => setImmediate(resolve));
 
       expect(persistenceService.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.ServiceError);
       expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('addr1', MonitoredTokenStatus.NoClaims);

@@ -94,7 +94,7 @@ export const buildVerificationAlerts = ({
 }): StatusAlert[] => {
   const alerts: StatusAlert[] = [];
 
-  // Service-error short-circuits all other alerts — when an upstream is down
+  // Service-error short-circuits all other alerts - when an upstream is down
   // we don't want to also show "no claims" or processing banners on top of it.
   if (isServiceError) {
     alerts.push({

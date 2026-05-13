@@ -82,9 +82,11 @@ const FullScanSection: React.FC<{ data: TokenScanResponse["fullScanResult"] }> =
   if (data.status === "no_twitter") return emptyState("No X/Twitter account linked — nothing to verify.");
   if (data.status === "no_claims") return emptyState("No verifiable claims found on the project's X account.");
   // Backend signals an active outage (e.g. an upstream we depend on is down).
-  // Show a generic message — the same copy the qualty.io scan page renders.
+  // Show a generic message - the same copy the qualty.io scan page renders.
   if (data.status === "service_error") {
-    return emptyState("Qualty is experiencing issues. Our developers have been notified — please retry shortly.");
+    return emptyState(
+      "Qualty is experiencing issues. Our developers have been notified. Please try again in a few minutes.",
+    );
   }
   if (data.claims.length === 0) return null;
 
