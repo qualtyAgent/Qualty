@@ -4,7 +4,7 @@ import { type KeyboardEvent, memo } from "react";
 import { CopyableAddress } from "../../../components/CopyableAddress";
 import { TokenImage } from "../../../components/TokenImage";
 import { cleanUrl, formatUsd } from "../../../utils/string";
-import type { MonitorFeedToken } from "../types";
+import { isRetryableStatus, type MonitorFeedToken } from "../types";
 import { CLICKABLE_STATUSES, externalLinkClass, formatTime } from "./monitor-table.utils";
 import { TokenStatusBadge } from "./TokenStatusBadge";
 import { XAccountCell } from "./XAccountCell";
@@ -48,7 +48,7 @@ export const MonitorCard: React.FC<{
         </div>
         <div className="flex items-center gap-1.5">
           <TokenStatusBadge status={token.status} compact />
-          {(token.status === "failed" || token.status === "trigger_failed") && (
+          {isRetryableStatus(token.status) && (
             <button
               type="button"
               onClick={(e) => {

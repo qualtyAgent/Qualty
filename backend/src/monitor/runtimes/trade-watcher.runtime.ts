@@ -220,13 +220,17 @@ export class TradeWatcherRuntime {
 
   /**
    * Triggers the verification pipeline via HTTP. Status transitions out of `in_queue`
-   * are owned by the pipeline service itself — the no-claims branch writes
-   * `monitored_tokens.status = 'no_claims'` atomically with `tokens.extraction_status`,
-   * and the BullMQ processor moves the row through `verifying` → `verification_complete`
-   * for the has-claims branch. This runtime only writes status on HTTP-level failures
-   * (`TriggerFailed`/`Failed`), where the pipeline never got to run.
+   * are owned by the pipeline service itself:
+   * - no-claims branch writes `monitored_tokens.status = 'no_claims'` in lockstep with
+   *   `tokens.extraction_status`,
+   * - service-error branch (SocialData 402 / outage circuit-breaker) writes `'service_error'`,
+   * - has-claims branch hands off to the BullMQ processor, which moves the row through
+   *   `verifying` → `verification_complete` (or `failed`).
    *
-   * Owning the no-claims write inside the pipeline (rather than deriving it from
+   * This runtime only writes status on HTTP-level failures (`TriggerFailed`/`Failed`),
+   * where the pipeline never got to run.
+   *
+   * Owning the post-pipeline writes inside the pipeline (rather than deriving them from
    * the HTTP response here) avoids a desync that used to happen when the monitor's
    * axios timeout fired, axios-retry hit the still-held pipeline-running lock, and
    * the trade-watcher saw `{skipped: true}` instead of the original pipeline result —
@@ -237,10 +241,10 @@ export class TradeWatcherRuntime {
     try {
       await this.monitorHttpClientService.runPipeline(watched.mint, true, true, true);
       // No status update on the happy path — the pipeline service writes the
-      // monitor row itself (no-claims branch) or hands off to the BullMQ
-      // processor (has-claims branch). Whether our HTTP response was the
-      // original pipeline's result or a retry's `{skipped: true}` doesn't
-      // matter: the original pipeline run always wrote the status.
+      // monitor row itself (no-claims and service-error branches) or hands off
+      // to the BullMQ processor (has-claims branch). Whether our HTTP response
+      // was the original pipeline's result or a retry's `{skipped: true}`
+      // doesn't matter: the original pipeline run always wrote the status.
     } catch (error) {
       // PipelineTriggerError = HTTP call failed (network, timeout, 5xx after retries)
       // Other errors = pipeline returned success:false with error details

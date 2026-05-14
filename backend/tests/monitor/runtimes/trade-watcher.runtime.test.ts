@@ -323,15 +323,17 @@ describe('TradeWatcherRuntime', () => {
 
     it('does not write monitored_tokens.status from the pipeline response (pipeline owns the write)', async () => {
       // The trade-watcher used to derive monitored_tokens.status from the HTTP
-      // response (e.g. write NoClaims when claims.length === 0). That's now
-      // owned by the pipeline service itself, so the trade-watcher should
-      // never call updateStatus for NoClaims regardless of what the response
-      // looks like — including the {skipped:true} case that used to silently
-      // drop the update during axios-retry/timeout races.
+      // response (e.g. write NoClaims when claims.length === 0, or ServiceError
+      // when status === 'service_error'). Both writes now live in the pipeline
+      // service itself, so the trade-watcher should never call updateStatus for
+      // NoClaims or ServiceError regardless of what the response looks like —
+      // including the {skipped:true} case that used to silently drop the update
+      // during axios-retry/timeout races.
       const cases: Array<{ name: string; result: Record<string, unknown> }> = [
         { name: 'skipped', result: { skipped: true, twitterResult: null } },
         { name: 'no twitter', result: { twitterResult: null } },
         { name: 'has claims', result: { twitterResult: { claims: [{ claim: 'test' }] } } },
+        { name: 'service_error', result: { twitterResult: null, status: 'service_error' } },
       ];
 
       for (const { result } of cases) {
@@ -343,9 +345,13 @@ describe('TradeWatcherRuntime', () => {
         tradeSubject.next({ mint: 'TokenMint1', marketCapSol: 200 });
         await jest.advanceTimersByTimeAsync(0);
 
-        // Only the threshold-cross InQueue write fires — never NoClaims.
+        // Only the threshold-cross InQueue write fires — never NoClaims or ServiceError.
         expect(persistenceService.updateStatus).toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.InQueue);
         expect(persistenceService.updateStatus).not.toHaveBeenCalledWith('TokenMint1', MonitoredTokenStatus.NoClaims);
+        expect(persistenceService.updateStatus).not.toHaveBeenCalledWith(
+          'TokenMint1',
+          MonitoredTokenStatus.ServiceError,
+        );
 
         runtime.stop();
       }

@@ -291,6 +291,27 @@ describe('MonitorService', () => {
       await service.onModuleDestroy();
     });
 
+    it('seeds the mcap cache with null usd when SOL price is not yet available', async () => {
+      // Reproduces the cold-start window where MonitorService is up but
+      // SolPriceRuntime's first Binance fetch hasn't returned yet (or failed),
+      // so getPrice() is null. token.marketCapUsd stays undefined and the
+      // `?? null` fallback on the setMcap call is what writes the cache.
+      const axiosMock = jest.requireMock('axios') as { get: jest.Mock };
+      axiosMock.get.mockRejectedValueOnce(new Error('binance unreachable'));
+
+      const { service, tokenSubject, mcapCache } = createMocks();
+      await service.onModuleInit();
+      mcapCache.setMcap.mockClear();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(mcapCache.setMcap).toHaveBeenCalledTimes(1);
+      expect(mcapCache.setMcap).toHaveBeenCalledWith('Mint1', 100, null);
+
+      await service.onModuleDestroy();
+    });
+
     it('handles Error exceptions gracefully', async () => {
       const { service, tokenSubject, tokenMetadata, valkey } = createMocks();
       tokenMetadata.fetchFromIpfs.mockRejectedValue(new Error('IPFS down'));

@@ -168,11 +168,20 @@ export interface MonitorConfig {
   watchlistMaxSize: number;
   /** Minutes with no trades before a token is considered stale. */
   watchlistStaleTtlMinutes: number;
+  /** Force-reconnect threshold for PumpPortal idle channel (default: 180_000 ms). */
+  pumpPortalStaleThresholdMs: number;
+  /** How often the PumpPortal staleness watchdog ticks (default: 60_000 ms). */
+  pumpPortalWatchdogIntervalMs: number;
 }
 
 export interface DiscordConfig {
-  /** Discord webhook URL — if not set, notifications are disabled. */
+  /** Discord webhook URL for verification completion embeds - if not set, notifications are disabled. */
   webhookUrl: string | undefined;
+  /**
+   * Separate webhook URL for dev-facing service alerts (e.g. SocialData outage).
+   * If not set, alerts are silently skipped - useful for dev / staging.
+   */
+  alertWebhookUrl: string | undefined;
 }
 
 export interface Config {
@@ -272,9 +281,12 @@ export const CONFIG: Config = {
     maxQueueSize: parseInt(process.env.MONITOR_MAX_QUEUE_SIZE, 200),
     watchlistMaxSize: parseInt(process.env.MONITOR_WATCHLIST_MAX_SIZE, 50),
     watchlistStaleTtlMinutes: parseInt(process.env.MONITOR_WATCHLIST_STALE_TTL, 10),
+    pumpPortalStaleThresholdMs: readPositiveIntEnv('PUMP_PORTAL_STALE_THRESHOLD_MS', 180_000),
+    pumpPortalWatchdogIntervalMs: readPositiveIntEnv('PUMP_PORTAL_WATCHDOG_INTERVAL_MS', 60_000),
   },
 
   discord: {
     webhookUrl: process.env.DISCORD_WEBHOOK_URL,
+    alertWebhookUrl: process.env.DISCORD_ALERT_WEBHOOK_URL,
   },
 };

@@ -114,6 +114,28 @@ export const mockVerificationResult = (overrides: Partial<VerificationResult> = 
 });
 
 // ====================================================================
+// PumpPortal payload factories — build raw WebSocket payloads.
+// ====================================================================
+
+/** Builds a raw new-token event payload as PumpPortal would send it. */
+export const mockPumpPortalTokenPayload = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  mint: 'Mint1',
+  uri: 'ipfs://QmTokenMetadata',
+  name: 'TestToken',
+  symbol: 'TST',
+  marketCapSol: 12.5,
+  ...overrides,
+});
+
+/** Builds a raw trade event payload as PumpPortal would send it. */
+export const mockPumpPortalTradePayload = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  mint: 'Mint1',
+  txType: 'buy',
+  solAmount: 0.5,
+  ...overrides,
+});
+
+// ====================================================================
 // Row factories — build plain Drizzle row objects for testing.
 // ====================================================================
 
@@ -385,8 +407,9 @@ export const createMockSprinterService = () =>
   }) as unknown as jest.Mocked<SprinterService>;
 
 /**
- * Stub for ValkeyService — in-memory key-value operations.
- * `exists` defaults to false (no key present).
+ * Stub for ValkeyService, in-memory key-value operations.
+ * `exists` defaults to false (no key present); `setNx` defaults to true
+ * (key didn't exist and was set, i.e. the "winning" branch).
  */
 export const createMockValkeyService = () =>
   ({
@@ -394,6 +417,8 @@ export const createMockValkeyService = () =>
     set: jest.fn().mockResolvedValue(undefined),
     del: jest.fn().mockResolvedValue(undefined),
     exists: jest.fn().mockResolvedValue(false),
+    setNx: jest.fn().mockResolvedValue(true),
+    publish: jest.fn().mockResolvedValue(undefined),
   }) as unknown as jest.Mocked<ValkeyService>;
 
 /** Stub for MonitorPersistenceService — only updateStatus is exercised by callers we mock today. */
@@ -410,6 +435,7 @@ export const createMockMonitorPersistenceService = () =>
 export const createMockDiscordWebhookService = () =>
   ({
     sendVerificationNotification: jest.fn().mockResolvedValue(undefined),
+    sendServiceAlert: jest.fn().mockResolvedValue(undefined),
   }) as unknown as jest.Mocked<DiscordWebhookService>;
 
 /** Build a mock EmailSession with sensible defaults. */

@@ -1,4 +1,5 @@
-import { SocialDataService } from '../../src/twitter-agent/social-data.service';
+import { MetricsRecorder } from '../../src/infrastructure/metrics/metrics';
+import { SocialDataService, SocialDataUnavailableError } from '../../src/twitter-agent/social-data.service';
 import { SocialDataTweet } from '../../src/twitter-agent/types';
 
 // ====================================================================
@@ -27,14 +28,21 @@ jest.mock('../../src/utils/sse-context', () => ({
 }));
 
 // Mock axios + axios-retry. We replace `axios.create()` to return a
-// mock instance whose `.get()` we can control per test.
+// mock instance whose `.get()` we can control per test. `isAxiosError` is
+// used by `fetchProfile`'s 402 detection - the mock recognises errors flagged
+// with the conventional `isAxiosError` boolean used by real axios errors.
 const mockGet = jest.fn();
-jest.mock('axios', () => ({
-  __esModule: true,
-  default: {
-    create: () => ({ get: mockGet }),
-  },
-}));
+jest.mock('axios', () => {
+  const isAxiosError = (err: unknown): boolean => Boolean((err as { isAxiosError?: boolean })?.isAxiosError);
+  return {
+    __esModule: true,
+    default: {
+      create: () => ({ get: mockGet }),
+      isAxiosError,
+    },
+    isAxiosError,
+  };
+});
 jest.mock('axios-retry', () => ({
   __esModule: true,
   default: jest.fn(),
@@ -108,6 +116,74 @@ describe('SocialDataService', () => {
       expect(profile).toBeNull();
     });
 
+    test('throws SocialDataUnavailableError on HTTP 402 (credits exhausted)', async () => {
+      const incSpy = jest.spyOn(MetricsRecorder.prototype, 'incSocialDataUnavailable').mockImplementation();
+      try {
+        mockGet.mockRejectedValue({
+          isAxiosError: true,
+          message: 'Request failed with status code 402',
+          response: { status: 402 },
+        });
+
+        await expect(service.fetchProfile('@broke')).rejects.toBeInstanceOf(SocialDataUnavailableError);
+        expect(incSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        incSpy.mockRestore();
+      }
+    });
+
+    test('returns null on non-402 axios errors (e.g. 404 not found)', async () => {
+      mockGet.mockRejectedValue({
+        isAxiosError: true,
+        message: 'Request failed with status code 404',
+        response: { status: 404 },
+      });
+
+      const profile = await service.fetchProfile('@notfound');
+
+      expect(profile).toBeNull();
+    });
+
+    test('throws SocialDataUnavailableError on HTTP 503 (post-retry upstream sick)', async () => {
+      const incSpy = jest.spyOn(MetricsRecorder.prototype, 'incSocialDataUnavailable').mockImplementation();
+      try {
+        mockGet.mockRejectedValue({
+          isAxiosError: true,
+          message: 'Request failed with status code 503',
+          response: { status: 503 },
+        });
+
+        await expect(service.fetchProfile('@anyone')).rejects.toBeInstanceOf(SocialDataUnavailableError);
+        expect(incSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        incSpy.mockRestore();
+      }
+    });
+
+    test('throws SocialDataUnavailableError on network failure (ECONNRESET)', async () => {
+      const incSpy = jest.spyOn(MetricsRecorder.prototype, 'incSocialDataUnavailable').mockImplementation();
+      try {
+        mockGet.mockRejectedValue({
+          isAxiosError: true,
+          message: 'connect ECONNRESET',
+          code: 'ECONNRESET',
+        });
+
+        await expect(service.fetchProfile('@anyone')).rejects.toBeInstanceOf(SocialDataUnavailableError);
+        expect(incSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        incSpy.mockRestore();
+      }
+    });
+
+    test('returns null on non-axios errors (e.g. unexpected sync throw)', async () => {
+      mockGet.mockRejectedValue(new Error('something else'));
+
+      const profile = await service.fetchProfile('@anyone');
+
+      expect(profile).toBeNull();
+    });
+
     test('converts empty description to undefined bio', async () => {
       mockGet.mockResolvedValue({
         data: { ...validRawProfile, description: '' },
@@ -158,6 +234,44 @@ describe('SocialDataService', () => {
       expect(result).toEqual([]);
       // Should not make any API calls
       expect(mockGet).not.toHaveBeenCalled();
+    });
+
+    test('throws SocialDataUnavailableError when a search chunk hits HTTP 402', async () => {
+      const incSpy = jest.spyOn(MetricsRecorder.prototype, 'incSocialDataUnavailable').mockImplementation();
+      try {
+        mockGet.mockRejectedValue({
+          isAxiosError: true,
+          message: 'Request failed with status code 402',
+          response: { status: 402 },
+        });
+
+        await expect(service.fetchAllTweets('handle', baseProfile)).rejects.toBeInstanceOf(SocialDataUnavailableError);
+        expect(incSpy).toHaveBeenCalled();
+      } finally {
+        incSpy.mockRestore();
+      }
+    });
+
+    test('throws SocialDataUnavailableError when only the timeline fallback hits HTTP 402', async () => {
+      const incSpy = jest.spyOn(MetricsRecorder.prototype, 'incSocialDataUnavailable').mockImplementation();
+      try {
+        // Search succeeds (returns nothing); timeline rejects with 402.
+        mockGet.mockImplementation((url: string) => {
+          if (url.includes('/twitter/search')) {
+            return Promise.resolve({ data: { tweets: [], next_cursor: null } });
+          }
+          return Promise.reject({
+            isAxiosError: true,
+            message: 'Request failed with status code 402',
+            response: { status: 402 },
+          });
+        });
+
+        await expect(service.fetchAllTweets('handle', baseProfile)).rejects.toBeInstanceOf(SocialDataUnavailableError);
+        expect(incSpy).toHaveBeenCalled();
+      } finally {
+        incSpy.mockRestore();
+      }
     });
 
     test('logs plural form when 2+ duplicates removed in merge', async () => {

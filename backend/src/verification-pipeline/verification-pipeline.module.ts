@@ -10,6 +10,7 @@ import { Module } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 
 import { ClaimModule } from '../claim';
+import { DiscordModule } from '../discord';
 import { ValkeyModule } from '../infrastructure/valkey';
 import { MonitorInfrastructureModule } from '../monitor-infrastructure';
 import { QueueModule } from '../queue/queue.module';
@@ -32,6 +33,7 @@ import { VerificationPipelineService } from './verification-pipeline.service';
     TwitterAgentModule,
     SprinterModule,
     MonitorInfrastructureModule,
+    DiscordModule,
   ],
   controllers: [VerificationController],
   providers: [VerificationPipelineService, ReportImageService],

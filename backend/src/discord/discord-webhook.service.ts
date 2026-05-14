@@ -7,7 +7,7 @@ import { TokenService } from '../token';
 import { SprintResult } from '../types/sprinter';
 import { Token } from '../types/token';
 import { VerificationResult } from '../types/verification';
-import { buildVerificationEmbed, buildWebhookPayload } from './embed-builder';
+import { buildServiceAlertEmbed, buildVerificationEmbed, buildWebhookPayload } from './embed-builder';
 
 @Injectable()
 export class DiscordWebhookService {
@@ -62,5 +62,24 @@ export class DiscordWebhookService {
     const embed = buildVerificationEmbed(token, result, sprint);
     const payload = buildWebhookPayload(embed);
     await this.client.post(CONFIG.discord.webhookUrl!, payload);
+  }
+
+  /**
+   * Sends a dev-facing service alert (e.g. SocialData outage) to the alert
+   * webhook. Fire-and-forget - catches all errors internally and never throws.
+   * Silently skips if `DISCORD_ALERT_WEBHOOK_URL` is not configured.
+   */
+  async sendServiceAlert(title: string, description: string): Promise<void> {
+    if (!CONFIG.discord.alertWebhookUrl) return;
+
+    try {
+      const embed = buildServiceAlertEmbed(title, description);
+      const payload = buildWebhookPayload(embed);
+      await this.client.post(CONFIG.discord.alertWebhookUrl, payload);
+      this.logger.log(`Discord service alert sent: ${title}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to send Discord service alert "${title}": ${message}`);
+    }
   }
 }

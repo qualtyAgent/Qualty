@@ -284,7 +284,7 @@ export const VerificationResultsPanel: React.FC<VerificationResultsPanelProps> =
                     "hover:border-white/35 hover:bg-white/10 hover:text-white/80",
                   )}
                 >
-                  <a href="https://discord.gg/qualty" target="_blank" rel="noopener noreferrer">
+                  <a href="https://discord.gg/4nHSehbnJw" target="_blank" rel="noopener noreferrer">
                     Report a Problem
                   </a>
                 </Button>

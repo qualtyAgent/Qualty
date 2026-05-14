@@ -6,6 +6,8 @@
 
 import { z } from 'zod';
 
+import { MonitoredTokenStatus } from './monitor-status';
+
 /** Valkey Pub/Sub channel for broadcasting monitor events to all replicas. */
 export const MONITOR_BROADCAST_CHANNEL = 'monitor:broadcast';
 
@@ -101,7 +103,7 @@ export interface MonitorTokenMessage {
 export interface MonitorStatusChangeMessage {
   type: 'status_change';
   address: string;
-  status: string;
+  status: MonitoredTokenStatus;
 }
 
 /** WebSocket message sent with live market cap updates for watched tokens. */

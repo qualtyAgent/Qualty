@@ -132,6 +132,32 @@ describe("deriveLifecycleState", () => {
     });
   });
 
+  describe("isServiceError", () => {
+    test("true when sseResult has status service_error", () => {
+      const result = derive({ sseResult: mockVerificationPipelineResult({ status: "service_error" }) });
+      expect(result.isServiceError).toBe(true);
+    });
+
+    test("true when statusData.status is service_error", () => {
+      expect(derive({ statusData: mockVerificationStatusResponse({ status: "service_error" }) }).isServiceError).toBe(
+        true,
+      );
+    });
+
+    test("false when neither sseResult nor statusData reports service_error", () => {
+      expect(derive().isServiceError).toBe(false);
+    });
+
+    test("suppresses isNoClaims so the two alerts cannot stack", () => {
+      const result = derive({
+        sseResult: mockVerificationPipelineResult({ status: "service_error" }),
+        statusData: mockVerificationStatusResponse({ status: "no_claims" }),
+      });
+      expect(result.isServiceError).toBe(true);
+      expect(result.isNoClaims).toBe(false);
+    });
+  });
+
   describe("isJobFailed", () => {
     test("true when jobData.status is failed", () => {
       expect(derive({ jobData: mockQueueJobSummary({ status: "failed" }) }).isJobFailed).toBe(true);
