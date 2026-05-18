@@ -290,8 +290,11 @@ export class VerificationPipelineService {
       });
     }
 
-    // Early exit if no twitter linked — can't extract or verify claims
+    // Early exit if no twitter linked — can't extract or verify claims. Same write-order convention as the no-claims
+    // branch below: monitor shadow FIRST, then extraction_status. Bias toward "next scan re-runs the analyzer" on
+    // partial failure rather than "monitor row stuck at in_queue forever".
     if (!token.twitter) {
+      await this.markMonitorTerminal(address, MonitoredTokenStatus.NoClaims);
       await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoTwitter);
       sse.sendLog('No X account linked, claim extraction skipped');
       return {
@@ -332,7 +335,7 @@ export class VerificationPipelineService {
       // TTL decay lets the next request after expiry probe the upstream again.
       if (await this.valkey.exists(SOCIALDATA_OUTAGE_KEY)) {
         sse.sendLog('Service issue, claim extraction temporarily unavailable');
-        await this.markMonitorServiceError(address);
+        await this.markMonitorTerminal(address, MonitoredTokenStatus.ServiceError);
         return {
           tokenResult: token,
           domainCheckResult,
@@ -352,7 +355,7 @@ export class VerificationPipelineService {
           // Await so the outage indicator + Discord alert have landed before we return service_error to the SSE
           // consumer. `recordServiceOutage` swallows all errors internally so this can't throw.
           await this.recordServiceOutage();
-          await this.markMonitorServiceError(address);
+          await this.markMonitorTerminal(address, MonitoredTokenStatus.ServiceError);
           return {
             tokenResult: token,
             domainCheckResult,
@@ -365,8 +368,12 @@ export class VerificationPipelineService {
         throw err;
       }
 
-      // Agent failure (API down, bad handle, LLM error) — don't cache, allow retry
+      // Agent failure (API down, bad handle, LLM error) — don't cache, allow retry.
+      // We deliberately do NOT touch extraction_status here so the next scan re-runs
+      // the analyzer. But we DO mark the monitor row as Failed so the row doesn't
+      // sit at `in_queue` forever (Failed → InQueue is a valid manual-retry transition).
       if (!twitterResult) {
+        await this.markMonitorTerminal(address, MonitoredTokenStatus.Failed);
         sse.sendLog('No claims extracted');
         return {
           tokenResult: token,
@@ -388,14 +395,7 @@ export class VerificationPipelineService {
       // — exactly the original Bug B desync, just rarer.
       if (twitterResult.claims.length === 0) {
         await this.tokenService.updateTwitterProfile(address, twitterResult.profile);
-        const updated = await this.monitorPersistenceService.updateStatus(address, MonitoredTokenStatus.NoClaims);
-        if (updated) {
-          await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
-            type: 'status_change',
-            address,
-            status: MonitoredTokenStatus.NoClaims,
-          });
-        }
+        await this.markMonitorTerminal(address, MonitoredTokenStatus.NoClaims);
         await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoClaims);
         sse.sendLog('No claims extracted');
         return {
@@ -511,22 +511,28 @@ export class VerificationPipelineService {
   }
 
   /**
-   * Marks a monitor-detected token as `service_error` and broadcasts the
-   * status change to API replicas. No-op for tokens that have no monitor row
+   * Marks a monitor-detected token with a terminal pipeline status and broadcasts
+   * the status change to API replicas. No-op for tokens that have no monitor row
    * (manual user scans) — `updateStatus` returns `false` and we skip the publish.
    *
-   * The pipeline owns this write (rather than the trade-watcher) so that the
-   * status change is durable even when an axios timeout + retry from the
-   * trade-watcher hits the pipeline-running lock and returns `{skipped:true}`
-   * to the trade-watcher's HTTP caller.
+   * The pipeline owns these writes (rather than the trade-watcher) so the row
+   * never gets stuck at `in_queue` on stage-2 early-exits, and so the status
+   * change is durable even when an axios timeout + retry from the trade-watcher
+   * hits the pipeline-running lock and returns `{skipped:true}` to the trade-
+   * watcher's HTTP caller.
+   *
+   * Statuses written here today:
+   * - `NoClaims` — analyzer ran and found nothing, or no twitter linked
+   * - `ServiceError` — SocialData 402 / outage circuit-breaker
+   * - `Failed` — analyzer threw a non-`SocialDataUnavailableError` (transient)
    */
-  private async markMonitorServiceError(address: string): Promise<void> {
-    const updated = await this.monitorPersistenceService.updateStatus(address, MonitoredTokenStatus.ServiceError);
+  private async markMonitorTerminal(address: string, status: MonitoredTokenStatus): Promise<void> {
+    const updated = await this.monitorPersistenceService.updateStatus(address, status);
     if (updated) {
       await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
         type: 'status_change',
         address,
-        status: MonitoredTokenStatus.ServiceError,
+        status,
       });
     }
   }

@@ -97,13 +97,11 @@ export class VerificationProcessor extends WorkerHost {
   onFailed(job: Job<VerificationJobData>, error: Error): void {
     const progress = job.progress as VerificationJobProgress | undefined;
     // BullMQ moves a job to terminal-failed via two paths: exhausted normal
-    // retries (attemptsMade hits attempts), and exhausted stalled-recovery
-    // (`stalled more than allowable limit`). The latter doesn't bump
-    // attemptsMade, so testing against attempts alone misses it — and the
-    // monitor row stays stuck at `verifying` indefinitely. Treat both as
-    // terminal so markFailed + updateMonitorStatus run for either path.
-    const isStalledTerminal = error.message.includes('stalled more than allowable limit');
-    const isFinalAttempt = isStalledTerminal || job.attemptsMade >= (job.opts.attempts ?? 1);
+    // retries (`attemptsMade >= opts.attempts`) and exhausted stalled-recovery
+    // (`stalledCounter > opts.maxStalledCount`, surfaced as an `UnrecoverableError`). Both paths set `job.finishedOn`
+    // via `Job.moveToFailed` → `moveToFinished`, so that's the canonical "no more retries coming" signal. We OR with
+    // the attempts check defensively in case a future BullMQ version changes when finishedOn is set.
+    const isFinalAttempt = !!job.finishedOn || job.attemptsMade >= (job.opts.attempts ?? 1);
 
     // Track every failure in Prometheus (final=true means BullMQ won't retry)
     MetricsRecorder.getInstance().incJobFailure(isFinalAttempt);

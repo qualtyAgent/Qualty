@@ -291,13 +291,13 @@ describe('VerificationProcessor', () => {
       expect(verificationService.markFailed).toHaveBeenCalledWith(42);
     });
 
-    it('treats "stalled more than allowable limit" as terminal even when attemptsMade < attempts', async () => {
-      // BullMQ moves a job to terminal-failed via the stalled-recovery limit
-      // without bumping attemptsMade, so the old `>= attempts` check missed it
-      // and the monitor row stayed at `verifying` forever. Ensure both
-      // markFailed and updateMonitorStatus(Failed) fire on this path.
+    it('treats job.finishedOn as terminal even when attemptsMade < attempts (stalled-recovery exhausted)', async () => {
+      // BullMQ moves stalled-terminal jobs through `UnrecoverableError`, which skips the `attemptsMade < attempts`
+      // retry check inside `moveToFailed`, and so `finishedOn` ends up set on the Job. Detecting that catches the
+      // stalled-terminal path without depending on BullMQ's internal failure message wording. Ensure both markFailed
+      // and updateMonitorStatus(Failed) fire when finishedOn is set even though attemptsMade is below attempts.
       const { processor, persistenceService, mockPublish, verificationService } = createMocks();
-      const job = createMockJob({ attemptsMade: 1, opts: { attempts: 3 } });
+      const job = createMockJob({ attemptsMade: 1, opts: { attempts: 3 }, finishedOn: 1700000000000 });
 
       processor.onFailed(job as any, new Error('job stalled more than allowable limit'));
 

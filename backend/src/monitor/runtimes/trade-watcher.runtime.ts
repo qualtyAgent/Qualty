@@ -227,8 +227,11 @@ export class TradeWatcherRuntime {
    * - has-claims branch hands off to the BullMQ processor, which moves the row through
    *   `verifying` → `verification_complete` (or `failed`).
    *
-   * This runtime only writes status on HTTP-level failures (`TriggerFailed`/`Failed`),
-   * where the pipeline never got to run.
+   * This runtime only writes status when the HTTP call surfaces a failure:
+   * - `TriggerFailed` for transport-layer failures (network, timeout, 5xx after axios-retry)
+   *   where the pipeline never got to run.
+   * - `Failed` for application-level failures where the pipeline ran but threw internally,
+   *   surfacing as a `{success: false}` HTTP response.
    *
    * Owning the post-pipeline writes inside the pipeline (rather than deriving them from
    * the HTTP response here) avoids a desync that used to happen when the monitor's

@@ -337,7 +337,7 @@ describe('TradeWatcherRuntime', () => {
       ];
 
       for (const { result } of cases) {
-        const { runtime, monitorHttpClientService, persistenceService, tradeSubject } = createMocks();
+        const { runtime, monitorHttpClientService, persistenceService, valkey, tradeSubject } = createMocks();
         monitorHttpClientService.runPipeline.mockResolvedValue(result);
         runtime.start();
         runtime.watch(mockToken());
@@ -352,6 +352,15 @@ describe('TradeWatcherRuntime', () => {
           'TokenMint1',
           MonitoredTokenStatus.ServiceError,
         );
+
+        // And the only `status_change` publish is the in_queue one fired by `verifyToken` when the threshold is
+        // crossed. The pipeline response never produces a publish from here.
+        const statusPublishes = valkey.publish.mock.calls.filter(
+          ([, msg]: [string, Record<string, unknown>]) => msg.type === 'status_change',
+        );
+        expect(statusPublishes).toEqual([
+          ['monitor:broadcast', { type: 'status_change', address: 'TokenMint1', status: 'in_queue' }],
+        ]);
 
         runtime.stop();
       }

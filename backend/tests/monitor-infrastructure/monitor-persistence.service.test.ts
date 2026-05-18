@@ -119,6 +119,26 @@ describe('MonitorPersistenceService', () => {
       expect(tokenRepo.updateStatus).toHaveBeenCalledWith('addr1', MonitoredTokenStatus.InQueue);
     });
 
+    // Same-status writes are an idempotent no-op rather than an invalid-transition warning. The terminal write sites
+    // in the pipeline (no_claims, service_error, failed) can be re-entered on `?force=true` rescans or partial-failure
+    // retries.
+    it.each([
+      MonitoredTokenStatus.NoClaims,
+      MonitoredTokenStatus.ServiceError,
+      MonitoredTokenStatus.Failed,
+      MonitoredTokenStatus.VerificationComplete,
+    ])('silently no-ops when called with the current status (%s → %s)', async (status) => {
+      const { service, tokenRepo } = createMocks();
+      const warnSpy = jest.spyOn(service['logger'], 'warn').mockImplementation(() => {});
+      tokenRepo.findStatus.mockResolvedValue(status);
+
+      const result = await service.updateStatus('addr1', status);
+
+      expect(result).toBe(false);
+      expect(tokenRepo.updateStatus).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
     it.each([
       // Regression guard: ServiceError must NEVER transition directly to NoClaims -
       // that's the exact bug this PR fixes (mis-bucketing outages as "no claims").
