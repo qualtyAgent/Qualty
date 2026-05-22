@@ -46,12 +46,16 @@ export class MonitorPersistenceService {
   }
 
   /**
-   * Updates the status of a monitored token with transition validation.
-   * Returns `true` if the update was applied, `false` if skipped (missing row or invalid transition).
+   * Updates the status of a monitored token with transition validation. Returns `true` if the update was applied,
+   * `false` if skipped (missing row, already at the target status, or invalid transition).
+   *
+   * Same-status writes are silently no-op'd rather than warned. Terminal write sites in the pipeline (no_claims,
+   * service_error, failed) can be re-entered on `?force=true` rescans or partial-failure retries; treating those as
+   * warnings would be log spam. Genuinely invalid transitions (e.g. `verifying → in_queue`) still warn at `warn` level.
    */
   async updateStatus(address: string, status: MonitoredTokenStatus): Promise<boolean> {
     const current = await this.monitoredTokenRepository.findStatus(address);
-    if (current === null) return false;
+    if (current === null || current === status) return false;
 
     const allowed = VALID_TRANSITIONS[current];
     if (!allowed.includes(status)) {

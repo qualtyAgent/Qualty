@@ -5,6 +5,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ClaimService } from '../claim/claim.service';
 import { DiscordWebhookService } from '../discord';
 import { ValkeyService } from '../infrastructure/valkey/valkey.service';
+import { MonitorPersistenceService } from '../monitor-infrastructure';
 import { QueueService } from '../queue/queue.service';
 import { SprinterService } from '../sprinter/sprinter.service';
 import { TokenService } from '../token/token.service';
@@ -15,6 +16,8 @@ import {
   SocialDataUnavailableError,
   TwitterAgentService,
 } from '../twitter-agent';
+import { MONITOR_BROADCAST_CHANNEL } from '../types/monitor';
+import { MonitoredTokenStatus } from '../types/monitor-status';
 import { ExtractionStatus } from '../types/token';
 import { CacheStatus, VerificationPipelineResult, VerificationStatusResponse } from '../types/verification-pipeline';
 import { runDomainCheck } from '../utils/domain';
@@ -57,6 +60,7 @@ export class VerificationPipelineService {
     private readonly queueService: QueueService,
     private readonly valkey: ValkeyService,
     private readonly sprinterService: SprinterService,
+    private readonly monitorPersistenceService: MonitorPersistenceService,
     private readonly discordWebhook: DiscordWebhookService,
   ) {}
 
@@ -286,8 +290,11 @@ export class VerificationPipelineService {
       });
     }
 
-    // Early exit if no twitter linked — can't extract or verify claims
+    // Early exit if no twitter linked — can't extract or verify claims. Same write-order convention as the no-claims
+    // branch below: monitor shadow FIRST, then extraction_status. Bias toward "next scan re-runs the analyzer" on
+    // partial failure rather than "monitor row stuck at in_queue forever".
     if (!token.twitter) {
+      await this.markMonitorTerminal(address, MonitoredTokenStatus.NoClaims);
       await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoTwitter);
       sse.sendLog('No X account linked, claim extraction skipped');
       return {
@@ -328,6 +335,7 @@ export class VerificationPipelineService {
       // TTL decay lets the next request after expiry probe the upstream again.
       if (await this.valkey.exists(SOCIALDATA_OUTAGE_KEY)) {
         sse.sendLog('Service issue, claim extraction temporarily unavailable');
+        await this.markMonitorTerminal(address, MonitoredTokenStatus.ServiceError);
         return {
           tokenResult: token,
           domainCheckResult,
@@ -347,6 +355,7 @@ export class VerificationPipelineService {
           // Await so the outage indicator + Discord alert have landed before we return service_error to the SSE
           // consumer. `recordServiceOutage` swallows all errors internally so this can't throw.
           await this.recordServiceOutage();
+          await this.markMonitorTerminal(address, MonitoredTokenStatus.ServiceError);
           return {
             tokenResult: token,
             domainCheckResult,
@@ -359,8 +368,12 @@ export class VerificationPipelineService {
         throw err;
       }
 
-      // Agent failure (API down, bad handle, LLM error) — don't cache, allow retry
+      // Agent failure (API down, bad handle, LLM error) — don't cache, allow retry.
+      // We deliberately do NOT touch extraction_status here so the next scan re-runs
+      // the analyzer. But we DO mark the monitor row as Failed so the row doesn't
+      // sit at `in_queue` forever (Failed → InQueue is a valid manual-retry transition).
       if (!twitterResult) {
+        await this.markMonitorTerminal(address, MonitoredTokenStatus.Failed);
         sse.sendLog('No claims extracted');
         return {
           tokenResult: token,
@@ -371,9 +384,18 @@ export class VerificationPipelineService {
         };
       }
 
-      // Twitter analyzed but zero claims found — cache as terminal outcome
+      // Twitter analyzed but zero claims found — cache as terminal outcome.
+      // Write order is deliberate: monitored_tokens.status FIRST, tokens.extraction_status
+      // SECOND. These aren't transactional (separate writes / no shared transaction), so
+      // any partial failure must leave the system in a state the next scan can self-heal.
+      // Writing the monitor shadow first means the worst-case partial failure is
+      // (extraction_status=null + monitor=no_claims). The next pipeline run sees
+      // claims=[] + extraction_status=null and re-runs the analyzer, which retries both
+      // writes. The reverse order would leave (extraction_status=no_claims + monitor=in_queue)
+      // — exactly the original Bug B desync, just rarer.
       if (twitterResult.claims.length === 0) {
         await this.tokenService.updateTwitterProfile(address, twitterResult.profile);
+        await this.markMonitorTerminal(address, MonitoredTokenStatus.NoClaims);
         await this.tokenService.updateExtractionStatus(address, ExtractionStatus.NoClaims);
         sse.sendLog('No claims extracted');
         return {
@@ -486,6 +508,33 @@ export class VerificationPipelineService {
       verificationResult: null,
       cacheStatus,
     };
+  }
+
+  /**
+   * Marks a monitor-detected token with a terminal pipeline status and broadcasts
+   * the status change to API replicas. No-op for tokens that have no monitor row
+   * (manual user scans) — `updateStatus` returns `false` and we skip the publish.
+   *
+   * The pipeline owns these writes (rather than the trade-watcher) so the row
+   * never gets stuck at `in_queue` on stage-2 early-exits, and so the status
+   * change is durable even when an axios timeout + retry from the trade-watcher
+   * hits the pipeline-running lock and returns `{skipped:true}` to the trade-
+   * watcher's HTTP caller.
+   *
+   * Statuses written here today:
+   * - `NoClaims` — analyzer ran and found nothing, or no twitter linked
+   * - `ServiceError` — SocialData 402 / outage circuit-breaker
+   * - `Failed` — analyzer threw a non-`SocialDataUnavailableError` (transient)
+   */
+  private async markMonitorTerminal(address: string, status: MonitoredTokenStatus): Promise<void> {
+    const updated = await this.monitorPersistenceService.updateStatus(address, status);
+    if (updated) {
+      await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
+        type: 'status_change',
+        address,
+        status,
+      });
+    }
   }
 
   /**

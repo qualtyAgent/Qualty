@@ -219,54 +219,35 @@ export class TradeWatcherRuntime {
   }
 
   /**
-   * Runs the verification pipeline via HTTP and updates monitor status based on the result.
+   * Triggers the verification pipeline via HTTP. Status transitions out of `in_queue`
+   * are owned by the pipeline service itself:
+   * - no-claims branch writes `monitored_tokens.status = 'no_claims'` in lockstep with
+   *   `tokens.extraction_status`,
+   * - service-error branch (SocialData 402 / outage circuit-breaker) writes `'service_error'`,
+   * - has-claims branch hands off to the BullMQ processor, which moves the row through
+   *   `verifying` → `verification_complete` (or `failed`).
    *
-   * Three terminal outcomes are handled here:
-   * - Claims extracted → return early; the BullMQ processor will own the rest of the lifecycle.
-   * - No claims found → mark `no_claims`.
-   * - Upstream service unavailable (e.g. SocialData 402) → mark `service_error` so the badge
-   *   reflects the transient outage instead of being mis-bucketed as `no_claims`.
+   * This runtime only writes status when the HTTP call surfaces a failure:
+   * - `TriggerFailed` for transport-layer failures (network, timeout, 5xx after axios-retry)
+   *   where the pipeline never got to run.
+   * - `Failed` for application-level failures where the pipeline ran but threw internally,
+   *   surfacing as a `{success: false}` HTTP response.
+   *
+   * Owning the post-pipeline writes inside the pipeline (rather than deriving them from
+   * the HTTP response here) avoids a desync that used to happen when the monitor's
+   * axios timeout fired, axios-retry hit the still-held pipeline-running lock, and
+   * the trade-watcher saw `{skipped: true}` instead of the original pipeline result —
+   * leaving the monitor row stuck at `in_queue` while the canonical extraction did
+   * complete server-side.
    */
   private async runPipeline(watched: WatchedToken): Promise<void> {
     try {
-      const result = await this.monitorHttpClientService.runPipeline(watched.mint, true, true, true);
-
-      // Pipeline was skipped because another run is already in progress — don't touch status
-      if (result.skipped) return;
-
-      // Upstream outage detected - mark service_error so the monitor badge stays distinct
-      // from a real "no claims" verdict and an operator can retry once credits are refilled.
-      if (result.status === 'service_error') {
-        const updated = await this.monitorPersistenceService.updateStatus(
-          watched.mint,
-          MonitoredTokenStatus.ServiceError,
-        );
-        if (updated) {
-          await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
-            type: 'status_change',
-            address: watched.mint,
-            status: 'service_error',
-          });
-          this.logger.warn(
-            `Service issue during pipeline for ${watched.feedToken.symbol} (${watched.mint}) - marked as service_error`,
-          );
-        }
-        return;
-      }
-
-      // Check if claims were extracted — if not, mark as no_claims
-      const hasClaims = result.twitterResult && result.twitterResult.claims.length > 0;
-      if (hasClaims) return;
-
-      const updated = await this.monitorPersistenceService.updateStatus(watched.mint, MonitoredTokenStatus.NoClaims);
-      if (updated) {
-        await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, {
-          type: 'status_change',
-          address: watched.mint,
-          status: 'no_claims',
-        });
-        this.logger.log(`No claims extracted for ${watched.feedToken.symbol} (${watched.mint}) — marked as no_claims`);
-      }
+      await this.monitorHttpClientService.runPipeline(watched.mint, true, true, true);
+      // No status update on the happy path — the pipeline service writes the
+      // monitor row itself (no-claims and service-error branches) or hands off
+      // to the BullMQ processor (has-claims branch). Whether our HTTP response
+      // was the original pipeline's result or a retry's `{skipped: true}`
+      // doesn't matter: the original pipeline run always wrote the status.
     } catch (error) {
       // PipelineTriggerError = HTTP call failed (network, timeout, 5xx after retries)
       // Other errors = pipeline returned success:false with error details

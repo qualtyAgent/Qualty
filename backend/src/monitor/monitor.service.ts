@@ -160,6 +160,14 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
       this.scheduleStatsBroadcast();
 
       await this.persistToken(token);
+      // Seed the mcap cache with the value PumpPortal sent on creation. The cache is the only source
+      // REST `GET /monitor/tokens` reads from, so without this a fresh page load on a Monitoring token shows "—" until
+      // the first trade event refreshes the cache. The trade-watcher overwrites this on the next trade tick.
+      // Residual race: a REST request landing between `persistToken` and this write still sees "—", but the window
+      // shrinks from "until first trade" (minutes-to-hours) to one await.
+      if (event.marketCapSol !== null) {
+        await this.mcapCacheService.setMcap(token.address, event.marketCapSol, token.marketCapUsd ?? null);
+      }
       await this.valkey.publish(MONITOR_BROADCAST_CHANNEL, { type: 'token', data: { ...token, status: 'monitoring' } });
       this.tradeWatcherRuntime.watch(token);
 

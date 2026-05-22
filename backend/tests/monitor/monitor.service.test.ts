@@ -4,6 +4,9 @@ import { CONFIG } from '../../src/config';
 import { MonitorFeedToken } from '../../src/types/monitor';
 import { MonitorService } from '../../src/monitor/monitor.service';
 
+/** SOL/USD price returned by the mocked Binance call below — referenced by mcap assertions. */
+const MOCK_SOL_USD_PRICE = 140;
+
 // SolPriceRuntime calls axios.get on start — mock it to avoid real HTTP calls
 jest.mock('axios', () => ({
   get: jest.fn().mockResolvedValue({ data: { price: '140.00' } }),
@@ -249,15 +252,67 @@ describe('MonitorService', () => {
       const { service, tokenSubject, valkey } = createMocks();
       await service.onModuleInit();
 
-      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
+      const marketCapSol = 100;
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol });
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       const tokenPublish = valkey.publish.mock.calls.find(
         ([, msg]: [string, Record<string, unknown>]) => msg.type === 'token',
       );
       expect(tokenPublish).toBeDefined();
-      expect((tokenPublish![1] as any).data.marketCapSol).toBe(100);
-      expect((tokenPublish![1] as any).data.marketCapUsd).toBe(14000);
+      expect((tokenPublish![1] as any).data.marketCapSol).toBe(marketCapSol);
+      expect((tokenPublish![1] as any).data.marketCapUsd).toBe(marketCapSol * MOCK_SOL_USD_PRICE);
+
+      await service.onModuleDestroy();
+    });
+
+    it('seeds the mcap cache with the initial value so REST hydration matches the WS broadcast', async () => {
+      const { service, tokenSubject, mcapCache } = createMocks();
+      await service.onModuleInit();
+      // Constructor called clearMcapCache once; only count seed writes from this test.
+      mcapCache.setMcap.mockClear();
+
+      const marketCapSol = 100;
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Address comes from the filter mock (Mint1) — same value the WS broadcast carries.
+      expect(mcapCache.setMcap).toHaveBeenCalledTimes(1);
+      expect(mcapCache.setMcap).toHaveBeenCalledWith('Mint1', marketCapSol, marketCapSol * MOCK_SOL_USD_PRICE);
+
+      await service.onModuleDestroy();
+    });
+
+    it('does not seed the cache when PumpPortal sends no marketCapSol', async () => {
+      const { service, tokenSubject, mcapCache } = createMocks();
+      await service.onModuleInit();
+      mcapCache.setMcap.mockClear();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: null });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(mcapCache.setMcap).not.toHaveBeenCalled();
+
+      await service.onModuleDestroy();
+    });
+
+    it('seeds the mcap cache with null usd when SOL price is not yet available', async () => {
+      // Reproduces the cold-start window where MonitorService is up but
+      // SolPriceRuntime's first Binance fetch hasn't returned yet (or failed),
+      // so getPrice() is null. token.marketCapUsd stays undefined and the
+      // `?? null` fallback on the setMcap call is what writes the cache.
+      const axiosMock = jest.requireMock('axios') as { get: jest.Mock };
+      axiosMock.get.mockRejectedValueOnce(new Error('binance unreachable'));
+
+      const { service, tokenSubject, mcapCache } = createMocks();
+      await service.onModuleInit();
+      mcapCache.setMcap.mockClear();
+
+      tokenSubject.next({ mint: 'Mint1', uri: 'ipfs://test', name: 'T', symbol: 'T', marketCapSol: 100 });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(mcapCache.setMcap).toHaveBeenCalledTimes(1);
+      expect(mcapCache.setMcap).toHaveBeenCalledWith('Mint1', 100, null);
 
       await service.onModuleDestroy();
     });

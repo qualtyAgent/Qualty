@@ -3,6 +3,7 @@ dist/
 coverage/
 .env
 .env.*
+docker-compose.override.yml
 .DS_Store
 .claude/worktrees/
 .claude/scheduled_tasks.lock
@@ -10,3 +11,4 @@ tmp/
 DEV_TOOLS.md
 backend/audit/results/
 backend/audit/output/
+.playwright-mcp/

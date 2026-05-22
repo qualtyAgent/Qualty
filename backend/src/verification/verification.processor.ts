@@ -96,9 +96,14 @@ export class VerificationProcessor extends WorkerHost {
   @OnWorkerEvent('failed')
   onFailed(job: Job<VerificationJobData>, error: Error): void {
     const progress = job.progress as VerificationJobProgress | undefined;
-    const isFinalAttempt = job.attemptsMade >= (job.opts.attempts ?? 1);
+    // BullMQ moves a job to terminal-failed via two paths: exhausted normal
+    // retries (`attemptsMade >= opts.attempts`) and exhausted stalled-recovery
+    // (`stalledCounter > opts.maxStalledCount`, surfaced as an `UnrecoverableError`). Both paths set `job.finishedOn`
+    // via `Job.moveToFailed` → `moveToFinished`, so that's the canonical "no more retries coming" signal. We OR with
+    // the attempts check defensively in case a future BullMQ version changes when finishedOn is set.
+    const isFinalAttempt = !!job.finishedOn || job.attemptsMade >= (job.opts.attempts ?? 1);
 
-    // Track every failure in Prometheus (final=true means all retries exhausted)
+    // Track every failure in Prometheus (final=true means BullMQ won't retry)
     MetricsRecorder.getInstance().incJobFailure(isFinalAttempt);
 
     // On final failure, mark the verification row in Postgres so the pipeline

@@ -5,6 +5,7 @@ import { toVerificationResult } from '../../src/verification/verification.conver
 import { ValkeyService } from '../../src/infrastructure/valkey/valkey.service';
 import { ClaimService } from '../../src/claim/claim.service';
 import { DiscordWebhookService } from '../../src/discord';
+import { MonitorPersistenceService } from '../../src/monitor-infrastructure';
 import { QueueService } from '../../src/queue/queue.service';
 import { SprinterService } from '../../src/sprinter/sprinter.service';
 import { TokenMetadataService } from '../../src/token/token-metadata.service';
@@ -16,6 +17,7 @@ import { SocialDataUnavailableError, TwitterAgentService } from '../../src/twitt
 import {
   createMockClaimService,
   createMockDiscordWebhookService,
+  createMockMonitorPersistenceService,
   createMockQueueService,
   createMockSprinterService,
   createMockTokenMetadataService,
@@ -35,6 +37,7 @@ const createMockValkeyService = () =>
     set: jest.fn<Promise<void>, [string, unknown, number?]>().mockResolvedValue(undefined),
     del: jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined),
     exists: jest.fn<Promise<boolean>, [string]>().mockResolvedValue(false),
+    publish: jest.fn<Promise<void>, [string, unknown]>().mockResolvedValue(undefined),
     setNx: jest.fn<Promise<boolean>, [string, unknown, number]>().mockResolvedValue(true),
   }) as unknown as jest.Mocked<ValkeyService>;
 
@@ -52,6 +55,7 @@ describe('VerificationPipelineService.run()', () => {
   let queueService: jest.Mocked<QueueService>;
   let valkeyService: jest.Mocked<ValkeyService>;
   let sprinterService: jest.Mocked<SprinterService>;
+  let monitorPersistenceService: jest.Mocked<MonitorPersistenceService>;
   let discordWebhookService: jest.Mocked<DiscordWebhookService>;
   let pipeline: VerificationPipelineService;
   let sendLog: jest.Mock;
@@ -73,6 +77,7 @@ describe('VerificationPipelineService.run()', () => {
     queueService = createMockQueueService();
     valkeyService = createMockValkeyService();
     sprinterService = createMockSprinterService();
+    monitorPersistenceService = createMockMonitorPersistenceService();
     discordWebhookService = createMockDiscordWebhookService() as jest.Mocked<DiscordWebhookService>;
 
     // Construct the service manually with mocked dependencies (no NestJS DI)
@@ -85,6 +90,7 @@ describe('VerificationPipelineService.run()', () => {
       queueService,
       valkeyService,
       sprinterService,
+      monitorPersistenceService,
       discordWebhookService,
     );
 
@@ -126,6 +132,34 @@ describe('VerificationPipelineService.run()', () => {
 
     // Should persist the terminal extraction status
     expect(tokenService.updateExtractionStatus).toHaveBeenCalledWith('no-twitter-addr', ExtractionStatus.NoTwitter);
+  });
+
+  test('writes monitor row as no_claims when no twitter is linked (monitor-detected token)', async () => {
+    // Prevents the monitor row from getting stuck at `in_queue` when a token is monitor-detected but its canonical
+    // metadata has no twitter (e.g. IPFS metadata had a malformed twitter URL that the monitor filter saved as null).
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken({ twitter: undefined }));
+    monitorPersistenceService.updateStatus.mockResolvedValue(true);
+
+    await runPipeline('no-twitter-monitor-addr', false);
+
+    expect(monitorPersistenceService.updateStatus).toHaveBeenCalledWith('no-twitter-monitor-addr', 'no_claims');
+    expect(valkeyService.publish).toHaveBeenCalledWith('monitor:broadcast', {
+      type: 'status_change',
+      address: 'no-twitter-monitor-addr',
+      status: 'no_claims',
+    });
+  });
+
+  test('does not publish on no-twitter exit when there is no monitor row (manual scan)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken({ twitter: undefined }));
+    monitorPersistenceService.updateStatus.mockResolvedValue(false);
+
+    await runPipeline('no-twitter-manual-addr', false);
+
+    const statusChanges = valkeyService.publish.mock.calls.filter(
+      ([, msg]: [string, any]) => msg?.type === 'status_change',
+    );
+    expect(statusChanges).toHaveLength(0);
   });
 
   // ============================
@@ -360,6 +394,42 @@ describe('VerificationPipelineService.run()', () => {
     expect(tokenService.updateTwitterProfile).toHaveBeenCalledWith('no-claims-addr', mockTwitterProfile());
     // Extraction status should be set
     expect(tokenService.updateExtractionStatus).toHaveBeenCalledWith('no-claims-addr', ExtractionStatus.NoClaims);
+    // Monitor row shadow must be written in the pipeline itself (was previously derived from the HTTP response in the
+    // trade-watcher, which dropped the update when the monitor's axios timeout fired and retried into the
+    // pipeline-running lock). Not transactional with extraction_status — see the write-order comment in
+    // verification-pipeline.service.ts for the partial-failure recovery.
+    expect(monitorPersistenceService.updateStatus).toHaveBeenCalledWith('no-claims-addr', 'no_claims');
+  });
+
+  test('publishes status_change WS message when the monitor row was updated to no_claims', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue({ profile: mockTwitterProfile(), claims: [] });
+    monitorPersistenceService.updateStatus.mockResolvedValue(true); // pretend the row existed
+
+    await runPipeline('no-claims-monitor-addr', false);
+
+    expect(valkeyService.publish).toHaveBeenCalledWith('monitor:broadcast', {
+      type: 'status_change',
+      address: 'no-claims-monitor-addr',
+      status: 'no_claims',
+    });
+  });
+
+  test('does not publish status_change when there is no monitor row (manual scan)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue({ profile: mockTwitterProfile(), claims: [] });
+    monitorPersistenceService.updateStatus.mockResolvedValue(false); // no row exists
+
+    await runPipeline('no-claims-manual-addr', false);
+
+    const statusChanges = valkeyService.publish.mock.calls.filter(
+      ([, msg]: [string, any]) => msg?.type === 'status_change',
+    );
+    expect(statusChanges).toHaveLength(0);
   });
 
   test('does not set extractionStatus when twitter agent fails (returns null)', async () => {
@@ -378,6 +448,42 @@ describe('VerificationPipelineService.run()', () => {
     // Should NOT cache the failure — extractionStatus stays null for retry
     expect(tokenService.updateExtractionStatus).not.toHaveBeenCalled();
     expect(tokenService.updateTwitterProfile).not.toHaveBeenCalled();
+  });
+
+  test('marks monitor row as failed when twitter agent returns null (transient error)', async () => {
+    // Prevents the monitor row from getting stuck at `in_queue` when the analyzer
+    // returns null (transient network/LLM error). Failed → InQueue is a valid
+    // manual-retry transition, so this preserves the existing "allow retry" intent
+    // while making the broken state visible in the monitor UI.
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(null);
+    monitorPersistenceService.updateStatus.mockResolvedValue(true);
+
+    await runPipeline('agent-fail-monitor-addr', false);
+
+    expect(monitorPersistenceService.updateStatus).toHaveBeenCalledWith('agent-fail-monitor-addr', 'failed');
+    expect(valkeyService.publish).toHaveBeenCalledWith('monitor:broadcast', {
+      type: 'status_change',
+      address: 'agent-fail-monitor-addr',
+      status: 'failed',
+    });
+  });
+
+  test('does not publish on analyzer-null exit when there is no monitor row (manual scan)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockResolvedValue(null);
+    monitorPersistenceService.updateStatus.mockResolvedValue(false);
+
+    await runPipeline('agent-fail-manual-addr', false);
+
+    const statusChanges = valkeyService.publish.mock.calls.filter(
+      ([, msg]: [string, any]) => msg?.type === 'status_change',
+    );
+    expect(statusChanges).toHaveLength(0);
   });
 
   test('returns status:service_error when SocialData throws SocialDataUnavailableError', async () => {
@@ -557,6 +663,56 @@ describe('VerificationPipelineService.run()', () => {
     // upstream gets probed again at expiry.
     const outageRefreshes = valkeyService.set.mock.calls.filter(([key]) => key === 'socialdata:outage-active');
     expect(outageRefreshes).toHaveLength(0);
+  });
+
+  test('marks monitor row as service_error + publishes WS when SocialData throws (monitor-detected token)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+    monitorPersistenceService.updateStatus.mockResolvedValue(true); // monitor row exists
+
+    await runPipeline('service-error-monitor-addr', false);
+
+    expect(monitorPersistenceService.updateStatus).toHaveBeenCalledWith('service-error-monitor-addr', 'service_error');
+    expect(valkeyService.publish).toHaveBeenCalledWith('monitor:broadcast', {
+      type: 'status_change',
+      address: 'service-error-monitor-addr',
+      status: 'service_error',
+    });
+  });
+
+  test('does not publish status_change on service_error when there is no monitor row (manual scan)', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    twitterAgentService.analyze.mockRejectedValue(new SocialDataUnavailableError());
+    monitorPersistenceService.updateStatus.mockResolvedValue(false); // no monitor row
+
+    await runPipeline('service-error-manual-addr', false);
+
+    const statusChanges = valkeyService.publish.mock.calls.filter(
+      ([, msg]: [string, any]) => msg?.type === 'status_change',
+    );
+    expect(statusChanges).toHaveLength(0);
+  });
+
+  test('marks monitor row as service_error on circuit-breaker short-circuit path', async () => {
+    tokenMetadataService.fetchToken.mockResolvedValue(mockToken());
+    claimService.findByToken.mockResolvedValue([]);
+    verificationService.findLatest.mockResolvedValue(null);
+    valkeyService.exists.mockImplementation((key: string) => Promise.resolve(key === 'socialdata:outage-active'));
+    monitorPersistenceService.updateStatus.mockResolvedValue(true);
+
+    await runPipeline('cb-monitor-addr', false);
+
+    expect(twitterAgentService.analyze).not.toHaveBeenCalled();
+    expect(monitorPersistenceService.updateStatus).toHaveBeenCalledWith('cb-monitor-addr', 'service_error');
+    expect(valkeyService.publish).toHaveBeenCalledWith('monitor:broadcast', {
+      type: 'status_change',
+      address: 'cb-monitor-addr',
+      status: 'service_error',
+    });
   });
 
   test('rethrows non-SocialDataUnavailableError errors from twitter agent', async () => {
@@ -1005,6 +1161,7 @@ describe('VerificationPipelineService.getStatus()', () => {
       createMockQueueService(),
       valkeyService,
       createMockSprinterService(),
+      createMockMonitorPersistenceService(),
       createMockDiscordWebhookService() as jest.Mocked<DiscordWebhookService>,
     );
   });
