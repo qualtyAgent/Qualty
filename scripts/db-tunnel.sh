@@ -7,7 +7,7 @@
 #   npm run tunnel:db          # start tunnel
 #   npm run tunnel:db -- stop  # stop tunnel
 #
-# Prerequisite: my-vps SSH alias configured per docs/ssh-setup.md.
+# Prerequisite: my-vps SSH alias configured in ~/.ssh/config.
 set -euo pipefail
 
 PORT=${PORT:-5435}

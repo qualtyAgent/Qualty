@@ -77,7 +77,7 @@ fi
 # ---- 3. next steps ----
 step "Done. Next steps:"
 cat <<EOF
-  1. Make sure 'my-vps' SSH alias is set up — see docs/ssh-setup.md.
+  1. Make sure the 'my-vps' SSH alias is set up in ~/.ssh/config.
   2. Open the SSH tunnel:    npm run tunnel:db
   3. Test the connection:    safe-psql larpscan-prod -c "SELECT 1"
 EOF

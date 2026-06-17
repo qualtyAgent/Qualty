@@ -199,7 +199,7 @@ This symlinks `scripts/safe-psql` to `~/.local/bin/safe-psql` and pulls `AI_READ
 
 Prerequisites:
 - Doppler CLI installed and authenticated (`doppler login`).
-- `my-vps` SSH alias configured per `docs/ssh-setup.md`.
+- `my-vps` SSH alias configured in `~/.ssh/config` (HostName, User, IdentityFile).
 
 **Daily use:**
 ```bash

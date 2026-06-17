@@ -17,7 +17,7 @@ services:
     # Prometheus runs as `nobody` (uid 65534). The Docker socket is owned by
     # the host's `docker` group. Adding that group lets Prometheus read the
     # socket for docker_sd_configs auto-discovery. The GID varies across
-    # machines — set DOCKER_GID in .env (see docs/DEPLOYMENT.md).
+    # machines — set DOCKER_GID in .env.
     group_add:
       - "${DOCKER_GID:?DOCKER_GID is required — run: echo DOCKER_GID=$(stat -c %g /var/run/docker.sock) >> .env}"
     # Make the default 15-day retention explicit so it's visible in config

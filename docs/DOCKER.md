@@ -45,4 +45,3 @@ DOCKER_GID=$(stat -f '%g' /var/run/docker.sock) doppler run -- \
 
 - Grafana: `http://localhost:9091`
 - Prometheus: `http://localhost:9090`
-- Full guide: `docs/observability.md`

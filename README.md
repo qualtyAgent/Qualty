@@ -2,6 +2,12 @@
 
 On-demand larp detector for Solana tokens. Paste a contract address, get a domain quality check and AI-powered X/Twitter claim extraction — find out if a token project is building real utility or just larping.
 
+## About
+
+Most Solana token projects make big claims — "we integrate with Raydium", "wallet works", "audited contract" — and most of those claims are never checked. Qualty automates the check. Given a token's contract address, it pulls the project's metadata, classifies the linked website (real domain vs. link-aggregator/free-builder junk), uses Claude to extract the concrete, testable utility claims from the team's X/Twitter, and then runs an experimental browser agent that actually visits the site to verify each claim and return a verdict (`verified`, `larp`, `broken`, etc.).
+
+It's built as a small but production-shaped monorepo: a NestJS backend (cache-aware scan pipeline, BullMQ queue, Playwright + Claude browser agent, real-time monitor process), a React 19 frontend, a public read-only API, and full Docker-based deployment. The codebase is open-sourced as a reference for building agentic, LLM-driven verification systems on top of on-chain and social data.
+
 > For architecture details, project structure, code conventions, and technical reference, see [CLAUDE.md](CLAUDE.md).
 
 ## Brand Color
